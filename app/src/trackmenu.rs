@@ -290,7 +290,10 @@ fn radio(t: &Value) {
             _ => Vec::new(),
         };
         match list.iter().find(|x| x["id"] == id.as_str()).or(list.first()).cloned() {
-            Some(seed) => crate::play::tracks(&seed, &list, None),
+            Some(seed) => {
+                crate::play::tracks(&seed, &list, None);
+                crate::radio::load(&s(&seed, "id"), None);
+            }
             None => toast::push(&tr("radioFailed"), Tone::Error),
         }
     });
@@ -313,6 +316,8 @@ fn radio_here(t: &Value) {
             return;
         }
         crate::queue::radio_here(list);
+        crate::radio::reset();
+        crate::radio::load(&id, None);
         toast::push(&tr("radioStarted").replace("{title}", &title), Tone::Success);
     });
 }

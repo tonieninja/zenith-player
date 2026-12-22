@@ -802,7 +802,10 @@ pub fn open_link(l: Link) {
                         .or(list.first())
                         .cloned();
                     match seed {
-                        Some(seed) => crate::play::tracks(&seed, &list, None),
+                        Some(seed) => {
+                            crate::play::tracks(&seed, &list, None);
+                            crate::radio::load(seed["id"].as_str().unwrap_or(""), None);
+                        }
                         None => toast::push(&tr("linkFailed"), Tone::Error),
                     }
                 });

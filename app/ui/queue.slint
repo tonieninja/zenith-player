@@ -2,6 +2,7 @@ import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
 import { Menu, TrackCtx } from "menu.slint";
 import { Bevel, SkinButton } from "skin.slint";
+import { Radio, RadioChips } from "radio.slint";
 
 // wiersz QueueDrawer: nagłówek sekcji (już wielkimi literami) stoi nad pierwszym utworem sekcji
 export struct QRow {
@@ -541,10 +542,18 @@ export component QueueLayer inherits Rectangle {
                 }
             }
         }
+        // .queue-drawer .radio-chips: padding 12/18/4
+        property <length> chips-h: Radio.chips.length > 0 ? 12px + Theme.lh(12px) + 14px + 4px : 0;
+        if Radio.chips.length > 0: RadioChips {
+            x: 1px;
+            y: head.height + 12px;
+            pad: 18px;
+            width: parent.width - 1px;
+        }
         hint := Text {
             visible: Queue.many;
             x: 19px;
-            y: head.height + 10px;
+            y: head.height + drawer.chips-h + 10px;
             // Slint zaokrągla wiersz 11 px × 1,4 do 16 px, Chromium nie (lista zaczyna się na 163,39)
             height: self.preferred-height * 15.4 / 16;
             width: parent.width - 19px - 18px;
@@ -555,7 +564,7 @@ export component QueueLayer inherits Rectangle {
             wrap: word-wrap;
             color: Theme.text-muted;
         }
-        property <length> list-y: head.height + (Queue.many ? 10px + hint.height + 8px : 0);
+        property <length> list-y: head.height + drawer.chips-h + (Queue.many ? 10px + hint.height + 8px : 0);
         foot := Rectangle {
             x: 1px;
             width: parent.width - 1px;

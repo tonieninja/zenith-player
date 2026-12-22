@@ -1,0 +1,35 @@
+// RadioChips.tsx: przełączniki strojenia radia w szufladzie kolejki i nad listą „Następne”.
+import { Chip } from "feed.slint";
+import { Tr } from "shell.slint";
+
+export global Radio {
+    in property <[string]> chips;
+    in property <int> active;
+    // przełącznik, dla którego wczytuje się nowa kolejka; -1, gdy żaden
+    in property <int> busy: -1;
+    callback tune(int);
+}
+
+// pas przewijany w poziomie; `pad` to odstęp z boków, pod którym chipy dalej przejeżdżają
+export component RadioChips inherits Flickable {
+    in property <length> pad;
+    accessible-role: groupbox;
+    accessible-label: Tr.get("radioTune", Tr.rev);
+    height: row.preferred-height;
+    content-width: row.preferred-width;
+    content-height: self.height;
+    mouse-drag-pan-enabled: false;
+    row := HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        padding-left: root.pad;
+        padding-right: root.pad;
+        for c[i] in Radio.chips: Chip {
+            small: true;
+            text: c;
+            active: i == Radio.active;
+            busy: i == Radio.busy;
+            clicked => { Radio.tune(i); }
+        }
+    }
+}

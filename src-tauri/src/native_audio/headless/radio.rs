@@ -42,12 +42,7 @@ pub(super) fn extend_radio() {
                 return;
             }
         };
-        let mut picked = smart_pick(&seed, found, &cfg);
-        // okno natywne nie wpisuje filtrów do planu, więc silnik czyta je z ustawień
-        let native = crate::native_audio::is_headless();
-        if cfg["hideExplicit"] == true || (native && crate::filters::hide_explicit()) {
-            picked = crate::innertube::without_explicit(picked).await;
-        }
+        let picked = filtered(&seed, found, &cfg).await;
         RADIO_BUSY.store(false, Ordering::SeqCst);
         let added = h(|h| {
             let (at, was_last) = append_radio(&mut h.plan, &mut h.queue_rev, &id, picked)?;
@@ -66,6 +61,24 @@ pub(super) fn extend_radio() {
             }
         }
     });
+}
+
+async fn filtered(seed: &Value, found: Vec<Value>, cfg: &Value) -> Vec<Value> {
+    let picked = smart_pick(seed, found, cfg);
+    // okno natywne nie wpisuje filtrów do planu, więc silnik czyta je z ustawień
+    let native = crate::native_audio::is_headless();
+    if cfg["hideExplicit"] == true || (native && crate::filters::hide_explicit()) {
+        return crate::innertube::without_explicit(picked).await;
+    }
+    picked
+}
+
+/// similarTo z useAutoplayRadio.ts: do 25 utworów podobnych do `seed`, których nie ma w kolejce.
+pub async fn similar_to(seed: Value, lang: String) -> Result<Vec<Value>, String> {
+    let cfg = serde_json::json!({ "lang": lang });
+    let id = seed["id"].as_str().unwrap_or_default();
+    let found = crate::innertube::radio_for(id, &cfg).await?;
+    Ok(filtered(&seed, found, &cfg).await)
 }
 
 // ten sam ranking co w oknie: bez remiksów tej samej piosenki, świeżo granych i blokowanych wykonawców

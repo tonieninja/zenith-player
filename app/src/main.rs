@@ -291,6 +291,7 @@ fn main() -> Result<(), slint::PlatformError> {
     start_queue();
     // po wczytaniu planu, bo set_plan podmienia go w całości razem z ustawieniem radia
     zenith::queue::install(&window);
+    zenith::radio::install(&window);
     zenith_player_lib::first_launch(&args);
     shot_on_start(&window);
     let tray = zenith::tray::install(&window, quit);

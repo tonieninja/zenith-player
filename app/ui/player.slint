@@ -35,6 +35,8 @@ export global Now {
     in property <string> time-text: "0:00";
     in property <string> end-text: "0:00";
     in property <bool> shuffle;
+    // losowanie z propozycjami (mixOn): gwiazdka przy ikonie
+    in property <bool> mix;
     in property <string> loop-mode: "off";
     // wartość suwaka 0–1, krzywą v³ nakłada silnik
     in property <float> volume: 0.8;
@@ -84,6 +86,8 @@ component ControlButton inherits Rectangle {
     in property <string> label;
     // .pb-jump span: liczba sekund wpisana w strzałkę
     in property <string> num;
+    // .pb-mix-star 9 px w prawym górnym rogu przycisku
+    in property <bool> star;
     callback clicked();
     accessible-role: button;
     accessible-label: label;
@@ -132,6 +136,20 @@ component ControlButton inherits Rectangle {
         height: pixel ? 28px : root.size + 6px;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+    if star: Image {
+        source: @image-url("icons/star-fill.svg");
+        width: 9px;
+        height: 9px;
+        x: ta.x + ta.width - 4px - self.width;
+        y: ta.y + 5px;
+        colorize: Theme.accent-1;
+    }
+    WithTip {
+        y: ta.y;
+        height: ta.height;
+        text: root.label;
+        over: ta.has-hover;
     }
 }
 
@@ -496,8 +514,9 @@ export component PlayerBar inherits Rectangle {
                 size: 18px;
                 mode: true;
                 active: Now.shuffle;
-                label: Tr.get("shuffle", Tr.rev);
-                clicked => { Now.action("shuffle"); }
+                star: Now.mix;
+                label: Tr.get(Now.mix ? "shuffleMix" : "shuffle", Tr.rev);
+                clicked => { Now.action("shuffle-mix"); }
             }
             ControlButton {
                 icon: @image-url("icons/skip-back.svg");
