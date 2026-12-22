@@ -1,8 +1,8 @@
-// Korektor jak plugins/equalizer.ts: 15 pasm, presety, półka basu i profil słuchawek (PEQ) z prefs do silnika.
+// Korektor: 15 pasm, presety, półka basu i profil słuchawek (PEQ) z prefs do silnika.
 use crate::toast::{self, Tone};
 use crate::ui::{SetHit, SetRow, SetSource};
 use slint::{ModelRc, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use zenith_player_lib::native_audio::{self as na, Cmd, PeqBand};
 use zenith_player_lib::{self as zp, prefs};
 
@@ -10,7 +10,12 @@ const BANDS_KEY: &str = "zenith_eq_bands";
 const PRESET_KEY: &str = "zenith_eq_preset";
 const BASS_KEY: &str = "zenith_eq_bass";
 const PEQ_KEY: &str = "zenith_peq";
-pub const KEYS: [&str; 4] = [BANDS_KEY, PRESET_KEY, BASS_KEY, PEQ_KEY];
+const FEED_KEY: &str = "zenith_crossfeed";
+pub const PER_OUTPUT: &str = "zenith_eq_per_output";
+const OUTPUTS: &str = "zenith_eq_outputs";
+pub const KEYS: [&str; 6] = [BANDS_KEY, PRESET_KEY, BASS_KEY, PEQ_KEY, PER_OUTPUT, OUTPUTS];
+/// To, co każde wyjście może mieć po swojemu.
+const OWN: [&str; 5] = [BANDS_KEY, PRESET_KEY, BASS_KEY, PEQ_KEY, FEED_KEY];
 pub const MIN_DB: i32 = -12;
 pub const MAX_DB: i32 = 12;
 const BASS_MAX_DB: f64 = 12.0;
@@ -51,7 +56,7 @@ const PRESETS: [(&str, [f64; 10]); 8] = [
     ),
 ];
 
-/// fromLegacyBands: stare 10 pasm przeliczone na 15 po skali logarytmicznej, z dokładnością do 0,1 dB.
+/// Stare 10 pasm przeliczone na 15 po skali logarytmicznej, z dokładnością do 0,1 dB.
 fn from_legacy(old: &[f64]) -> Vec<f64> {
     let lf: Vec<f64> = LEGACY.iter().map(|f| f.log2()).collect();
     FREQS
@@ -85,8 +90,131 @@ fn preset_bass(name: &str) -> Option<f64> {
     (name == "bass").then_some(9.0)
 }
 
+type Outputs = serde_json::Map<String, serde_json::Value>;
+
+thread_local! {
+    // wyjście, na którym naprawdę gra silnik; po odłączeniu słuchawek to głośniki, choć w ustawieniach stoją słuchawki
+    static OUT: RefCell<String> = const { RefCell::new(String::new()) };
+    static AGREED: Cell<bool> = const { Cell::new(false) };
+}
+
+fn outputs() -> Outputs {
+    prefs::value(OUTPUTS)
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+pub fn per_output() -> bool {
+    crate::sound::flag(PER_OUTPUT, false)
+}
+
+/// Nazwa wyjścia, którego dotyczą zmiany; None to wspólne ustawienie dla wszystkich.
+fn scope() -> Option<String> {
+    OUT.with(|o| Some(o.borrow().clone()))
+        .filter(|n| per_output() && !n.is_empty())
+}
+
+/// Wyjście bez własnego wpisu gra wspólnym ustawieniem, dopóki ktoś czegoś na nim nie zmieni.
+fn value(key: &str) -> Option<String> {
+    match scope().and_then(|n| outputs().remove(&n)) {
+        Some(own) => own[key].as_str().map(str::to_string),
+        None => prefs::value(key),
+    }
+}
+
+fn own_entry(all: &mut Outputs, name: &str, common: impl Fn(&str) -> Option<String>, set: &[(&str, Option<String>)]) {
+    let own = all.entry(name).or_insert_with(|| {
+        OWN.iter().map(|k| (k.to_string(), serde_json::json!(common(k)))).collect::<Outputs>().into()
+    });
+    for (k, v) in set {
+        own[*k] = serde_json::json!(v);
+    }
+}
+
+fn store(set: &[(&str, Option<String>)]) {
+    if let Some(name) = scope() {
+        let mut all = outputs();
+        own_entry(&mut all, &name, prefs::value, set);
+        return prefs::put(OUTPUTS, &serde_json::Value::Object(all).to_string());
+    }
+    for (k, v) in set {
+        match v {
+            Some(v) => prefs::put(k, v),
+            None => prefs::clear(k),
+        }
+    }
+}
+
+/// Silnik przeszedł na inne wyjście: słuchawki dostają swój profil, a głośniki swój.
+pub fn output_changed(name: &str) {
+    if OUT.with(|o| o.replace(name.to_string()) != name) && per_output() {
+        apply(crate::settings::plugin_on("equalizer"));
+        crate::settings::refresh();
+    }
+}
+
+/// Przed pierwszym dźwiękiem silnik nie zna jeszcze wyjścia, a pytanie systemu trwa, więc idzie obok wątku okna.
+fn find_output() {
+    if !OUT.with(|o| o.borrow().is_empty()) {
+        return;
+    }
+    zp::rt::spawn_blocking(|| {
+        let name = na::output_name();
+        let _ = slint::invoke_from_event_loop(move || output_changed(&name));
+    });
+}
+
+pub fn toggle_per_output() {
+    if per_output() {
+        prefs::clear(PER_OUTPUT);
+    } else {
+        prefs::put(PER_OUTPUT, "1");
+        find_output();
+    }
+    apply(crate::settings::plugin_on("equalizer"));
+}
+
+pub fn crossfeed() -> bool {
+    value(FEED_KEY).as_deref() == Some("1")
+}
+
+pub fn toggle_crossfeed() {
+    let next = (!crossfeed()).then(|| "1".to_string());
+    store(&[(FEED_KEY, next)]);
+    apply(crate::settings::plugin_on("equalizer"));
+}
+
+/// Czy włączony korektor cokolwiek zmieni w dźwięku.
+pub fn audible() -> bool {
+    bass() > 0.0 || bands().iter().any(|b| *b != 0.0) || peq().is_some()
+}
+
+/// Bit-perfect kończy się na pierwszym efekcie, więc najpierw pytanie; `then` robi zmianę po zgodzie.
+/// False znaczy, że nie ma o co pytać i zmianę robi wołający.
+pub fn asks(then: impl FnOnce() + 'static) -> bool {
+    if AGREED.get() || !na::bit_perfect() {
+        return false;
+    }
+    let ask = crate::library::Ask {
+        title: tr("bitPerfectAsk"),
+        text: tr("bitPerfectAskText"),
+        cancel: tr("bitPerfectKeep"),
+        ok: tr("bitPerfectDrop"),
+        ..Default::default()
+    };
+    crate::library::ask_free(ask, |_, which| {
+        if which == 1 {
+            AGREED.set(true);
+            then();
+            AGREED.set(false);
+        }
+        crate::settings::refresh();
+    });
+    true
+}
+
 pub fn preset() -> String {
-    prefs::value(PRESET_KEY)
+    value(PRESET_KEY)
         .filter(|v| !v.is_empty())
         .unwrap_or("flat".into())
 }
@@ -98,7 +226,7 @@ pub fn bands() -> Vec<f64> {
         return preset_bands(&preset).unwrap_or_default();
     }
     let saved: Option<Vec<f64>> =
-        prefs::value(BANDS_KEY).and_then(|s| serde_json::from_str(&s).ok());
+        value(BANDS_KEY).and_then(|s| serde_json::from_str(&s).ok());
     let clamp = |v: Vec<f64>| {
         v.into_iter()
             .map(|x| x.clamp(f64::from(MIN_DB), f64::from(MAX_DB)))
@@ -114,7 +242,7 @@ pub fn bands() -> Vec<f64> {
 }
 
 pub fn bass() -> f64 {
-    match prefs::value(BASS_KEY) {
+    match value(BASS_KEY) {
         None => preset_bass(&preset()).unwrap_or(0.0),
         Some(v) => v.parse::<f64>().map_or(0.0, |v| v.clamp(0.0, BASS_MAX_DB)),
     }
@@ -128,7 +256,7 @@ struct Peq {
 
 // profil może przyjść z cudzej kopii zapasowej; jedna zła liczba zatrzymałaby cały tor dźwięku
 fn peq() -> Option<Peq> {
-    let v: serde_json::Value = serde_json::from_str(&prefs::value(PEQ_KEY)?).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&value(PEQ_KEY)?).ok()?;
     let p = Peq {
         name: v["name"].as_str()?.to_string(),
         preamp: v["preamp"].as_f64()?,
@@ -147,6 +275,10 @@ thread_local! {
 
 /// push(): pasma i bas tylko przy włączonej wtyczce; PEQ tylko przy zmianie, bo przebudowa filtrów trzaska.
 pub fn apply(on: bool) {
+    if per_output() {
+        find_output();
+    }
+    na::zaudio_cmd(Cmd::Crossfeed { on: crossfeed() });
     let (bands, bass) = if on {
         (bands(), bass())
     } else {
@@ -165,9 +297,20 @@ pub fn apply(on: bool) {
 }
 
 fn save(bands: &[f64], preset: &str, bass: f64) {
-    prefs::put(BANDS_KEY, &serde_json::to_string(bands).unwrap_or_default());
-    prefs::put(PRESET_KEY, preset);
-    prefs::put(BASS_KEY, &bass.to_string());
+    let heard = bass > 0.0 || bands.iter().any(|b| *b != 0.0);
+    let (b, p) = (bands.to_vec(), preset.to_string());
+    if heard && asks(move || save(&b, &p, bass)) {
+        return;
+    }
+    store(&[
+        (BANDS_KEY, serde_json::to_string(bands).ok()),
+        (PRESET_KEY, Some(preset.to_string())),
+        (BASS_KEY, Some(bass.to_string())),
+    ]);
+    // ruszony suwak bez słyszalnej zmiany wyglądał na zepsuty korektor
+    if heard {
+        crate::settings::set_plugin_on("equalizer", true);
+    }
     apply(crate::settings::plugin_on("equalizer"));
 }
 
@@ -220,7 +363,7 @@ pub fn set_band(i: usize, db: i32) {
     }
 }
 
-// --- profil słuchawek (HeadphoneProfile.tsx): AutoEQ po nazwie albo plik ParametricEQ.txt ---
+// --- profil słuchawek: AutoEQ po nazwie albo plik ParametricEQ.txt ---
 
 const FIND: &str = "equalizer:find";
 const HITS: &str = "equalizer:hits";
@@ -379,7 +522,16 @@ fn load(
 fn set_profile(name: &str, p: &zp::PeqProfile) {
     let mut v = serde_json::to_value(p).unwrap_or_default();
     v["name"] = name.into();
-    prefs::put(PEQ_KEY, &v.to_string());
+    keep_profile(v.to_string());
+}
+
+fn keep_profile(raw: String) {
+    let again = raw.clone();
+    if asks(move || keep_profile(again)) {
+        return;
+    }
+    store(&[(PEQ_KEY, Some(raw))]);
+    crate::settings::set_plugin_on("equalizer", true);
     apply(crate::settings::plugin_on("equalizer"));
 }
 
@@ -399,7 +551,7 @@ pub fn item(id: &str, i: usize) -> bool {
 pub fn press(id: &str, which: i32) -> bool {
     match (id, which) {
         ("equalizer:peq", _) => {
-            prefs::clear(PEQ_KEY);
+            store(&[(PEQ_KEY, None)]);
             apply(crate::settings::plugin_on("equalizer"));
         }
         (FIND, 2) => load(String::new(), async {
@@ -426,7 +578,13 @@ pub fn rows() -> Vec<SetRow> {
     let (opts, cur) = presets();
     let bass = bass();
     let levels: Vec<i32> = bands().iter().map(|b| b.round() as i32).collect();
-    let profile = peq().map(|p| p.name);
+    let own = peq();
+    // sam profil już gra, więc kreska pokazuje jego sumę z suwakiem i basem, a nie krzywe do dodawania w głowie
+    let played = own.as_ref().map(|p| [&p.bands[..], &[na::bass_band(bass)]].concat());
+    let marks: Vec<f32> = played.iter().flat_map(|p| {
+        bands().into_iter().zip(FREQS).map(|(db, f)| (db + na::peq_gain(p, f)) as f32)
+    }).collect();
+    let profile = own.map(|p| p.name);
     let mut hits = SetRow {
         id: HITS.into(),
         kind: 13,
@@ -435,7 +593,21 @@ pub fn rows() -> Vec<SetRow> {
         ..SetRow::default()
     };
     fill_hits(&mut hits);
+    let desc = match scope() {
+        Some(name) => tr("eqPerOutputNow").replace("{name}", name.strip_prefix("sink:").unwrap_or(&name)),
+        None => tr("eqPerOutputDesc"),
+    };
     vec![
+        SetRow {
+            id: "equalizer:per-output".into(),
+            name: tr("eqPerOutput").into(),
+            desc: desc.into(),
+            kind: 1,
+            on: per_output(),
+            sub: 1,
+            first: true,
+            ..SetRow::default()
+        },
         SetRow {
             id: "equalizer:preset".into(),
             name: tr("eqPreset").into(),
@@ -447,7 +619,6 @@ pub fn rows() -> Vec<SetRow> {
                 .unwrap_or_default()
                 .into(),
             sub: 1,
-            first: true,
             ..SetRow::default()
         },
         SetRow {
@@ -465,13 +636,18 @@ pub fn rows() -> Vec<SetRow> {
             id: "equalizer:bands".into(),
             kind: 7,
             levels: ModelRc::new(VecModel::from(levels)),
+            marks: ModelRc::new(VecModel::from(marks)),
             sub: 1,
             ..SetRow::default()
         },
         SetRow {
             id: "equalizer:peq".into(),
             name: tr("peqTitle").into(),
-            desc: profile.clone().unwrap_or_else(|| tr("peqNone")).into(),
+            desc: match &profile {
+                Some(name) => format!("{name}. {}", tr("peqMarks")),
+                None => tr("peqNone"),
+            }
+            .into(),
             kind: if profile.is_some() { 3 } else { 0 },
             button: tr("peqRemove").into(),
             sub: 1,
@@ -505,6 +681,18 @@ mod tests {
         // 1 kHz leży dokładnie na starym paśmie
         assert_eq!(b[8], 1.0);
         assert_eq!(preset_bands("bass").unwrap()[5], -1.5);
+    }
+
+    #[test]
+    fn an_output_keeps_its_own_curve_and_starts_from_the_common_one() {
+        let common = |k: &str| (k == BASS_KEY).then(|| "3".to_string());
+        let mut all = Outputs::new();
+        own_entry(&mut all, "Buds", common, &[(PRESET_KEY, Some("rock".into()))]);
+        assert_eq!((&all["Buds"][PRESET_KEY], &all["Buds"][BASS_KEY]), (&"rock".into(), &"3".into()));
+        // drugie zapisanie nie wraca do wspólnych wartości, a wyczyszczony profil zostaje pusty
+        own_entry(&mut all, "Buds", |_| Some("9".into()), &[(PEQ_KEY, None)]);
+        assert_eq!((&all["Buds"][BASS_KEY], &all["Buds"][PEQ_KEY]), (&"3".into(), &serde_json::Value::Null));
+        assert_eq!(all.len(), 1);
     }
 
     #[test]

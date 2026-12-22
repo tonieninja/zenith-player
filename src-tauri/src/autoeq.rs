@@ -23,7 +23,7 @@ pub struct Profile {
 static INDEX: Mutex<Vec<Hit>> = Mutex::new(Vec::new());
 
 /// Wiersz „- [Nazwa](./źródło/typ/Nazwa) by Źródło on Sprzęt”.
-fn parse_index(md: &str) -> Vec<Hit> {
+pub(crate) fn parse_index(md: &str) -> Vec<Hit> {
     md.lines()
         .filter_map(|l| {
             let rest = l.strip_prefix("- [")?;
@@ -69,7 +69,6 @@ async fn get_text(url: &str, max: usize) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
-#[tauri::command]
 pub async fn autoeq_search(query: String) -> Result<Vec<Hit>, String> {
     let empty = INDEX.lock().map(|g| g.is_empty()).unwrap_or(true);
     if empty {
@@ -84,7 +83,6 @@ pub async fn autoeq_search(query: String) -> Result<Vec<Hit>, String> {
 }
 
 /// Ścieżka musi pochodzić z indeksu, więc okno nie poprosi o dowolny adres.
-#[tauri::command]
 pub async fn autoeq_fetch(path: String) -> Result<Profile, String> {
     let known = INDEX
         .lock()
@@ -98,7 +96,6 @@ pub async fn autoeq_fetch(path: String) -> Result<Profile, String> {
     parse_profile(get_text(&url, 64 << 10).await?)
 }
 
-#[tauri::command]
 pub fn peq_parse(text: String) -> Result<Profile, String> {
     if text.len() > 64 << 10 {
         return Err("file too big".into());

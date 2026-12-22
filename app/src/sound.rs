@@ -1,4 +1,4 @@
-// Ustawienia słuchania z bazy do silnika jak useSound.ts: przy starcie i po każdej zmianie w ustawieniach.
+// Ustawienia słuchania z bazy do silnika: przy starcie i po każdej zmianie w ustawieniach.
 use serde_json::Value;
 use zenith_player_lib::native_audio::{self as na, headless, Cmd, NormLevel};
 use zenith_player_lib::{self as zp, prefs};
@@ -16,7 +16,24 @@ pub fn output() {
     }
 }
 
-/// exclusiveNote: czemu silnik nie gra bit-perfect (odmowa trybu wyłącznego albo resampling).
+/// Wynik skrótu „przełącz wyjście”: nazwa nowego albo powód, dla którego zostało stare.
+pub fn swapped(n: &Value) {
+    let t = zp::i18n::current();
+    let name = match n["name"].as_str().unwrap_or("") {
+        "" => t.get("audioOutputSystem"),
+        name => name,
+    };
+    let key = match n["reason"].as_str() {
+        None => "outputNow",
+        Some("missing") => "outputGone",
+        Some(_) => "outputNoPins",
+    };
+    let tone = if key == "outputNow" { crate::toast::Tone::Success } else { crate::toast::Tone::Info };
+    crate::toast::push(&t.get(key).replace("{name}", name), tone);
+    crate::settings::refresh();
+}
+
+/// Czemu silnik nie gra bit-perfect (odmowa trybu wyłącznego albo resampling).
 pub fn exclusive_note(n: &Value) -> String {
     let t = zp::i18n::current();
     let khz = |k: &str| format!("{:.1} kHz", n[k].as_f64().unwrap_or(0.0) / 1000.0);
@@ -55,7 +72,7 @@ pub fn apply() {
         volume: crate::settings::plugin_on("smooth-volume"),
     });
     na::zaudio_cmd(Cmd::SkipSilence {
-        on: flag("zenith_skip_silence", false),
+        on: flag("zenith_skip_silence", false) || crate::effects::trims_episode(),
     });
     na::zaudio_cmd(Cmd::TrimTails {
         on: flag("zenith_trim_tails", false),
@@ -72,6 +89,7 @@ pub fn apply() {
     crate::eq::apply(crate::settings::plugin_on("equalizer"));
     plan();
     devices();
+    lights();
 }
 
 fn led() -> [u8; 3] {
@@ -83,6 +101,15 @@ fn led() -> [u8; 3] {
 pub fn pad_led() {
     let [r, g, b] = led();
     let _ = zp::dualsense_set_led(r, g, b);
+    lights();
+}
+
+/// Światła komputera; przy przesyłaniu widmo stoi, więc wtedy wracają do swojego trybu.
+fn lights() {
+    let snap = headless::shown_snapshot();
+    let playing = !snap.paused && snap.has_source && zp::cast_live().is_none();
+    let color = crate::appearance::led_color(true);
+    zp::lights(crate::settings::plugin_on("openrgb"), playing, color);
 }
 
 /// Mikrofon ściszania i pad: oba czekają na sprzęt, więc wątek obok, i tylko po zmianie ustawień.
@@ -100,26 +127,26 @@ fn devices() {
             sent.0 = duck;
             let (level, at) = duck.unwrap_or_default();
             if let Err(e) = na::zaudio_duck(duck.is_some(), level, at) {
-                zp::diag::warn(format!("[native] ducking: {e}"));
+                zp::diag::warn(format!("[app] ducking: {e}"));
             }
         }
         if sent.1 != pad {
             sent.1 = pad;
-            // shortcut: dioda nie mruga po naciśnięciu przycisku pada; akcje idą prosto do silnika, a okno o nich nie wie
+            // dioda nie mruga po naciśnięciu przycisku pada; akcje idą prosto do silnika, a okno o nich nie wie
             let done = if pad {
                 zp::dualsense_set_led(led[0], led[1], led[2]).and_then(|_| zp::dualsense_start())
             } else {
                 zp::dualsense_stop()
             };
             if let Err(e) = done {
-                zp::diag::warn(format!("[native] dualsense: {e}"));
+                zp::diag::warn(format!("[app] dualsense: {e}"));
             }
         }
     });
 }
 
-/// Pola planu, które w webie wysyła useNativePlan; tu z ustawień, bo okno natywne nie ma JS.
-// shortcut: blokady wykonawców, AI i ukryte (plugins.skip), sleep i handoff zostają z zapisanego planu
+/// Pola planu z ustawień.
+// blokady wykonawców, AI, ukryte, wyłącznik i przekazanie zostają z zapisanego planu
 fn plan() {
     let on = crate::settings::plugin_on;
     let crossfade = if on("crossfade") {
@@ -148,7 +175,7 @@ fn plan() {
         plugins[k] = v;
     }
     headless::set_plan_value("plugins", plugins);
-    // getDiscordClientId: niedokończony wpis z pola ustawień nie może po cichu wyłączyć statusu
+    // niedokończony wpis z pola ustawień nie może po cichu wyłączyć statusu
     let own = prefs::value("zenith_discord_client_id").unwrap_or_default();
     let own = own.trim();
     let id = if (17..=20).contains(&own.len()) && own.bytes().all(|b| b.is_ascii_digit()) {

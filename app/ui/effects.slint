@@ -1,10 +1,12 @@
-// Okienko efektów nad paskiem odtwarzacza: EffectsButton.tsx, .effects-panel i wiersze z OptionRow.
+// Okienko efektów nad paskiem odtwarzacza.
 import { Theme } from "theme.slint";
+import { KeyArea, SlideKeys } from "press.slint";
 import { Tr, Nav } from "shell.slint";
+import { Switch } from "switch.slint";
 
 export global Fx {
     in property <bool> open;
-    // prawa krawędź przycisku w oknie: okienko stoi 120 px na prawo od niej, jak w EffectsButton
+    // prawa krawędź przycisku w oknie: okienko stoi 120 px na prawo od niej
     in property <length> anchor-right;
     in property <int> speed: 2;
     in property <int> pitch: 6;
@@ -20,6 +22,14 @@ export global Fx {
     // A i B jako ułamek długości utworu, dla znaczników na pasku postępu
     in property <float> loop-a;
     in property <float> loop-b;
+    // tryb ćwiczeń: ścieżki w kolejności reszta, wokal, perkusja, bas, poziom w krokach po 5%
+    in property <bool> practice-can;
+    in property <bool> practice-on;
+    in property <bool> practice-ready;
+    in property <string> practice-hint;
+    in property <[int]> practice-levels;
+    callback practice-toggle();
+    callback practice-level(int, int);
     callback pick-preset(string);
     callback step(string, int);
     callback ab();
@@ -83,6 +93,7 @@ export component StepSlider inherits Rectangle {
             root.changed(i);
         }
     }
+    SlideKeys { step(by) => { root.step(by); } }
     ta := TouchArea {
         mouse-cursor: pointer;
         pointer-event(e) => {
@@ -98,7 +109,6 @@ export component StepSlider inherits Rectangle {
     }
 }
 
-// .np-cancel-btn
 export component PlainButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
@@ -108,8 +118,8 @@ export component PlainButton inherits Rectangle {
     border-radius: 10px * Theme.round;
     border-width: 1px;
     border-color: Theme.ink-a(0.14);
-    background: ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
-    animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    background: ta.pressed ? Theme.ink-a(0.18) : ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    animate background { duration: Theme.dur(120ms); easing: Theme.ease-out; }
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
@@ -118,21 +128,26 @@ export component PlainButton inherits Rectangle {
         font-size: 13px;
         font-weight: Theme.fw-bold;
         color: ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         opacity: root.enabled ? 1 : 0.45;
     }
-    ta := TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-// RangeRow: etykieta po lewej, suwak 140 px i wartość (min. 54 px, do prawej) po prawej
+// etykieta po lewej, suwak 140 px i wartość (min. 54 px, do prawej) po prawej
 component StepRow inherits HorizontalLayout {
     in property <string> label;
     in property <int> count;
     in property <int> index;
     in property <string> shown;
+    // suwaki stoją jeden pod drugim, gdy wiersze mają wspólną szerokość wartości
+    in property <length> value-w: 54px;
+    out property <length> need: value.preferred-width;
     callback changed(int);
     spacing: 16px;
     height: Theme.lh(13px);
@@ -159,8 +174,8 @@ component StepRow inherits HorizontalLayout {
                 changed(i) => { root.changed(i); }
             }
         }
-        Text {
-            min-width: 54px;
+        value := Text {
+            width: root.value-w;
             text: root.shown;
             font-size: 13px;
             font-weight: Theme.fw-heavy;
@@ -169,6 +184,14 @@ component StepRow inherits HorizontalLayout {
             vertical-alignment: center;
         }
     }
+}
+
+component TrackRow inherits StepRow {
+    in property <int> track;
+    count: 21;
+    index: Fx.practice-levels[root.track];
+    shown: root.index * 5 + "%";
+    changed(i) => { Fx.practice-level(root.track, i); }
 }
 
 component PresetButton inherits Rectangle {
@@ -187,22 +210,25 @@ component PresetButton inherits Rectangle {
     border-width: root.active ? 0 : 1px;
     border-color: Theme.ink-a(0.1);
     background: root.active ? Theme.primary : ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     Text {
         text: root.text;
         font-size: 12.5px;
         font-weight: Theme.fw-bold;
         color: root.active ? Theme.on-primary : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
     }
-    ta := TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-// .ab-loop-btn: A — B w pigułce; „armed” czeka na B (mruga), „active” to fiolet w róż
+// A — B w pigułce; „armed” czeka na B (mruga), „active” to fiolet w róż
 component AbButton inherits Rectangle {
     in property <string> phase;
     in property <bool> enabled;
@@ -221,7 +247,14 @@ component AbButton inherits Rectangle {
     property <color> violet: #8b5cf6.mix(Theme.text-strong, 0.65);
     property <color> pink: #ec4899.mix(Theme.text-strong, 0.65);
     property <color> base: root.phase == "ab" ? Theme.text-primary : ta.has-hover && root.enabled ? Theme.text-primary : Theme.text-secondary;
-    property <float> blink: root.phase == "a" ? (1 - 0.65 * (0.5 - 0.5 * cos(360deg * animation-tick() / 1.2s))) : 1;
+    property <float> blink: root.phase == "a" ? (1 - 0.65 * (0.5 - 0.5 * cos(360deg * root.beat))) : 1;
+    property <float> beat;
+    // animation-tick odświeżałby okno z częstotliwością monitora przez cały czas czekania na punkt B
+    Timer {
+        interval: 60ms;
+        running: root.phase == "a";
+        triggered => { root.beat = mod(root.beat + 0.05, 1); }
+    }
     width: max(44px, row.preferred-width + 18px);
     height: 26px;
     opacity: root.enabled ? 1 : 0.4;
@@ -229,7 +262,7 @@ component AbButton inherits Rectangle {
     border-width: 1px;
     border-color: root.phase == "ab" ? #f472b6bf : root.phase == "a" ? #a78bfab3 : Theme.ink-a(0.18);
     background: root.phase == "ab" ? @linear-gradient(90deg, #a78bfa47 0%, #f472b647 100%) : transparent;
-    animate border-color, background { duration: 200ms; }
+    animate border-color, background { duration: Theme.dur(200ms); }
     row := HorizontalLayout {
         alignment: center;
         spacing: 3px;
@@ -261,7 +294,8 @@ component AbButton inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
@@ -273,11 +307,12 @@ export component EffectsPanel inherits Rectangle {
     accessible-label: Tr.get("effects", Tr.rev);
     width: min(430px, root.vw - 24px);
     in property <length> vw;
-    height: col.preferred-height;
+    in property <length> max-h: 10000px;
+    height: min(col.preferred-height, root.max-h);
     border-radius: 16px * Theme.round;
     background: Theme.raised;
-    border-width: 1px;
-    border-color: Theme.ink-a(0.12);
+    border-width: Theme.line-w;
+    border-color: Theme.skin == "contrast" ? Theme.line : Theme.ink-a(0.12);
     drop-shadow-offset-y: 18px;
     drop-shadow-blur: 50px;
     drop-shadow-color: #000000.with-alpha(0.55 * Theme.shade);
@@ -290,7 +325,7 @@ export component EffectsPanel inherits Rectangle {
     function report() {
         Fx.placed(self.x, self.y, self.open ? self.width : 0, self.height);
     }
-    TouchArea { }
+    TouchArea { scroll-event => { accept } }
     fs := FocusScope {
         init => { self.focus(); }
         key-pressed(e) => {
@@ -301,99 +336,151 @@ export component EffectsPanel inherits Rectangle {
             reject
         }
     }
-    col := VerticalLayout {
-        padding: 17px;
-        spacing: 14px;
-        HorizontalLayout {
-            spacing: 6px;
-            accessible-role: groupbox;
-            accessible-label: Tr.get("effectPreset", Tr.rev);
-            PresetButton {
-                horizontal-stretch: 1;
-                text: Tr.get("presetNormal", Tr.rev);
-                active: Fx.preset == "normal";
-                clicked => { Fx.pick-preset("normal"); }
+    Flickable {
+        interactive: false;
+        content-height: col.preferred-height;
+        col := VerticalLayout {
+            property <length> value-w: max(54px, speed.need, pitch.need, reverb.need);
+            padding: 17px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 6px;
+                accessible-role: groupbox;
+                accessible-label: Tr.get("effectPreset", Tr.rev);
+                PresetButton {
+                    horizontal-stretch: 1;
+                    text: Tr.get("presetNormal", Tr.rev);
+                    active: Fx.preset == "normal";
+                    clicked => { Fx.pick-preset("normal"); }
+                }
+                PresetButton {
+                    horizontal-stretch: 1;
+                    text: Tr.get("presetSlowed", Tr.rev);
+                    active: Fx.preset == "slowed";
+                    clicked => { Fx.pick-preset("slowed"); }
+                }
+                PresetButton {
+                    horizontal-stretch: 1;
+                    text: Tr.get("presetNightcore", Tr.rev);
+                    active: Fx.preset == "nightcore";
+                    clicked => { Fx.pick-preset("nightcore"); }
+                }
             }
-            PresetButton {
-                horizontal-stretch: 1;
-                text: Tr.get("presetSlowed", Tr.rev);
-                active: Fx.preset == "slowed";
-                clicked => { Fx.pick-preset("slowed"); }
+            speed := StepRow {
+                value-w: col.value-w;
+                label: Tr.get("playbackSpeed", Tr.rev);
+                count: 8;
+                index: Fx.speed;
+                shown: Fx.speed-text;
+                changed(i) => { Fx.step("speed", i); }
             }
-            PresetButton {
-                horizontal-stretch: 1;
-                text: Tr.get("presetNightcore", Tr.rev);
-                active: Fx.preset == "nightcore";
-                clicked => { Fx.pick-preset("nightcore"); }
+            pitch := StepRow {
+                value-w: col.value-w;
+                label: Tr.get("playbackPitch", Tr.rev);
+                count: 13;
+                index: Fx.pitch;
+                shown: Fx.pitch-text;
+                changed(i) => { Fx.step("pitch", i); }
             }
-        }
-        StepRow {
-            label: Tr.get("playbackSpeed", Tr.rev);
-            count: 8;
-            index: Fx.speed;
-            shown: Fx.speed-text;
-            changed(i) => { Fx.step("speed", i); }
-        }
-        StepRow {
-            label: Tr.get("playbackPitch", Tr.rev);
-            count: 13;
-            index: Fx.pitch;
-            shown: Fx.pitch-text;
-            changed(i) => { Fx.step("pitch", i); }
-        }
-        StepRow {
-            label: Tr.get("reverb", Tr.rev);
-            count: 4;
-            index: Fx.reverb;
-            shown: Fx.reverb-text;
-            changed(i) => { Fx.step("reverb", i); }
-        }
-        HorizontalLayout {
-            spacing: 16px;
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 4px;
+            reverb := StepRow {
+                value-w: col.value-w;
+                label: Tr.get("reverb", Tr.rev);
+                count: 4;
+                index: Fx.reverb;
+                shown: Fx.reverb-text;
+                changed(i) => { Fx.step("reverb", i); }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text {
+                        text: Tr.get("abLoop", Tr.rev);
+                        font-size: 13px;
+                        font-weight: Theme.fw-bold;
+                        color: Theme.text-primary;
+                    }
+                    ab-hint := Text {
+                        height: 18px;
+                        text: Fx.phase == "ab" ? Tr.get("abLoopClear", Tr.rev) : Fx.phase == "a" ? Tr.get("abLoopSetB", Tr.rev) : Tr.get("abLoopSetA", Tr.rev);
+                        font-size: 12px;
+                        font-weight: Theme.fw-medium;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    AbButton {
+                        phase: Fx.phase;
+                        enabled: Fx.can-loop;
+                        label: Tr.get("abLoop", Tr.rev) + ": " + ab-hint.text;
+                        clicked => { Fx.ab(); }
+                    }
+                }
+            }
+            if Fx.practice-can: HorizontalLayout {
+                spacing: 16px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text {
+                        text: Tr.get("practice", Tr.rev);
+                        font-size: 13px;
+                        font-weight: Theme.fw-bold;
+                        color: Theme.text-primary;
+                    }
+                    Text {
+                        text: Fx.practice-hint;
+                        font-size: 12px;
+                        font-weight: Theme.fw-medium;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Switch {
+                        label: Tr.get("practice", Tr.rev);
+                        on: Fx.practice-on;
+                        toggled => { Fx.practice-toggle(); }
+                    }
+                }
+            }
+            if Fx.practice-can && Fx.practice-ready: TrackRow {
+                label: Tr.get("practiceVocals", Tr.rev);
+                track: 1;
+            }
+            if Fx.practice-can && Fx.practice-ready: TrackRow {
+                label: Tr.get("practiceDrums", Tr.rev);
+                track: 2;
+            }
+            if Fx.practice-can && Fx.practice-ready: TrackRow {
+                label: Tr.get("practiceBass", Tr.rev);
+                track: 3;
+            }
+            if Fx.practice-can && Fx.practice-ready: TrackRow {
+                label: Tr.get("practiceOther", Tr.rev);
+                track: 0;
+            }
+            HorizontalLayout {
+                spacing: 16px;
                 Text {
-                    text: Tr.get("abLoop", Tr.rev);
+                    horizontal-stretch: 1;
+                    text: Tr.get("pluginName_equalizer", Tr.rev);
                     font-size: 13px;
                     font-weight: Theme.fw-bold;
                     color: Theme.text-primary;
-                }
-                ab-hint := Text {
-                    height: 18px;
-                    text: Fx.phase == "ab" ? Tr.get("abLoopClear", Tr.rev) : Fx.phase == "a" ? Tr.get("abLoopSetB", Tr.rev) : Tr.get("abLoopSetA", Tr.rev);
-                    font-size: 12px;
-                    font-weight: Theme.fw-medium;
-                    color: Theme.text-muted;
                     vertical-alignment: center;
-                    wrap: word-wrap;
                 }
-            }
-            VerticalLayout {
-                alignment: center;
-                AbButton {
-                    phase: Fx.phase;
-                    enabled: Fx.can-loop;
-                    label: Tr.get("abLoop", Tr.rev) + ": " + ab-hint.text;
-                    clicked => { Fx.ab(); }
-                }
-            }
-        }
-        HorizontalLayout {
-            spacing: 16px;
-            Text {
-                horizontal-stretch: 1;
-                text: Tr.get("pluginName_equalizer", Tr.rev);
-                font-size: 13px;
-                font-weight: Theme.fw-bold;
-                color: Theme.text-primary;
-                vertical-alignment: center;
-            }
-            PlainButton {
-                label: Tr.get("openAction", Tr.rev);
-                clicked => {
-                    Fx.close();
-                    Nav.go("settings:sound:equalizer");
+                PlainButton {
+                    label: Tr.get("openAction", Tr.rev);
+                    clicked => {
+                        Fx.close();
+                        Nav.go("settings:sound:equalizer");
+                    }
                 }
             }
         }
