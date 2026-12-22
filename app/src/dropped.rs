@@ -1,4 +1,4 @@
-//! Pliki, foldery i linki upuszczone na okno albo otwarte z systemu (openPaths z useMusicLinks.ts).
+//! Pliki, foldery i linki upuszczone na okno albo otwarte z systemu.
 use crate::toast::{self, Tone};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -23,6 +23,11 @@ pub fn file(path: &Path) {
 
 /// Pliki grają od razu, foldery lądują w „Na tym komputerze”, tak jak dodane w Ustawieniach.
 pub fn open(paths: Vec<String>) {
+    if let [one] = &paths[..] {
+        if Path::new(one).extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+            return crate::settings::backup_dropped(one.into());
+        }
+    }
     let task = zp::rt::spawn_blocking(move || zp::local_open_dropped(paths));
     let _ = slint::spawn_local(async move {
         let Ok(got) = task.await else { return };
@@ -74,7 +79,7 @@ pub mod target {
         unsafe {
             let _ = RevokeDragDrop(h);
             if let Err(e) = RegisterDragDrop(h, &target) {
-                zenith_player_lib::diag::warn(format!("[native] drag and drop: {e}"));
+                zenith_player_lib::diag::warn(format!("[app] drag and drop: {e}"));
             }
         }
     }

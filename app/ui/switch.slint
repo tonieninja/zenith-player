@@ -1,0 +1,100 @@
+import { Theme } from "theme.slint";
+import { KeyArea } from "press.slint";
+import { Bevel } from "skin.slint";
+
+// 44×24, gałka 16 px, włączony ma gradient primary
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    // nazwa ustawienia dla czytnika ekranu
+    in property <string> label;
+    callback toggled();
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.toggled(); }
+    width: 44px;
+    height: 24px;
+    border-radius: 12px;
+    property <string> skin: Theme.skin;
+    property <bool> plain: skin == "" || skin == "contrast";
+    border-width: plain ? 1px : 0;
+    border-color: root.on ? Theme.ink-a(0.5) : Theme.ink-a(ka.has-hover ? 0.32 : 0.16);
+    animate border-color { duration: Theme.dur(150ms); }
+    background: plain ? Theme.ink-a(0.08) : transparent;
+    // wciśnięta gałka rozciąga się w stronę, w którą pojedzie
+    property <length> push: ka.pressed ? 3px : 0;
+    animate push { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    // gradientu nie da się przeliczać z koloru w kolor, więc rozjaśnia się cała warstwa „włączony”
+    if plain: Rectangle {
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.ink-a(0.5);
+        background: @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%);
+        opacity: root.on ? 1 : 0;
+        animate opacity { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    }
+    // pixel: pole wyboru 14 px przy prawej krawędzi
+    if skin == "pixel": Rectangle {
+        x: parent.width - 19px;
+        width: 14px;
+        height: 14px;
+        background: Theme.bg;
+        Bevel { sunken: true; }
+        if root.on: Image {
+            width: 12px;
+            height: 12px;
+            source: @image-url("icons/check.svg");
+            colorize: Theme.text-primary;
+        }
+    }
+    // fjord: 40×20 z ramką, gałka 12 px
+    if skin == "fjord": Rectangle {
+        x: parent.width - 40px;
+        width: 40px;
+        height: 20px;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: root.on ? Theme.accent-1 : Theme.line-strong;
+        background: root.on ? Theme.accent-1 : Theme.accent-1.with-alpha(0);
+        animate background, border-color { duration: Theme.dur(150ms); }
+        Rectangle {
+            x: root.on ? 24px - root.push : 4px;
+            animate x { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+            width: 12px + root.push;
+            height: 12px;
+            border-radius: 6px;
+            background: root.on ? Theme.on-accent : Theme.text-secondary;
+        }
+    }
+    // coral: bez ramki, biała gałka 20 px
+    if skin == "coral": Rectangle {
+        border-radius: 12px;
+        background: root.on ? Theme.accent-fill : #7878805c;
+        animate background { duration: Theme.dur(150ms); }
+        Rectangle {
+            x: root.on ? 22px - root.push : 2px;
+            animate x { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+            width: 20px + root.push;
+            height: 20px;
+            border-radius: 10px;
+            background: #ffffff;
+            drop-shadow-offset-y: 1px;
+            drop-shadow-blur: 3px;
+            drop-shadow-color: #0000004d;
+        }
+    }
+    if plain: Rectangle {
+        x: root.on ? 3px + 20px - root.push : 3px;
+        animate x { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+        y: (parent.height - self.height) / 2;
+        width: 16px + root.push;
+        height: 16px;
+        border-radius: 8px;
+        background: root.on ? Theme.on-primary : Theme.ink-a(0.55);
+    }
+    ka := KeyArea {
+        radius: parent.border-radius;
+        clicked => { root.toggled(); }
+    }
+}

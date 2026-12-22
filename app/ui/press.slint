@@ -1,15 +1,12 @@
 // Obszar klikany dostępny też z klawiatury i dla czytnika ekranu; zwykły TouchArea zna tylko mysz.
 import { Theme } from "theme.slint";
 
-export component Press inherits TouchArea {
-    in property <string> label;
-    // zaokrąglenie obwódki fokusu, takie jak elementu pod spodem
+// sama klawiatura i obwódka fokusu, gdy rolę i nazwę podaje już element wokół
+export component KeyArea inherits TouchArea {
+    // zaokrąglenie obwódki, takie jak elementu pod spodem
     in property <length> radius: 8px * Theme.round;
+    out property <bool> focused: keys.has-focus;
     mouse-cursor: self.enabled ? pointer : default;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-enabled: root.enabled;
-    accessible-action-default => { root.clicked(); }
     keys := FocusScope {
         enabled: root.enabled;
         focus-on-click: false;
@@ -28,6 +25,48 @@ export component Press inherits TouchArea {
         height: root.height + 4px;
         border-width: 2px;
         border-radius: root.radius + 2px;
+        border-color: Theme.accent-1;
+    }
+}
+
+export component Press inherits KeyArea {
+    in property <string> label;
+    in property <string> hint;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.hint;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+}
+
+// Strzałki na suwaku z fokusem klawiatury; rolę i podpis daje element, który go trzyma.
+export component SlideKeys inherits Rectangle {
+    callback step(int);
+    in property <length> radius: 8px;
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.modifiers.control || e.modifiers.alt || e.modifiers.shift || e.modifiers.meta {
+                return reject;
+            }
+            if e.text == Key.RightArrow || e.text == Key.UpArrow {
+                root.step(1);
+                return accept;
+            }
+            if e.text == Key.LeftArrow || e.text == Key.DownArrow {
+                root.step(-1);
+                return accept;
+            }
+            reject
+        }
+    }
+    if keys.has-focus: Rectangle {
+        x: -4px;
+        y: -2px;
+        width: root.width + 8px;
+        height: root.height + 4px;
+        border-width: 2px;
+        border-radius: root.radius;
         border-color: Theme.accent-1;
     }
 }
