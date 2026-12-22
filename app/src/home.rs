@@ -259,6 +259,13 @@ fn tr(key: &str) -> String {
 }
 
 /// Strona główna z sieci albo, przed odpowiedzią, z migawki ostatniego wejścia.
+/// Sieć wróciła, a strona jeszcze się nie wczytała.
+pub fn online() {
+    if !STATE.with(|s| s.borrow().loaded) {
+        load();
+    }
+}
+
 pub fn load() {
     let gen = STATE.with(|s| {
         let mut s = s.borrow_mut();

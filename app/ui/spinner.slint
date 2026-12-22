@@ -1,0 +1,24 @@
+import { Theme } from "theme.slint";
+
+// renderer programowy pomija obroty, więc kółko to pasek 12 klatek za okienkiem; PNG, bo SVG liczy od nowa co klatkę
+export component Spinner inherits Rectangle {
+    in property <length> size: 18px;
+    in property <color> tone: Theme.primary;
+    width: size;
+    height: size;
+    clip: true;
+    Image {
+        x: -frames.step * root.size;
+        width: 12 * root.size;
+        height: root.size;
+        source: @image-url("icons/spinner-frames.png");
+        colorize: root.tone;
+    }
+    frames := Timer {
+        property <int> step;
+        interval: 67ms;
+        // skórka pikselowa nie ma animacji
+        running: Theme.dur(1s) > 0ms;
+        triggered => { self.step = mod(self.step + 1, 12); }
+    }
+}

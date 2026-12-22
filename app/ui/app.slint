@@ -34,7 +34,11 @@ import { Toasts, ToastRow, ToastHost } from "toast.slint";
 import { Nerd, NerdRow, NerdPanel } from "nerd.slint";
 export { Nerd, NerdRow }
 import { EffectsPanel, Fx } from "effects.slint";
-import { SettingsView, Settings, SetRow, SetGroup, SetItem } from "settings.slint";
+import { SettingsView, Settings, SetRow, SetGroup, SetItem, SetHit, SetSource } from "settings.slint";
+import { MonoLine } from "mono.slint";
+export { SetHit, SetSource, MonoLine }
+import { Top, LoginBusyLayer } from "topbar.slint";
+export { Top }
 import { LibraryView, Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, LibDialogLayer } from "library.slint";
 import { SkinButton, MainColumn, PixelFrame } from "skin.slint";
 export { Browse, Section, BrowseRow, Coll, Song, Settings, SetRow, SetGroup, SetItem }
@@ -48,18 +52,29 @@ component Pill inherits Rectangle {
     in property <string> label;
     in property <string> tip;
     in property <length> pad-x: 14px;
+    // title z webu: czytnik czyta go po nazwie przycisku
+    in property <string> hint;
+    // .private-session-btn.active i .logged-in
+    in property <bool> checkable;
+    in property <bool> active;
+    in property <bool> signed;
+    // .titlebar-user-name zalogowanego: najwyżej 120 px
+    in property <length> label-max: 1000px;
     callback clicked();
     accessible-role: button;
     accessible-label: root.tip;
+    accessible-description: root.hint;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.active;
     accessible-action-default => { root.clicked(); }
     // coral, fjord i pixel: tekst zawsze text-primary; fjord i pixel się nie unoszą
     property <string> skin: Theme.skin;
-    property <color> ink: skin == "coral" || skin == "fjord" || skin == "pixel" || touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+    property <color> ink: root.active ? Theme.accent-1 : skin == "coral" || skin == "fjord" || skin == "pixel" || touch.has-hover ? Theme.text-primary : Theme.text-secondary;
     border-radius: Theme.pill;
     border-width: skin == "pixel" ? 0 : 1px;
     height: 7px * 2 + 17px + 2 * self.border-width;
-    background: Theme.face(touch.has-hover ? Theme.fade(Theme.accent-2, 0.12) : Theme.ink-a(0.04));
-    border-color: Theme.face(touch.has-hover ? Theme.fade(Theme.accent-2, 0.35) : Theme.ink-a(0.08));
+    background: Theme.face(touch.has-hover ? Theme.fade(Theme.accent-2, 0.12) : root.signed ? #4cd9641c : Theme.ink-a(0.04));
+    border-color: root.active ? Theme.accent-1 : Theme.face(touch.has-hover ? Theme.fade(Theme.accent-2, 0.35) : root.signed ? #4cd96459 : Theme.ink-a(0.08));
     animate background, border-color { duration: 180ms; easing: cubic-bezier(0.2, 0, 0, 1); }
     SkinButton {
         hover: touch.has-hover;
@@ -87,6 +102,8 @@ component Pill inherits Rectangle {
             colorize: root.ink;
         }
         if root.label != "": Text {
+            max-width: root.label-max;
+            overflow: elide;
             text: root.label;
             font-size: 12px;
             font-weight: Theme.fw-bold;
@@ -182,6 +199,9 @@ component TitleBar inherits Rectangle {
         font-weight: 700;
     }
     // grid: minmax(80px, 1fr) minmax(240px, 2fr) minmax(max-content, 1fr)
+    // .hide-on-mobile i padding 10 px: @media (max-width: 768px)
+    property <bool> narrow: root.width <= 768px;
+    property <length> pill-pad: root.narrow ? 10px : 14px;
     property <length> inner-w: root.width - 2 * root.frame;
     property <length> actions-w: actions.preferred-width;
     property <length> rest: root.inner-w - max(root.actions-w, root.inner-w / 4);
@@ -203,17 +223,38 @@ component TitleBar inherits Rectangle {
         padding-left: 8px;
         padding-right: skin == "pixel" ? 4px : 0;
         spacing: skin == "pixel" ? 4px : 8px;
+        if Top.safe: Pill {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/life-buoy.svg");
+            pad-x: root.pill-pad;
+            label: Tr.get("safeModeLeave", Tr.rev);
+            tip: self.label;
+            hint: Tr.get("safeModeHint", Tr.rev);
+            clicked => { Top.leave-safe(); }
+        }
         Pill {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/venetian-mask.svg");
-            pad-x: 9px;
-            tip: "Private session";
+            pad-x: Top.private-on ? root.pill-pad : 9px;
+            label: Top.private-on && !root.narrow ? self.tip : "";
+            tip: Tr.get("privateSession", Tr.rev);
+            hint: Tr.get(Top.private-on ? "privateSessionOn" : "privateSessionOff", Tr.rev);
+            checkable: true;
+            active: Top.private-on;
+            clicked => { Top.toggle-private(); }
         }
         login := Pill {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/circle-user.svg");
-            label: "Sign in";
-            tip: "Sign in";
+            pad-x: root.pill-pad;
+            label: root.narrow ? "" : Top.account;
+            label-max: Top.signed ? 120px : 1000px;
+            tip: Top.account-tip;
+            signed: Top.signed;
+            opacity: Top.offline ? 0.75 : 1;
+            accessible-expandable: Top.has-menu;
+            accessible-expanded: Menu.open && Menu.owner == "account";
+            clicked => { Top.account-click(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
         }
         controls := HorizontalLayout {
             padding-left: 4px;
@@ -221,13 +262,13 @@ component TitleBar inherits Rectangle {
             WinButton {
                 icon: @image-url("icons/minus@2.25.svg");
                 size: 14px;
-                tip: "Minimize";
+                tip: Tr.get("winMinimize", Tr.rev);
                 clicked => { root.minimize(); }
             }
             maxbtn := WinButton {
                 icon: root.is-max ? @image-url("icons/maximize-2@2.25.svg") : @image-url("icons/square@2.25.svg");
                 size: root.is-max ? 13px : 12px;
-                tip: root.is-max ? "Restore" : "Maximize";
+                tip: Tr.get(root.is-max ? "winRestore" : "winMaximize", Tr.rev);
                 hover-in: root.max-hover;
                 clicked => { root.toggle-maximize(); }
             }
@@ -235,7 +276,7 @@ component TitleBar inherits Rectangle {
                 icon: @image-url("icons/x@2.25.svg");
                 size: 15px;
                 danger: true;
-                tip: "Close";
+                tip: Tr.get("winClose", Tr.rev);
                 clicked => { root.close-window(); }
             }
         }
@@ -299,6 +340,13 @@ export component AppWindow inherits Window {
     changed sug-w => { root.sug-moved(); }
     property <int> home-rev: Keys.home-rev;
     changed home-rev => { keys.focus(); }
+    // zamknięte okno dialogowe oddaje klawisze skrótom, jak body w przeglądarce
+    property <bool> dialog: LibDlg.open || Lic.open || Form.open;
+    changed dialog => {
+        if !root.dialog {
+            keys.focus();
+        }
+    }
     property <int> blur-rev: Find.blur-rev;
     changed blur-rev => { keys.focus(); }
     // pomiar napisu dla łamania wierszy w Ruście (tytuł karty Głównej ma line-height 1,05)
@@ -534,6 +582,12 @@ export component AppWindow inherits Window {
             height: root.height;
             sidebar-w: root.sidebar-w;
             target: [bar.search-rect, side.home-rect, side.lib-rect, side.plug-rect, bar.login-rect][Onb.tour];
+        }
+        if Top.login-busy: LoginBusyLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
         }
         // „Przenieś muzykę” z kroku importu otwiera się nad powitaniem
         if Mv.open: MoveLayer {

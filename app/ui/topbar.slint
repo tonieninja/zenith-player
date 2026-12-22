@@ -1,0 +1,80 @@
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+import { Spinner } from "spinner.slint";
+
+// stan przycisków paska tytułu (TitleBar.tsx); teksty i menu konta układa topbar.rs
+export global Top {
+    in property <bool> safe;
+    in property <bool> private-on;
+    in property <string> account;
+    in property <string> account-tip;
+    in property <bool> signed;
+    in property <bool> offline;
+    // strzałka menu dla czytników: przycisk otwiera listę, a nie od razu logowanie
+    in property <bool> has-menu;
+    in property <bool> login-busy;
+    callback leave-safe();
+    callback toggle-private();
+    callback account-click(length, length, length, length);
+    callback cancel-login();
+}
+
+// .login-busy-overlay: przyciemnia okno, ale przepuszcza kliknięcia poza kartą
+export component LoginBusyLayer inherits Rectangle {
+    background: #060e14.with-alpha(0.72);
+    card := Rectangle {
+        width: row.preferred-width;
+        height: row.preferred-height;
+        border-radius: 16px * Theme.round;
+        background: Theme.raised.with-alpha(0.98);
+        border-width: 1px;
+        border-color: Theme.ink-a(0.1);
+        TouchArea { }
+        row := HorizontalLayout {
+            padding-left: 29px;
+            padding-right: 29px;
+            padding-top: 21px;
+            padding-bottom: 21px;
+            spacing: 12px;
+            Rectangle {
+                width: 18px;
+                Spinner {
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+            Text {
+                text: Tr.get("loginInProgress", Tr.rev);
+                font-size: 14px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: 8px + cancel.width - 12px + 12px;
+                height: cancel.height;
+                cancel := Rectangle {
+                    x: 8px;
+                    width: label.preferred-width + 24px + 2px;
+                    height: Theme.lh(12px) + 12px + 2px;
+                    border-radius: 8px * Theme.round;
+                    border-width: 1px;
+                    border-color: Theme.ink-a(0.15);
+                    background: Theme.ink-a(ta.has-hover ? 0.12 : 0.06);
+                    accessible-role: button;
+                    accessible-label: label.text;
+                    accessible-action-default => { Top.cancel-login(); }
+                    label := Text {
+                        text: Tr.get("loginCancel", Tr.rev);
+                        font-size: 12px;
+                        font-weight: Theme.fw-semi;
+                        color: Theme.text-primary;
+                    }
+                    ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Top.cancel-login(); }
+                    }
+                }
+            }
+        }
+    }
+}
