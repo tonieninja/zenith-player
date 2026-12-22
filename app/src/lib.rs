@@ -117,6 +117,7 @@ pub mod smart;
 pub mod sorts;
 pub mod sound;
 pub mod spotify;
+pub mod studio;
 pub mod suggest;
 #[cfg(windows)]
 pub mod sweep;
