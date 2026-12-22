@@ -51,6 +51,7 @@ pub mod library;
 pub mod licenses;
 pub mod linux_notes;
 pub mod listdlg;
+pub mod longpress;
 #[cfg(all(windows, not(feature = "soft-rail")))]
 pub mod lyrics;
 #[cfg(any(not(windows), feature = "soft-rail"))]
