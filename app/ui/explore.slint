@@ -242,11 +242,13 @@ component RackHead inherits Rectangle {
         }
         if root.arrows && (root.shelf.can-prev || root.shelf.can-next): Arrow {
             icon: @image-url("icons/chevron-left.svg");
+            tip: Tr.get("previousTrack", Tr.rev);
             enabled: root.shelf.can-prev;
             clicked => { root.turn(-1); }
         }
         if root.arrows && (root.shelf.can-prev || root.shelf.can-next): Arrow {
             icon: @image-url("icons/chevron-right.svg");
+            tip: Tr.get("nextTrack", Tr.rev);
             enabled: root.shelf.can-next;
             clicked => { root.turn(1); }
         }
@@ -381,11 +383,13 @@ component TrendingShelf inherits Rectangle {
         spacing: 6px;
         Arrow {
             icon: @image-url("icons/chevron-left.svg");
+            tip: Tr.get("previousTrack", Tr.rev);
             enabled: root.rack.shelf.can-prev;
             clicked => { Explore.turn(root.index, -1); }
         }
         Arrow {
             icon: @image-url("icons/chevron-right.svg");
+            tip: Tr.get("nextTrack", Tr.rev);
             enabled: root.rack.shelf.can-next;
             clicked => { Explore.turn(root.index, 1); }
         }
