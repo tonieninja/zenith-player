@@ -17,6 +17,8 @@ pub mod covers;
 pub mod downloads;
 pub mod dropped;
 pub mod form;
+#[cfg(windows)]
+pub mod frames;
 
 /// filtersChanged: otwarte listy od razu bez ukrytych i zablokowanych.
 pub fn filters_changed() {

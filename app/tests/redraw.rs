@@ -1,0 +1,200 @@
+// Klatka częściowa, z warstwą przewijania i omijaniem spokojnych drzew, ma dać te same piksele co pełna.
+use slint::platform::software_renderer::{
+    LineBufferProvider, MinimalSoftwareWindow, RepaintBufferType,
+};
+use slint::platform::{Platform, WindowAdapter, WindowEvent};
+use slint::{ComponentHandle, Model, ModelRc, Rgb8Pixel, VecModel};
+use std::cell::RefCell;
+use std::ops::Range;
+use std::rc::Rc;
+
+const W: usize = 480;
+const H: usize = 360;
+
+slint::slint! {
+    #[edition = "1.19"]
+    export struct Line { tint: color, on: bool, dim: float }
+
+    component Card inherits Rectangle {
+        in property <Line> line;
+        width: 90px;
+        height: 70px;
+        opacity: line.dim;
+        Rectangle {
+            x: 4.5px;
+            y: 3px;
+            width: 80px;
+            height: 50px;
+            border-radius: 9px;
+            background: line.tint;
+            drop-shadow-blur: 5px;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-color: #000000a0;
+        }
+        if line.on: Rectangle {
+            y: 56px;
+            height: 8px;
+            background: #ffffff80;
+        }
+    }
+
+    component Shelf inherits Rectangle {
+        in property <[Line]> lines;
+        in property <length> side;
+        height: 83px;
+        Flickable {
+            y: 6px;
+            height: 72px;
+            content-width: 95px * lines.length;
+            content-x: side;
+            for l[i] in lines: Card { x: i * 95px; line: l; }
+        }
+    }
+
+    export component Page inherits Window {
+        in property <[Line]> lines;
+        in property <length> at;
+        in property <length> side;
+        in property <length> gap;
+        in property <bool> note;
+        in property <bool> tall;
+        width: 480px;
+        height: 360px;
+        background: @linear-gradient(120deg, #203040, #605030);
+        Flickable {
+            x: 10px;
+            y: 20px;
+            width: 460px;
+            height: tall ? 330px : 300px;
+            content-height: 3000px;
+            content-y: at;
+            for s in 3: Shelf { y: s * 90px + gap; lines: root.lines; side: root.side; }
+            for l[i] in root.lines: Rectangle {
+                y: 280px + gap + i * 41px;
+                height: 37px;
+                Card { x: 200px; line: l; }
+                if l.on: Rectangle { x: 6px; width: 60px; height: 20px; clip: true; border-radius: 6px;
+                    Rectangle { x: 20px; background: l.tint; }
+                }
+            }
+        }
+        if note: Rectangle { x: 100px; y: 200px; width: 260px; height: 50px; background: #10203080; border-radius: 12px; }
+    }
+}
+
+thread_local! {
+    static WINDOWS: RefCell<Vec<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(Vec::new()) };
+}
+
+struct Two;
+impl Platform for Two {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+        WINDOWS.with_borrow_mut(|all| {
+            let full = !all.is_empty();
+            let buffer =
+                if full { RepaintBufferType::NewBuffer } else { RepaintBufferType::ReusedBuffer };
+            all.push(MinimalSoftwareWindow::new(buffer));
+            Ok(all[all.len() - 1].clone() as Rc<dyn WindowAdapter>)
+        })
+    }
+}
+
+struct Screen<'a>(&'a mut [Rgb8Pixel]);
+impl LineBufferProvider for Screen<'_> {
+    type TargetPixel = Rgb8Pixel;
+    fn process_line(&mut self, y: usize, x: Range<usize>, draw: impl FnOnce(&mut [Rgb8Pixel])) {
+        draw(&mut self.0[y * W..][x]);
+    }
+}
+
+/// Ile pikseli różni się widocznie.
+fn differences(a: &[Rgb8Pixel], b: &[Rgb8Pixel]) -> usize {
+    let far = |a: u8, b: u8| a.abs_diff(b) > 12;
+    a.iter().zip(b).filter(|(a, b)| far(a.r, b.r) || far(a.g, b.g) || far(a.b, b.b)).count()
+}
+
+#[test]
+fn a_partial_frame_matches_a_full_one() {
+    std::thread::scope(|s| {
+        // przy skali 2 lista sięga poza okno, więc zmiana jej wysokości nie zmienia widocznej części
+        for (seed, scale) in [(1, 1.), (2, 1.), (3, 1.), (4, 1.), (10, 2.)] {
+            s.spawn(move || random_steps(seed, scale));
+        }
+    });
+}
+
+fn random_steps(mut seed: u32, scale: f32) {
+    slint::platform::set_platform(Box::new(Two)).unwrap();
+    let mut roll = move |n: u32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) % n
+    };
+    let tints = [0xffc04040u32, 0xff40a060, 0xff4060c0, 0xffd0a020].map(slint::Color::from_argb_encoded);
+    let lines: Vec<Line> = (0..24)
+        .map(|i| Line { tint: tints[i % 4], on: i % 3 == 0, dim: if i % 5 == 0 { 0.5 } else { 1. } })
+        .collect();
+    let pages = [Page::new().unwrap(), Page::new().unwrap()];
+    let models = [(); 2].map(|_| Rc::new(VecModel::from(lines.clone())));
+    for (page, model) in pages.iter().zip(&models) {
+        page.set_lines(ModelRc::from(model.clone()));
+        page.show().unwrap();
+        let scale = WindowEvent::ScaleFactorChanged { scale_factor: scale };
+        page.window().dispatch_event(scale);
+        page.window().set_size(slint::PhysicalSize::new(W as u32, H as u32));
+    }
+    let mut screens = [(); 2].map(|_| vec![Rgb8Pixel::default(); W * H]);
+    let (mut at, mut side) = (0i32, 0i32);
+    for step in 0..375 {
+        // kilka zmian naraz, najczęściej przewinięcie
+        for _ in 0..=roll(3) {
+            let (what, line) = (roll(16), roll(models[0].row_count() as u32) as usize);
+            let (tint, by) = (tints[roll(4) as usize], roll(121) as i32 - 60);
+            match what {
+                0..=6 => at = (at + by).clamp(-1200, 0),
+                7 | 8 => side = (side + by).clamp(-900, 0),
+                _ => {}
+            }
+            for (page, model) in pages.iter().zip(&models) {
+                match what {
+                    0..=6 => page.set_at(at as f32),
+                    7 | 8 => page.set_side(side as f32),
+                    9 | 10 => {
+                        let old = model.row_data(line).unwrap();
+                        model.set_row_data(line, Line { tint, on: by > 0, ..old });
+                    }
+                    11 if model.row_count() < 40 => model.insert(line, Line { tint, on: by > 0, dim: 1. }),
+                    12 if model.row_count() > 8 => drop(model.remove(line)),
+                    13 => page.set_note(by > 0),
+                    14 => page.set_gap(if by > 0 { 7. } else { 0. }),
+                    15 => page.set_tall(by > 0),
+                    _ => {}
+                }
+            }
+        }
+        slint::platform::update_timers_and_animations();
+        let windows = WINDOWS.with_borrow(|w| w.clone());
+        for (window, screen) in windows.iter().zip(&mut screens) {
+            window.draw_if_needed(|r| {
+                r.render_by_line(Screen(screen));
+            });
+        }
+        let n = differences(&screens[0], &screens[1]);
+        assert_eq!(n, 0, "krok {step}: tyle innych pikseli");
+    }
+}
+
+#[test]
+fn an_icon_of_the_same_size_is_drawn_once() {
+    let icon = |side: u32| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}"><circle r="9"/></svg>"#
+        );
+        let image = slint::Image::load_from_svg_data(svg.as_bytes()).unwrap();
+        let [a, b] = [(); 2].map(|()| image.to_rgba8_premultiplied().unwrap());
+        assert_eq!(a.as_bytes(), b.as_bytes());
+        a.as_bytes().as_ptr() == b.as_bytes().as_ptr()
+    };
+    assert!(icon(24));
+    // duży rysunek nie zostaje w pamięci
+    assert!(!icon(65));
+}

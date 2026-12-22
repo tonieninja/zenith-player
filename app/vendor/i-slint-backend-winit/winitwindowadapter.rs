@@ -612,12 +612,28 @@ pub struct WinitWindowAdapter {
     /// Whether a *mouse* button is currently pressed. Touch input is handled
     /// separately via `process_touch_input` and does not affect this flag.
     pressed: Cell<bool>,
+    /// Zenith: do kiedy całe ząbki kółka to część serii z gładzika.
+    precise_until: Cell<Option<std::time::Instant>>,
     current_resize_direction: Cell<Option<ResizeDirection>>,
     /// Allocates small i32 finger ids for winit's per-device u64 touch ids.
     touch_finger_ids: RefCell<crate::touch_finger_id::TouchFingerIdAllocator>,
 }
 
 impl WinitWindowAdapter {
+    /// Zenith: na Windows gładzik i kółko o wysokiej rozdzielczości ślą ułamki ząbka z rozpędem systemu, więc idą 1:1;
+    /// cały ząbek w środku takiej serii też.
+    fn precise_wheel(&self, delta: &winit::event::MouseScrollDelta) -> bool {
+        let winit::event::MouseScrollDelta::LineDelta(x, y) = delta else { return false };
+        if !cfg!(target_os = "windows") {
+            return false;
+        }
+        let now = std::time::Instant::now();
+        if x.fract() != 0. || y.fract() != 0. {
+            self.precise_until.set(Some(now + std::time::Duration::from_millis(250)));
+        }
+        self.precise_until.get().is_some_and(|until| now < until)
+    }
+
     /// Zenith: wskaźnik w px logicznych; w odbitym oknie liczony od prawej krawędzi.
     fn pointer(&self, position: winit::dpi::PhysicalPosition<f64>, scale: f32) -> LogicalPoint {
         let at = position.to_logical(scale as f64);
@@ -677,6 +693,7 @@ impl WinitWindowAdapter {
             custom_cursor_source: Cell::new(None),
             cursor_pos: Default::default(),
             pressed: Default::default(),
+            precise_until: Default::default(),
             current_resize_direction: Default::default(),
             touch_finger_ids: Default::default(),
         });
@@ -919,6 +936,12 @@ impl WinitWindowAdapter {
                 self.self_weak.clone(),
             ),
         };
+        #[cfg(all(target_os = "windows", enable_accesskit))]
+        if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(&*winit_window)
+            && let raw_window_handle::RawWindowHandle::Win32(handle) = handle.as_raw()
+        {
+            crate::probe::skip(windows::Win32::Foundation::HWND(handle.hwnd.get() as _));
+        }
 
         #[cfg(muda)]
         {
@@ -1056,6 +1079,9 @@ impl WinitWindowAdapter {
 
         let renderer = self.renderer();
         let outcome = renderer.render(self.window());
+        if let WinitWindowOrNone::HasWindow { frame_throttle, .. } = &*self.winit_window_or_none.borrow() {
+            frame_throttle.drawn();
+        }
         // A timeout or an error ends the wait as well, so that the window can't stay invisible.
         #[cfg(target_os = "macos")]
         if !matches!(outcome, Ok(DrawOutcome::Occluded | DrawOutcome::Skipped)) {
@@ -1584,12 +1610,6 @@ impl WinitWindowAdapter {
                 let have_focus =
                     if cfg!(target_os = "macos") { winit_window.has_focus() } else { *have_focus };
                 self.activation_changed(have_focus)?;
-                #[cfg(target_os = "windows")]
-                if have_focus {
-                    WindowInner::from_pub(self.window())
-                        .context()
-                        .set_motion_preference(crate::windows_settings::motion_preference());
-                }
             }
 
             WinitWindowEvent::KeyboardInput { event, is_synthetic, .. } => {
@@ -1764,7 +1784,11 @@ impl WinitWindowAdapter {
                     }
                 };
                 let delta_x = if corelib::mirrored() { -delta_x } else { delta_x };
-                let phase = winit_touch_phase(*phase);
+                let phase = match self.precise_wheel(delta) {
+                    // Zenith: faza Cancelled przewija wprost o deltę, bez sprężyny ząbka
+                    true => corelib::input::TouchPhase::Cancelled,
+                    false => winit_touch_phase(*phase),
+                };
                 self.dispatch_internal_event(BackendMouseEvent::Wheel {
                     position: self.cursor_pos.get(),
                     delta_x,
@@ -2031,6 +2055,8 @@ impl WinitWindowAdapter {
                 // that's not visible.
             } else {
                 self.winit_window_or_none.borrow().set_visible(false);
+                // Zenith: Windows nie zgłasza tu Occluded, a schowane okno nie potrzebuje pamięci renderera
+                self.renderer().occluded(true);
             }
 
             /* FIXME:
