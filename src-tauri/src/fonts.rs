@@ -1,4 +1,3 @@
-#[tauri::command(async)]
 pub fn system_fonts() -> Vec<String> {
     let mut names = installed();
     names.retain(|n| !n.is_empty() && !n.starts_with(['@', '.']));
@@ -11,16 +10,20 @@ pub fn system_fonts() -> Vec<String> {
 fn installed() -> Vec<String> {
     use windows_sys::Win32::Foundation::LPARAM;
     use windows_sys::Win32::Graphics::Gdi::{
-        EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, LOGFONTW, TEXTMETRICW,
+        EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, LOGFONTW, RASTER_FONTTYPE,
+        SYMBOL_CHARSET, TEXTMETRICW,
     };
     unsafe extern "system" fn each(
         font: *const LOGFONTW,
         _: *const TEXTMETRICW,
-        _: u32,
+        kind: u32,
         out: LPARAM,
     ) -> i32 {
         // SAFETY: GDI daje ważny LOGFONTW na czas wywołania, a out to names z installed
         let (font, out) = unsafe { (&*font, &mut *(out as *mut Vec<String>)) };
+        if kind == RASTER_FONTTYPE || font.lfCharSet == SYMBOL_CHARSET {
+            return 1;
+        }
         let name = &font.lfFaceName;
         let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
         out.push(String::from_utf16_lossy(&name[..end]));

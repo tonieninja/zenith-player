@@ -34,6 +34,7 @@ fn premul(c: Rgba, a: f32) -> [f32; 4] {
 }
 
 pub fn render(w: &AppWindow) {
+    i_slint_core::properties::ChangeTracker::run_change_handlers();
     let Some(t) = TOKENS.with(|c| c.borrow().clone()) else {
         return;
     };

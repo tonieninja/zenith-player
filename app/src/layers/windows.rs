@@ -1,18 +1,19 @@
-use super::motion::{cubics, Cubic, Step};
+use super::motion::{cubics, Cubic, Ease, Step};
 use windows::core::{w, IUnknown, Interface, Result};
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
 use windows::Win32::Graphics::DirectComposition::{
-    DCompositionCreateDevice2, IDCompositionAnimation, DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR, IDCompositionDesktopDevice,
+    DCompositionCreateDevice2, IDCompositionAnimation, DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR,
+    DCOMPOSITION_BORDER_MODE_SOFT, IDCompositionDesktopDevice,
     IDCompositionRectangleClip, IDCompositionScaleTransform, IDCompositionTarget,
     IDCompositionVisual2, IDCompositionVisual3,
 };
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
-    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, DIB_RGB_COLORS,
+    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, GetDC, ReleaseDC, SelectObject, ValidateRect,
+    AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, DIB_RGB_COLORS, SRCCOPY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, ShowWindow, UpdateLayeredWindow, SW_SHOWNA, ULW_ALPHA,
+    CreateWindowExW, DestroyWindow, SetLayeredWindowAttributes, ShowWindow, UpdateLayeredWindow, LWA_ALPHA, SW_SHOWNA, ULW_ALPHA,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
@@ -20,14 +21,35 @@ pub struct Compositor {
     dev: IDCompositionDesktopDevice,
     _target: IDCompositionTarget,
     root: IDCompositionVisual2,
+    under: IDCompositionVisual2,
     top: IDCompositionVisual2,
 }
 
 thread_local! {
     static SHARED: std::cell::RefCell<Option<std::rc::Rc<Compositor>>> = const { std::cell::RefCell::new(None) };
+    static CONTENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static STILL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static BEHIND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn set_behind(on: bool) {
+    BEHIND.set(on);
+}
+
+pub fn set_still(on: bool) {
+    STILL.set(on);
 }
 
 pub fn shared(window: HWND) -> Result<std::rc::Rc<Compositor>> {
+    let first = !CONTENT.replace(true);
+    let c = for_veil(window)?;
+    if first && BEHIND.get() {
+        c.content_opacity(0.0)?;
+    }
+    Ok(c)
+}
+
+pub fn for_veil(window: HWND) -> Result<std::rc::Rc<Compositor>> {
     if let Some(c) = SHARED.with(|s| s.borrow().clone()) {
         return Ok(c);
     }
@@ -37,7 +59,7 @@ pub fn shared(window: HWND) -> Result<std::rc::Rc<Compositor>> {
 }
 
 pub fn existing() -> Option<std::rc::Rc<Compositor>> {
-    SHARED.with(|s| s.borrow().clone())
+    SHARED.with(|s| s.borrow().clone()).filter(|_| CONTENT.get())
 }
 
 pub struct Node {
@@ -55,19 +77,22 @@ impl Compositor {
         // SAFETY: `window` to żywe okno tego wątku
         let target = unsafe { dev.CreateTargetForHwnd(window, true)? };
         // SAFETY: urządzenie żyje, wywołania na wątku, który je utworzył
-        let (root, top) = unsafe {
+        let (under, root, top) = unsafe {
             let base = dev.CreateVisual()?;
+            let under = dev.CreateVisual()?;
             let root = dev.CreateVisual()?;
             let top = dev.CreateVisual()?;
-            base.AddVisual(&root, false, None)?;
+            base.AddVisual(&under, false, None)?;
+            base.AddVisual(&root, true, &under)?;
             base.AddVisual(&top, true, &root)?;
             target.SetRoot(&base)?;
-            (root, top)
+            (under, root, top)
         };
         Ok(Self {
             dev,
             _target: target,
             root,
+            under,
             top,
         })
     }
@@ -89,15 +114,27 @@ impl Compositor {
     }
 
     pub fn overlay(&self) -> Result<Node> {
-        // SAFETY: wizual z tego urządzenia, `top` żyje razem z kompozytorem
+        self.group_in(&self.top)
+    }
+
+    pub fn front(&self) -> Result<Node> {
+        self.group_in(&self.root)
+    }
+
+    pub fn veil(&self) -> Result<Node> {
+        self.group_in(&self.under)
+    }
+
+    fn group_in(&self, parent: &IDCompositionVisual2) -> Result<Node> {
+        // SAFETY: wizual z tego urządzenia, `parent` żyje razem z kompozytorem
         unsafe {
             let visual = self.dev.CreateVisual()?;
-            self.top.AddVisual(&visual, false, None)?;
+            parent.AddVisual(&visual, false, None)?;
             Ok(Node {
                 visual,
                 scale: None,
                 hwnd: None,
-                parent: self.top.clone(),
+                parent: parent.clone(),
                 surface: None,
             })
         }
@@ -221,7 +258,38 @@ impl Compositor {
             clip.SetBottomLeftRadiusY2(r)?;
             clip.SetBottomRightRadiusX2(r)?;
             clip.SetBottomRightRadiusY2(r)?;
+            node.visual.SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)?;
             node.visual.SetClip(&clip)
+        }
+    }
+
+    pub fn clip_top(&self, node: &Node, w: f32, h: f32, r: f32) -> Result<TopClip> {
+        // SAFETY: jak w `group`
+        unsafe {
+            let clip: IDCompositionRectangleClip = self.dev.CreateRectangleClip()?;
+            clip.SetLeft2(0.0)?;
+            clip.SetTop2(h)?;
+            clip.SetRight2(w)?;
+            clip.SetBottom2(h)?;
+            clip.SetTopLeftRadiusX2(r)?;
+            clip.SetTopLeftRadiusY2(r)?;
+            clip.SetTopRightRadiusX2(r)?;
+            clip.SetTopRightRadiusY2(r)?;
+            node.visual.SetClip(&clip)?;
+            Ok(TopClip(clip))
+        }
+    }
+
+    pub fn clip_right(&self, node: &Node, h: f32) -> Result<RightClip> {
+        // SAFETY: jak w `group`
+        unsafe {
+            let clip: IDCompositionRectangleClip = self.dev.CreateRectangleClip()?;
+            clip.SetLeft2(0.0)?;
+            clip.SetTop2(0.0)?;
+            clip.SetRight2(0.0)?;
+            clip.SetBottom2(h)?;
+            node.visual.SetClip(&clip)?;
+            Ok(RightClip(clip))
         }
     }
 
@@ -233,7 +301,36 @@ impl Compositor {
         w: i32,
         h: i32,
     ) -> Result<Node> {
-        assert_eq!(px.len(), (w * h) as usize);
+        self.layer_with(owner, parent, w, h, |hwnd| upload(hwnd, px, w, h))
+    }
+
+    pub fn shot(&self, owner: HWND, parent: &Node, [x0, y0, x1, y1]: [usize; 4]) -> Result<Node> {
+        let (w, h) = ((x1 - x0) as i32, (y1 - y0) as i32);
+        i_slint_backend_winit::finish_frame();
+        self.layer_with(owner, Some(parent), w, h, |hwnd| {
+            // SAFETY: oba okna żyją, a ich DC wracają do systemu przed wyjściem
+            unsafe {
+                SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
+                let _ = ShowWindow(hwnd, SW_SHOWNA);
+                let (from, to) = (GetDC(Some(owner)), GetDC(Some(hwnd)));
+                let copied = BitBlt(to, 0, 0, w, h, Some(from), x0 as i32, y0 as i32, SRCCOPY);
+                ReleaseDC(Some(hwnd), to);
+                ReleaseDC(Some(owner), from);
+                let _ = ValidateRect(Some(hwnd), None);
+                let _ = GdiFlush();
+                copied
+            }
+        })
+    }
+
+    fn layer_with(
+        &self,
+        owner: HWND,
+        parent: Option<&Node>,
+        w: i32,
+        h: i32,
+        fill: impl FnOnce(HWND) -> Result<()>,
+    ) -> Result<Node> {
         // SAFETY: okno pomocnicze należy do tego wątku i żyje do Drop węzła
         unsafe {
             let hwnd = CreateWindowExW(
@@ -251,7 +348,10 @@ impl Compositor {
                 None,
             )?;
             DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, (&1i32 as *const i32).cast(), 4)?;
-            upload(hwnd, px, w, h)?;
+            if let Err(e) = fill(hwnd) {
+                let _ = DestroyWindow(hwnd);
+                return Err(e);
+            }
             let _ = ShowWindow(hwnd, SW_SHOWNA);
             let surface = self.dev.CreateSurfaceFromHwnd(hwnd)?;
             let visual = self.dev.CreateVisual()?;
@@ -275,6 +375,9 @@ impl Compositor {
     }
 
     pub fn motion(&self, steps: &[Step]) -> Result<IDCompositionAnimation> {
+        let last = steps.last().filter(|_| STILL.get());
+        let last = last.map(|s| Step { at: 0.0, secs: 0.0, from: s.to, to: s.to, ease: Ease::Linear });
+        let steps = last.as_ref().map_or(steps, std::slice::from_ref);
         // SAFETY: animacja należy do urządzenia z tego wątku
         unsafe {
             let a = self.dev.CreateAnimation()?;
@@ -330,6 +433,34 @@ impl Compositor {
         // SAFETY: jak wyżej
         unsafe { self.dev.Commit() }
     }
+
+    pub fn wait(&self) -> Result<()> {
+        // SAFETY: jak wyżej
+        unsafe { self.dev.WaitForCommitCompletion() }
+    }
+}
+
+pub struct TopClip(IDCompositionRectangleClip);
+
+impl TopClip {
+    pub fn glide(&self, a: &IDCompositionAnimation) -> Result<()> {
+        // SAFETY: przycięcie i animacja z tego samego urządzenia
+        unsafe { self.0.SetTop(a) }
+    }
+}
+
+pub struct RightClip(IDCompositionRectangleClip);
+
+impl RightClip {
+    pub fn glide(&self, a: &IDCompositionAnimation) -> Result<()> {
+        // SAFETY: przycięcie i animacja z tego samego urządzenia
+        unsafe { self.0.SetRight(a) }
+    }
+
+    pub fn set(&self, x: f32) -> Result<()> {
+        // SAFETY: jak wyżej
+        unsafe { self.0.SetRight2(x) }
+    }
 }
 
 impl Node {
@@ -370,6 +501,10 @@ impl Node {
             None => Ok(()),
         }
     }
+
+    pub fn hwnd(&self) -> Option<HWND> {
+        self.hwnd
+    }
 }
 
 impl Drop for Node {
@@ -384,6 +519,7 @@ impl Drop for Node {
 }
 
 fn upload(hwnd: HWND, px: &[u32], w: i32, h: i32) -> Result<()> {
+    assert_eq!(px.len(), (w * h) as usize);
     let bmi = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -395,13 +531,13 @@ fn upload(hwnd: HWND, px: &[u32], w: i32, h: i32) -> Result<()> {
         },
         ..Default::default()
     };
-    // SAFETY: bufor DIB ma w·h pikseli 32-bitowych, kopiujemy dokładnie tyle
+    // SAFETY: bufor DIB ma w·h pikseli 32-bitowych i żyje do DeleteObject
     unsafe {
         let dc = CreateCompatibleDC(None);
         let mut bits = std::ptr::null_mut();
         let bmp = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)?;
-        std::ptr::copy_nonoverlapping(px.as_ptr(), bits.cast::<u32>(), px.len());
         let old = SelectObject(dc, bmp.into());
+        std::slice::from_raw_parts_mut(bits.cast::<u32>(), px.len()).copy_from_slice(px);
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             SourceConstantAlpha: 255,

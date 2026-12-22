@@ -54,6 +54,7 @@ export component SkinButton inherits Rectangle {
     if skin == "fjord": Rectangle {
         border-radius: 4px;
         background: root.on ? Theme.accent-1 : root.hover ? Theme.fill-hover : Theme.fill;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-width: 1px;
         border-color: Theme.line;
         Rectangle {
@@ -69,10 +70,17 @@ export component SkinButton inherits Rectangle {
         if root.pressed || root.on: Checker { }
         Bevel { sunken: root.pressed || root.on; }
     }
+    if Theme.look == "brut" && !root.pressed: Rectangle {
+        x: 3px;
+        y: 3px;
+        border-radius: min(root.radius, 6px);
+        background: Theme.line;
+    }
     if skin == "contrast": Rectangle {
-        border-radius: root.radius;
-        background: root.on ? Theme.primary : Theme.bg;
-        border-width: root.on ? 0 : 1px;
+        border-radius: Theme.look == "" ? root.radius : min(root.radius, 6px * Theme.round / 0.4);
+        background: root.on ? Theme.primary : root.hover && Theme.look != "" ? Theme.raised-2 : Theme.bg;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        border-width: root.on && Theme.look != "brut" ? 0 : Theme.line-w;
         border-color: Theme.line;
     }
 }
@@ -122,4 +130,66 @@ export component Blocks inherits Image {
     vertical-tiling: repeat;
     image-rendering: pixelated;
     colorize: Theme.mark;
+}
+
+export component SkinField inherits Rectangle {
+    in property <bool> focused;
+    in property <length> radius;
+    property <string> skin: Theme.skin;
+    if skin == "coral" && root.focused: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 11px;
+        border-width: 3px;
+        border-color: Theme.fade(Theme.accent-1, 0.3);
+    }
+    if skin == "coral": Rectangle {
+        border-radius: 8px;
+        background: Theme.fill;
+        border-width: root.focused ? 1px : 0;
+        border-color: Theme.accent-1;
+    }
+    if skin == "fjord": Rectangle {
+        border-radius: 4px;
+        background: root.focused ? Theme.bg : Theme.fill;
+        border-width: 1px;
+        border-color: Theme.line;
+        Rectangle {
+            x: 2px;
+            y: parent.height - self.height;
+            width: parent.width - 4px;
+            height: root.focused ? 2px : 1px;
+            background: root.focused ? Theme.accent-1 : Theme.line-strong;
+        }
+    }
+    if skin == "pixel": Rectangle {
+        background: Theme.bg;
+        Bevel { sunken: true; }
+    }
+    if skin == "contrast": Rectangle {
+        border-radius: Theme.look == "" ? root.radius : 6px * Theme.round / 0.4;
+        background: Theme.bg;
+        border-width: Theme.line-w;
+        border-color: root.focused ? Theme.text-primary : Theme.line;
+    }
+}
+
+export component SkinCard inherits Rectangle {
+    property <string> skin: Theme.skin;
+    if skin == "coral": Rectangle {
+        border-radius: 10px;
+        background: #7878801f;
+    }
+    if skin == "pixel": Rectangle {
+        background: Theme.bar;
+        Bevel { }
+    }
+    if skin == "contrast": Rectangle {
+        border-radius: 16px * Theme.round;
+        background: Theme.look == "brut" ? Theme.raised : Theme.bg;
+        border-width: Theme.line-w;
+        border-color: Theme.line;
+    }
 }

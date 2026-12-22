@@ -9,6 +9,10 @@ pub enum Ease {
 
 const STIFF: f64 = 10.0;
 
+pub fn spring_secs(secs: f64) -> f64 {
+    STIFF * secs / std::f64::consts::TAU
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Step {
     pub at: f64,
