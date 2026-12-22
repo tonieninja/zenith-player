@@ -209,7 +209,10 @@ fn refresh(w: &AppWindow) -> Duration {
     let d = snap.d.or_else(|| track["duration"].as_f64()).unwrap_or(0.0);
     crate::episode::progress(&track, t, d, snap.has_source);
     let playing = !snap.paused && snap.has_source;
-    set_if(now.get_playing() != playing, || now.set_playing(playing));
+    set_if(now.get_playing() != playing, || {
+        now.set_playing(playing);
+        crate::sound::pad_led();
+    });
     // canLoop: pętla potrzebuje długości utworu, bo B liczy się od czasu odtwarzania
     let fx = w.global::<crate::ui::Fx>();
     let can_loop = d > 0.0 && snap.has_source;

@@ -540,9 +540,20 @@ pub fn cover_color(px: &[u8]) -> Option<[u8; 3]> {
 
 /// Nowa okładka grającego utworu (None: brak albo bez koloru); przelicza motyw tylko przy zmianie.
 pub fn set_cover(c: Option<[u8; 3]>) {
-    if COVER.replace(c) != c && cover_applies() {
+    if COVER.replace(c) == c {
+        return;
+    }
+    crate::sound::pad_led();
+    if cover_applies() {
         repaint();
     }
+}
+
+/// Dioda pada (coverLedColor): czysta barwa okładki, na pauzie 20% jasności, a bez koloru błękit.
+pub fn led_color(playing: bool) -> [u8; 3] {
+    let c = COVER.get().and_then(|c| vivid_color(c.map(f64::from)));
+    let k = if playing { 1.0 } else { 0.2 };
+    c.unwrap_or([0.0, 90.0, 255.0]).map(|v| (v * k).round() as u8)
 }
 
 /// Pierwsze nałożenie po starcie silnika (ustawienia są w bazie); tokeny bierze też logo.
@@ -592,5 +603,13 @@ mod tests {
         // sama szarość: rozjaśniona średnia
         let grey: Vec<u8> = (0..1024).flat_map(|_| [100, 100, 100, 255]).collect();
         assert_eq!(cover_color(&grey), Some([178, 178, 178]));
+    }
+
+    #[test]
+    fn pad_led_follows_the_cover() {
+        assert_eq!(led_color(true), [0, 90, 255]);
+        COVER.set(Some([200, 30, 30]));
+        assert_eq!(led_color(true), [255, 38, 38]);
+        assert_eq!(led_color(false), [51, 8, 8]);
     }
 }
