@@ -1372,13 +1372,32 @@ fn export(ext: &'static str) {
     }) else {
         return;
     };
-    let fut = async move {
-        zp::rt::spawn_blocking(move || zp::playlist_file(ext, &title, &list))
-            .await
-            .map_err(|e| e.to_string())?
-    };
-    run("pmActionFailed", fut, |_, path| {
-        toast::push_for(&tr("pmExportSaved").replace("{path}", &path), Tone::Success, 6000);
+    save_as(ext, title, list);
+}
+
+/// Sekcja „Eksport” menu listy.
+pub(crate) fn export_items() -> impl Iterator<Item = MenuItem> {
+    [("csv", "pmExportCsv"), ("json", "pmExportJson"), ("m3u", "pmExportM3u")].into_iter().map(|(key, label)| MenuItem {
+        section: tr("pmExport").to_uppercase().into(),
+        ..item(key, tr(label), false, String::new(), false)
+    })
+}
+
+/// exportPlaylist: utwory listy (`id` albo `videoId`) do pliku wskazanego w oknie systemu, poza wątkiem okna.
+pub(crate) fn save_as(ext: &str, title: String, mut list: Vec<Value>) {
+    for t in list.iter_mut().filter(|t| t["videoId"].is_null()) {
+        t["videoId"] = t["id"].clone();
+    }
+    let ext = ext.to_string();
+    let task = zp::rt::spawn_blocking(move || zp::playlist_file(&ext, &title, &list));
+    let _ = slint::spawn_local(async move {
+        match task.await.map_err(|e| e.to_string()).and_then(|r| r) {
+            Ok(Some(path)) => {
+                toast::push_for(&tr("pmExportSaved").replace("{path}", &path), Tone::Success, 6000);
+            }
+            Ok(None) => {}
+            Err(e) => toast::push(&toast::error_text(&e), Tone::Error),
+        }
     });
 }
 

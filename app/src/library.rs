@@ -2472,7 +2472,6 @@ fn collection_name(id: i64) -> String {
 }
 
 /// Menu „…” strony listy: przypięcie, czynności kolekcji, eksport.
-// shortcut: bez eksportu CSV/JSON/M3U (exportPlaylist wymaga okna zapisu pliku)
 fn more_menu(w: &AppWindow, anchor: [f32; 4]) {
     let (page, coll) = ST.with(|s| {
         let s = s.borrow();
@@ -2500,9 +2499,7 @@ fn more_menu(w: &AppWindow, anchor: [f32; 4]) {
         items.push(item("folder", tr("moveToFolder")));
         items.push(item("delete", tr("libDeleteCollection")));
     }
-    if items.is_empty() {
-        return;
-    }
+    items.extend(crate::playlists::export_items());
     crate::menu::open(w, "lib-more", anchor, items, move |w, key| match key {
         "pin" => pin_and_tell(
             &json!({ "id": id, "type": "playlist", "title": title, "artist": "", "cover": "" }),
@@ -2521,7 +2518,40 @@ fn more_menu(w: &AppWindow, anchor: [f32; 4]) {
                 dialog_delete(w, c.clone());
             }
         }
-        _ => {}
+        ext => {
+            let list = ST.with(|s| s.borrow().sections.first().and_then(|x| x["items"].as_array().cloned()));
+            crate::playlists::save_as(ext, title.clone(), list.unwrap_or_default());
+        }
+    });
+}
+
+/// importM3u: wybrana lista staje się kolekcją i od razu się otwiera.
+fn import_m3u() {
+    let task = zp::rt::spawn_blocking(|| {
+        let path = zp::pick_file_blocking("M3U", &["m3u", "m3u8"])?;
+        Some(zp::m3u_import(&path))
+    });
+    let _ = slint::spawn_local(async move {
+        let got = match task.await {
+            Ok(None) => return,
+            Ok(Some(r)) => r,
+            Err(e) => Err(e.to_string()),
+        };
+        match got {
+            Ok(m) => match m.id {
+                Some(id) => {
+                    let text = tr("libImportDone")
+                        .replace("{n}", &m.added.to_string())
+                        .replace("{total}", &m.total.to_string())
+                        .replace("{name}", &m.name);
+                    toast::push(&text, Tone::Success);
+                    refresh_shelf();
+                    with_window(|w| open_library(w, "collections", Some(&format!("lib:{id}"))));
+                }
+                None => toast::push(&tr("libImportEmpty"), Tone::Error),
+            },
+            Err(e) => toast::push(&toast::error_text(&e), Tone::Error),
+        }
     });
 }
 
@@ -2916,8 +2946,7 @@ pub fn install(w: &AppWindow) {
     lib.on_manage(crate::playlists::open);
     lib.on_new_playlist(on(crate::listdlg::playlist));
     lib.on_notice_clicked(on(crate::smart::toggle));
-    // shortcut: import M3U (okno wyboru pliku) czeka na swój port
-    lib.on_import_m3u(|| {});
+    lib.on_import_m3u(import_m3u);
     lib.on_enqueue_picked(on(|w| {
         let (tracks, _) = picked_tracks();
         let title = if tracks.len() > 1 {

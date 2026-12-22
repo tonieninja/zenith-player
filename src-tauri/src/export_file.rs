@@ -132,16 +132,15 @@ pub fn playlist_json(title: &str, entries: &[serde_json::Value]) -> String {
     serde_json::to_string_pretty(&doc).unwrap_or_default()
 }
 
-/// exportPlaylist: wpisy playlisty (`videoId`, `title`, `artist`, `album`, `durationSec`) jako csv, json albo m3u
-/// w Pobranych; zwraca ścieżkę pliku.
-pub fn playlist_file(
+/// Rozszerzenie i treść pliku z wpisów playlisty (`videoId`, `title`, `artist`, `album`, `durationSec`).
+fn playlist_text(
     ext: &str,
     name: &str,
     entries: &[serde_json::Value],
-) -> Result<String, String> {
+) -> Result<(&'static str, String), String> {
     match ext {
-        "csv" => save(name, "csv", playlist_csv(name, entries).as_bytes()),
-        "json" => save(name, "json", playlist_json(name, entries).as_bytes()),
+        "csv" => Ok(("csv", playlist_csv(name, entries))),
+        "json" => Ok(("json", playlist_json(name, entries))),
         "m3u" => {
             let tracks: Vec<crate::library::TrackIn> = entries
                 .iter()
@@ -154,10 +153,31 @@ pub fn playlist_file(
                     cover: None,
                 })
                 .collect();
-            crate::m3u::m3u_export(name.to_string(), tracks)
+            Ok(("m3u8", crate::m3u::write(name, &tracks)))
         }
         _ => Err("bad extension".into()),
     }
+}
+
+/// exportPlaylist okna natywnego: plik w miejscu wybranym przez użytkownika; None, gdy zamknął okno.
+/// Czeka na użytkownika, więc woła się poza wątkiem okna.
+pub fn playlist_file(
+    ext: &str,
+    name: &str,
+    entries: &[serde_json::Value],
+) -> Result<Option<String>, String> {
+    let (ext, text) = playlist_text(ext, name, entries)?;
+    let mut dialog = rfd::FileDialog::new()
+        .add_filter(ext.to_uppercase(), &[ext])
+        .set_file_name(format!("{}.{ext}", safe_name(name)));
+    if let Ok(dir) = downloads() {
+        dialog = dialog.set_directory(dir);
+    }
+    let Some(path) = dialog.save_file() else {
+        return Ok(None);
+    };
+    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    Ok(Some(path.display().to_string()))
 }
 
 #[cfg(test)]
@@ -178,6 +198,9 @@ mod tests {
             serde_json::from_str(&super::playlist_json("Mix", &rows)).unwrap();
         assert_eq!(json["tracks"][0]["durationSec"], 61);
         assert!(json["exportedAt"].as_str().unwrap().ends_with('Z'));
+        let (ext, m3u) = super::playlist_text("m3u", "Mix", &rows).unwrap();
+        assert!(ext == "m3u8" && m3u.contains("#EXTINF:61,Say \"hi\", ok - =SUM(A1)\n"));
+        assert!(super::playlist_text("exe", "Mix", &rows).is_err());
     }
 
     #[test]
