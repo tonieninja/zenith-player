@@ -91,6 +91,7 @@ pub mod playerview;
 pub mod plugin_opts;
 pub mod potoken;
 pub mod queue;
+pub mod quick;
 pub mod radio;
 pub mod recap;
 pub mod recent;
