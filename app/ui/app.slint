@@ -32,7 +32,8 @@ import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow
 import { Queue, QRow, QueueLayer } from "queue.slint";
 import { Toasts, ToastRow, ToastHost } from "toast.slint";
 import { Nerd, NerdRow, NerdPanel } from "nerd.slint";
-export { Nerd, NerdRow }
+import { Tips, TipLayer } from "tip.slint";
+export { Nerd, NerdRow, Tips }
 import { EffectsPanel, Fx } from "effects.slint";
 import { SettingsView, Settings, SetRow, SetGroup, SetItem } from "settings.slint";
 import { LibraryView, Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, LibDialogLayer } from "library.slint";
@@ -563,6 +564,12 @@ export component AppWindow inherits Window {
             height: root.height;
         }
         if Form.open: FormLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        TipLayer {
             x: 0;
             y: 0;
             width: root.width;

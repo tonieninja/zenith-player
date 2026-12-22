@@ -1,0 +1,87 @@
+// title="…" z wersji webowej: jeden dymek na okno, pokazuje się po 0,5 s najechania na kontrolkę.
+import { Theme } from "theme.slint";
+
+export global Tips {
+    in-out property <string> text;
+    // środek kontrolki oraz jej górna i dolna krawędź w px okna
+    in-out property <length> x;
+    in-out property <length> top;
+    in-out property <length> bottom;
+    in-out property <bool> shown;
+    // prostokąt dymka w px okna (szerokość 0 = schowany): nad szyną tekstu pokazuje go kopia w kompozytorze
+    callback placed(length, length, length, length);
+}
+
+// wkładany do kontrolki na całą jej powierzchnię; `over` to has-hover jej TouchArea
+export component WithTip inherits Rectangle {
+    in property <string> text;
+    in property <bool> over;
+    function point() {
+        Tips.x = self.absolute-position.x + self.width / 2;
+        Tips.top = self.absolute-position.y;
+        Tips.bottom = self.absolute-position.y + self.height;
+        Tips.text = self.text;
+    }
+    // sąsiednia kontrolka mogła już wstawić swój dymek, zanim ta zauważy odejście kursora
+    changed over => {
+        if self.over {
+            self.point();
+        } else if Tips.text == self.text {
+            Tips.text = "";
+            Tips.shown = false;
+        }
+    }
+    changed text => {
+        if self.over {
+            self.point();
+        }
+    }
+}
+
+component Bubble inherits Rectangle {
+    in property <length> vw;
+    width: label.width + 18px;
+    height: label.preferred-height + 10px;
+    x: clamp(Tips.x - self.width / 2, 6px, max(6px, root.vw - self.width - 6px));
+    // pod kontrolką tylko wtedy, gdy nad nią brakuje miejsca (pasek tytułu)
+    y: Tips.top - self.height - 6px < 4px ? Tips.bottom + 6px : Tips.top - self.height - 6px;
+    border-radius: 8px * Theme.round;
+    background: Theme.skin == "pixel" ? Theme.tip : Theme.raised;
+    border-width: 1px;
+    border-color: Theme.skin == "pixel" ? Theme.dk : Theme.ink-a(0.1);
+    drop-shadow-offset-y: 4px;
+    drop-shadow-blur: 14px;
+    drop-shadow-color: #000000.with-alpha(0.35 * Theme.shade);
+    init => { self.report(); }
+    changed x => { self.report(); }
+    changed y => { self.report(); }
+    changed width => { self.report(); }
+    changed height => { self.report(); }
+    function report() {
+        Tips.placed(self.x, self.y, self.width, self.height);
+    }
+    label := Text {
+        width: min(300px, self.preferred-width);
+        text: Tips.text;
+        font-size: 12px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-primary;
+        wrap: word-wrap;
+    }
+}
+
+export component TipLayer inherits Rectangle {
+    property <bool> wanted: Tips.text != "";
+    property <bool> on: self.wanted && Tips.shown;
+    changed on => {
+        if !self.on {
+            Tips.placed(0, 0, 0, 0);
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: root.wanted && !Tips.shown;
+        triggered => { Tips.shown = true; }
+    }
+    if root.on: Bubble { vw: root.width; }
+}
