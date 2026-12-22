@@ -1,9 +1,15 @@
 import { Theme } from "theme.slint";
+import { KeyArea, Press } from "press.slint";
+import { RowPress, Rows } from "rows.slint";
+import { Fly } from "fly.slint";
 import { Tr } from "shell.slint";
 import { Now } from "player.slint";
 import { SkinButton, Wall, Bevel } from "skin.slint";
+import { Spinner } from "spinner.slint";
+import { WithTip } from "tip.slint";
 
 export struct Card {
+    id: string,
     title: string,
     sub: string,
     explicit: bool,
@@ -34,6 +40,12 @@ export global Ease {
         let cap = max(most, floor(width / ideal));
         return max(least, min(cap, fit == 0 ? least : fit));
     }
+    public pure function head-gap(size: length) -> length {
+        return max(0px, floor((32px - Theme.lh(size)) / 2px) * 1px);
+    }
+    public pure function step(index: int, count: int, dir: int) -> duration {
+        return min(dir < 0 ? count - 1 - index : index, 5) * 20ms;
+    }
 }
 
 export component Icon inherits Image {
@@ -45,18 +57,18 @@ export component Icon inherits Image {
 
 export component Appear inherits Rectangle {
     in property <duration> length: 400ms;
-    property <duration> t0;
-    property <bool> running: true;
-    init => { t0 = animation-tick(); }
-    property <float> p: running ? clamp((animation-tick() - t0) / length, 0, 1) : 1;
-    out property <float> e: 1 - pow(1 - p, 3);
-    Timer {
-        interval: root.length;
-        running: root.running;
-        triggered => { root.running = false; }
-    }
+    out property <float> e;
+    animate e { duration: Theme.entering ? 0ms : Theme.dur(root.length); easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    init => { root.e = 1; }
 }
 
+export component FadeImage inherits Image {
+    in property <bool> ready;
+    property <float> o;
+    opacity: o;
+    animate o { duration: Theme.entering || ready ? 0ms : Theme.dur(200ms); easing: Theme.ease-out; }
+    init => { root.o = 1; }
+}
 export component Badge inherits Rectangle {
     in property <length> em;
     in property <color> tint;
@@ -92,17 +104,18 @@ export component Chip inherits Rectangle {
     height: Theme.lh(fs) + (small ? 12px : 16px) + 2px;
     width: label.preferred-width + (small ? 24px : 32px) + 2px + (more ? 4px + 14px : 0) + (busy ? 13px + 6px : 0);
     face := Rectangle {
-        property <length> lift: root.hover && !root.more && Theme.lifts ? -2px : 0;
-        animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.25, 1, 0.5, 1); }
+        property <length> lift: root.hover && !ta.pressed && !root.more && Theme.lifts ? -2px : 0;
+        animate lift { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         y: lift;
         border-radius: 10px * Theme.round;
         background: Theme.face(root.active ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
                 : root.more ? transparent
                 : root.hover ? @linear-gradient(135deg, Theme.ink-a(0.14) 0%, Theme.ink-a(0.06) 100%)
                 : @linear-gradient(135deg, Theme.ink-a(0.08) 0%, Theme.ink-a(0.03) 100%));
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-width: 1px;
         border-color: Theme.face(root.hover ? Theme.ink-a(0.15) : Theme.ink-a(0.08));
-        animate border-color { duration: 200ms; }
+        animate border-color { duration: Theme.dur(200ms); }
         drop-shadow-offset-y: root.active || root.hover ? 6px : 0;
         drop-shadow-blur: root.active ? 20px : root.hover ? 16px : 0;
         drop-shadow-color: #000000.with-alpha((root.active ? 0.4 : root.hover ? 0.3 : 0) * (Theme.skin == "" ? Theme.shade : 0));
@@ -124,14 +137,14 @@ export component Chip inherits Rectangle {
             font-size: root.fs;
             font-weight: Theme.fw-semi;
             color: Theme.btn-ink(root.active ? Theme.on-primary : root.more ? Theme.text-muted : Theme.ink-a(min(1, 0.9 + Theme.text-boost)), root.active);
+            animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             vertical-alignment: center;
         }
-        if root.busy: Icon {
+        if root.busy: Spinner {
             x: 13px;
             y: (parent.height - self.height) / 2;
             size: 13px;
-            source: @image-url("icons/loader-circle.svg");
-            colorize: label.color;
+            tone: label.color;
         }
         if root.more: Icon {
             x: label.x + label.preferred-width + 4px;
@@ -141,7 +154,7 @@ export component Chip inherits Rectangle {
             colorize: Theme.btn-ink(Theme.text-muted, false);
         }
     }
-    ta := TouchArea {
+    ta := KeyArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -155,8 +168,8 @@ export component Arrow inherits Rectangle {
     in property <string> tip;
     callback clicked();
     property <bool> hover: ta.has-hover && enabled;
-    property <float> s: hover && Theme.lifts ? 1.12 : 1;
-    animate s { duration: Theme.dur(150ms); }
+    property <float> s: hover && Theme.lifts ? (ta.pressed ? 0.96 : 1.12) : 1;
+    animate s { duration: Theme.dur(150ms); easing: Theme.ease-spring; }
     width: 32px;
     height: 32px;
     opacity: enabled ? 1 : 0.22;
@@ -169,7 +182,7 @@ export component Arrow inherits Rectangle {
         border-width: 1px;
         border-color: Theme.face(root.hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18));
         background: Theme.face(root.hover ? Theme.ink-a(0.16) : Theme.ink-a(0.07));
-        animate background, border-color { duration: 150ms; }
+        animate background, border-color { duration: Theme.dur(150ms); }
         SkinButton {
             hover: root.hover;
             pressed: ta.pressed;
@@ -183,13 +196,17 @@ export component Arrow inherits Rectangle {
             colorize: root.tint;
         }
     }
-    ta := TouchArea {
+    ta := KeyArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
         accessible-role: button;
         accessible-label: root.tip;
         accessible-action-default => { root.clicked(); }
         clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.tip;
+        over: ta.has-hover || ta.focused;
     }
 }
 
@@ -198,6 +215,7 @@ export component CardView inherits Rectangle {
     in property <length> thumb;
     in property <bool> video;
     in property <int> index;
+    in property <int> count;
     in property <int> epoch;
     in property <int> dir;
     callback clicked(bool);
@@ -206,13 +224,16 @@ export component CardView inherits Rectangle {
     property <length> thumb-h: video && card.wide ? thumb * 9 / 16 : thumb;
     property <length> title-line: 13px * 1.35;
     property <length> sub-line: 12px * 1.35;
-    property <duration> delay: index <= 9 ? index * 40ms : 360ms + (index - 9) * 20ms;
+    property <duration> delay: Ease.step(index, count, dir);
     property <duration> t0;
     property <bool> sliding;
     property <float> p: sliding ? clamp((animation-tick() - t0 - delay) / 340ms, 0, 1) : 1;
     property <float> e: Ease.out-expo(p);
+    property <bool> ready;
+    init => { ready = card.has-cover; }
     changed epoch => {
-        if dir != 0 {
+        ready = false;
+        if dir != 0 && !Theme.still {
             t0 = animation-tick();
             sliding = true;
         }
@@ -227,8 +248,8 @@ export component CardView inherits Rectangle {
     opacity: e;
     property <length> slide: dir * 36px * (1 - e);
     border-radius: 10px * Theme.round;
-    background: hover ? Theme.ink-a(0.065) : transparent;
-    animate background { duration: 180ms; }
+    background: hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.065) : transparent;
+    animate background { duration: Theme.dur(180ms); }
     box := Rectangle {
         x: 10px + root.slide;
         y: 10px;
@@ -241,9 +262,10 @@ export component CardView inherits Rectangle {
         drop-shadow-blur: skin == "fjord" ? 6px : 18px;
         drop-shadow-color: #000000.with-alpha((skin == "fjord" ? 0.26 : skin == "" ? 0.5 : 0) * Theme.shade);
         clip: true;
-        property <float> zoom: (root.card.wide && !root.video ? 1.34 : 1) * (root.hover ? 1.07 : 1);
-        animate zoom { duration: 380ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
-        if root.card.has-cover: Image {
+        property <float> zoom: (root.card.wide && !root.video ? 1.34 : 1) * (root.hover ? (ta.pressed ? 1.02 : 1.07) : 1);
+        animate zoom { duration: Theme.dur(ta.pressed ? 200ms : 380ms); easing: Theme.ease-spring; }
+        if root.card.has-cover: FadeImage {
+            ready: root.ready;
             source: root.card.cover;
             width: parent.width * parent.zoom;
             height: parent.height * parent.zoom;
@@ -251,34 +273,32 @@ export component CardView inherits Rectangle {
             y: (parent.height - self.height) / 2;
             image-fit: ImageFit.cover;
         }
-        Rectangle {
+        veil := Rectangle {
             opacity: root.hover ? 1 : 0;
-            animate opacity { duration: 220ms; }
+            animate opacity { duration: Theme.dur(220ms); }
             background: root.card.round ? #00000059 : @linear-gradient(0deg, #000000b3 0%, #00000000 50%);
-            property <float> s: root.hover ? 1 : 0.85;
+            property <length> cx: root.card.round ? self.width / 2 : self.width - 31px;
+            property <length> cy: root.card.round ? self.height / 2 : self.height - 31px;
+            property <float> s: !root.hover ? 0.85 : !ta.on-play ? 1 : ta.pressed ? 0.94 : 1.08;
             property <length> lift: root.hover ? 0 : 10px;
-            animate s, lift { duration: 260ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+            animate s, lift { duration: Theme.dur(260ms); easing: Theme.ease-spring; }
             play := Rectangle {
                 width: 42px * parent.s;
                 height: self.width;
-                x: root.card.round ? (parent.width - self.width) / 2 : parent.width - 10px - 21px - self.width / 2;
-                y: root.card.round ? (parent.height - self.height) / 2 : parent.height - 10px - 21px - self.height / 2 + parent.lift;
+                x: parent.cx - self.width / 2;
+                y: parent.cy - self.height / 2 + (root.card.round ? 0 : parent.lift);
                 border-radius: Theme.skin == "pixel" ? 0 : self.width / 2;
                 background: Theme.skin == "fjord" ? Theme.accent-1 : #ffffff;
-                drop-shadow-offset-y: root.hover ? 10px : 6px;
-                drop-shadow-blur: root.hover ? 28px : 20px;
-                drop-shadow-color: Theme.skin == "fjord" || Theme.skin == "pixel" ? transparent : root.hover ? #0000008c : #000000a6;
-                if Theme.skin == "pixel": SkinButton { pressed: play-ta.pressed; }
+                drop-shadow-offset-y: 10px;
+                drop-shadow-blur: 28px;
+                drop-shadow-color: Theme.skin == "fjord" || Theme.skin == "pixel" ? transparent : #0000008c;
+                if Theme.skin == "pixel": SkinButton { pressed: ta.pressed && ta.on-play; }
                 Icon {
                     x: (parent.width - self.width) / 2 + 1px;
                     y: (parent.height - self.height) / 2;
                     size: 22px * parent.width / 42px;
                     source: @image-url("icons/play-fill.svg");
                     colorize: Theme.skin == "fjord" ? Theme.on-accent : Theme.skin == "pixel" ? Theme.text-primary : #07070b;
-                }
-                play-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.clicked(true); }
                 }
             }
         }
@@ -320,14 +340,54 @@ export component CardView inherits Rectangle {
         wrap: word-wrap;
         overflow: elide;
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        pointer-event(e) => {
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+    ta := RowPress {
+        label: root.card.title + (root.card.sub == "" ? "" : ", " + root.card.sub);
+        radius: root.border-radius;
+        index: root.index;
+        song: root.card.id;
+        count: root.count;
+        enter => { root.clicked(false); }
+        menu(x, y) => { root.menu(x, y); }
+        property <bool> on-play: root.hover && abs(self.mouse-x - 10px - veil.cx) <= 21px && abs(self.mouse-y - 10px - veil.cy) <= 21px;
+        clicked => {
+            if root.card.has-cover && !self.on-play {
+                Fly.take(root.card.cover, box.absolute-position.x, box.absolute-position.y, box.width, box.height, "collection:");
+            }
+            root.clicked(self.on-play);
+        }
+    }
+}
+
+export component Swipe inherits TouchArea {
+    in property <Shelf> shelf;
+    callback turn(int);
+    property <length> way;
+    property <bool> spent;
+    quiet := Timer {
+        interval: 160ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.way = 0;
+            root.spent = false;
+        }
+    }
+    scroll-event(e) => {
+        let dx = e.modifiers.shift && e.delta-x == 0 ? e.delta-y : e.delta-x;
+        let dy = e.modifiers.shift && e.delta-x == 0 ? 0px : e.delta-y;
+        if abs(dx) <= abs(dy) || !(root.shelf.can-prev || root.shelf.can-next) {
+            return reject;
+        }
+        quiet.running = true;
+        quiet.restart();
+        root.way += dx;
+        if !root.spent && abs(root.way) >= 40px {
+            root.spent = true;
+            if root.way < 0 ? root.shelf.can-next : root.shelf.can-prev {
+                root.turn(root.way < 0 ? 1 : -1);
             }
         }
-        clicked => { root.clicked(false); }
+        accept
     }
 }
 
@@ -344,7 +404,7 @@ export component ShelfView inherits Rectangle {
     in property <length> gutter;
     in property <length> vw;
     property <int> cols: shelf.video ? Ease.page-size(root.width, 260px, 5, 2, 300px) : Ease.page-size(root.width, 176px, 8, 2, 210px);
-    property <length> card-w: (root.width - 2 * (gutter - 10px)) / cols;
+    property <length> card-w: floor((root.width - 2 * (gutter - 10px)) / cols / 1phx) * 1phx;
     property <length> card-max: shelf.video ? 320px : 100000px;
     property <length> thumb: min(card-w, card-max) - 20px;
     property <bool> hover: hover-area.has-hover;
@@ -355,7 +415,10 @@ export component ShelfView inherits Rectangle {
     property <bool> has-right: shelf.more || shelf.can-prev || shelf.can-next || can-hide;
     property <length> head-h: max(heading.preferred-height, has-right ? 32px : 0);
     height: 22px + head-h + 12px + 2px + track.preferred-height + 16px + 36px;
-    hover-area := TouchArea { }
+    hover-area := Swipe {
+        shelf: root.shelf;
+        turn(d) => { root.page(root.index, d); }
+    }
     ap := Appear { }
     opacity: ap.e;
     property <length> rise: (1 - ap.e) * 16px;
@@ -363,7 +426,7 @@ export component ShelfView inherits Rectangle {
     heading := VerticalLayout {
         visible: root.near;
         x: root.gutter;
-        y: root.rise + 22px + root.head-h - self.preferred-height;
+        y: root.rise + 22px + root.head-h - self.preferred-height - (root.has-right ? Ease.head-gap(root.title-size) : 0);
         width: min(self.preferred-width, root.width - 2 * root.gutter - arrows.width - 10px);
         height: self.preferred-height;
         spacing: 2px;
@@ -408,7 +471,8 @@ export component ShelfView inherits Rectangle {
             border-radius: self.height / 2;
             border-width: 1px;
             border-color: Theme.face(more-ta.has-hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18));
-            background: Theme.face(more-ta.has-hover ? Theme.ink-a(0.1) : transparent);
+            background: Theme.face(more-ta.has-hover ? Theme.ink-a(more-ta.pressed ? 0.18 : 0.1) : transparent);
+            animate background, border-color { duration: Theme.dur(150ms); }
             SkinButton {
                 hover: more-ta.has-hover;
                 pressed: more-ta.pressed;
@@ -422,20 +486,21 @@ export component ShelfView inherits Rectangle {
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
-            more-ta := TouchArea {
-                mouse-cursor: pointer;
+            more-ta := Press {
+                label: more-label.text + ", " + root.shelf.title;
+                radius: parent.border-radius;
                 clicked => { root.more-of(root.index); }
             }
         }
         if root.shelf.can-prev || root.shelf.can-next: Arrow {
             icon: Theme.chev-back;
-            tip: Tr.get("previousTrack", Tr.rev);
+            tip: Tr.get("back", Tr.rev);
             enabled: root.shelf.can-prev;
             clicked => { root.page(root.index, -1); }
         }
         if root.shelf.can-prev || root.shelf.can-next: Arrow {
             icon: Theme.chev-next;
-            tip: Tr.get("nextTrack", Tr.rev);
+            tip: Tr.get("navForward", Tr.rev);
             enabled: root.shelf.can-next;
             clicked => { root.page(root.index, 1); }
         }
@@ -445,6 +510,7 @@ export component ShelfView inherits Rectangle {
             tip: Tr.get("hideShelf", Tr.rev);
             tint: Theme.text-muted;
             opacity: root.hover ? 1 : 0;
+            animate opacity { duration: Theme.dur(150ms); }
             clicked => { root.hide(root.index); }
         }
     }
@@ -464,6 +530,7 @@ export component ShelfView inherits Rectangle {
                 thumb: root.thumb;
                 video: root.shelf.video;
                 index: i;
+                count: root.shelf.page.length;
                 epoch: root.shelf.epoch;
                 dir: root.shelf.dir;
                 clicked(play) => { root.open(root.index, i, play); }
@@ -471,6 +538,12 @@ export component ShelfView inherits Rectangle {
             }
         }
     }
+}
+
+export global Pages {
+    in-out property <length> y;
+    in-out property <length> want;
+    in property <int> top-rev;
 }
 
 export component PageScroll inherits Rectangle {
@@ -486,7 +559,18 @@ export component PageScroll inherits Rectangle {
     out property <length> view-h: fl.height;
     public function to-top() {
         fl.content-y = 0;
+        root.settle();
     }
+    function settle() {
+        if Pages.want > 0 && fl.content-height - fl.height >= Pages.want {
+            let y = Pages.want;
+            Pages.want = 0;
+            fl.content-y = -y;
+        }
+    }
+    property <int> top-rev: Pages.top-rev;
+    changed top-rev => { fl.content-y = 0; }
+    init => { Pages.y = 0; }
     public function scroll-to(y: length) {
         fl.content-y = max(fl.height - fl.content-height, min(0, -y));
     }
@@ -524,24 +608,35 @@ export component PageScroll inherits Rectangle {
                     y: 0;
                     width: retry.preferred-width + 40px;
                     height: 40px;
-                    border-radius: self.height / 2;
-                    background: Theme.accent-fill;
+                    border-radius: min(Theme.pill, self.height / 2);
+                    background: retry-ta.has-hover ? Theme.accent-fill.brighter(12%) : Theme.accent-fill;
+                    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     retry := Text {
                         text: Tr.get("retry", Tr.rev);
-                        color: Theme.on-accent;
+                        color: #ffffff;
                         font-weight: Theme.fw-bold;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
-                    TouchArea {
-                        mouse-cursor: pointer;
+                    retry-ta := Press {
+                        label: retry.text;
+                        radius: parent.border-radius;
                         clicked => { root.load-more(); }
                     }
                 }
             }
         }
-        changed content-y => { root.near-end(); }
-        changed content-height => { root.near-end(); }
+        changed content-y => {
+            Pages.y = -self.content-y;
+            if self.content-y != 0 {
+                Pages.want = 0;
+            }
+            root.near-end();
+        }
+        changed content-height => {
+            root.settle();
+            root.near-end();
+        }
     }
     if fl.content-height > fl.height: Rectangle {
         property <float> part: fl.height / fl.content-height;
@@ -551,6 +646,7 @@ export component PageScroll inherits Rectangle {
         y: 2px + (fl.height - 4px - self.height) * (-fl.content-y / (fl.content-height - fl.height));
         border-radius: 2px;
         background: bar-ta.has-hover ? Theme.ink-a(0.28) : Theme.ink-a(0.14);
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         bar-ta := TouchArea {
             x: -2px;
             width: 8px;
@@ -570,20 +666,23 @@ export component PageScroll inherits Rectangle {
 }
 
 export component PlayPill inherits Rectangle {
+    in property <bool> on-dark;
     in property <image> icon: @image-url("icons/play-fill.svg");
     in property <string> text;
+    in property <string> song;
     callback clicked();
-    property <length> lift: ta.has-hover && Theme.lifts ? -2px : 0;
-    animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    property <length> lift: ta.has-hover && !ta.pressed && Theme.lifts ? -2px : 0;
+    animate lift { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
     width: label.preferred-width + 20px + 10px + 56px;
     height: max(20px, label.preferred-height) + 24px;
     property <string> skin: Theme.skin;
     property <color> ink: skin == "coral" ? #ffffff : skin == "pixel" ? Theme.text-primary : skin == "contrast" ? Theme.on-primary
-        : Theme.on-accent;
+        : skin == "fjord" && !Theme.dark ? #ffffff : on-dark ? Theme.night.on-accent : Theme.on-accent;
     Rectangle {
         y: root.lift;
         border-radius: skin == "coral" ? 8px : skin == "fjord" ? 4px : skin == "pixel" ? 0 : self.height / 2;
-        background: @linear-gradient(135deg, Theme.accent-1 0%, Theme.accent-2 100%);
+        background: root.on-dark ? @linear-gradient(135deg, Theme.night.accent-1 0%, Theme.night.accent-2 100%)
+            : @linear-gradient(135deg, Theme.accent-1 0%, Theme.accent-2 100%);
         drop-shadow-offset-y: 8px;
         drop-shadow-blur: 28px;
         drop-shadow-color: skin == "" ? Theme.fade(Theme.accent-2, 0.28) : transparent;
@@ -609,8 +708,15 @@ export component PlayPill inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.text;
+        radius: self.height / 2;
+        changed has-hover => { Rows.near(self.has-hover, "", 0, root.song); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                Rows.pressed("", 0, root.song);
+            }
+        }
         clicked => { root.clicked(); }
     }
 }
@@ -618,13 +724,14 @@ export component PlayPill inherits Rectangle {
 export component GhostPill inherits Rectangle {
     in property <image> icon;
     in property <bool> has-icon: true;
+    in property <bool> spin;
     in property <string> text;
     in property <length> pad-y: 11px;
     in property <length> radius: Theme.pill;
     in property <length> fs: 14px;
     callback clicked();
-    property <length> lift: ta.has-hover && Theme.lifts ? -2px : 0;
-    animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    property <length> lift: ta.has-hover && !ta.pressed && Theme.lifts ? -2px : 0;
+    animate lift { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
     property <length> lead: has-icon ? 18px + 8px : 0;
     property <color> ink: Theme.skin == "coral" ? Theme.accent-1 : Theme.text-primary;
     width: 1px + 20px + lead + label.preferred-width + 20px + 1px;
@@ -634,10 +741,11 @@ export component GhostPill inherits Rectangle {
         border-radius: min(root.radius, self.height / 2);
         background: Theme.face(ta.has-hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
             : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%));
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-width: 1px;
         border-color: Theme.face(Theme.ink-a(0.12));
-        drop-shadow-offset-y: ta.has-hover ? 8px : 0;
-        drop-shadow-blur: ta.has-hover ? 20px : 0;
+        drop-shadow-offset-y: max(0px, -4 * root.lift);
+        drop-shadow-blur: max(0px, -10 * root.lift);
         drop-shadow-color: #000000.with-alpha(Theme.skin == "" ? 0.4 * Theme.shade : 0);
         SkinButton {
             hover: ta.has-hover;
@@ -649,14 +757,20 @@ export component GhostPill inherits Rectangle {
             y: 1px;
             width: parent.width - 2 * parent.border-radius;
             height: 1px;
+            visible: self.width > 8px;
             background: #ffffff1a;
         }
-        if root.has-icon: Icon {
+        if root.has-icon && !root.spin: Icon {
             x: 21px;
             y: (parent.height - self.height) / 2;
             size: 18px;
             source: root.icon;
             colorize: root.ink;
+        }
+        if root.spin: Spinner {
+            x: 21px;
+            y: (parent.height - self.height) / 2;
+            tone: root.ink;
         }
         label := Text {
             x: 21px + root.lead;
@@ -668,24 +782,75 @@ export component GhostPill inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.text;
+        radius: min(root.radius, self.height / 2);
         clicked => { root.clicked(); }
     }
 }
 
 export component Shimmer inherits Rectangle {
     in property <float> base;
+    in property <color> tone: Theme.ink;
     in property <float> lo: 0.03;
     in property <float> hi: 0.08;
-    clip: true;
-    background: Theme.ink-a(base);
     property <float> p: mod(animation-tick() / 1400ms, 1);
     property <float> e: p < 0.5 ? 2 * p * p : 1 - pow(2 - 2 * p, 2) / 2;
-    for k in 3: Rectangle {
-        x: root.width * (4 * root.e - 4 + 2 * k);
-        width: root.width * 2;
-        background: @linear-gradient(90deg, Theme.ink-a(root.lo) 0%, Theme.ink-a(root.hi) 50%, Theme.ink-a(root.lo) 100%);
+    property <float> m: mod(4 * e, 1);
+    property <bool> top: mod(floor(4 * e), 2) == 1;
+    pure function at(v: float) -> color {
+        root.tone.with-alpha(root.base + root.lo + (root.hi - root.lo) * v)
+    }
+    background: @linear-gradient(90deg, at(top ? 1 - m : m) 0%, at(top ? 1 : 0) m * 100%, at(top ? m : 1 - m) 100%);
+}
+
+export component Bar inherits Shimmer {
+    height: 14px;
+    border-radius: min(8px * Theme.round, self.height / 2);
+    lo: 0.04;
+    hi: 0.1;
+}
+
+export component RowSkeleton inherits Rectangle {
+    in property <int> index;
+    in property <length> pad: 14px;
+    in property <length> lead;
+    in property <length> art: 44px;
+    in property <bool> tail;
+    property <length> text-x: pad + (lead > 0 ? lead + 14px : 0) + (art > 0 ? art + 14px : 0);
+    property <length> room: max(0, self.width - text-x - pad - (tail ? 60px : 0));
+    if root.lead > 0: Bar {
+        x: root.pad + root.lead - self.width;
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+    }
+    if root.art > 0: Shimmer {
+        x: root.pad + (root.lead > 0 ? root.lead + 14px : 0);
+        y: (parent.height - self.height) / 2;
+        width: root.art;
+        height: root.art;
+        border-radius: 8px * Theme.round;
+        lo: 0.04;
+        hi: 0.09;
+    }
+    Bar {
+        x: root.text-x;
+        y: parent.height / 2 - self.height - 4px;
+        width: min(root.room, 130px + mod(root.index * 53, 97) * 1px);
+        height: 13px;
+    }
+    Bar {
+        x: root.text-x;
+        y: parent.height / 2 + 4px;
+        width: min(root.room, 84px + mod(root.index * 31, 61) * 1px);
+        height: 11px;
+    }
+    if root.tail: Bar {
+        x: parent.width - root.pad - self.width;
+        y: (parent.height - self.height) / 2;
+        width: 30px;
+        height: 11px;
     }
 }
 
@@ -719,6 +884,7 @@ export component EmptyState inherits Rectangle {
     in property <bool> retry;
     in property <bool> link: true;
     in property <string> eyebrow;
+    in property <string> action: Tr.get("retry", Tr.rev);
     callback retried();
     callback downloads();
     VerticalLayout {
@@ -769,7 +935,7 @@ export component EmptyState inherits Rectangle {
                 pad-y: 8px;
                 radius: 10px * Theme.round;
                 fs: 13px;
-                text: Tr.get("retry", Tr.rev);
+                text: root.action;
                 clicked => { root.retried(); }
             }
         }
@@ -783,6 +949,7 @@ export component EmptyState inherits Rectangle {
                     text: Tr.get("openDownloads", Tr.rev);
                     font-size: 13px;
                     color: link-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 }
                 Rectangle {
                     x: link.x;
@@ -791,8 +958,8 @@ export component EmptyState inherits Rectangle {
                     height: 1px;
                     background: link.color;
                 }
-                link-ta := TouchArea {
-                    mouse-cursor: pointer;
+                link-ta := Press {
+                    label: link.text;
                     clicked => { root.downloads(); }
                 }
             }
@@ -805,6 +972,7 @@ export component FeedHero inherits Rectangle {
     in property <length> vh;
     in property <string> eyebrow;
     in property <[string]> lines;
+    in property <string> song;
     in property <string> artist;
     in property <bool> explicit;
     in property <image> cover;
@@ -812,6 +980,7 @@ export component FeedHero inherits Rectangle {
     in property <image> bg;
     in property <bool> has-bg;
     callback play();
+    callback menu(length, length);
     callback size(length, length, length);
     property <length> pad: clamp(vw * 4%, 28px, 48px);
     property <length> title-size: clamp(vw * 4%, 28px, 44px);
@@ -821,15 +990,22 @@ export component FeedHero inherits Rectangle {
     changed width => { root.size(self.width, self.height, title-size); }
     changed height => { root.size(self.width, self.height, title-size); }
     init => { root.size(self.width, self.height, title-size); }
-    height: max(clamp(vh * 28%, 220px, 320px), body.preferred-height + 2px);
+    height: max(clamp(vh * 28%, 220px, 320px), body.preferred-height + max(0, 2 - lines.length) * line-h + 2px);
     ap := Appear { length: 500ms; }
     opacity: ap.e;
+    TouchArea {
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
     property <string> skin: Theme.skin;
     property <bool> desk: skin == "pixel";
     card := Rectangle {
         y: (1 - ap.e) * 16px;
         border-radius: skin == "coral" ? 12px : skin == "fjord" ? 8px : 24px * Theme.round;
-        background: desk ? #008080 : Theme.bg;
+        background: desk ? #008080 : Theme.night.bg;
         drop-shadow-offset-y: 12px;
         drop-shadow-blur: 24px;
         drop-shadow-color: #000000.with-alpha(skin == "" ? 0.4 * Theme.shade : 0);
@@ -837,7 +1013,7 @@ export component FeedHero inherits Rectangle {
         if !desk: Rectangle {
             border-radius: parent.border-radius;
             clip: true;
-            if root.has-bg: Image {
+            if root.has-bg: FadeImage {
                 source: root.bg;
                 width: parent.width;
                 height: parent.height;
@@ -850,7 +1026,7 @@ export component FeedHero inherits Rectangle {
         if !desk: Rectangle {
             border-radius: parent.border-radius;
             border-width: 1px;
-            border-color: Theme.ink-a(0.1);
+            border-color: Theme.night.ink.with-alpha(0.1);
         }
         body := VerticalLayout {
             x: 1px;
@@ -859,27 +1035,27 @@ export component FeedHero inherits Rectangle {
             height: parent.height - 2px;
             padding: root.pad;
             spacing: 8px;
-            alignment: end;
+            alignment: center;
             Text {
                 height: Theme.lh(11px);
                 text: root.eyebrow;
                 font-size: 11px;
                 font-weight: Theme.fw-heavy;
                 letter-spacing: 2.5px;
-                color: root.desk ? #ffffff : Theme.accent-1;
+                color: root.desk ? #ffffff : Theme.night.accent-1;
             }
             VerticalLayout {
                 for line in root.lines: Rectangle {
                     height: root.line-h;
                     Text {
                         x: 0;
-                        y: (parent.height - self.height) / 2;
-                        height: Theme.lh(root.title-size);
+                        y: (parent.height - Theme.lh(root.title-size)) / 2;
+                        height: Theme.lh(root.title-size) + 2px;
                         text: line;
                         font-size: root.title-size;
                         font-weight: Theme.fw-black;
                         letter-spacing: -1.5px;
-                        color: Theme.text-primary;
+                        color: Theme.night.text;
                     }
                 }
             }
@@ -891,7 +1067,7 @@ export component FeedHero inherits Rectangle {
                     Badge {
                         y: (parent.height - self.height) / 2;
                         em: 16px;
-                        tint: Theme.text-secondary;
+                        tint: Theme.night.soft;
                     }
                 }
                 Text {
@@ -899,13 +1075,15 @@ export component FeedHero inherits Rectangle {
                     text: root.artist;
                     font-size: 16px;
                     font-weight: Theme.fw-semi;
-                    color: root.desk ? #ffffff : Theme.text-secondary;
+                    color: root.desk ? #ffffff : Theme.night.soft;
                 }
             }
             Rectangle { height: 0; }
             HorizontalLayout {
                 alignment: start;
                 PlayPill {
+                    on-dark: true;
+                    song: root.song;
                     text: Tr.get("play", Tr.rev);
                     clicked => { root.play(); }
                 }
@@ -917,12 +1095,24 @@ export component FeedHero inherits Rectangle {
             width: root.cover-size;
             height: root.cover-size;
             border-radius: 16px * Theme.round;
-            background: Theme.raised;
+            background: root.has-cover ? transparent : Theme.night.card;
+            animate background { duration: Theme.entering || !root.has-cover ? 0ms : Theme.dur(200ms); easing: Theme.ease-out; }
             drop-shadow-offset-y: 24px;
             drop-shadow-blur: 60px;
             drop-shadow-color: root.desk ? transparent : #0000008c;
             clip: true;
-            if root.has-cover: Image {
+            if !root.has-cover: Icon {
+                property <bool> late;
+                opacity: late ? 1 : 0;
+                animate opacity { delay: 500ms; duration: Theme.dur(200ms); easing: Theme.ease-out; }
+                init => { late = true; }
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                size: root.cover-size * 0.3;
+                source: @image-url("icons/eighth-notes.svg");
+                colorize: #ffffff40;
+            }
+            if root.has-cover: FadeImage {
                 source: root.cover;
                 width: parent.width;
                 height: parent.height;
@@ -942,25 +1132,30 @@ export component MoodChipRow inherits Rectangle {
     in property <[string]> chips;
     in property <int> active: -1;
     in property <length> gutter;
+    in property <length> tail;
     callback chip(int);
     callback moods();
     height: 4px + more.height + 12px + 24px;
     strip := Rectangle {
         x: root.gutter;
-        y: 4px;
-        width: parent.width - 2 * root.gutter - more.width - 10px;
-        height: more.height + 12px;
+        width: parent.width - 2 * root.gutter - more.width - 10px - root.tail;
+        y: 0;
+        height: 4px + more.height + 12px;
+        property <bool> see-through: Theme.under == transparent || Theme.ambient.width > 0;
         clip: true;
         HorizontalLayout {
+            y: 4px;
+            height: more.height;
             alignment: start;
             spacing: 10px;
             for c[i] in root.chips: Chip {
+                visible: self.x + (strip.see-through ? self.width : 0px) <= strip.width;
                 text: c;
                 active: i == root.active;
                 clicked => { root.chip(i); }
             }
         }
-        Rectangle {
+        if !self.see-through: Rectangle {
             x: parent.width - 48px;
             width: 48px;
             background: @linear-gradient(90deg, Theme.under.with-alpha(0) 0%, Theme.under 100%);
@@ -976,8 +1171,13 @@ export component MoodChipRow inherits Rectangle {
 }
 
 export component ActionPill inherits Rectangle {
+    in property <bool> on-dark;
+    in property <bool> spin;
     in property <image> icon;
     in property <string> text;
+    in property <bool> slim;
+    out property <length> wide: 1px + 20px + 18px + 8px + label.preferred-width + 20px + 1px;
+    property <bool> bare: text == "" || slim;
     in property <bool> saved;
     in property <bool> busy;
     in property <bool> enabled: true;
@@ -985,24 +1185,28 @@ export component ActionPill inherits Rectangle {
     in property <string> tip;
     callback clicked();
     property <bool> hot: ta.has-hover || lit;
-    property <length> lift: ta.has-hover && Theme.lifts ? -2px : 0;
-    animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    property <length> lift: ta.has-hover && !ta.pressed && Theme.lifts ? -2px : 0;
+    animate lift { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
     property <string> skin: Theme.skin;
     property <bool> on: saved && (skin == "fjord" || skin == "pixel");
-    property <color> ink: skin == "coral" ? Theme.accent-1 : Theme.btn-ink(Theme.text-primary, on);
-    width: text == "" ? 44px : 1px + 20px + 18px + 8px + label.preferred-width + 20px + 1px;
-    height: text == "" ? 44px : max(18px, label.preferred-height) + 22px + 2px;
+    property <color> accent: on-dark ? Theme.night.accent-1 : Theme.accent-1;
+    property <color> glass: on-dark ? Theme.night.ink : Theme.ink;
+    property <color> ink: skin == "coral" ? accent : Theme.btn-ink(on-dark ? Theme.night.text : Theme.text-primary, on);
+    width: bare ? 44px : wide;
+    height: bare ? 44px : max(18px, label.preferred-height) + 22px + 2px;
     opacity: busy ? 0.6 : 1;
     Rectangle {
         y: root.lift;
         border-radius: self.height / 2;
-        background: Theme.face(root.saved ? Theme.fade(Theme.accent-1, 0.2)
-            : root.hot ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
-            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%));
+        background: Theme.face(root.saved ? Theme.fade(root.accent, 0.2)
+            : root.hot ? @linear-gradient(135deg, root.glass.with-alpha(0.18) 0%, root.glass.with-alpha(0.08) 100%)
+            : @linear-gradient(135deg, root.glass.with-alpha(0.1) 0%, root.glass.with-alpha(0.04) 100%));
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-width: 1px;
-        border-color: Theme.face(root.saved ? Theme.fade(Theme.accent-1, 0.5) : root.lit ? Theme.ink-a(0.22) : Theme.ink-a(0.12));
-        drop-shadow-offset-y: ta.has-hover ? 8px : 0;
-        drop-shadow-blur: ta.has-hover ? 20px : 0;
+        border-color: Theme.face(root.saved ? Theme.fade(root.accent, 0.5) : root.glass.with-alpha(root.lit ? 0.22 : 0.12));
+        animate border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        drop-shadow-offset-y: max(0px, -4 * root.lift);
+        drop-shadow-blur: max(0px, -10 * root.lift);
         drop-shadow-color: #000000.with-alpha(skin == "" ? 0.4 * Theme.shade : 0);
         SkinButton {
             hover: root.hot;
@@ -1015,19 +1219,25 @@ export component ActionPill inherits Rectangle {
             y: 1px;
             width: parent.width - 2 * parent.border-radius;
             height: 1px;
+            visible: self.width > 8px;
             background: #ffffff1a;
         }
-        Icon {
-            x: root.text == "" ? (parent.width - self.width) / 2 : 21px;
+        if !root.spin: Icon {
+            x: root.bare ? (parent.width - self.width) / 2 : 21px;
             y: (parent.height - self.height) / 2;
             size: 18px;
             source: root.icon;
             colorize: root.ink;
         }
+        if root.spin: Spinner {
+            x: root.bare ? (parent.width - self.width) / 2 : 21px;
+            y: (parent.height - self.height) / 2;
+            tone: root.ink;
+        }
         label := Text {
             x: 21px + 18px + 8px;
             height: parent.height;
-            visible: root.text != "";
+            visible: !root.bare;
             text: root.text;
             font-size: 14px;
             font-weight: skin == "coral" ? 600 : Theme.fw-bold;
@@ -1035,16 +1245,22 @@ export component ActionPill inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
+    ta := KeyArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
         accessible-role: button;
         accessible-label: root.tip != "" ? root.tip : root.text;
+        accessible-enabled: root.enabled;
+        accessible-action-default => { if self.enabled { self.clicked(); } }
         clicked => {
             if !root.busy {
                 root.clicked();
             }
         }
+    }
+    WithTip {
+        text: root.tip;
+        over: ta.has-hover || ta.focused;
     }
 }
 
@@ -1081,25 +1297,22 @@ export component SongRow inherits Rectangle {
     callback menu(length, length);
     in property <bool> selecting;
     callback pick(bool, bool);
-    property <bool> ctrl;
-    property <bool> shift;
-    property <bool> current: song.id != "" && song.id == Now.track-id;
+    in property <string> place;
+    in property <int> index: song.at;
+    in property <int> count;
+    property <bool> current: song.id != "" && (song.id == Now.track-id || song.id == Now.from-id);
     property <bool> hover: ta.has-hover;
     property <bool> sel: hover && Theme.skin == "pixel";
     property <length> gap: 14px;
     property <length> idx-w: !numbered ? 0 : list ? 3 * zero.preferred-width : 22px;
     property <length> count-w: song.count != "" ? count.preferred-width : 0;
     property <length> own-col: !song.track ? 0 : own-w >= 0 ? own-w : own.preferred-width;
-    property <length> time-w: song.time != "" ? time.preferred-width : 0;
+    property <length> time-w: song.time != "" ? max(list ? 30px : 0px, time.preferred-width) : 0;
     property <int> items: (numbered ? 2 : 1) + (cover ? 1 : 0) + (album-col ? 1 : 0) + (song.count != "" ? 1 : 0) + (song.track ? 1 : 0) + (song.time != "" ? 1 : 0);
     property <length> inner: self.width - 28px;
     property <length> avail: inner - idx-w - (cover ? 44px : 0) - count-w - own-col - time-w - (items - 1) * gap;
-    property <length> meta-basis: max(title.preferred-width, line.preferred-width);
-    property <length> album-basis: album-col ? 0.3 * inner : 0;
-    property <length> short: min(0, avail - meta-basis - album-basis);
-    property <float> share: meta-basis + album-basis > 0 ? meta-basis / (meta-basis + album-basis) : 1;
-    property <length> album-w: max(0, album-basis + short * (1 - share));
-    property <length> meta-w: max(0, avail - album-w);
+    property <length> meta-w: max(0, album-col ? min(0.45 * inner, 0.7 * avail) : avail);
+    property <length> album-w: max(0, avail - meta-w);
     height: 2 * pad-y + (cover ? 44px : 38px);
     zero := Text {
         visible: false;
@@ -1109,10 +1322,11 @@ export component SongRow inherits Rectangle {
     }
     face := Rectangle {
         x: root.hover && !root.list ? 3px : 0;
-        animate x { duration: 160ms; }
+        animate x { duration: Theme.dur(160ms); easing: Theme.ease-spring; }
         width: root.width;
         border-radius: 10px * Theme.round;
-        background: root.sel ? Theme.mark : root.song.picked ? Theme.accent-1.with-alpha(0.18) : root.hover ? Theme.ink-a(0.07) : transparent;
+        background: root.sel ? Theme.mark : root.song.picked ? Theme.accent-1.with-alpha(0.18)
+            : root.hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.07) : transparent;
         animate background { duration: Theme.dur(160ms); }
         idx := Rectangle {
             visible: root.numbered;
@@ -1157,7 +1371,7 @@ export component SongRow inherits Rectangle {
             if root.cover && root.overlay: Rectangle {
                 background: #00000073;
                 opacity: root.hover || root.current ? 1 : 0;
-                animate opacity { duration: 160ms; }
+                animate opacity { duration: Theme.dur(160ms); }
                 if !root.current || root.hover: Icon {
                     size: 14px;
                     source: root.current && Now.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
@@ -1239,20 +1453,27 @@ export component SongRow inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.down {
-                root.ctrl = e.modifiers.control;
-                root.shift = e.modifiers.shift;
-            }
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+    ta := RowPress {
+        label: root.song.title + ", " + root.song.artist;
+        radius: 10px * Theme.round;
+        place: root.place;
+        index: root.index;
+        song: root.song.id;
+        count: root.count;
+        margin: root.place == "" ? 8px : 72px;
+        selectable: root.list;
+        picked: root.song.picked;
+        menu(x, y) => { root.menu(x, y); }
+        enter => {
+            if root.list && root.selecting {
+                root.pick(false, false);
+            } else {
+                root.clicked(false);
             }
         }
         clicked => {
-            if root.list && (root.selecting || root.ctrl || root.shift) {
-                root.pick(root.ctrl, root.shift);
+            if root.list && (root.selecting || self.ctrl || self.shift) {
+                root.pick(self.ctrl, self.shift);
                 return;
             }
             let hit = root.overlay ? root.cover && self.mouse-x >= art.x && self.mouse-x < art.x + art.width
@@ -1264,6 +1485,7 @@ export component SongRow inherits Rectangle {
 
 export component RoundShimmer inherits Rectangle {
     in property <float> base;
+    in property <color> tone: Theme.ink;
     in property <float> lo: 0.03;
     in property <float> hi: 0.08;
     property <float> p: mod(animation-tick() / 1400ms, 1);
@@ -1276,7 +1498,7 @@ export component RoundShimmer inherits Rectangle {
     pure function at(x: float) -> color {
         let ph = mod(x - root.o + 4, 2) / 2;
         let band = root.lo + (root.hi - root.lo) * (1 - abs(2 * ph - 1));
-        return Theme.ink-a(1 - (1 - root.base) * (1 - band));
+        return root.tone.with-alpha(1 - (1 - root.base) * (1 - band));
     }
     background: @linear-gradient(90deg, at(0) 0, at(a) a, at(b) b, at(1) 1);
 }

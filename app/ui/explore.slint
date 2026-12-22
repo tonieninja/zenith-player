@@ -1,6 +1,8 @@
 import { Theme } from "theme.slint";
+import { Press } from "press.slint";
+import { RowPress } from "rows.slint";
 import { Tr } from "shell.slint";
-import { Card, Shelf, Icon, Appear, Badge, Arrow, ShelfView, CardView, Ease, PageScroll, Shimmer, EmptyState, FeedHero, MoodChipRow } from "feed.slint";
+import { Card, Shelf, Icon, Appear, FadeImage, Badge, Arrow, ShelfView, CardView, Ease, PageScroll, Shimmer, Bar, RowSkeleton, Swipe, EmptyState, FeedHero, MoodChipRow } from "feed.slint";
 import { ResultItem, ResultRow } from "results.slint";
 import { SkinButton } from "skin.slint";
 import { TrackCtx } from "menu.slint";
@@ -31,11 +33,15 @@ export struct MoodGroup {
 export global Explore {
     in property <string> page;
     in property <int> state;
+    in property <bool> offline;
     in property <string> heading;
     in property <bool> show-heading;
+    in property <bool> live;
+    callback ask-station();
     in property <bool> has-hero;
     in property <string> hero-eyebrow;
     in property <[string]> hero-lines;
+    in property <string> hero-id;
     in property <string> hero-artist;
     in property <bool> hero-explicit;
     in property <image> hero-cover;
@@ -70,16 +76,17 @@ export global Explore {
 
 component Slide {
     in property <int> index;
+    in property <int> count;
     in property <int> epoch;
     in property <int> dir;
-    property <duration> delay: index <= 9 ? index * 40ms : 360ms + (index - 9) * 20ms;
+    property <duration> delay: Ease.step(index, count, dir);
     property <duration> t0;
     property <bool> sliding;
     property <float> p: sliding ? clamp((animation-tick() - t0 - delay) / 340ms, 0, 1) : 1;
     out property <float> e: Ease.out-expo(p);
     out property <length> dx: dir * 36px * (1 - e);
     changed epoch => {
-        if dir != 0 {
+        if dir != 0 && !Theme.still {
             t0 = animation-tick();
             sliding = true;
         }
@@ -100,13 +107,14 @@ component NavPill inherits Rectangle {
     width: 1px + 18px + 16px + 8px + label.preferred-width + 18px + 1px;
     height: 1px + 9px + max(16px, Theme.lh(13px)) + 9px + 1px;
     Rectangle {
-        y: root.hover && Theme.lifts ? -1px : 0;
-        animate y { duration: Theme.dur(150ms); }
+        y: root.hover && !ta.pressed && Theme.lifts ? -1px : 0;
+        animate y { duration: Theme.dur(150ms); easing: Theme.ease-spring; }
         border-radius: self.height / 2;
-        background: Theme.face(root.hover ? Theme.ink-a(0.2) : Theme.ink-a(0.1));
-        animate background { duration: 180ms; }
+        background: Theme.face(root.hover ? Theme.ink-a(ta.pressed ? 0.26 : 0.2) : Theme.ink-a(0.1));
+        animate background { duration: Theme.dur(180ms); }
         border-width: 1px;
         border-color: Theme.face(root.pressed ? Theme.accent-1 : root.hover ? Theme.ink-a(0.4) : Theme.ink-a(0.22));
+        animate border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         SkinButton {
             hover: root.hover;
             pressed: ta.pressed;
@@ -130,8 +138,9 @@ component NavPill inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.text;
+        radius: self.height / 2;
         clicked => { root.clicked(); }
     }
 }
@@ -151,9 +160,9 @@ component TitleLink inherits Text {
         height: 1px;
         background: root.color;
     }
-    ta := TouchArea {
+    ta := Press {
+        label: root.text;
         enabled: root.link;
-        mouse-cursor: root.link ? pointer : default;
         clicked => { root.clicked(); }
     }
 }
@@ -171,7 +180,7 @@ component RackHead inherits Rectangle {
     height: 22px + head-h + 12px;
     heading := VerticalLayout {
         x: root.gutter;
-        y: 22px + root.head-h - self.preferred-height;
+        y: 22px + root.head-h - self.preferred-height - (root.has-right ? Ease.head-gap(root.title-size) : 0);
         width: min(self.preferred-width, root.width - 2 * root.gutter - right.width - 10px);
         height: self.preferred-height;
         spacing: 2px;
@@ -203,7 +212,7 @@ component RackHead inherits Rectangle {
             border-width: 1px;
             border-color: Theme.face(more-ta.has-hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18));
             background: Theme.face(more-ta.has-hover ? Theme.ink-a(0.1) : transparent);
-            animate background, border-color { duration: 150ms; }
+            animate background, border-color { duration: Theme.dur(150ms); }
             SkinButton {
                 hover: more-ta.has-hover;
                 pressed: more-ta.pressed;
@@ -217,20 +226,21 @@ component RackHead inherits Rectangle {
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
-            more-ta := TouchArea {
-                mouse-cursor: pointer;
+            more-ta := Press {
+                label: more-label.text + ", " + root.shelf.title;
+                radius: parent.border-radius;
                 clicked => { root.more(); }
             }
         }
         if root.arrows && (root.shelf.can-prev || root.shelf.can-next): Arrow {
             icon: Theme.chev-back;
-            tip: Tr.get("previousTrack", Tr.rev);
+            tip: Tr.get("back", Tr.rev);
             enabled: root.shelf.can-prev;
             clicked => { root.turn(-1); }
         }
         if root.arrows && (root.shelf.can-prev || root.shelf.can-next): Arrow {
             icon: Theme.chev-next;
-            tip: Tr.get("nextTrack", Tr.rev);
+            tip: Tr.get("navForward", Tr.rev);
             enabled: root.shelf.can-next;
             clicked => { root.turn(1); }
         }
@@ -240,15 +250,17 @@ component RackHead inherits Rectangle {
 component TrendRow inherits Rectangle {
     in property <ResultItem> item;
     in property <int> num;
+    in property <int> index;
+    in property <int> count;
     callback clicked();
     callback menu(length, length);
     property <bool> hover: ta.has-hover;
     height: 8px + 44px + 8px;
     Rectangle {
-        y: root.hover ? -4px : 0;
+        y: root.hover && !ta.pressed ? -4px : 0;
         border-radius: 10px * Theme.round;
-        background: root.hover ? Theme.ink-a(0.07) : transparent;
-        animate background { duration: 150ms; }
+        background: root.hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.07) : transparent;
+        animate background { duration: Theme.dur(150ms); }
         Text {
             x: 10px;
             width: 26px;
@@ -277,7 +289,7 @@ component TrendRow inherits Rectangle {
             Rectangle {
                 background: #00000080;
                 opacity: root.hover ? 1 : 0;
-                animate opacity { duration: 150ms; }
+                animate opacity { duration: Theme.dur(150ms); }
                 Icon {
                     size: 12px;
                     source: @image-url("icons/play-fill.svg");
@@ -317,13 +329,14 @@ component TrendRow inherits Rectangle {
             }
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        pointer-event(e) => {
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-            }
-        }
+    ta := RowPress {
+        label: root.item.title + ", " + root.item.sub;
+        radius: 10px * Theme.round;
+        index: root.index;
+        song: root.item.id;
+        count: root.count;
+        enter => { root.clicked(); }
+        menu(x, y) => { root.menu(x, y); }
         clicked => { root.clicked(); }
     }
 }
@@ -342,6 +355,10 @@ component TrendingShelf inherits Rectangle {
     property <length> col-w: (root.width - 2 * (root.gutter - 10px) - (root.cols - 1) * 6px) / root.cols;
     property <int> lines: Math.ceil(root.rack.rows.length / root.cols);
     height: 22px + head-h + 12px + max(0, lines * 62px - 2px) + 40px;
+    Swipe {
+        shelf: root.rack.shelf;
+        turn(d) => { Explore.turn(root.index, d); }
+    }
     title := Text {
         x: root.gutter;
         y: 22px + (root.head-h - self.height) / 2;
@@ -362,13 +379,13 @@ component TrendingShelf inherits Rectangle {
         spacing: 6px;
         Arrow {
             icon: Theme.chev-back;
-            tip: Tr.get("previousTrack", Tr.rev);
+            tip: Tr.get("back", Tr.rev);
             enabled: root.rack.shelf.can-prev;
             clicked => { Explore.turn(root.index, -1); }
         }
         Arrow {
             icon: Theme.chev-next;
-            tip: Tr.get("nextTrack", Tr.rev);
+            tip: Tr.get("navForward", Tr.rev);
             enabled: root.rack.shelf.can-next;
             clicked => { Explore.turn(root.index, 1); }
         }
@@ -380,13 +397,16 @@ component TrendingShelf inherits Rectangle {
         height: 60px;
         opacity: sl.e;
         sl := Slide {
-            index: i;
+            index: Math.mod(i, root.cols);
+            count: root.cols;
             epoch: root.rack.shelf.epoch;
             dir: root.rack.shelf.dir;
         }
         TrendRow {
             item: r;
             num: root.rack.start + i + 1;
+            index: i;
+            count: root.rack.rows.length;
             clicked => { Explore.open(root.index, i, false); }
             menu(x, y) => { TrackCtx.open("explore", root.index, i, x, y); }
         }
@@ -402,7 +422,7 @@ component GridShelf inherits Rectangle {
     in property <length> view-h;
     property <length> avail: root.width - 2 * (root.gutter - 10px);
     property <int> cols: max(1, Math.floor(root.avail / 170px));
-    property <length> card-w: root.avail / root.cols;
+    property <length> card-w: floor(root.avail / root.cols / 1phx) * 1phx;
     property <length> thumb: root.card-w - 20px;
     init => {
         Explore.layout(root.index, root.cols, root.thumb);
@@ -442,6 +462,8 @@ component GridShelf inherits Rectangle {
                     x: 0;
                     y: 0;
                     card: c;
+                    index: j;
+                    count: row.cards.length;
                     thumb: root.thumb;
                     video: root.rack.shelf.video;
                     clicked(play) => { Explore.open(root.index, r * root.cols + j, play); }
@@ -470,6 +492,10 @@ export component ListShelf inherits Rectangle {
     property <length> col-w: (root.width - 2 * (root.gutter - 10px) - (root.cols - 1) * 12px) / root.cols;
     property <int> lines: min(4, root.rows.length);
     height: head.height + 2px + lines * 60px + 16px + 36px;
+    Swipe {
+        shelf: root.shelf;
+        turn(d) => { root.page(root.index, d); }
+    }
     ap := Appear { }
     opacity: ap.e;
     head := RackHead {
@@ -490,12 +516,15 @@ export component ListShelf inherits Rectangle {
         opacity: sl.e;
         sl := Slide {
             index: Math.floor(i / 4);
+            count: root.cols;
             epoch: root.shelf.epoch;
             dir: root.shelf.dir;
         }
         ResultRow {
             width: parent.width;
             item: r;
+            index: i;
+            count: root.rows.length;
             pad-x: 10px;
             pad-y: 5px;
             clicked(play) => { root.open(root.index, i, play); }
@@ -580,42 +609,129 @@ component Block inherits Shimmer {
     base: 0.05;
 }
 
-component FeedSkeleton inherits VerticalLayout {
-    in property <string> variant;
+component NavPills inherits FlexboxLayout {
     in property <length> gutter;
-    in property <length> vw;
-    in property <length> vh;
-    if root.variant == "mood": Rectangle {
-        height: 4px + 36px + 12px + 24px;
-        Rectangle {
+    alignment: start;
+    padding-left: root.gutter;
+    padding-right: root.gutter;
+    padding-top: 20px;
+    padding-bottom: 8px;
+    spacing: 8px;
+    NavPill {
+        icon: @image-url("icons/flame.svg");
+        text: Tr.get("newReleases", Tr.rev);
+        clicked => { Explore.go("new-releases"); }
+    }
+    NavPill {
+        icon: @image-url("icons/chart-column.svg");
+        text: Tr.get("charts", Tr.rev);
+        clicked => { Explore.go("charts"); }
+    }
+    NavPill {
+        icon: @image-url("icons/smile.svg");
+        text: Tr.get("moodsAndGenres", Tr.rev);
+        clicked => { Explore.go("moods-genres"); }
+    }
+    NavPill {
+        icon: @image-url("icons/radio.svg");
+        text: Tr.get("liveRadio", Tr.rev);
+        clicked => { Explore.go("more:live"); }
+    }
+}
+
+component CardsSkeleton inherits Rectangle {
+    in property <length> gutter;
+    in property <bool> grid;
+    property <length> avail: self.width - 2 * (root.gutter - 10px);
+    property <int> cols: grid ? max(1, floor(avail / 170px)) : Ease.page-size(self.width, 176px, 8, 2, 210px);
+    property <int> lines: grid ? 3 : 1;
+    property <length> card-w: floor(avail / cols / 1phx) * 1phx;
+    property <length> thumb: card-w - 20px;
+    property <length> card-h: 10px + thumb + 10px + 14px + 4px + 14px + 10px;
+    height: 22px + 32px + 12px + 2px + lines * card-h + 16px + 36px;
+    ap := Appear { }
+    opacity: ap.e;
+    Rectangle {
+        y: (1 - ap.e) * 16px;
+        Bar {
             x: root.gutter;
-            y: 4px;
-            width: parent.width - 2 * root.gutter;
-            height: 36px;
-            clip: true;
-            HorizontalLayout {
-                alignment: start;
-                spacing: 10px;
-                for k in 10: Block {
-                    width: 92px;
-                    border-radius: 10px * Theme.round;
-                }
+            y: 22px + 5px;
+            width: 180px;
+            height: 22px;
+        }
+        for j in root.lines * root.cols: Rectangle {
+            x: root.gutter + mod(j, root.cols) * root.card-w;
+            y: 22px + 32px + 12px + 2px + 10px + floor(j / root.cols) * root.card-h;
+            width: root.thumb;
+            height: root.thumb + 10px + 14px + 4px + 14px;
+            Block {
+                y: 0;
+                height: parent.width;
+                border-radius: 8px * Theme.round;
             }
-            Rectangle {
-                x: parent.width - 48px;
-                width: 48px;
-                background: @linear-gradient(90deg, Theme.under.with-alpha(0) 0%, Theme.under 100%);
+            Bar {
+                x: 2px;
+                y: parent.width + 10px;
+                width: (parent.width - 4px) * (64 + mod(j * 37, 31)) / 100;
+                height: 13px;
+            }
+            Bar {
+                x: 2px;
+                y: parent.width + 10px + 14px + 5px;
+                width: (parent.width - 4px) * (38 + mod(j * 23, 29)) / 100;
+                height: 11px;
             }
         }
     }
-    if root.variant == "explore" && root.vh > 600px: hero-sk := Rectangle {
+}
+
+component ListSkeleton inherits Rectangle {
+    in property <length> gutter;
+    in property <bool> chart;
+    property <int> cols: chart ? Ease.page-size(self.width, 300px, 10, 2, 100000px) : Ease.page-size(self.width, 300px, 4, 1, 420px);
+    property <length> gap: chart ? 6px : 12px;
+    property <length> col-w: (self.width - 2 * (root.gutter - 10px) - (root.cols - 1) * gap) / root.cols;
+    property <length> row-h: chart ? 62px : 60px;
+    height: 22px + 32px + 12px + 4 * row-h + (chart ? 38px : 54px);
+    ap := Appear { }
+    opacity: ap.e;
+    Rectangle {
+        y: (1 - ap.e) * 16px;
+        Bar {
+            x: root.gutter;
+            y: 22px + 5px;
+            width: 180px;
+            height: 22px;
+        }
+        for i in 4 * root.cols: RowSkeleton {
+            x: root.gutter - 10px + mod(i, root.cols) * (root.col-w + root.gap);
+            y: 22px + 32px + 12px + (root.chart ? 0px : 2px) + floor(i / root.cols) * root.row-h;
+            width: root.col-w;
+            height: 60px;
+            index: i;
+            pad: 10px;
+            lead: root.chart ? 22px : 0;
+            art: root.chart ? 44px : 50px;
+        }
+    }
+}
+
+export component FeedSkeleton inherits VerticalLayout {
+    in property <string> variant;
+    property <int> racks: root.variant == "moods-genres" || root.variant == "live" ? 0 : root.variant == "grid" || root.variant == "row" ? 1 : root.variant == "charts" ? 2 : 3;
+    in property <length> gutter;
+    in property <length> vw;
+    in property <length> vh;
+
+    if (root.variant == "explore" || root.variant == "home" || root.variant == "for-you") && root.vh > 600px: hero-sk := Rectangle {
         property <length> pad: clamp(root.vw * 4%, 28px, 48px);
         property <length> title-size: clamp(root.vw * 4%, 28px, 44px);
-        height: clamp(root.vh * 28%, 220px, 320px) + 8px;
-        Rectangle {
+        height: hero-card.height + 8px;
+        hero-card := Rectangle {
             x: root.gutter;
+            y: 0;
             width: parent.width - 2 * root.gutter;
-            height: parent.height - 8px;
+            height: max(clamp(root.vh * 28%, 220px, 320px), hero-body.preferred-height + 2px);
             border-radius: 24px * Theme.round;
             background: Theme.bg;
             border-width: 1px;
@@ -623,97 +739,75 @@ component FeedSkeleton inherits VerticalLayout {
             drop-shadow-offset-y: 12px;
             drop-shadow-blur: 24px;
             drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
-            VerticalLayout {
+            if root.vw > 1100px: Block {
+                x: parent.width - 1px - hero-sk.pad - self.width;
+                y: (parent.height - self.height) / 2;
+                width: min(240px, parent.height - 56px);
+                height: self.width;
+                border-radius: 16px * Theme.round;
+            }
+            hero-body := VerticalLayout {
                 x: 1px;
                 y: 1px;
                 width: parent.width - 2px;
                 height: parent.height - 2px;
                 padding: hero-sk.pad;
                 spacing: 8px;
-                alignment: end;
+                alignment: center;
                 HorizontalLayout {
                     alignment: start;
                     Block { width: 120px; height: Theme.lh(11px); border-radius: 8px * Theme.round; }
                 }
-                HorizontalLayout {
-                    alignment: start;
-                    Block { width: (hero-sk.width - 2 * root.gutter - 2px - 2 * hero-sk.pad) * 60%; height: hero-sk.title-size * 1.05; border-radius: 8px * Theme.round; }
+                for k in 2: Rectangle {
+                    height: hero-sk.title-size * 1.05 - (k == 0 ? 0px : 8px);
+                    Block {
+                        x: 0;
+                        width: min(parent.width, hero-sk.title-size * (k == 0 ? 8 : 5.5));
+                        height: hero-sk.title-size * 0.86;
+                        border-radius: 8px * Theme.round;
+                    }
                 }
                 HorizontalLayout {
                     alignment: start;
-                    Block { width: (hero-sk.width - 2 * root.gutter - 2px - 2 * hero-sk.pad) * 30%; height: Theme.lh(16px); border-radius: 8px * Theme.round; }
+                    Block { width: 120px; height: Theme.lh(16px); border-radius: 8px * Theme.round; }
                 }
+                Rectangle { height: 0; }
                 HorizontalLayout {
                     alignment: start;
-                    Block { width: 130px; height: 44px; border-radius: 22px; }
+                    Block { width: 114px; height: 44px; border-radius: 22px; }
                 }
             }
         }
     }
-    if root.variant == "explore": HorizontalLayout {
-        padding-left: root.gutter;
-        padding-right: root.gutter;
-        padding-top: 20px;
-        padding-bottom: 8px;
-        spacing: 8px;
-        alignment: start;
-        for k in 3: Block {
-            width: 130px;
-            height: 38px;
-            border-radius: 19px;
+    if root.variant == "explore": NavPills { gutter: root.gutter; }
+    if root.variant == "moods-genres": Rectangle {
+        property <int> cols: max(1, floor((self.width - 2 * root.gutter + 16px) / 196px));
+        property <length> tile-w: (self.width - 2 * root.gutter - (self.cols - 1) * 16px) / self.cols;
+        height: 8px + Theme.lh(20px) + 16px + 5 * 64px;
+        Bar {
+            x: root.gutter;
+            y: 8px + 2px;
+            width: 180px;
+            height: 20px;
+        }
+        for i in 5 * self.cols: Block {
+            x: root.gutter + mod(i, parent.cols) * (parent.tile-w + 16px);
+            y: 8px + Theme.lh(20px) + 16px + floor(i / parent.cols) * 64px;
+            width: parent.tile-w;
+            height: 48px;
+            border-radius: 10px * Theme.round;
         }
     }
-    for s in 3: sec := Rectangle {
-        property <int> cols: Ease.page-size(self.width, 176px, 8, 2, 210px);
-        property <length> card-w: (self.width - 2 * (root.gutter - 10px)) / cols;
-        property <length> thumb: card-w - 20px;
-        height: 22px + 32px + 12px + 2px + 10px + thumb + 10px + 14px + 4px + 14px + 10px + 16px + 36px;
-        ap := Appear { }
-        opacity: ap.e;
-        Rectangle {
-            y: (1 - ap.e) * 16px;
-            Shimmer {
-                x: root.gutter;
-                y: 22px + 5px;
-                width: 180px;
-                height: 22px;
-                border-radius: 8px * Theme.round;
-                base: 0;
-                lo: 0.04;
-                hi: 0.1;
-            }
-            for j in sec.cols: Rectangle {
-                x: root.gutter - 10px + j * sec.card-w + 10px;
-                y: 22px + 32px + 12px + 2px + 10px;
-                width: sec.thumb;
-                height: self.width + 10px + 14px + 4px + 14px;
-                Block {
-                    y: 0;
-                    height: parent.width;
-                    border-radius: 8px * Theme.round;
-                }
-                Shimmer {
-                    x: 2px;
-                    y: parent.width + 10px;
-                    width: parent.width - 4px;
-                    height: 14px;
-                    border-radius: 8px * Theme.round;
-                    base: 0;
-                    lo: 0.04;
-                    hi: 0.1;
-                }
-                Shimmer {
-                    x: 2px;
-                    y: parent.width + 10px + 14px + 4px;
-                    width: (parent.width - 4px) * 55%;
-                    height: 14px;
-                    border-radius: 8px * Theme.round;
-                    base: 0;
-                    lo: 0.04;
-                    hi: 0.1;
-                }
-            }
-        }
+    if root.variant == "charts" || root.variant == "live": ListSkeleton {
+        gutter: root.gutter;
+        chart: root.variant == "charts";
+    }
+    if root.variant == "live": ListSkeleton {
+        gutter: root.gutter;
+    }
+    for s in root.racks: CardsSkeleton {
+        gutter: root.gutter;
+        grid: root.variant == "grid";
     }
 }
 
@@ -757,8 +851,9 @@ component SelectButton inherits Rectangle {
         colorize: Theme.text-primary;
         opacity: 0.7;
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.text;
+        radius: root.border-radius;
         clicked => { root.clicked(root.absolute-position.x, root.absolute-position.y, root.width, root.height); }
     }
 }
@@ -769,13 +864,14 @@ component MoodCard inherits Rectangle {
     property <bool> hover: ta.has-hover;
     height: 48px;
     face := Rectangle {
-        y: root.hover ? -3px : 0;
-        animate y { duration: 200ms; }
+        y: root.hover && !ta.pressed ? -3px : 0;
+        animate y { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         border-radius: 10px * Theme.round;
         background: root.hover ? @linear-gradient(135deg, Theme.ink-a(0.12) 0%, Theme.ink-a(0.05) 100%)
             : @linear-gradient(135deg, #ffffff.with-alpha(0.06 * Theme.lift) 0%, #ffffff.with-alpha(0.02 * Theme.lift) 100%);
         border-width: 1px;
         border-color: root.hover ? Theme.ink-a(0.14) : Theme.ink-a(0.07);
+        animate background, border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         drop-shadow-offset-y: root.hover ? 8px : 0;
         drop-shadow-blur: root.hover ? 20px : 0;
         drop-shadow-color: #000000.with-alpha(root.hover ? 0.4 * Theme.shade : 0);
@@ -807,8 +903,9 @@ component MoodCard inherits Rectangle {
             overflow: elide;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.tile.title;
+        radius: 10px * Theme.round;
         clicked => { root.clicked(); }
     }
 }
@@ -856,7 +953,6 @@ export component ExploreView inherits Rectangle {
     property <bool> container: Explore.page != "explore" && Explore.page != "moods-genres";
     scroll := PageScroll {
         vw: root.vw;
-        pad-top: Explore.page == "moods-genres" ? 18px + 32px : 18px;
         pad-bottom: Explore.page == "moods-genres" ? 40px + 48px : root.container && !root.failed ? 40px + 80px : 40px;
         if Explore.page == "charts" || Explore.page == "new-releases": Rectangle {
             height: max(Theme.lh(32px), 37px) + 24px;
@@ -907,8 +1003,8 @@ export component ExploreView inherits Rectangle {
         }
         if root.failed && root.mine: EmptyState {
             height: scroll.view-h - 18px - 40px;
-            title: Tr.get("forYouEmptyTitle", Tr.rev);
-            desc: Tr.get("forYouEmptyDesc", Tr.rev);
+            title: Tr.get(Explore.offline ? "feedLoadFailedTitle" : "forYouEmptyTitle", Tr.rev);
+            desc: Tr.get(Explore.offline ? "feedLoadFailedDesc" : "forYouEmptyDesc", Tr.rev);
             retry: true;
             link: false;
             retried => { Explore.retry(); }
@@ -921,26 +1017,48 @@ export component ExploreView inherits Rectangle {
             retried => { Explore.retry(); }
             downloads => { Explore.go("downloads"); }
         }
-        if root.skeleton && (Explore.page == "explore" || Explore.page == "mood" || Explore.page == "more" || root.mine): FeedSkeleton {
-            variant: Explore.page == "explore" ? "explore" : "mood";
-            gutter: scroll.gutter;
-            vw: root.vw;
-            vh: root.vh;
-        }
-        if !root.skeleton && !root.failed && (Explore.page == "mood"): MoodChipRow {
+        if !root.failed && Explore.page == "mood": MoodChipRow {
             gutter: scroll.gutter;
             chips: Explore.chips;
             active: Explore.chip;
             chip(i) => { Explore.pick-chip(i); }
             moods => { Explore.go("moods-genres"); }
         }
-        if !root.skeleton && !root.failed && (Explore.page == "mood" || root.mine) && Explore.heading != "": Rectangle {
+        if !root.failed && (Explore.page == "mood" || root.mine) && Explore.heading != "": Rectangle {
             height: Theme.lh(32px) + 24px;
             PageTitle {
                 x: scroll.gutter;
                 y: 0;
                 width: parent.width - 2 * scroll.gutter;
                 text: Explore.heading;
+            }
+        }
+        if Explore.live: Rectangle {
+            height: max(Theme.lh(32px), 37px) + 24px;
+            PageTitle {
+                x: scroll.gutter;
+                y: (parent.height - 24px - self.height) / 2;
+                width: parent.width - 2 * scroll.gutter - find.width - 16px;
+                text: Explore.heading;
+            }
+            find := NavPill {
+                x: parent.width - scroll.gutter - self.width;
+                y: (parent.height - 24px - self.height) / 2;
+                icon: @image-url("icons/search.svg");
+                text: Tr.get("liveSearch", Tr.rev);
+                clicked => { Explore.ask-station(); }
+            }
+        }
+        if Explore.live && Explore.note != "": Rectangle {
+            height: Theme.lh(14px) + 24px;
+            Text {
+                x: scroll.gutter;
+                y: 0;
+                width: parent.width - 2 * scroll.gutter;
+                text: Explore.note;
+                font-size: 14px;
+                color: Theme.text-muted;
+                overflow: elide;
             }
         }
         if !root.skeleton && !root.failed && Explore.page == "more" && Explore.show-heading: Rectangle {
@@ -967,6 +1085,7 @@ export component ExploreView inherits Rectangle {
                 vh: root.vh;
                 eyebrow: Explore.hero-eyebrow;
                 lines: Explore.hero-lines;
+                song: Explore.hero-id;
                 artist: Explore.hero-artist;
                 explicit: Explore.hero-explicit;
                 cover: Explore.hero-cover;
@@ -974,35 +1093,14 @@ export component ExploreView inherits Rectangle {
                 bg: Explore.hero-bg;
                 has-bg: Explore.has-hero-bg;
                 play => { Explore.play-hero(); }
+                menu(x, y) => { TrackCtx.open("explore-hero", 0, 0, x, y); }
                 size(w, h, s) => { Explore.hero-size(w, h, s); }
             }
         }
-        if !root.skeleton && !root.failed && Explore.page == "explore": HorizontalLayout {
-            padding-left: scroll.gutter;
-            padding-right: scroll.gutter;
-            padding-top: 20px;
-            padding-bottom: 8px;
-            spacing: 8px;
-            alignment: start;
-            NavPill {
-                icon: @image-url("icons/flame.svg");
-                text: Tr.get("newReleases", Tr.rev);
-                clicked => { Explore.go("new-releases"); }
-            }
-            NavPill {
-                icon: @image-url("icons/chart-column.svg");
-                text: Tr.get("charts", Tr.rev);
-                clicked => { Explore.go("charts"); }
-            }
-            NavPill {
-                icon: @image-url("icons/smile.svg");
-                text: Tr.get("moodsAndGenres", Tr.rev);
-                clicked => { Explore.go("moods-genres"); }
-            }
-        }
+        if !root.skeleton && !root.failed && Explore.page == "explore": NavPills { gutter: scroll.gutter; }
         for r[i] in Explore.racks: RackView {
             opacity: Explore.stale ? 0.5 : 1;
-            animate opacity { duration: 200ms; }
+            animate opacity { duration: Theme.dur(200ms); }
             rack: r;
             index: i;
             gutter: scroll.gutter;
@@ -1011,8 +1109,8 @@ export component ExploreView inherits Rectangle {
             view-h: scroll.view-h;
             note: i == 0 && Explore.page == "new-releases" ? Explore.note : "";
         }
-        if root.skeleton && (root.charts || Explore.page == "new-releases"): FeedSkeleton {
-            variant: "shelves";
+        if root.skeleton || (!root.failed && Explore.page == "moods-genres" && Explore.groups.length == 0): FeedSkeleton {
+            variant: Explore.live ? "live" : Explore.page == "more" ? "grid" : Explore.page == "mood" || Explore.page == "new-releases" ? "shelves" : Explore.page;
             gutter: scroll.gutter;
             vw: root.vw;
             vh: root.vh;

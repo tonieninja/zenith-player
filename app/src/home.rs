@@ -1,4 +1,4 @@
-use crate::covers::{self, Size};
+use crate::covers::{self, CoverKey, Size};
 use crate::ui::{AppWindow, Card, Home, Shelf, Theme};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
@@ -41,8 +41,6 @@ const HIDDEN_KEY: &str = "zenith_home_hidden";
 const SNAPSHOT_KEY: &str = "zenith_home_cache_v1";
 const SHELF_IDS: usize = 6;
 
-type CoverKey = (String, u32, u32, u32);
-
 struct ShelfData {
     key: String,
     title: String,
@@ -61,6 +59,7 @@ struct ShelfData {
 #[derive(Default)]
 struct State {
     shelves: Vec<ShelfData>,
+    raw: (Vec<Value>, Vec<Value>),
     chips: Vec<(String, String)>,
     next: Option<(String, Option<String>)>,
     mixes: Option<Value>,
@@ -68,6 +67,7 @@ struct State {
     hero_box: (f32, f32, f32),
     hero_src: Option<image::RgbImage>,
     covers: HashMap<CoverKey, Image>,
+    rested: bool,
     pending: HashSet<CoverKey>,
     loaded: bool,
     more_busy: bool,
@@ -75,7 +75,7 @@ struct State {
 }
 
 thread_local! {
-    static STATE: RefCell<State> = RefCell::new(State::default());
+    static STATE: Box<RefCell<State>> = Box::default();
     static MODEL: Rc<VecModel<Shelf>> = Rc::new(VecModel::default());
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
 }
@@ -88,6 +88,14 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
 
 fn items(s: &Value) -> &[Value] {
     s["items"].as_array().map_or(&[], Vec::as_slice)
+}
+
+fn items_of(page: &Value) -> Vec<Value> {
+    page["sections"].as_array().cloned().unwrap_or_default()
+}
+
+fn title_key(s: &Value) -> String {
+    s["title"].as_str().unwrap_or("").trim().to_lowercase()
 }
 
 pub fn split_quick_picks(mut sections: Vec<Value>) -> (Vec<Value>, Vec<Value>) {
@@ -145,6 +153,15 @@ pub fn wrap(text: &str, max: f32, measure: impl Fn(&str) -> f32) -> Vec<String> 
         lines.push(cur);
     }
     lines
+}
+
+pub fn even(lines: Vec<String>, measure: impl Fn(&str) -> f32) -> Vec<String> {
+    let [a, b] = &lines[..] else { return lines };
+    let words: Vec<&str> = a.split(' ').chain(b.split(' ')).collect();
+    let split = |i: usize| vec![words[..i].join(" "), words[i..].join(" ")];
+    let wide = |s: &Vec<String>| measure(&s[0]).max(measure(&s[1]));
+    let all = (1..words.len()).map(split);
+    all.min_by(|x, y| wide(x).total_cmp(&wide(y))).unwrap_or_default()
 }
 
 pub fn shelf_key(s: &Value) -> String {
@@ -223,11 +240,25 @@ pub fn hidden_shelves() -> Vec<(String, String)> {
 }
 
 pub fn show_shelf(key: &str) {
-    forget(key);
+    show_key(key);
     load();
 }
 
-fn forget(key: &str) {
+fn row_hidden(title: &str) -> bool {
+    is_hidden(&load_hidden(), &json!({ "title": title }))
+}
+
+pub fn hides(key: &str) -> bool {
+    load_hidden().get(key).is_some()
+}
+
+pub fn hide_key(key: &str, title: &str) {
+    let mut hidden = load_hidden();
+    hidden[key] = json!({ "title": title });
+    prefs::put(HIDDEN_KEY, &hidden.to_string());
+}
+
+pub fn show_key(key: &str) {
     let mut hidden = load_hidden();
     if let Some(m) = hidden.as_object_mut() {
         m.remove(key);
@@ -277,6 +308,7 @@ pub fn load() {
         s.gen += 1;
         s.gen
     });
+    let mut kept = Vec::new();
     if let Some(snap) =
         prefs::value(SNAPSHOT_KEY).and_then(|s| serde_json::from_str::<Value>(&s).ok())
     {
@@ -284,6 +316,7 @@ pub fn load() {
             let sections = snap["sections"].as_array().cloned().unwrap_or_default();
             let quick = snap["quickPicks"].as_array().cloned().unwrap_or_default();
             let chips = snap["chips"].as_array().cloned().unwrap_or_default();
+            kept.clone_from(&quick);
             show(sections, quick, chips_of(&chips), None);
         }
     }
@@ -293,11 +326,11 @@ pub fn load() {
             if STATE.with(|s| s.borrow().gen) != gen {
                 return;
             }
+            let page = page.and_then(|p| if items_of(&p).is_empty() { Err("empty page".into()) } else { Ok(p) });
             match page {
                 Ok(p) => {
-                    let (mut sections, quick) = split_quick_picks(dedupe(
-                        p["sections"].as_array().cloned().unwrap_or_default(),
-                    ));
+                    let (mut sections, quick) = split_quick_picks(dedupe(items_of(&p)));
+                    let quick = if quick.is_empty() { kept } else { quick };
                     let next = p["next"]
                         .as_str()
                         .map(|t| (t.to_string(), p["visitor"].as_str().map(str::to_string)));
@@ -308,13 +341,20 @@ pub fn load() {
                     if let (true, Some(Some(row))) = (wanted, &ready) {
                         sections.insert(sections.len().min(2), row.clone());
                     }
+                    let friends = zp::friends_ready();
+                    if let Some(Some(row)) = &friends {
+                        sections.insert(sections.len().min(1), row.clone());
+                    }
                     show(sections, quick, chips, next);
                     if wanted && ready.is_none() {
-                        discover(gen);
+                        late(gen, zp::discover_section());
+                    }
+                    if friends.is_none() && !row_hidden(&tr("friendsRow")) {
+                        late(gen, zp::friends_section());
                     }
                 }
                 Err(e) => {
-                    zp::diag::warn(format!("[native] home: {e}"));
+                    zp::diag::warn(format!("[app] home: {e}"));
                     if !STATE.with(|s| s.borrow().loaded) {
                         with_window(|w| w.global::<Home>().set_state(2));
                     }
@@ -324,15 +364,15 @@ pub fn load() {
     });
 }
 
-fn discover(gen: u64) {
+fn late(gen: u64, row: impl std::future::Future<Output = Option<Value>> + Send + 'static) {
     zp::rt::spawn(async move {
-        let Some(row) = zp::discover_section().await else {
+        let Some(row) = row.await else {
             return;
         };
         let _ = slint::invoke_from_event_loop(move || {
             if STATE.with(|s| s.borrow().gen) == gen {
                 let next = STATE.with(|s| s.borrow().next.clone());
-                append(vec![row], next);
+                append(vec![row], Vec::new(), next);
             }
         });
     });
@@ -389,15 +429,18 @@ fn shelf_from(s: &Value, key: String) -> ShelfData {
 }
 
 pub fn refilter() {
-    let keep = zp::filters::Keep::now();
-    STATE.with(|st| {
-        let mut st = st.borrow_mut();
-        for s in &mut st.shelves {
-            s.items.retain(|t| keep.track(t, None));
-        }
-        st.shelves.retain(|s| !s.items.is_empty());
+    let raw = STATE.with(|st| {
+        let st = st.borrow();
+        st.loaded.then(|| (st.raw.clone(), st.chips.clone(), st.next.clone()))
     });
-    MODEL.with(|m| m.set_vec(STATE.with(|s| s.borrow().shelves.iter().map(row_of).collect::<Vec<Shelf>>())));
+    if let Some(((sections, quick), chips, next)) = raw {
+        show(sections, quick, chips, next);
+    }
+}
+
+pub fn reload() {
+    prefs::clear(SNAPSHOT_KEY);
+    load();
 }
 
 fn show(
@@ -407,6 +450,7 @@ fn show(
     next: Option<(String, Option<String>)>,
 ) {
     let keep = zp::filters::Keep::now();
+    STATE.with(|st| st.borrow_mut().raw = (sections.clone(), quick.clone()));
     let sections = keep.sections(sections);
     let quick: Vec<Value> = quick.into_iter().filter(|t| keep.track(t, None)).collect();
     let hidden = load_hidden();
@@ -532,6 +576,7 @@ fn row_of(s: &ShelfData) -> Shelf {
 fn card_of(t: &Value, cover: Option<Image>, video: bool) -> Card {
     let kind = t["type"].as_str().unwrap_or("");
     Card {
+        id: t["id"].as_str().unwrap_or("").into(),
         title: t["title"].as_str().unwrap_or("").into(),
         sub: sub_of(t).into(),
         explicit: t["explicit"].as_bool().unwrap_or(false),
@@ -579,14 +624,14 @@ fn refresh_page(w: &AppWindow, i: usize) {
                 let (cw, ch, zoom) = cover_box(s, t, scale);
                 let url = covers::url(t, if big { Size::Big } else { Size::Medium });
                 let key = (url, cw, ch, (zoom * 100.0) as u32);
-                let img = covers.get(&key).cloned();
-                if img.is_none() {
+                let img = covers::sized(covers, &key);
+                if !covers.contains_key(&key) {
                     wanted.push(key);
                 }
                 card_of(t, img, s.video)
             })
             .collect();
-        s.page.set_vec(cards);
+        crate::explore::put(&s.page, cards);
     });
     MODEL.with(|m| {
         if let Some(row) = STATE.with(|st| st.borrow().shelves.get(i).map(row_of)) {
@@ -613,7 +658,7 @@ fn prune_covers(scale: f32) {
                 keep.insert((url, cw, ch, (zoom * 100.0) as u32));
             }
         }
-        st.covers.retain(|k, _| keep.contains(k));
+        covers::keep(&mut st.covers, &keep);
     });
 }
 
@@ -632,7 +677,7 @@ fn fetch_cover(key: CoverKey) {
             let fit = bytes.and_then(|b| covers::fit(&b, cw, ch, zoom as f32 / 100.0));
             fit.unwrap_or_else(|| covers::stub(cw, ch))
         };
-        let buf = zp::rt::spawn_blocking(fitted).await.ok();
+        let buf = zp::rt::heavy(fitted).await.ok();
         let _ = slint::invoke_from_event_loop(move || {
             STATE.with(|st| st.borrow_mut().pending.remove(&key));
             let Some(buf) = buf else {
@@ -643,7 +688,12 @@ fn fetch_cover(key: CoverKey) {
                     .covers
                     .insert(key.clone(), Image::from_rgb8(buf))
             });
-            with_window(|w| place_cover(w, &key));
+            with_window(|w| {
+                place_cover(w, &key);
+                if STATE.with(|st| st.borrow().pending.is_empty()) {
+                    prune_covers(w.window().scale_factor());
+                }
+            });
         });
     });
 }
@@ -694,8 +744,7 @@ fn on_page(i: usize, delta: i32) {
         let Some(s) = st.shelves.get_mut(i) else {
             return false;
         };
-        let max = s.items.len().saturating_sub(s.cols);
-        let next = (s.start as i64 + delta as i64).clamp(0, max as i64) as usize;
+        let next = crate::rows::turn(s.start, delta, s.cols, s.items.len());
         if next == s.start {
             return false;
         }
@@ -742,7 +791,7 @@ fn on_hide(i: usize) {
     let text = tr("shelfHidden").replace("{name}", &shelf.title);
     let kept = RefCell::new(Some(shelf));
     let undo = move |w: &AppWindow| {
-        forget(&key);
+        show_key(&key);
         if let Some(s) = kept.take().filter(|s| STATE.with(|st| st.borrow().shelves.iter().all(|x| x.key != s.key))) {
             insert(w, i, s);
         }
@@ -757,7 +806,10 @@ pub fn track_at(i: usize, j: usize) -> Option<Value> {
             let s = st.shelves.get(i)?;
             s.items.get(s.start + j).cloned()
         })
-        .filter(crate::trackmenu::is_track)
+}
+
+pub fn hero() -> Option<Value> {
+    STATE.with(|st| st.borrow().hero.clone())
 }
 
 fn on_open(i: usize, j: usize, play: bool) {
@@ -821,17 +873,32 @@ fn load_more() {
             let next = p["next"]
                 .as_str()
                 .map(|t| (t.to_string(), p["visitor"].as_str().map(str::to_string)));
-            let (sections, _) = split_quick_picks(dedupe(
-                p["sections"].as_array().cloned().unwrap_or_default(),
-            ));
-            append(sections, next);
+            let (sections, quick) = split_quick_picks(dedupe(items_of(&p)));
+            append(sections, quick, next);
         });
     });
 }
 
-fn append(sections: Vec<Value>, next: Option<(String, Option<String>)>) {
-    let sections = zp::filters::Keep::now().sections(sections);
+fn append(mut sections: Vec<Value>, quick: Vec<Value>, next: Option<(String, Option<String>)>) {
+    let keep = zp::filters::Keep::now();
     let hidden = load_hidden();
+    let late = STATE.with(|st| {
+        let mut st = st.borrow_mut();
+        let have: HashSet<String> = st.raw.0.iter().map(title_key).collect();
+        sections.retain(|s| !have.contains(&title_key(s)));
+        let late = !quick.is_empty() && st.raw.1.is_empty();
+        if late {
+            save_snapshot(&st.raw.0, &quick, &st.chips);
+            st.raw.1.clone_from(&quick);
+        }
+        st.raw.0.extend(sections.iter().cloned());
+        late
+    });
+    let picks: Vec<Value> = quick.into_iter().filter(|t| late && keep.track(t, None)).collect();
+    let picks = (!picks.is_empty() && hidden.get(QUICK_PICKS_SHELF).is_none()).then(|| {
+        shelf_from(&json!({ "title": tr("quickPicks"), "items": picks }), QUICK_PICKS_SHELF.into())
+    });
+    let sections = keep.sections(sections);
     let added: Vec<ShelfData> = STATE.with(|st| {
         let mut st = st.borrow_mut();
         let have: HashSet<String> = st
@@ -847,6 +914,7 @@ fn append(sections: Vec<Value>, next: Option<(String, Option<String>)>) {
                 !have.contains(&t) && !is_hidden(&hidden, s) && !items(s).is_empty()
             })
             .map(|s| shelf_from(s, shelf_key(s)))
+            .chain(picks)
             .collect()
     });
     let more = STATE.with(|st| st.borrow().next.is_some());
@@ -869,6 +937,7 @@ fn show_hero(w: &AppWindow) {
         return;
     };
     home.set_has_hero(true);
+    home.set_hero_id(hero["id"].as_str().unwrap_or("").into());
     home.set_hero_artist(hero["artist"].as_str().unwrap_or("").into());
     home.set_hero_explicit(hero["explicit"].as_bool().unwrap_or(false));
     hero_lines(w);
@@ -880,7 +949,7 @@ fn show_hero(w: &AppWindow) {
     zp::rt::spawn(async move {
         let cover = cover_cache::get(covers::cache_px(side), big).await.ok();
         let cover = match cover {
-            Some(b) => zp::rt::spawn_blocking(move || covers::fit(&b, side, side, 1.0))
+            Some(b) => zp::rt::heavy(move || covers::fit(&b, side, side, 1.0))
                 .await
                 .ok()
                 .flatten(),
@@ -906,6 +975,28 @@ fn show_hero(w: &AppWindow) {
     });
 }
 
+pub fn title_lines(w: &AppWindow, title: &str, bw: f32, size: f32) -> ModelRc<slint::SharedString> {
+    let vw = w.window().size().to_logical(w.window().scale_factor()).width;
+    let pad = (vw * 0.04).clamp(28.0, 48.0);
+    w.set_probe_size(size);
+    w.set_probe_weight(900);
+    w.set_probe_spacing(0.0);
+    w.set_probe_text("0".into());
+    let ch = w.get_probe_w();
+    w.set_probe_spacing(-1.5);
+    let measure = |t: &str| {
+        w.set_probe_text(t.into());
+        w.get_probe_w()
+    };
+    let room = bw - 2.0 * pad - if vw > 1100.0 { 272.0 } else { 0.0 };
+    let mut lines = wrap(title, (16.0 * ch).min(room), measure);
+    if lines.len() > 2 {
+        lines = even(wrap(title, room, measure), measure);
+    }
+    let lines: Vec<_> = crate::playerview::clamp_lines(lines, 2).into_iter().map(Into::into).collect();
+    ModelRc::new(VecModel::from(lines))
+}
+
 fn hero_lines(w: &AppWindow) {
     let (bw, _, size) = STATE.with(|s| s.borrow().hero_box);
     let Some(hero) = STATE.with(|s| s.borrow().hero.clone()) else {
@@ -915,44 +1006,33 @@ fn hero_lines(w: &AppWindow) {
     if size <= 0.0 {
         return;
     }
-    let vw = w
-        .window()
-        .size()
-        .to_logical(w.window().scale_factor())
-        .width;
-    let pad = (vw * 0.04).clamp(28.0, 48.0);
-    w.set_probe_size(size);
-    w.set_probe_weight(900);
-    w.set_probe_spacing(0.0);
-    w.set_probe_text("0".into());
-    let ch = w.get_probe_w();
-    w.set_probe_spacing(-1.5);
-    let max = (16.0 * ch).min(bw - 2.0 * pad);
-    let lines = wrap(&title, max, |t| {
-        w.set_probe_text(t.into());
-        w.get_probe_w()
-    });
-    let lines: Vec<slint::SharedString> = lines.into_iter().map(Into::into).collect();
-    w.global::<Home>()
-        .set_hero_lines(ModelRc::new(VecModel::from(lines)));
+    w.global::<Home>().set_hero_lines(title_lines(w, &title, bw, size));
 }
 
 fn hero_backdrop(w: &AppWindow) {
-    let (bw, bh, _) = STATE.with(|s| s.borrow().hero_box);
-    let src = STATE.with(|s| s.borrow().hero_src.clone());
+    let bg = w.global::<Theme>().get_night().bg;
+    let px = STATE.with(|s| {
+        let s = s.borrow();
+        hero_pixels(s.hero_src.as_ref(), s.hero_box, bg)
+    });
     let home = w.global::<Home>();
-    let Some(src) = src.filter(|_| bw > 1.0 && bh > 1.0) else {
-        home.set_has_hero_bg(false);
-        return;
-    };
-    let bg = w.global::<Theme>().get_bg();
-    let bg = [bg.red() as f32, bg.green() as f32, bg.blue() as f32];
-    let (pw, ph) = (bw.round() as u32, bh.round() as u32);
-    home.set_hero_bg(Image::from_rgb8(backdrop_pixels(&src, pw, ph, bg)));
-    home.set_has_hero_bg(true);
+    home.set_has_hero_bg(px.is_some());
+    if let Some(px) = px {
+        home.set_hero_bg(Image::from_rgb8(px));
+    }
 }
 
-pub fn backdrop_pixels(
+pub fn hero_pixels(
+    src: Option<&image::RgbImage>,
+    (bw, bh, _): (f32, f32, f32),
+    bg: slint::Color,
+) -> Option<SharedPixelBuffer<Rgb8Pixel>> {
+    let src = src.filter(|_| bw > 1.0 && bh > 1.0)?;
+    let bg = [bg.red(), bg.green(), bg.blue()].map(f32::from);
+    Some(backdrop_pixels(src, (bw / 4.0).ceil() as u32, (bh / 4.0).ceil() as u32, bg))
+}
+
+fn backdrop_pixels(
     src: &image::RgbImage,
     w: u32,
     h: u32,
@@ -963,23 +1043,17 @@ pub fn backdrop_pixels(
     let side = (w as f32 / sw).max(h as f32 / sh) * 1.15;
     let (dx, dy) = (105f32.to_radians().sin(), -(105f32.to_radians().cos()));
     let len = (w as f32 * dx).abs() + (h as f32 * dy).abs();
-    let sample = |u: f32, v: f32| -> [f32; 3] {
-        let u = u.clamp(0.0, sw - 1.0);
-        let v = v.clamp(0.0, sh - 1.0);
-        let (x0, y0) = (u.floor() as u32, v.floor() as u32);
-        let (x1, y1) = (
-            (x0 + 1).min(src.width() - 1),
-            (y0 + 1).min(src.height() - 1),
-        );
-        let (fx, fy) = (u - x0 as f32, v - y0 as f32);
-        let p = |x, y| src.get_pixel(x, y).0.map(f32::from);
-        let (a, b, c, d) = (p(x0, y0), p(x1, y0), p(x0, y1), p(x1, y1));
-        [0, 1, 2].map(|k| {
-            let top = a[k] + (b[k] - a[k]) * fx;
-            let bottom = c[k] + (d[k] - c[k]) * fx;
-            top + (bottom - top) * fy
+    let raw = src.as_raw();
+    let stride = src.width() as usize * 3;
+    let cols: Vec<(usize, usize, f32, f32)> = (0..w)
+        .map(|x| {
+            let fx = x as f32 + 0.5 - w as f32 / 2.0;
+            let u = (fx / side + sw / 2.0 - 0.5).clamp(0.0, sw - 1.0);
+            let x0 = u as usize;
+            (x0 * 3, ((x0 + 1) * 3).min(stride - 3), u - x0 as f32, fx * dx / len + 0.5)
         })
-    };
+        .collect();
+    let mut line = vec![0f32; stride];
     let scrim = |t: f32| -> f32 {
         if t <= 0.55 {
             0.92 + (0.55 - 0.92) * (t / 0.55)
@@ -987,28 +1061,25 @@ pub fn backdrop_pixels(
             0.55 + (0.25 - 0.55) * ((t - 0.55) / 0.45)
         }
     };
-    let px = buf.make_mut_slice();
-    for y in 0..h {
-        for x in 0..w {
-            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-            let u = (fx - w as f32 / 2.0) / side + sw / 2.0 - 0.5;
-            let v = (fy - h as f32 / 2.0) / side + sh / 2.0 - 0.5;
-            let s = sample(u, v);
-            let t = (((fx - w as f32 / 2.0) * dx + (fy - h as f32 / 2.0) * dy) / len + 0.5)
-                .clamp(0.0, 1.0);
-            let a = scrim(t);
-            let scrim_rgb = [8.0, 10.0, 16.0];
+    let scrim_rgb = [8.0, 10.0, 16.0];
+    for (y, row) in buf.make_mut_slice().chunks_exact_mut(w.max(1) as usize).enumerate() {
+        let fy = y as f32 + 0.5 - h as f32 / 2.0;
+        let v = (fy / side + sh / 2.0 - 0.5).clamp(0.0, sh - 1.0);
+        let (y0, y1) = (v as usize, (v as usize + 1).min(src.height() as usize - 1));
+        let part = v - y0 as f32;
+        let (up, down) = (&raw[y0 * stride..][..stride], &raw[y1 * stride..][..stride]);
+        for (l, (&a, &b)) in line.iter_mut().zip(up.iter().zip(down)) {
+            *l = f32::from(a) + (f32::from(b) - f32::from(a)) * part;
+        }
+        let ty = fy * dy / len;
+        for (out, &(x0, x1, part, tx)) in row.iter_mut().zip(&cols) {
+            let a = scrim((tx + ty).clamp(0.0, 1.0));
             let c = [0, 1, 2].map(|k| {
-                let under = bg[k] * 0.45 + s[k] * 0.55;
-                (under * (1.0 - a) + scrim_rgb[k] * a)
-                    .round()
-                    .clamp(0.0, 255.0) as u8
+                let s = line[x0 + k] + (line[x1 + k] - line[x0 + k]) * part;
+                let under = bg[k] * 0.45 + s * 0.55;
+                (under * (1.0 - a) + scrim_rgb[k] * a + 0.5) as u8
             });
-            px[(y * w + x) as usize] = Rgb8Pixel {
-                r: c[0],
-                g: c[1],
-                b: c[2],
-            };
+            *out = Rgb8Pixel { r: c[0], g: c[1], b: c[2] };
         }
     }
     buf
@@ -1024,11 +1095,34 @@ pub fn rescale(w: &AppWindow) {
         refresh_page(w, i);
     }
     hero_backdrop(w);
+    crate::recent::covers_for(w);
+}
+
+pub fn rest(w: &AppWindow) {
+    let home = w.global::<Home>();
+    STATE.with(|st| {
+        let mut st = st.borrow_mut();
+        for s in &mut st.shelves {
+            s.cols = 0;
+            s.page.set_vec(Vec::new());
+        }
+        st.covers.clear();
+        st.hero_src = None;
+        st.rested = true;
+    });
+    home.set_hero_cover(Image::default());
+    home.set_has_hero_cover(false);
+    home.set_hero_bg(Image::default());
+    home.set_has_hero_bg(false);
 }
 
 pub fn entered(w: &AppWindow) {
+    if STATE.with(|st| std::mem::take(&mut st.borrow_mut().rested)) {
+        show_hero(w);
+    }
     crate::recs::check_taste(w);
     crate::recap::banner(w);
+    crate::recent::fill(w);
     let task = zp::rt::spawn_blocking(crate::recs::own_mix_shelf);
     let weak = w.as_weak();
     let _ = slint::spawn_local(async move {
@@ -1047,6 +1141,11 @@ pub fn install(w: &AppWindow) {
     home.on_open(|i, j, play| on_open(i as usize, j as usize, play));
     home.on_play_hero(play_hero);
     home.on_load_more(load_more);
+    home.on_retry(|| {
+        with_window(|w| w.global::<Home>().set_state(0));
+        load();
+    });
+    home.on_downloads(|| with_window(|w| w.global::<crate::ui::Nav>().invoke_go("downloads".into())));
     home.on_hero_size(|bw, bh, size| {
         let old = STATE.with(|s| std::mem::replace(&mut s.borrow_mut().hero_box, (bw, bh, size)));
         with_window(|w| {
@@ -1083,7 +1182,9 @@ pub fn install(w: &AppWindow) {
         }
     });
     load();
-    entered(w);
+    if crate::shell::at() != "home" {
+        entered(w);
+    }
 }
 
 #[cfg(test)]
@@ -1114,6 +1215,15 @@ mod tests {
             wrap("Supercalifragilistic x", 5.0, measure),
             ["Supercalifragilistic", "x"]
         );
+    }
+
+    #[test]
+    fn two_lines_of_a_title_are_evened_out() {
+        let measure = |t: &str| t.chars().count() as f32;
+        let even = |t: &str, max: f32| super::even(wrap(t, max, measure), measure);
+        assert_eq!(even("All I Want for Christmas Is You", 28.0), ["All I Want for", "Christmas Is You"]);
+        assert_eq!(even("Clair de Lune", 28.0), ["Clair de Lune"]);
+        assert_eq!(even("one two three four", 5.0), wrap("one two three four", 5.0, measure));
     }
 
     #[test]
