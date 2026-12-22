@@ -53,6 +53,13 @@ component MenuRow inherits Rectangle {
     in property <length> avail;
     callback clicked();
     callback reveal(length, length);
+    // ptaszek przy wybranej pozycji (np. „Wybrane źródło”) czytnik dostaje jako zaznaczenie
+    accessible-role: button;
+    accessible-label: root.item.label;
+    accessible-description: root.item.hint;
+    accessible-checkable: root.item.mark;
+    accessible-checked: root.item.mark;
+    accessible-action-default => { root.clicked(); }
     // sekcja „-” to sama kreska .ctx-menu-sep (1 px, margines 4 px), bez napisu
     property <bool> sep: root.item.section == "-";
     property <length> head-h: !root.head ? 0 : root.sep ? 9px : (root.first ? 6px : 10px) + Theme.lh(11px) + 4px;

@@ -30,7 +30,21 @@ export global Fx {
 export component StepSlider inherits Rectangle {
     in property <int> count;
     in property <int> index;
+    in property <string> label;
+    in property <string> shown;
     callback changed(int);
+    out property <bool> hover: ta.has-hover;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.shown;
+    accessible-action-increment => { root.step(1); }
+    accessible-action-decrement => { root.step(-1); }
+    function step(by: int) {
+        let i = root.index + by;
+        if i >= 0 && i < root.count {
+            root.changed(i);
+        }
+    }
     property <length> travel: root.width - 16px;
     property <length> knob-x: root.count > 1 ? root.travel * root.index / (root.count - 1) : 0;
     width: 140px;
@@ -67,7 +81,7 @@ export component StepSlider inherits Rectangle {
             root.changed(i);
         }
     }
-    TouchArea {
+    ta := TouchArea {
         mouse-cursor: pointer;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
@@ -138,6 +152,8 @@ component StepRow inherits HorizontalLayout {
                 y: (parent.height - self.height) / 2;
                 count: root.count;
                 index: root.index;
+                label: root.label;
+                shown: root.shown;
                 changed(i) => { root.changed(i); }
             }
         }
