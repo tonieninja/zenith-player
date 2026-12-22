@@ -62,6 +62,8 @@ pub mod lyricsheet;
 pub mod lyricsrc;
 pub mod lyricsview;
 pub mod logs;
+#[cfg(target_os = "macos")]
+pub mod mac;
 pub mod marks;
 pub mod menu;
 pub mod notices;
@@ -85,6 +87,7 @@ pub mod place;
 pub mod pick;
 pub mod pickmenu;
 pub mod rows;
+pub mod picks;
 pub mod play;
 pub mod player;
 pub mod playerview;

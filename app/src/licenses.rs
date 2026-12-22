@@ -3,7 +3,7 @@ use crate::ui::{AppWindow, Lic};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 
-const TEXTS: [&str; 5] = [
+static TEXTS: [&str; 5] = [
     include_str!("../../NOTICE"),
     include_str!("../../THIRD_PARTY_NOTICES.md"),
     include_str!("../../LICENSE"),
