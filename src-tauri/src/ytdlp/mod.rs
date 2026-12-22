@@ -111,9 +111,42 @@ async fn get(url: &str, max: usize) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+// program ma kilkadziesiąt MB, więc suma i pobieranie idą po kawałku, a nie przez pamięć
+fn is(file: &Path, sum: &str) -> bool {
+    let hex = |b: [u8; 32]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    crate::fsx::sha256(file).is_ok_and(|b| hex(b) == sum)
+}
+
+async fn download(url: &str, to: &Path) -> Result<(), String> {
+    use std::io::Write;
+    let http = crate::player::client("ZenithPlayer", 120, true).ok_or("no http client")?;
+    let mut res = http.get(url).send().await.map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        return Err(format!("HTTP {}", res.status()));
+    }
+    let mut out = std::fs::File::create(to).map_err(|e| e.to_string())?;
+    let mut size = 0;
+    while let Some(part) = res.chunk().await.map_err(|e| e.to_string())? {
+        size += part.len();
+        if size > MAX {
+            return Err("too large".into());
+        }
+        out.write_all(&part).map_err(|e| e.to_string())?;
+    }
+    out.sync_all().map_err(|e| e.to_string())
+}
+
+fn put_in_place(part: &Path, exe: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(part, std::fs::Permissions::from_mode(0o755))?;
+    }
+    std::fs::rename(part, exe)
+}
+
 /// Najnowsza wersja z wybranego kanału; bez zmian kończy się na małym pliku z sumami.
 async fn refresh(repo: &str, dir: &Path) -> Result<(), String> {
-    use sha2::{Digest, Sha256};
     static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one = ONE.lock().await;
     let asset = asset().ok_or("no build for this system")?;
@@ -127,22 +160,20 @@ async fn refresh(repo: &str, dir: &Path) -> Result<(), String> {
     }
     let sums = String::from_utf8(sums).map_err(|e| e.to_string())?;
     let sum = sum_of(&sums, asset).ok_or("no checksum")?;
-    let have = std::fs::read(exe(dir)).is_ok_and(|b| format!("{:x}", Sha256::digest(b)) == sum);
-    if have {
+    if is(&exe(dir), sum) {
         return Ok(());
     }
-    let body = get(&format!("{from}/{asset}"), MAX).await?;
-    if format!("{:x}", Sha256::digest(&body)) != sum {
-        return Err("wrong checksum".into());
-    }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    crate::fsx::write_atomic(&exe(dir), body).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let run = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(exe(dir), run).map_err(|e| e.to_string())?;
+    let part = exe(dir).with_extension("part");
+    let done = match download(&format!("{from}/{asset}"), &part).await {
+        Ok(()) if is(&part, sum) => put_in_place(&part, &exe(dir)).map_err(|e| e.to_string()),
+        Ok(()) => Err("wrong checksum".into()),
+        Err(e) => Err(e),
+    };
+    if done.is_err() {
+        let _ = std::fs::remove_file(&part);
     }
+    done?;
     crate::diag::log(format!("[yt-dlp] new build from {repo}"));
     Ok(())
 }
@@ -211,7 +242,12 @@ async fn ask(dir: &Path, video_id: &str) -> Result<DirectAudio, String> {
     }
     #[cfg(windows)]
     run.creation_flags(0x0800_0000);
-    let out = tokio::time::timeout(Duration::from_secs(60), run.output())
+    run.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let child = run.spawn().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let _family = family(&child);
+    let out = tokio::time::timeout(Duration::from_secs(60), child.wait_with_output())
         .await
         .map_err(|_| "timed out")?
         .map_err(|e| e.to_string())?;
@@ -226,6 +262,29 @@ async fn ask(dir: &Path, video_id: &str) -> Result<DirectAudio, String> {
             .collect());
     }
     read(&out.stdout).ok_or_else(|| "no audio in the answer".into())
+}
+
+/// yt-dlp.exe rozpakowuje się i startuje drugi proces; zadanie kończy oba, gdy minie czas albo zamknie się Zenith.
+#[cfg(windows)]
+fn family(child: &tokio::process::Child) -> Option<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::JobObjects as jobs;
+    // SAFETY: uchwyt zadania jest nowy i od razu ma jednego właściciela, a struktura ma rozmiar swojej klasy
+    unsafe {
+        let job = jobs::CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return None;
+        }
+        let job = OwnedHandle::from_raw_handle(job);
+        let mut info: jobs::JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = jobs::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let limits = jobs::JobObjectExtendedLimitInformation;
+        let size = std::mem::size_of_val(&info) as u32;
+        let info = std::ptr::from_ref(&info).cast();
+        (jobs::SetInformationJobObject(job.as_raw_handle(), limits, info, size) != 0
+            && jobs::AssignProcessToJobObject(job.as_raw_handle(), child.raw_handle()?) != 0)
+            .then_some(job)
+    }
 }
 
 fn read(json: &[u8]) -> Option<DirectAudio> {
@@ -272,8 +331,7 @@ fn script(code: &str) -> Result<(), String> {
         }
         Ok(None)
     };
-    let console = "globalThis.console = { log: (text) => { __native('print', String(text)); } };";
-    js.eval(console, 1000, &print)?;
+    js.eval(include_str!("shim.js"), 1000, &print)?;
     js.eval(code, 45_000, &print).map(drop)
 }
 
@@ -325,5 +383,9 @@ mod tests {
     fn it_runs_scripts_that_print() {
         assert_eq!(script("console.log(JSON.stringify({ a: 1 }))"), Ok(()));
         assert!(script("throw new Error('x')").is_err());
+        let clone = "const a = { n: [1, /x/g], m: new Map([['k', { v: 2n }]]) }; a.self = a;
+            const b = structuredClone(a); a.n.push(3); a.m.get('k').v = 0n;
+            if (b.self !== b || b.n.length !== 2 || !b.n[1].test('x') || b.m.get('k').v !== 2n) throw new Error('clone');";
+        assert_eq!(script(clone), Ok(()));
     }
 }

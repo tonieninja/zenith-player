@@ -14,6 +14,7 @@ pub const LAST_RESORT: &[Client] = &[Visionos, TvSamsung, WebEmbedded, Mweb, Web
 pub fn name(c: Client) -> &'static str {
     match c {
         Visionos => "visionos",
+        VisionosOld => "visionos_old",
         TvSamsung => "tv_samsung",
         WebEmbedded => "web_embedded",
         Web => "web",
@@ -26,7 +27,7 @@ pub fn name(c: Client) -> &'static str {
 pub fn by_name(s: &str) -> Option<Client> {
     LAST_RESORT
         .iter()
-        .chain([Web].iter())
+        .chain([Web, VisionosOld].iter())
         .copied()
         .find(|c| name(*c) == s.trim())
 }
