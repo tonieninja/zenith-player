@@ -412,7 +412,6 @@ fn router() -> Router {
         .layer(DefaultBodyLimit::max(64 * 1024))
 }
 
-#[tauri::command]
 pub async fn local_api_start() -> Result<String, String> {
     if let Some(s) = lock(&SERVER).as_ref() {
         return Ok(s.token.clone());
@@ -443,14 +442,12 @@ pub async fn local_api_start() -> Result<String, String> {
     Ok(token)
 }
 
-#[tauri::command]
 pub fn local_api_stop() {
     if let Some(s) = lock(&SERVER).take() {
         let _ = s.stop.send(());
     }
 }
 
-#[tauri::command(async)]
 pub fn local_api_new_token() -> Result<String, String> {
     let t = load_or_new_token(true)?;
     if let Some(s) = lock(&SERVER).as_mut() {
@@ -459,7 +456,6 @@ pub fn local_api_new_token() -> Result<String, String> {
     Ok(t)
 }
 
-#[tauri::command]
 pub fn local_api_widget() -> Result<String, String> {
     let token = token().ok_or("not running")?;
     Ok(format!(

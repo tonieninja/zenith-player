@@ -105,7 +105,6 @@ fn clicked(release: Option<String>) {
     });
 }
 
-#[tauri::command(async)]
 pub fn song_notify_blocked() -> bool {
     imp::blocked()
 }

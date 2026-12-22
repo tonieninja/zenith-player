@@ -278,7 +278,6 @@ fn apply(
     });
 }
 
-#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub fn mpris_update(
     title: Option<String>,

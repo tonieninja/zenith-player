@@ -419,7 +419,6 @@ fn poll_loop() {
     crate::host::emit("zenith-dualsense-status", "stopped");
 }
 
-#[tauri::command(async)]
 pub fn dualsense_start() -> Result<(), String> {
     let mut guard = POLL_THREAD.lock().unwrap_or_else(|p| p.into_inner());
     if RUNNING.load(Ordering::SeqCst) {
@@ -434,7 +433,6 @@ pub fn dualsense_start() -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command(async)]
 pub fn dualsense_stop() -> Result<(), String> {
     RUNNING.store(false, Ordering::SeqCst);
     kick();
@@ -449,12 +447,6 @@ pub fn dualsense_stop() -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn dualsense_rescan() {
-    kick();
-}
-
-#[tauri::command(async)]
 pub fn dualsense_set_led(r: u8, g: u8, b: u8) -> Result<(), String> {
     if let Ok(mut rgb) = LED.lock() {
         *rgb = [r, g, b];

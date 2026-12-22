@@ -19,6 +19,7 @@ pub mod cue;
 mod db;
 mod deeplink;
 mod deps;
+mod desktop;
 pub mod diag;
 mod discord;
 pub mod discord_voice;

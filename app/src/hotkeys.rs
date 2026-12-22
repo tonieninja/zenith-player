@@ -10,19 +10,25 @@ thread_local! {
     static ID: RefCell<String> = const { RefCell::new(String::new()) };
     static TAKEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static LISTEN: Cell<Option<usize>> = const { Cell::new(None) };
+    static STOPPED: Cell<Option<usize>> = const { Cell::new(None) };
     static MODS: Cell<ModifiersState> = const { Cell::new(ModifiersState::empty()) };
     static ALT_GR: Cell<bool> = const { Cell::new(false) };
 }
 
-const STORE: &str = "zenith_global_hotkeys";
+pub const STORE: &str = "zenith_global_hotkeys";
 
 pub fn install(id: &str) {
     ID.with(|i| *i.borrow_mut() = id.to_string());
     TAKEN.with(|t| t.borrow_mut().clear());
     if !zp::hotkeys_enabled(id) {
+        #[cfg(target_os = "linux")]
+        if zp::native_wayland() {
+            zp::portal_hotkeys(Vec::new());
+        }
         return;
     }
-    let bindings = zp::saved_hotkey_bindings();
+    let mut bindings = zp::saved_hotkey_bindings();
+    bindings.retain(|(a, _)| offered(a));
     #[cfg(target_os = "linux")]
     if zp::native_wayland() {
         zp::portal_hotkeys(bindings);
@@ -54,7 +60,11 @@ pub fn install(id: &str) {
             return;
         }
         if let Some((_, action)) = live.iter().find(|(id, _)| *id == e.id) {
-            zp::tray_action(action);
+            if action == crate::quick::ACTION {
+                crate::quick::toggle_search();
+            } else {
+                zp::tray_action(action);
+            }
         }
     }));
     MANAGER.with(|c| *c.borrow_mut() = Some(m));
@@ -69,6 +79,10 @@ pub fn reinstall() {
 
 fn tr(key: &str) -> String {
     zp::i18n::current().get(key).to_string()
+}
+
+fn offered(action: &str) -> bool {
+    action != crate::quick::ACTION || !zp::native_wayland()
 }
 
 fn name(action: &str) -> String {
@@ -102,7 +116,7 @@ pub fn rows() -> Vec<SetRow> {
         ..row("hint")
     });
     let listening = LISTEN.get();
-    for (i, (action, acc)) in zp::saved_hotkey_bindings().into_iter().enumerate() {
+    for (i, (action, acc)) in zp::saved_hotkey_bindings().into_iter().enumerate().filter(|(_, b)| offered(&b.0)) {
         let shown = if listening == Some(i) {
             tr("hkPress")
         } else if acc.is_empty() {
@@ -161,10 +175,15 @@ pub fn settings_press(w: &crate::ui::AppWindow, id: &str, which: i32) -> bool {
         save(&all);
         return true;
     }
-    LISTEN.set(if LISTEN.get() == Some(i) { None } else { Some(i) });
+    LISTEN.set((STOPPED.take() != Some(i)).then_some(i));
     let k = w.global::<crate::ui::Keys>();
     k.set_home_rev(k.get_home_rev() + 1);
     true
+}
+
+pub fn stop_listening() -> bool {
+    STOPPED.set(LISTEN.take());
+    STOPPED.get().is_some()
 }
 
 fn accelerator(key: KeyCode, m: ModifiersState) -> Option<String> {

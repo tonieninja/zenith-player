@@ -19,11 +19,6 @@ pub fn hold_screen(on: bool) {
     }
 }
 
-#[tauri::command]
-pub fn sleep_inhibit_web(on: bool) {
-    hold(on);
-}
-
 #[cfg(windows)]
 mod imp {
     pub fn send(_screen: bool, _on: bool) {}

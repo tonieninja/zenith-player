@@ -6,18 +6,18 @@ anything that reads those already sees it. The rest uses the [Webhook plugin](PL
 
 ## OBS: "now playing" on stream
 
-1. In Zenith, turn on _Settings → Advanced → Local API and MCP server_ and press "Copy OBS widget address".
+1. In Zenith, turn on _Settings → Devices and controls → Local API and MCP server_ and press "Copy OBS widget address".
 2. In OBS, add a _Browser_ source and paste the address. Width 480 and height 120 fit the card.
 3. OBS must run on the same computer as Zenith.
 
 The card shows the cover, title, artist and progress, updates by itself and disappears when nothing is loaded or Zenith
 is closed. Add these to the end of the address to change it:
 
-| Option           | Effect                                                     |
-| ---------------- | ---------------------------------------------------------- |
-| `&bg=light`      | light card; `&bg=none` leaves only the text and the cover  |
-| `&accent=ff5577` | colour of the progress bar, six hex digits without the `#` |
-| `&hide=1`        | also hide the card while the music is paused               |
+| Option           | Effect                                                    |
+| ---------------- | --------------------------------------------------------- |
+| `&bg=light`      | light card; `&bg=none` leaves only the text and the cover |
+| `&accent=ff5577` | color of the progress bar, six hex digits without the `#` |
+| `&hide=1`        | also hide the card while the music is paused              |
 
 The address contains a key that can only read what's playing, so it can't control Zenith. "New token" in the settings
 cancels it; copy the address again afterwards.
@@ -29,7 +29,7 @@ volume up or down. On a Stream Deck + one dial changes the volume, plays or paus
 
 1. Download [zenith.streamDeckPlugin](https://github.com/tonieninja/zenith-player/releases/latest/download/zenith.streamDeckPlugin)
    and open it. It needs Stream Deck 7.1 or newer.
-2. In Zenith, turn on _Settings → Advanced → Local API and MCP server_ and press "Copy token".
+2. In Zenith, turn on _Settings → Devices and controls → Local API and MCP server_ and press "Copy token".
 3. Put any key from the _Zenith_ group on the deck and paste the token into its settings, once for all keys.
 
 A yellow triangle on a key means Zenith is closed or refused the command: like and shuffle need its window open.

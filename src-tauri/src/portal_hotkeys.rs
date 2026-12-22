@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 
-use tauri_plugin_global_shortcut::{Modifiers, Shortcut};
+use global_hotkey::hotkey::{HotKey as Shortcut, Modifiers};
 use zbus::blocking::{Connection, MessageIterator};
 use zbus::message::Type;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
@@ -38,7 +38,7 @@ fn close_session(conn: &Connection, session: &str) {
     );
 }
 
-pub fn close() {
+fn close() {
     let s = SESSION.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some((conn, session)) = s {
         std::thread::spawn(move || close_session(&conn, &session));
@@ -49,6 +49,9 @@ pub fn close() {
 }
 
 pub fn sync(bindings: Vec<(String, String)>) {
+    if bindings.is_empty() {
+        return close();
+    }
     if !STARTED.swap(true, Ordering::SeqCst) {
         *BOUND.lock().unwrap_or_else(|e| e.into_inner()) = bindings.clone();
         let gen = GEN.load(Ordering::SeqCst);
@@ -155,7 +158,7 @@ fn run(bindings: &[(String, String)]) -> Res<()> {
         let body = (&path, &shortcuts, "", opts);
         conn.call_method(Some(DEST), PATH, Some(IFACE), "BindShortcuts", &body)
     })?;
-    if !crate::GLOBAL_HOTKEYS_ON.load(Ordering::SeqCst) || GEN.load(Ordering::SeqCst) != gen {
+    if GEN.load(Ordering::SeqCst) != gen {
         close_session(&conn, &session);
         return Ok(());
     }
@@ -173,7 +176,7 @@ fn run(bindings: &[(String, String)]) -> Res<()> {
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .is_some_and(|(_, s)| s == from.as_str());
-        if current && crate::GLOBAL_HOTKEYS_ON.load(Ordering::SeqCst) {
+        if current {
             crate::tray_action(&id);
         }
     }

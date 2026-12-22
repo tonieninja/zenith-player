@@ -8,6 +8,7 @@ pub fn init() {
 
 fn suspend() {
     crate::native_audio::headless::pause_local();
+    crate::native_audio::headless::manual();
     crate::host::emit("zenith-suspend", ());
 }
 
