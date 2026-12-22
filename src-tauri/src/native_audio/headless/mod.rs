@@ -730,6 +730,36 @@ pub fn jump(i: usize) {
     play_at(i);
 }
 
+/// Utwór na `i` wczytany na pauzie (po usunięciu bieżącego z kolejki): pasek zna jego długość, a play rusza od razu.
+pub fn load_paused(i: usize) {
+    manual();
+    run_cmd(Cmd::ClearSrc);
+    let (id, manual) = h(|h| {
+        h.resume = None;
+        (track_id(&h.plan, i), MANUAL.load(Ordering::SeqCst))
+    });
+    let Some(id) = id.filter(|_| crate::cast::live().is_none()) else {
+        return;
+    };
+    crate::rt::spawn(async move {
+        // play wciśnięte w trakcie pobierania adresu samo wczytało ten utwór
+        if let Some(url) = resolve(&id)
+            .await
+            .filter(|_| still_on(i, manual) && !snapshot().has_source)
+        {
+            run_cmd(Cmd::SetSrc { url });
+            let (track, from) =
+                h(|h| (h.plan["queue"][i].clone(), h.plan["playingFromId"].clone()));
+            plugins::began(&track, false, from.as_str());
+        }
+    });
+}
+
+/// Przed usunięciem bieżącego z kolejki: potem jego odsłuch zapisałby się następnemu utworowi.
+pub fn log_removed() {
+    log_current(h(|h| h.heard));
+}
+
 fn play_at(i: usize) {
     if crate::cast::live().is_some() {
         cast_at(i);
