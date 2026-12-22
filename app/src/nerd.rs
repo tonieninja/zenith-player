@@ -119,14 +119,18 @@ pub fn toggle(w: &AppWindow) {
 pub fn install(w: &AppWindow) {
     #[cfg(windows)]
     {
-        let weak = w.as_weak();
-        w.global::<crate::ui::Tips>().on_placed(move |x, y, wd, h| {
-            let Some(w) = weak.upgrade() else { return };
-            let k = w.window().scale_factor();
-            let px = |v: f32| (v * k).round().max(0.0) as usize;
-            let rect = (wd > 0.0).then(|| [px(x), px(y), px(x + wd), px(y + h)]);
-            copy::sync(&w, 7, rect, 8.0 * w.global::<crate::ui::Theme>().get_round() * k);
-        });
+        let placed = |id: u32, radius: f32| {
+            let weak = w.as_weak();
+            move |x: f32, y: f32, wd: f32, h: f32| {
+                let Some(w) = weak.upgrade() else { return };
+                let k = w.window().scale_factor();
+                let px = |v: f32| (v * k).round().max(0.0) as usize;
+                let rect = (wd > 0.0).then(|| [px(x), px(y), px(x + wd), px(y + h)]);
+                copy::sync(&w, id, rect, radius * w.global::<crate::ui::Theme>().get_round() * k);
+            }
+        };
+        w.global::<crate::ui::Tips>().on_placed(placed(7, 8.0));
+        w.global::<crate::ui::Fx>().on_placed(placed(8, 16.0));
     }
     let weak = w.as_weak();
     w.global::<Nerd>().on_close(move || {
@@ -151,7 +155,7 @@ pub(crate) mod copy {
     use slint::ComponentHandle;
     use std::cell::RefCell;
 
-    // 1 menu, 2 toasty, 3–4 tryb kinowy, 5 ten panel, 6 lista podpowiedzi, 7 dymek
+    // 1 menu, 2 toasty, 3–4 tryb kinowy, 5 ten panel, 6 lista podpowiedzi, 7 dymek, 8 panel efektów
     struct Copy {
         id: u32,
         owner: windows::Win32::Foundation::HWND,

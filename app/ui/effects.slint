@@ -24,6 +24,8 @@ export global Fx {
     callback step(string, int);
     callback ab();
     callback close();
+    // prostokąt otwartego panelu w px okna (szerokość 0 = zamknięty): nad szyną tekstu pokazuje go kopia w kompozytorze
+    callback placed(length, length, length, length);
 }
 
 // <input type="range" accent-color: primary> w Chromium: tor 8 px z obwódką, gałka 16 px, krok po stopniach
@@ -279,6 +281,15 @@ export component EffectsPanel inherits Rectangle {
     drop-shadow-offset-y: 18px;
     drop-shadow-blur: 50px;
     drop-shadow-color: #000000.with-alpha(0.55 * Theme.shade);
+    property <bool> open: Fx.open;
+    changed open => { self.report(); }
+    changed x => { self.report(); }
+    changed y => { self.report(); }
+    changed width => { self.report(); }
+    changed height => { self.report(); }
+    function report() {
+        Fx.placed(self.x, self.y, self.open ? self.width : 0, self.height);
+    }
     TouchArea { }
     fs := FocusScope {
         init => { self.focus(); }
