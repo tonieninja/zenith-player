@@ -146,7 +146,21 @@ pub fn api_command(c: &Value) -> bool {
 }
 
 pub(super) fn seek_to(t: f64) {
+    if on_air() {
+        return;
+    }
+    if starting().is_some() {
+        set_starting(Some(t));
+        return announce(true);
+    }
     plugins::on_seek(t);
+    if !snapshot().has_source {
+        h(|h| {
+            if !h.busy {
+                h.resume = Some(t);
+            }
+        });
+    }
     run_cmd(Cmd::Seek { t });
     save_state();
     announce(!snapshot().paused);

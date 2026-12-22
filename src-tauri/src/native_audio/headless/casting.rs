@@ -27,12 +27,13 @@ pub(super) fn cast_at(i: usize) {
     if !engine().is_some_and(|e| e.live) {
         return;
     }
-    let track = h(|h| h.plan["queue"][i].clone());
     let listened = crate::cast::live().map_or(0.0, |c| c.time);
     crate::rt::spawn(async move {
+        spotify::settle(i).await;
+        let track = h(|h| h.plan["queue"][i].clone());
         let Err(e) = crate::cast::load_track(&track).await else {
             ERR_STREAK.store(0, Ordering::SeqCst);
-            return mark_started(i, listened);
+            return mark_started(track["id"].as_str().unwrap_or(""), i, listened);
         };
         crate::diag::warn(format!("[zaudio] headless: cast load failed: {e}"));
         if !is_headless() || crate::cast::live().is_none() {

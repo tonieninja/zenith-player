@@ -1,12 +1,16 @@
 mod casting;
+mod clips;
 mod media;
 mod queue;
 mod radio;
 mod recover;
 mod remote;
 mod save;
+mod spotify;
 
 use super::*;
+use std::collections::VecDeque;
+
 pub use casting::*;
 pub use media::*;
 pub use queue::*;
@@ -32,6 +36,8 @@ struct H {
     beats: Option<(String, Option<super::tempo::Tempo>)>,
     next_bpm: Option<(String, Option<f64>)>,
     resume: Option<f64>,
+    played: Vec<String>,
+    last: Option<String>,
 }
 
 static H_: Mutex<Option<H>> = Mutex::new(None);
@@ -127,26 +133,92 @@ pub fn began() {
 }
 
 async fn resolve(id: &str) -> Option<String> {
+    engine()?;
+    if crate::downloads::off_limits(id) {
+        return None;
+    }
+    let row = h(|h| {
+        let q = h.plan["queue"].as_array()?;
+        q.iter().find(|t| t["id"] == id).cloned()
+    });
+    if let Some(t) = row.clone() {
+        if t["upload"].is_string() {
+            crate::player::note_upload(id);
+        }
+        let id = id.to_string();
+        let bound = crate::rt::spawn_blocking(move || {
+            let field = |k: &str| t[k].as_str().unwrap_or("");
+            crate::local_files::bind(
+                &id,
+                field("artist"),
+                field("title"),
+                t["durationSec"].as_f64(),
+            )
+        });
+        let _ = bound.await;
+    }
+    if let Some(t) = row.filter(|_| !own(id)) {
+        if let Some(u) = crate::spotify_source::url(&t).await {
+            return Some(u);
+        }
+    }
     #[cfg(test)]
     if id.starts_with("file://") {
         return Some(id.into());
     }
-    engine()?;
-    let own = |t: &Value| t["id"] == id && t["upload"].is_string();
-    if h(|h| {
-        h.plan["queue"]
-            .as_array()
-            .is_some_and(|q| q.iter().any(own))
-    }) {
-        crate::player::note_upload(id);
+    if crate::spotify_catalog::is_id(id) {
+        return None;
     }
+    if !crate::media_server::lossless::known(id) {
+        return resolve_usual(id).await;
+    }
+    if crate::media_server::lossless::file(id).is_some() {
+        return match crate::media_server::lossless::url(id).await {
+            Some(u) => Some(u),
+            None => resolve_usual(id).await,
+        };
+    }
+    let vid = id.to_string();
+    let own = crate::rt::spawn(async move { crate::media_server::lossless::url(&vid).await });
+    first_some(async { own.await.ok().flatten() }, resolve_usual(id)).await
+}
+
+async fn first_some<T>(
+    a: impl std::future::Future<Output = Option<T>>,
+    b: impl std::future::Future<Output = Option<T>>,
+) -> Option<T> {
+    use futures_util::future::{select, Either};
+    match select(std::pin::pin!(a), std::pin::pin!(b)).await {
+        Either::Left((Some(u), _)) | Either::Right((Some(u), _)) => Some(u),
+        Either::Left((None, b)) => b.await,
+        Either::Right((None, a)) => a.await,
+    }
+}
+
+async fn resolve_usual(id: &str) -> Option<String> {
     if let Some(u) = heard(id, false).await {
         return Some(u);
     }
-    let url = crate::stream::get_stream_url(id.to_string(), None).await;
-    match url.ok().flatten() {
+    let ask = crate::rt::spawn(crate::stream::get_stream_url(id.to_string(), None));
+    let url = tokio::select! {
+        u = ask => u.ok().and_then(Result::ok).flatten(),
+        () = cut_off(), if !crate::media_server::is_server_id(id) => {
+            crate::stream::note_network_failure();
+            None
+        }
+    };
+    match url {
         Some(u) => Some(u),
         None => heard(id, true).await,
+    }
+}
+
+async fn cut_off() {
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    for _ in 0..2 {
+        if reachable().await {
+            return std::future::pending().await;
+        }
     }
 }
 
@@ -156,7 +228,8 @@ async fn heard(id: &str, any: bool) -> Option<String> {
     crate::stream_proxy::offline_url(id)
 }
 
-fn mark_started(i: usize, listened: f64) {
+fn mark_started(id: &str, i: usize, listened: f64) {
+    let i = h(|h| place_of(&h.plan, id, i).unwrap_or_else(|| index(&h.plan)));
     if !is_headless() {
         let (track, offset) = h(|h| {
             h.plan["index"] = Value::from(i as u64);
@@ -187,6 +260,7 @@ fn mark_started(i: usize, listened: f64) {
     log_current(listened);
     h(|h| {
         h.plan["index"] = Value::from(i as u64);
+        remember(&mut h.played, &mut h.last, track_id(&h.plan, i));
         h.moved = true;
         h.fade_started_for = None;
         h.prefetched_for = None;
@@ -199,8 +273,12 @@ fn mark_started(i: usize, listened: f64) {
     extend_radio();
 }
 
+fn own(id: &str) -> bool {
+    crate::media_server::lossless::known(id) || crate::downloads::has_file(id)
+}
+
 async fn start_index(i: usize, fade: f64, again: Option<String>) {
-    let Some(id) = h(|h| track_id(&h.plan, i)) else {
+    let Some(mut id) = h(|h| track_id(&h.plan, i)) else {
         return;
     };
     let headless_at_start = is_headless();
@@ -211,20 +289,42 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
             || !driving()
             || MANUAL.load(Ordering::SeqCst) != manual_at_start
     };
+    if crate::spotify_source::on() && !own(&id) {
+        let track = h(|h| h.plan["queue"][i].clone());
+        crate::rt::spawn(async move { crate::spotify_source::url(&track).await });
+    }
+    let matched = clips::settle(i).await;
+    if let Some(new) = matched.clone() {
+        id = new;
+    }
     let mut url = match again {
         Some(u) => Some(u),
         None => resolve(&id).await,
     };
-    if url.is_none() && !overtaken() {
+    let final_no = || {
+        let kind = crate::stream::stream_last_failure(Some(id.clone()));
+        matches!(kind.as_deref(), Some("network" | "blocked"))
+    };
+    if url.is_none() && !overtaken() && !final_no() {
         url = resolve(&id).await;
     }
     if url.is_none() && is_headless() && !overtaken() {
-        url = other_version(h(|h| h.plan["queue"][i].clone())).await;
+        let track = h(|h| h.plan["queue"][place_of(&h.plan, &id, i).unwrap_or(i)].clone());
+        url = other_version(track).await;
     }
     if overtaken() {
         h(|h| h.fade_started_for = None);
         return;
     }
+    let Some(i) = h(|h| place_of(&h.plan, &id, i)) else {
+        h(|h| h.fade_started_for = None);
+        if super::snapshot().ended {
+            if let Some(n) = h(|h| next_index(&h.plan)) {
+                Box::pin(start_index(n, 0.0, None)).await;
+            }
+        }
+        return;
+    };
     if url.is_none() && !is_headless() {
         let offset = h(|h| h.plan["offset"].as_u64().unwrap_or(0));
         if engine().is_some() {
@@ -236,8 +336,12 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
         return;
     }
     let replaced = url.is_some();
+    let from = url.clone();
+    let live = crate::live::is_id(&id);
+    let wanted = || starting().filter(|_| !live);
+    let at = wanted().unwrap_or(0.0);
     let started = match url {
-        Some(url) if fade > 0.0 => match crossfade(url.clone(), fade).await {
+        Some(url) if fade > 0.0 && at == 0.0 => match crossfade(url.clone(), fade).await {
             Ok(_) => true,
             Err(_) if overtaken() => {
                 h(|h| h.fade_started_for = None);
@@ -250,7 +354,17 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
         },
         Some(url) => {
             run_cmd(Cmd::SetSrc { url });
-            play().await.is_ok()
+            if at > 0.0 {
+                run_cmd(Cmd::Seek { t: at });
+            }
+            let played = play().await;
+            let bad_copy = played.as_ref().is_err_and(|e| e == "decode error")
+                && crate::heard::file(&id, true).is_some();
+            if bad_copy && !overtaken() {
+                crate::heard::forget(&id);
+                return Box::pin(start_index(i, 0.0, None)).await;
+            }
+            played.is_ok()
         }
         None => {
             crate::diag::warn(format!("[zaudio] headless: no stream for {id}, skipping"));
@@ -259,20 +373,37 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
     };
     if started {
         ERR_STREAK.store(0, Ordering::SeqCst);
-        mark_started(i, listened);
+        let gone = || starting().is_some() || !super::snapshot().has_source;
+        if MANUAL.load(Ordering::SeqCst) != manual_at_start && gone() {
+            return;
+        }
+        if let Some(t) = wanted().filter(|t| *t != at) {
+            run_cmd(Cmd::Seek { t });
+        }
+        mark_started(&id, i, listened);
         return;
     }
     if overtaken() {
         return;
     }
-    if is_headless() && !reachable().await {
+    let i = h(|h| place_of(&h.plan, &id, i)).unwrap_or(i);
+    if from.is_some_and(|u| crate::spotify_source::give_up(&u)) {
+        return Box::pin(start_index(i, 0.0, None)).await;
+    }
+    let off_limits = crate::downloads::off_limits(&id);
+    if is_headless() && !off_limits && !reachable().await {
         if !overtaken() && (replaced || starting().is_some() || super::snapshot().paused) {
             tell_failed(&id, Some("network"), true);
             resume_when_online(i, None);
         }
         return;
     }
-    let kind = crate::stream::stream_last_failure(Some(id.clone()));
+    let kind = match matched {
+        _ if off_limits => Some("notsaved".into()),
+        Some(_) => crate::stream::stream_last_failure(Some(id.clone())),
+        None if crate::spotify_catalog::missing(&id) => Some("nomatch".into()),
+        None => None,
+    };
     let blocked = matches!(kind.as_deref(), Some("ratelimit" | "bot"));
     let stuck = ERR_STREAK.fetch_add(1, Ordering::SeqCst) >= 3 || blocked;
     let next = h(|h| next_after(&h.plan, i)).filter(|n| *n != i && !stuck);
@@ -295,6 +426,9 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
             }
             save_state();
             announce(!snapshot().paused);
+            if let Some(left) = crate::player::pause_left().filter(|_| blocked && is_headless()) {
+                retry_after(i, left + Duration::from_secs(1));
+            }
         }
     }
 }
@@ -311,9 +445,15 @@ fn spawn_now(f: impl std::future::Future<Output = ()> + Send + 'static) {
         h.busy_gen += 1;
         h.busy_gen
     });
+    struct Free(u64);
+    impl Drop for Free {
+        fn drop(&mut self) {
+            h(|h| h.busy &= h.busy_gen != self.0);
+        }
+    }
     crate::rt::spawn(async move {
+        let _free = Free(gen);
         f.await;
-        h(|h| h.busy &= h.busy_gen != gen);
     });
 }
 
@@ -331,24 +471,171 @@ fn warm_saved() {
     let Some(id) = h(|h| track_id(&h.plan, index(&h.plan))) else {
         return;
     };
-    crate::rt::spawn(async move { resolve(&id).await });
+    warm(vec![id]);
 }
 
 static WARM: Mutex<(u64, usize)> = Mutex::new((u64::MAX, 0));
+
+async fn prepare(id: &str) -> Option<()> {
+    let url = resolve(id).await?;
+    let up = crate::stream_proxy::current_upstream(id);
+    let file =
+        |up: &crate::stream_proxy::Upstream| !crate::sabr::is(&up.url) && !crate::hls::is(&up.url);
+    if let Some(up) = up.filter(file).filter(|_| url.contains("/zenith/")) {
+        crate::player::fetch_head(&up.url, &up.user_agent).await;
+    }
+    Some(())
+}
+
+pub fn warm(ids: Vec<String>) {
+    crate::rt::spawn(async move {
+        if !crate::quality::may_guess().await {
+            return;
+        }
+        for id in ids {
+            if starting().is_some() || prepare(&id).await.is_none() {
+                return;
+            }
+        }
+    });
+}
+
+pub fn press(id: String) {
+    if starting().is_some() {
+        return;
+    }
+    super::output::soon();
+    crate::rt::spawn(async move { resolve(&id).await });
+}
+
+pub fn near(id: String) {
+    static ASKED: Mutex<VecDeque<(String, Instant)>> = Mutex::new(VecDeque::new());
+    let mut asked = ASKED.lock().unwrap_or_else(|p| p.into_inner());
+    if starting().is_none() && may_ask(&mut asked, &id, Instant::now()) {
+        warm(vec![id]);
+    }
+}
+
+const GUESSES: usize = 10;
+
+pub(super) fn may_ask(asked: &mut VecDeque<(String, Instant)>, id: &str, now: Instant) -> bool {
+    asked.retain(|(_, at)| now.duration_since(*at) < Duration::from_secs(60));
+    if asked.len() >= GUESSES || asked.iter().any(|(was, _)| was == id) {
+        return false;
+    }
+    asked.push_back((id.to_string(), now));
+    true
+}
+
+fn drop_explicit() {
+    static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    if !is_headless() || !crate::filters::hide_explicit() {
+        return;
+    }
+    let ids = |tracks: &[Value]| -> Vec<String> {
+        let id = |t: &Value| t["id"].as_str().map(str::to_string);
+        tracks.iter().filter_map(id).collect()
+    };
+    let mut tracks = upcoming(25).1;
+    {
+        let mut asked = ASKED.lock().unwrap_or_else(|p| p.into_inner());
+        tracks.retain(|t| {
+            t["explicit"] != true
+                && t["id"]
+                    .as_str()
+                    .is_some_and(|id| !asked.iter().any(|a| a == id))
+        });
+        asked.extend(ids(&tracks));
+        let extra = asked.len().saturating_sub(500);
+        asked.drain(..extra);
+    }
+    if tracks.is_empty() {
+        return;
+    }
+    crate::rt::spawn(async move {
+        let asked_now = ids(&tracks);
+        let (bad, complete) = crate::innertube::explicit_native(tracks).await;
+        if !complete {
+            let mut asked = ASKED.lock().unwrap_or_else(|p| p.into_inner());
+            asked.retain(|a| !asked_now.contains(a));
+        }
+        if !bad.is_empty() && h(|h| remove_ahead(&mut h.plan, &mut h.queue_rev, &bad)) {
+            save_state();
+        }
+    });
+}
 
 fn warm_next() {
     let place = || h(|h| (h.queue_rev, index(&h.plan)));
     let here = place();
     let was = std::mem::replace(&mut *WARM.lock().unwrap_or_else(|p| p.into_inner()), here);
-    if was == here {
+    if was == here || spotify::settle_ahead(here.1) {
         return;
     }
+    drop_explicit();
     let depth = crate::prefs::value("zenith_preload_depth").and_then(|v| v.parse().ok());
-    let ids = h(|h| ahead(&h.plan, depth.unwrap_or(2).clamp(1, 3)));
+    let tracks = h(|h| ahead(&h.plan, depth.unwrap_or(2).clamp(1, 3)));
     crate::rt::spawn(async move {
-        for id in ids {
-            if place() != here || starting().is_some() || resolve(&id).await.is_none() {
+        if !crate::quality::may_guess().await {
+            return;
+        }
+        for t in tracks {
+            if place() != here || starting().is_some() {
                 return;
+            }
+            crate::media_server::lossless::look_up(&t, None).await;
+            let id = t["id"].as_str().unwrap_or("");
+            if place() != here || starting().is_some() || prepare(id).await.is_none() {
+                return;
+            }
+        }
+    });
+}
+
+fn upgrade_current(s: &Snapshot) {
+    static ASKED: Mutex<Option<(String, u64, u8)>> = Mutex::new(None);
+    let t = current_track();
+    let Some(id) = t["id"].as_str().map(String::from) else {
+        return;
+    };
+    let manual = MANUAL.load(Ordering::SeqCst);
+    if !s.src.contains("/zenith/") && !s.src.contains("/offline/") {
+        return;
+    }
+    {
+        let mut a = ASKED.lock().unwrap_or_else(|p| p.into_inner());
+        let tries = a
+            .as_ref()
+            .filter(|a| a.0 == id && a.1 == manual)
+            .map_or(0, |a| a.2);
+        if tries >= 3 {
+            return;
+        }
+        *a = Some((id.clone(), manual, 200 + tries));
+    }
+    if super::playing_format().is_some_and(|f| f.2 > 0) {
+        return;
+    }
+    let d = s.d;
+    crate::rt::spawn(async move {
+        if !crate::media_server::lossless::look_up(&t, d).await {
+            return;
+        }
+        let Some(url) = crate::media_server::lossless::url(&id).await else {
+            return;
+        };
+        if MANUAL.load(Ordering::SeqCst) != manual || current_track()["id"] != id.as_str() {
+            return;
+        }
+        match take_over(&url).await {
+            Ok(()) => crate::diag::log(format!("[zaudio] {id} goes on from a lossless copy")),
+            Err(e) => {
+                crate::diag::debug(format!("[zaudio] lossless copy of {id} waits: {e}"));
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                let mut a = ASKED.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(a) = a.as_mut().filter(|a| a.0 == id && a.1 == manual) {
+                    a.2 = a.2.saturating_sub(199);
+                }
             }
         }
     });
@@ -366,6 +653,9 @@ pub fn on_tick(s: &Snapshot) {
         h.cur_t = s.t;
         h.tick_at = Some(std::time::Instant::now());
     });
+    if is_headless() && !s.paused {
+        save_place(s.t);
+    }
     if is_headless() {
         now_playing(false);
         match plugins::tick(s) {
@@ -379,6 +669,9 @@ pub fn on_tick(s: &Snapshot) {
             }
             None => {}
         }
+    }
+    if is_headless() && s.t > 3.0 {
+        upgrade_current(s);
     }
     if s.paused || with(|st| st.ab.is_some()).unwrap_or(false) {
         return;
@@ -408,6 +701,9 @@ pub fn on_tick(s: &Snapshot) {
         (cf, gapless)
     };
     let Some(next) = (if loop_one { Some(cur) } else { next }) else {
+        if d - s.t < 40.0 {
+            late_radio();
+        }
         return;
     };
     let gapless = gapless
@@ -422,6 +718,8 @@ pub fn on_tick(s: &Snapshot) {
     let known_end = tail.filter(|t| t.0 == key).and_then(|t| t.1);
     let end = known_end.filter(|e| *e > 0.0).map_or(d, |e| e.min(d));
     let remaining = (end - s.t) / rate;
+    let left = with(|st| st.decks[st.active].out.left()).flatten();
+    let remaining = left.map_or(remaining, |l| l.min(remaining));
     if (fading || trim) && d - s.t < cf + 25.0 && tail.map(|t| t.0) != Some(key) {
         h(|h| h.tail = Some((key, None)));
         let src = s.src.clone();
@@ -443,6 +741,7 @@ pub fn on_tick(s: &Snapshot) {
             preroll_or_retry(u, fading, next);
         } else if let Some(id) = h(|h| track_id(&h.plan, next)) {
             crate::rt::spawn(async move {
+                let id = clips::settle(next).await.unwrap_or(id);
                 let url = match resolve(&id).await {
                     None if is_headless() => {
                         other_version(h(|h| h.plan["queue"][next].clone())).await
@@ -524,7 +823,7 @@ fn automix_cap(cap: f64, rate: f64, end: f64, d: f64, src: &str, next: usize) ->
         let dur = entry["durationSec"].as_f64().unwrap_or(0.0);
         let id = id.clone();
         crate::rt::spawn(async move {
-            let bpm = super::feel(&id, dur, true, None)
+            let bpm = super::feel(&id, dur, true, None, false)
                 .await
                 .ok()
                 .and_then(|f| f.bpm);
@@ -573,7 +872,10 @@ fn log_current(listened: f64) {
 fn take_play(listened: f64) -> Option<crate::db::PlayIn> {
     let track = h(|h| h.plan["queue"][index(&h.plan)].clone());
     let s = |k: &str| track[k].as_str().unwrap_or("").to_string();
-    let play = plugins::keeps_history().then(|| crate::db::PlayIn {
+    let silent = |id: &str| crate::spotify_catalog::is_id(id) && !crate::spotify_source::has(id);
+    let foreign = |id: &str| silent(id) || crate::live::is_id(id);
+    let keep = plugins::keeps_history() && !foreign(&s("id"));
+    let play = keep.then(|| crate::db::PlayIn {
         video_id: s("id"),
         title: s("title"),
         artist: s("artist"),
@@ -622,6 +924,9 @@ pub fn on_ended() {
         None => {
             save_state();
             announce(false);
+            if is_headless() {
+                extend_radio();
+            }
         }
     }
 }
@@ -633,6 +938,7 @@ pub fn action(action: &str) {
     match action {
         "toggle-play" if cancel_start() => {}
         "toggle-play" => {
+            crate::mark("toggle-play");
             if snapshot().paused {
                 if !snapshot().has_source {
                     if h(|h| queue_len(&h.plan)) == 0 {
@@ -644,10 +950,18 @@ pub fn action(action: &str) {
                     set_starting(Some(at.unwrap_or(0.0)));
                     spawn_now(async move {
                         let resumed = match at {
-                            Some(t) => resume_at(i, t, manual).await,
+                            Some(t) => resume_at(i, t, manual, false).await,
                             None => false,
                         };
-                        if !resumed && MANUAL.load(Ordering::SeqCst) == manual {
+                        let mine = || MANUAL.load(Ordering::SeqCst) == manual;
+                        if !resumed && mine() {
+                            if at.is_some() && !reachable().await {
+                                if mine() {
+                                    h(|h| h.resume = at);
+                                    resume_when_online(i, at);
+                                }
+                                return;
+                            }
                             start_index(i, 0.0, None).await;
                         }
                         started(manual);
@@ -673,20 +987,24 @@ pub fn action(action: &str) {
         "next" => {
             if let Some(n) = h(|h| next_index(&h.plan)) {
                 play_at(n);
+            } else if is_headless() {
+                extend_radio();
             }
         }
         "prev" => {
-            if snapshot().t > 3.0 {
+            if shown_position(&snapshot()) > 3.0 && !on_air() {
                 seek_to(0.0);
-            } else if let Some(p) = h(|h| prev_index(&h.plan)) {
+            } else if let Some(p) = h(|h| go_back(&mut h.played, &h.plan)) {
+                h(|h| h.last = None);
                 play_at(p);
             }
         }
         "seek-forward" => {
             let s = snapshot();
-            seek_to(s.d.map_or(s.t + 10.0, |d| (s.t + 10.0).min(d)));
+            let to = shown_position(&s) + 10.0;
+            seek_to(s.d.map_or(to, |d| to.min(d)));
         }
-        "seek-back" => seek_to((snapshot().t - 10.0).max(0.0)),
+        "seek-back" => seek_to((shown_position(&snapshot()) - 10.0).max(0.0)),
         "volume-up" | "volume-down" => {
             let step = if action == "volume-up" { 0.05 } else { -0.05 };
             set_volume(with(|st| st.master).unwrap_or(0.8) + step);
@@ -739,8 +1057,9 @@ fn set_volume(v: f64) {
 
 pub fn play_queue(queue: Vec<Value>, i: usize, from: Option<&str>) {
     log_current(h(|h| h.heard));
+    let (queue, i) = around(queue, i);
     h(|h| {
-        h.plan["queue"] = Value::from(queue);
+        h.plan["queue"] = Value::from(slim_all(queue));
         h.plan["index"] = Value::from(i as u64);
         h.plan["offset"] = Value::from(0);
         h.plan["shuffle"] = Value::from(false);
@@ -750,16 +1069,6 @@ pub fn play_queue(queue: Vec<Value>, i: usize, from: Option<&str>) {
         h.prefetched_for = None;
     });
     play_at(i);
-}
-
-pub fn reorder_queue(queue: Vec<Value>, i: usize) {
-    h(|h| {
-        h.plan["queue"] = Value::from(queue);
-        h.plan["index"] = Value::from(i as u64);
-        h.queue_rev += 1;
-        h.fade_started_for = None;
-        h.prefetched_for = None;
-    });
 }
 
 pub fn swap_current(track: Value, at: f64) {
@@ -777,13 +1086,51 @@ pub fn swap_current(track: Value, at: f64) {
     }
     let playing = !snapshot().paused;
     manual();
+    if !playing {
+        h(|h| h.resume = Some(at).filter(|t| *t > 0.0));
+        run_cmd(Cmd::ClearSrc);
+        save_state();
+        announce(false);
+        return;
+    }
     let manual_at = MANUAL.load(Ordering::SeqCst);
     spawn_now(async move {
-        if !resume_at(i, at.max(0.0), manual_at).await {
+        if !resume_at(i, at.max(0.0), manual_at, false).await {
             start_index(i, 0.0, None).await;
         }
-        if !playing {
-            run_cmd(Cmd::Pause);
+        save_state();
+        announce(!snapshot().paused);
+    });
+}
+
+pub fn switch_dub(dub: &str) {
+    let (i, id) = h(|h| (index(&h.plan), track_id(&h.plan, index(&h.plan))));
+    let Some(id) = id else {
+        return;
+    };
+    let was = crate::dubs::chosen(&id);
+    crate::dubs::choose(&id, dub);
+    manual();
+    let manual = MANUAL.load(Ordering::SeqCst);
+    spawn_now(async move {
+        crate::heard::forget(&id);
+        let url = crate::stream::get_stream_url(id.clone(), Some(true)).await;
+        let Some(url) = url.ok().flatten() else {
+            crate::dubs::choose(&id, was.as_deref().unwrap_or(""));
+            let kind = crate::stream::stream_last_failure(Some(id.clone()));
+            return tell_failed(&id, kind.as_deref(), true);
+        };
+        if !still_on(i, manual) {
+            return;
+        }
+        let s = snapshot();
+        run_cmd(Cmd::ClearSrc);
+        run_cmd(Cmd::SetSrc { url });
+        run_cmd(Cmd::Seek {
+            t: shown_position(&s),
+        });
+        if !s.paused {
+            let _ = play().await;
         }
         save_state();
         announce(!snapshot().paused);
@@ -819,6 +1166,7 @@ pub fn load_paused(i: usize) {
         return;
     };
     crate::rt::spawn(async move {
+        let id = spotify::settle(i).await.unwrap_or(id);
         if let Some(url) = resolve(&id)
             .await
             .filter(|_| still_on(i, manual) && !snapshot().has_source)
@@ -838,6 +1186,7 @@ pub fn log_removed() {
 const MANUAL_FADE: f64 = 0.35;
 
 fn play_at(i: usize) {
+    crate::mark("play");
     let again = starting().is_some();
     manual();
     if crate::cast::live().is_some() {

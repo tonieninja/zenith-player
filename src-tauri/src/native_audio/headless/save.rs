@@ -19,8 +19,8 @@ pub fn save_state() {
     }
 }
 
-fn save_now() {
-    let Some(p) = state_path() else { return };
+fn save_now() -> bool {
+    let Some(p) = state_path() else { return false };
     let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
     let s = snapshot();
     #[derive(serde::Serialize)]
@@ -38,20 +38,62 @@ fn save_now() {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    let bytes = h(|h| {
-        serde_json::to_vec(&Saved {
+    static LAST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let mut bytes = Vec::with_capacity(LAST.load(Ordering::Relaxed) + 4096);
+    let written = h(|h| {
+        let i = index(&h.plan);
+        if let Some((t, d)) = h.plan["queue"].get_mut(i).zip(s.d.filter(|_| s.has_source)) {
+            if t["durationSec"].as_f64().unwrap_or(0.0) <= 0.0 {
+                t["durationSec"] = d.into();
+            }
+        }
+        let saved = Saved {
             plan: &h.plan,
             progress: h.resume.filter(|_| !s.has_source).unwrap_or(s.t),
             was_playing: !s.paused,
             moved: h.moved,
             ext,
             saved_at,
-        })
+        };
+        serde_json::to_writer(&mut bytes, &saved)
     });
-    let Ok(bytes) = bytes else { return };
-    if let Err(e) = crate::fsx::write_atomic(&p, bytes) {
-        crate::diag::warn(format!("[zenith] engine state not saved: {e}"));
+    if written.is_err() {
+        return false;
     }
+    LAST.store(bytes.len(), Ordering::Relaxed);
+    crate::fsx::write_atomic(&p, bytes)
+        .inspect_err(|e| crate::diag::warn(format!("[zenith] engine state not saved: {e}")))
+        .is_ok()
+}
+
+const PLACE_EVERY: Duration = Duration::from_secs(12);
+
+pub(super) fn save_place(t: f64) {
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    {
+        let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+        if last.is_some_and(|l| l.elapsed() < PLACE_EVERY) {
+            return;
+        }
+        *last = Some(std::time::Instant::now());
+    }
+    let id = h(|h| track_id(&h.plan, index(&h.plan)));
+    crate::rt::spawn_blocking(move || {
+        let Some(p) = place_path() else { return };
+        let place = serde_json::json!({ "id": id, "t": t, "at": crate::db::now_ms() });
+        let _ = crate::fsx::write_atomic(&p, place.to_string());
+    });
+}
+
+fn place_path() -> Option<std::path::PathBuf> {
+    Some(state_path()?.with_file_name("headless_place.json"))
+}
+
+fn later_place(disk: &Value, place: &Value) -> Option<f64> {
+    let i = index(&disk["plan"]);
+    let same = place["id"].is_string() && disk["plan"]["queue"][i]["id"] == place["id"];
+    let newer = place["at"].as_u64()? > disk["savedAt"].as_u64().unwrap_or(0);
+    place["t"].as_f64().filter(|_| same && newer)
 }
 
 pub fn save_on_quit() {
@@ -79,42 +121,55 @@ pub fn shown_position(s: &crate::native_audio::Snapshot) -> f64 {
 
 pub fn resume_saved() -> Option<bool> {
     let p = state_path()?;
-    let (disk, ext) = {
+    let (mut disk, ext) = {
         let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
         read_saved(&p)
     };
-    let mut plan = disk["plan"].clone();
+    let place = place_path().and_then(|p| std::fs::read_to_string(p).ok());
+    let place = place
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null);
+    let old = crate::from4::queue(disk["savedAt"].as_u64().unwrap_or(0));
+    let moved = old.is_some();
+    if let Some(old) = old {
+        disk = old;
+    }
+    let later = later_place(&disk, &place);
+    let mut plan = disk["plan"].take();
     if !plan.is_object() {
         return None;
     }
     plan["playing"] = Value::Bool(false);
+    if let Some(q) = plan.get_mut("queue").and_then(Value::as_array_mut) {
+        *q = slim_all(std::mem::take(q));
+    }
     set_plan(plan);
     if let Some(ext) = ext {
         plugins::restore(&ext);
     }
-    let t = disk["progress"]
-        .as_f64()
+    let t = later
+        .or(disk["progress"].as_f64())
         .filter(|t| t.is_finite() && *t > 0.0);
     h(|h| h.resume = t);
+    if !moved || save_now() {
+        crate::from4::forget_queue();
+    }
     warm_saved();
     Some(disk["wasPlaying"].as_bool().unwrap_or(false))
 }
 
-pub fn take_restore(s: Snapshot) -> Value {
-    let (disk, ext) = {
-        let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
-        let (disk, saved) = state_path().map(|p| read_saved(&p)).unwrap_or_default();
-        (disk, plugins::take().or(saved))
-    };
-    h(|h| {
-        serde_json::json!({
-            "plan": h.plan,
-            "moved": std::mem::replace(&mut h.moved, false),
-            "pending": h.busy,
-            "volume": with(|st| st.master),
-            "snap": s,
-            "disk": disk,
-            "ext": ext,
-        })
-    })
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_place_saved_after_the_state_wins() {
+        let disk = json!({ "plan": { "queue": [{ "id": "a" }, { "id": "b" }], "index": 1 }, "savedAt": 100 });
+        let at = |id: &str, at: u64| later_place(&disk, &json!({ "id": id, "t": 42.0, "at": at }));
+        assert_eq!(at("b", 101), Some(42.0));
+        assert_eq!(at("b", 99), None);
+        assert_eq!(at("a", 101), None);
+        assert_eq!(later_place(&disk, &Value::Null), None);
+    }
 }
