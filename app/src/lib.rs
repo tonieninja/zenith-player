@@ -79,6 +79,7 @@ pub mod theme;
 pub mod toast;
 pub mod tray;
 pub mod update;
+pub mod uploads;
 pub mod vocals;
 
 /// Obrazy składane w Ruście (logo, poświaty) dla bieżącej skali ekranu.

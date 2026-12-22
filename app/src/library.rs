@@ -772,7 +772,11 @@ fn render(w: &AppWindow) {
     lib.set_empty_desc(tr(empty_key(&cat)).into());
     lib.set_empty_refresh(authed && !own);
     lib.set_page_downloads(cat == "downloads");
-    lib.set_extra(i32::from(authed && matches!(cat.as_str(), "playlists" | "landing")));
+    lib.set_extra(match cat.as_str() {
+        "playlists" | "landing" if authed => 1,
+        "uploads" | "uploadAlbums" if authed => 2,
+        _ => 0,
+    });
     lib.set_dl_items(false);
     if cat == "downloads" {
         dl_bar(&lib, &[]);
@@ -3050,6 +3054,10 @@ pub fn install(w: &AppWindow) {
     lib.on_new_smart(on(|w| crate::smart::open(w, None)));
     lib.on_manage(crate::playlists::open);
     lib.on_new_playlist(on(crate::listdlg::playlist));
+    lib.on_upload(|start| match start {
+        true => crate::uploads::add(),
+        false => zp::innertube::uploads_stop(),
+    });
     lib.on_notice_clicked(on(crate::smart::toggle));
     lib.on_import_m3u(import_m3u);
     lib.on_enqueue_picked(on(|w| {
