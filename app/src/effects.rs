@@ -12,6 +12,7 @@ const KEYS: [&str; 3] = [
     "zenith_playback_pitch",
     "zenith_playback_reverb",
 ];
+pub const EPISODE_SPEED: &str = "zenith_episode_speed";
 const PRESETS: [(&str, [f64; 3]); 3] = [
     ("normal", [1.0, 0.0, 0.0]),
     ("slowed", [0.85, -3.0, 0.35]),
@@ -22,6 +23,7 @@ const AB_MIN: f64 = 0.2;
 thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
     static NOW: Cell<[f64; 3]> = const { Cell::new([1.0, 0.0, 0.0]) };
+    static EPISODE: Cell<bool> = const { Cell::new(false) };
     static AB: Cell<(Option<f64>, Option<f64>)> = const { Cell::new((None, None)) };
     static ANCHOR: Cell<[f32; 4]> = const { Cell::new([0.0; 4]) };
 }
@@ -47,13 +49,53 @@ pub fn preset_of(v: [f64; 3]) -> &'static str {
 
 fn read() -> [f64; 3] {
     let mut out = PRESETS[0].1;
-    for (i, key) in KEYS.iter().enumerate() {
+    for (i, key) in keys().iter().enumerate() {
         let v = prefs::value(key).and_then(|s| s.parse::<f64>().ok());
         if let Some(v) = v.filter(|v| steps(i).iter().any(|x| (x - v).abs() < 1e-9)) {
             out[i] = v;
         }
     }
     out
+}
+
+fn keys() -> [&'static str; 3] {
+    let [speed, pitch, reverb] = KEYS;
+    [if EPISODE.get() { EPISODE_SPEED } else { speed }, pitch, reverb]
+}
+
+pub fn speed() -> f64 {
+    NOW.get()[0]
+}
+
+pub fn trims_episode() -> bool {
+    EPISODE.get() && crate::sound::flag("zenith_episode_silence", false)
+}
+
+pub fn episode(w: &AppWindow, on: bool) {
+    if EPISODE.replace(on) == on {
+        return;
+    }
+    let mut v = NOW.get();
+    v[0] = read()[0];
+    if v[0] != NOW.get()[0] {
+        NOW.set(v);
+        na::zaudio_cmd(Cmd::Rate { r: v[0] });
+    }
+    episode_options(w);
+    show(w);
+}
+
+pub fn episode_options(w: &AppWindow) {
+    let t = zp::i18n::current();
+    let [back, forward] = crate::plugin_opts::episode_steps();
+    let now = w.global::<crate::ui::Now>();
+    now.set_jump_back(back);
+    now.set_jump_forward(forward);
+    now.set_jump_back_label(t.get("seekBackBy").replace("{n}", &back.to_string()).into());
+    now.set_jump_forward_label(t.get("seekForwardBy").replace("{n}", &forward.to_string()).into());
+    na::zaudio_cmd(Cmd::SkipSilence {
+        on: trims_episode() || crate::sound::flag("zenith_skip_silence", false),
+    });
 }
 
 fn apply(v: [f64; 3]) {
@@ -78,11 +120,14 @@ fn show(w: &AppWindow) {
     fx.set_pitch(index_of(&PITCHES, v[1]) as i32);
     fx.set_reverb(index_of(&REVERBS, v[2]) as i32);
     fx.set_speed_text(format!("{}×", v[0]).into());
+    let label = format!("{}: {}×", t.get("episodeSpeed"), v[0]);
+    w.global::<crate::ui::Now>().set_speed_label(label.into());
     fx.set_pitch_text(signed(v[1]).into());
     let names = ["reverbOff", "reverbLight", "reverbMedium", "reverbStrong"];
     fx.set_reverb_text(t.get(names[index_of(&REVERBS, v[2])]).into());
     fx.set_preset(preset_of(v).into());
     show_loop(w);
+    crate::practice::show(w);
 }
 
 fn phase() -> &'static str {
@@ -111,13 +156,26 @@ fn set(w: &AppWindow, v: [f64; 3]) {
     NOW.set(v);
     apply(v);
     let vals: Vec<String> = v.iter().map(f64::to_string).collect();
+    let keys = keys();
     zp::rt::spawn_blocking(move || {
-        for (k, s) in KEYS.iter().zip(vals) {
+        for (k, s) in keys.iter().zip(vals) {
             prefs::put(k, &s);
         }
     });
     show(w);
     crate::player::poke();
+}
+
+fn nearest(rate: f64) -> f64 {
+    SPEEDS.into_iter().min_by(|a, b| (a - rate).abs().total_cmp(&(b - rate).abs())).unwrap_or(1.0)
+}
+
+pub fn set_rate(w: &AppWindow, rate: f64) {
+    if rate.is_finite() && rate > 0.0 {
+        let mut v = NOW.get();
+        v[0] = nearest(rate);
+        set(w, v);
+    }
 }
 
 pub fn cycle(ab: (Option<f64>, Option<f64>), t: f64) -> (Option<f64>, Option<f64>) {
@@ -139,6 +197,7 @@ fn send_loop() {
 }
 
 pub fn track_changed() {
+    crate::practice::track_changed();
     if AB.get() == (None, None) {
         return;
     }
@@ -175,7 +234,9 @@ pub fn press(w: &AppWindow, x: f32, y: f32) {
 
 pub fn install(w: &AppWindow, measuring: bool) {
     WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
+    crate::practice::install(w);
     NOW.set(read());
+    episode_options(w);
     if !measuring {
         apply(NOW.get());
     }
@@ -224,6 +285,7 @@ mod tests {
     fn presets_and_loop_cycle_like_the_web() {
         assert_eq!(preset_of([0.85, -3.0, 0.35]), "slowed");
         assert_eq!(preset_of([0.85, 0.0, 0.0]), "custom");
+        assert_eq!([1.0, 1.1, 0.5, 3.0].map(nearest), [1.0, 1.15, 0.75, 2.0]);
         let a = cycle((None, None), 10.0);
         assert_eq!(a, (Some(10.0), None));
         assert_eq!(cycle(a, 10.1), a);

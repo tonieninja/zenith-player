@@ -14,6 +14,22 @@ pub fn output() {
     }
 }
 
+pub fn swapped(n: &Value) {
+    let t = zp::i18n::current();
+    let name = match n["name"].as_str().unwrap_or("") {
+        "" => t.get("audioOutputSystem"),
+        name => name,
+    };
+    let key = match n["reason"].as_str() {
+        None => "outputNow",
+        Some("missing") => "outputGone",
+        Some(_) => "outputNoPins",
+    };
+    let tone = if key == "outputNow" { crate::toast::Tone::Success } else { crate::toast::Tone::Info };
+    crate::toast::push(&t.get(key).replace("{name}", name), tone);
+    crate::settings::refresh();
+}
+
 pub fn exclusive_note(n: &Value) -> String {
     let t = zp::i18n::current();
     let khz = |k: &str| format!("{:.1} kHz", n[k].as_f64().unwrap_or(0.0) / 1000.0);
@@ -51,7 +67,7 @@ pub fn apply() {
         volume: crate::settings::plugin_on("smooth-volume"),
     });
     na::zaudio_cmd(Cmd::SkipSilence {
-        on: flag("zenith_skip_silence", false),
+        on: flag("zenith_skip_silence", false) || crate::effects::trims_episode(),
     });
     na::zaudio_cmd(Cmd::TrimTails {
         on: flag("zenith_trim_tails", false),
@@ -68,6 +84,7 @@ pub fn apply() {
     crate::eq::apply(crate::settings::plugin_on("equalizer"));
     plan();
     devices();
+    lights();
 }
 
 fn led() -> [u8; 3] {
@@ -78,6 +95,14 @@ fn led() -> [u8; 3] {
 pub fn pad_led() {
     let [r, g, b] = led();
     let _ = zp::dualsense_set_led(r, g, b);
+    lights();
+}
+
+fn lights() {
+    let snap = headless::shown_snapshot();
+    let playing = !snap.paused && snap.has_source && zp::cast_live().is_none();
+    let color = crate::appearance::led_color(true);
+    zp::lights(crate::settings::plugin_on("openrgb"), playing, color);
 }
 
 fn devices() {
@@ -93,7 +118,7 @@ fn devices() {
             sent.0 = duck;
             let (level, at) = duck.unwrap_or_default();
             if let Err(e) = na::zaudio_duck(duck.is_some(), level, at) {
-                zp::diag::warn(format!("[native] ducking: {e}"));
+                zp::diag::warn(format!("[app] ducking: {e}"));
             }
         }
         if sent.1 != pad {
@@ -104,7 +129,7 @@ fn devices() {
                 zp::dualsense_stop()
             };
             if let Err(e) = done {
-                zp::diag::warn(format!("[native] dualsense: {e}"));
+                zp::diag::warn(format!("[app] dualsense: {e}"));
             }
         }
     });
