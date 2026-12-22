@@ -199,6 +199,7 @@ mod smart;
 mod smtc;
 pub mod spotify_api;
 mod spotify_auth;
+pub mod spotify_source;
 pub mod stream;
 mod stream_head;
 mod stream_proxy;
