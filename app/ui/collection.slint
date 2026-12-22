@@ -1,9 +1,13 @@
 import { Theme } from "theme.slint";
+import { Press } from "press.slint";
+import { Rows } from "rows.slint";
 import { Tr, Keys } from "shell.slint";
 import { Menu, TrackCtx } from "menu.slint";
+import { FlyLanding, Fly } from "fly.slint";
 import { Wall } from "skin.slint";
-import { Icon, Appear, PageScroll, PlayPill, ActionPill, Shimmer, EmptyState, Song, SongRow } from "feed.slint";
-import { SelectionBar } from "library.slint";
+import { Spinner } from "spinner.slint";
+import { Icon, Appear, FadeImage, PageScroll, PlayPill, ActionPill, Shimmer, RowSkeleton, EmptyState, Song, SongRow } from "feed.slint";
+import { ListTools, SelectionBar } from "library.slint";
 
 export global Coll {
     in property <int> state;
@@ -13,6 +17,7 @@ export global Coll {
     in property <bool> has-cover;
     in property <image> cover;
     in property <bool> cover-loaded;
+    in property <bool> cover-preview;
     in property <image> backdrop;
     in property <bool> has-backdrop;
     in property <bool> album;
@@ -26,7 +31,7 @@ export global Coll {
     in property <int> total;
     in property <int> count;
     in property <[Song]> rows;
-    in property <string> query;
+    in-out property <string> query;
     in property <string> sort-label;
     in property <bool> desc;
     in property <int> top-rev;
@@ -69,14 +74,15 @@ component CollHero inherits Rectangle {
     property <length> gap: clamp(vw * 2.4%, 18px, 32px);
     property <length> fs: clamp(vw * 4.2%, 26px, 52px);
     property <length> line: fs * 1.05;
+    property <length> tail: fs * 0.2;
     property <length> avail: self.width - 2 * lg - (stacked ? 0 : c + gap);
     property <length> text-w: min(avail, max(max(kind.preferred-width, title-probe.preferred-width), max(meta.preferred-width, actions.natural)));
-    property <length> text-h: kind.height + 8px + title.height + 8px + meta.height + 8px + 10px + actions.height;
+    property <length> text-h: kind.height + 8px + title.height - tail + 8px + meta.height + 8px + 10px + actions.height;
     height: 32px + (stacked ? c + gap + text-h : max(c, text-h)) + 12px;
     changed width => { Coll.hero-size(self.width + scroll-pad, self.height + 80px); }
     changed height => { Coll.hero-size(self.width + scroll-pad, self.height + 80px); }
     init => { Coll.hero-size(self.width + scroll-pad, self.height + 80px); }
-    if Coll.has-backdrop: Image {
+    if Coll.has-backdrop: FadeImage {
         x: -root.scroll-pad;
         y: -60px;
         width: root.width + root.scroll-pad;
@@ -92,19 +98,21 @@ component CollHero inherits Rectangle {
         height: root.c;
         property <string> skin: Theme.skin;
         border-radius: skin == "coral" ? 8px : skin == "fjord" ? 4px : skin == "pixel" ? 0 : 14px * Theme.round;
-        background: Theme.ink-a(0.06);
+        background: Fly.on ? transparent : Theme.ink-a(0.06);
         drop-shadow-offset-y: skin == "fjord" ? 2px : 20px;
         drop-shadow-blur: skin == "fjord" ? 6px : 50px;
-        drop-shadow-color: #000000.with-alpha((skin == "fjord" ? 0.26 : skin == "" ? 0.55 : 0) * Theme.shade);
+        drop-shadow-color: #000000.with-alpha(Fly.on ? 0 : (skin == "fjord" ? 0.26 : skin == "" ? 0.55 : 0) * Theme.shade);
+        FlyLanding { radius: parent.border-radius; }
         Rectangle {
+            visible: !Fly.on;
             border-radius: parent.border-radius;
             clip: true;
-            if Coll.cover-loaded: Image {
+            if Coll.cover-loaded || Coll.cover-preview: FadeImage {
                 source: Coll.cover;
                 width: parent.width;
                 height: parent.height;
             }
-            if !Coll.cover-loaded: Shimmer { lo: 0; hi: 0.07; }
+            if !Coll.cover-loaded && !Coll.cover-preview: Shimmer { lo: 0; hi: 0.07; }
         }
         if skin == "coral": Rectangle {
             border-radius: parent.border-radius;
@@ -138,7 +146,7 @@ component CollHero inherits Rectangle {
         title := Text {
             y: kind.height + 8px;
             width: parent.width;
-            height: min(self.preferred-height, 2 * root.line);
+            height: min(self.preferred-height, 2 * root.line) + root.tail;
             text: Coll.title;
             font-size: root.fs;
             font-weight: Theme.fw-black;
@@ -149,7 +157,7 @@ component CollHero inherits Rectangle {
             overflow: elide;
         }
         meta := Text {
-            y: title.y + title.height + 8px;
+            y: title.y + title.height - root.tail + 8px;
             width: parent.width;
             height: self.preferred-height;
             text: Coll.meta;
@@ -167,7 +175,7 @@ component CollHero inherits Rectangle {
             property <length> w3: 44px;
             property <length> w5: Coll.can-download ? b5.width : 0;
             property <length> w4: 44px;
-            out property <length> natural: w0 + g + w1 + (w2 > 0 ? g + w2 : 0) + g + w3 + (w5 > 0 ? g + w5 : 0) + g + w4;
+            out property <length> natural: w0 + g + b1.wide + (Coll.save-btn ? g + b2.wide : 0) + g + w3 + (w5 > 0 ? g + w5 : 0) + g + w4;
             property <length> e0: w0;
             property <length> x1: e0 + g + w1 <= self.width ? e0 + g : 0;
             property <int> r1: x1 == 0 ? 1 : 0;
@@ -201,6 +209,8 @@ component CollHero inherits Rectangle {
                 y: parent.r1 * (44px + parent.g) + (44px - self.height) / 2;
                 icon: @image-url("icons/shuffle.svg");
                 text: Tr.get("shuffle", Tr.rev);
+                slim: parent.natural - (Coll.save-btn ? b2.wide - 44px : 0) > root.avail;
+                tip: self.slim ? self.text : "";
                 enabled: parent.on;
                 clicked => { Coll.play("shuffle"); }
             }
@@ -211,14 +221,16 @@ component CollHero inherits Rectangle {
                 icon: Coll.saved ? @image-url("icons/bookmark-check.svg") : @image-url("icons/bookmark.svg");
                 text: Coll.saved ? Tr.get("inLibrary", Tr.rev) : Tr.get("saveToLibrary", Tr.rev);
                 saved: Coll.saved;
-                tip: Coll.saved ? Tr.get("removeFromLibrary", Tr.rev) : "";
+                slim: parent.natural > root.avail;
+                tip: Coll.saved ? Tr.get("removeFromLibrary", Tr.rev) : self.slim ? self.text : "";
                 busy: Coll.busy;
                 clicked => { Coll.save(); }
             }
             b3 := ActionPill {
                 x: parent.x3;
                 y: parent.r3 * (44px + parent.g);
-                icon: @image-url("icons/list-plus.svg");
+                icon: @image-url("icons/list-video.svg");
+                tip: Tr.get("ctxAddToQueue", Tr.rev);
                 enabled: Coll.total > 0;
                 busy: Coll.asking;
                 clicked => { Coll.queue(); }
@@ -227,7 +239,8 @@ component CollHero inherits Rectangle {
                 visible: Coll.can-download;
                 x: parent.x5;
                 y: parent.r5 * (44px + parent.g) + (44px - self.height) / 2;
-                icon: Coll.dl-progress != "" ? @image-url("icons/loader-circle.svg") : @image-url("icons/download.svg");
+                icon: @image-url("icons/download.svg");
+                spin: Coll.dl-progress != "";
                 text: Coll.dl-progress;
                 tip: Tr.get(Coll.dl-progress != "" ? "dlAllStop" : "dlAll", Tr.rev);
                 busy: Coll.asking;
@@ -237,114 +250,12 @@ component CollHero inherits Rectangle {
                 x: parent.x4;
                 y: parent.r4 * (44px + parent.g);
                 icon: @image-url("icons/ellipsis.svg");
+                tip: Tr.get("more", Tr.rev);
                 lit: Menu.open && Menu.owner == "collection";
                 clicked => { Coll.more(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
             }
         }
     }
-}
-
-component Tools inherits Rectangle {
-    property <bool> focused: input.has-focus;
-    property <int> find-rev: Keys.find-rev;
-    changed find-rev => {
-        if Keys.find-in == "collection" {
-            input.focus();
-            input.select-all();
-        }
-    }
-    height: 54px;
-    border-radius: 12px * Theme.round;
-    background: Theme.bg;
-    field := Rectangle {
-        x: 14px;
-        y: (parent.height - self.height) / 2;
-        width: max(0, min(340px, parent.width - 28px - sel.width - 8px - rev.width - 8px));
-        height: 37px;
-        border-radius: 10px * Theme.round;
-        border-width: 1px;
-        border-color: root.focused ? Theme.accent-2 : Theme.ink-a(0.12);
-        background: Theme.ink-a(0.05);
-        clip: true;
-        if Coll.query == "" && input.text == "": Text {
-            x: 13px;
-            width: parent.width - 26px;
-            text: Tr.get("libSearch", Tr.rev);
-            font-size: 13px;
-            color: Theme.text-muted;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        input := TextInput {
-            x: 13px;
-            width: parent.width - 26px;
-            height: parent.height;
-            font-size: 13px;
-            color: Theme.text-primary;
-            vertical-alignment: center;
-            single-line: true;
-            edited => { Coll.search(self.text); }
-            key-pressed(e) => {
-                if e.text == Key.Escape && self.text != "" {
-                    self.text = "";
-                    Coll.search("");
-                    return accept;
-                }
-                return reject;
-            }
-        }
-    }
-    sel := Rectangle {
-        x: rev.x - 8px - self.width;
-        y: (parent.height - self.height) / 2;
-        width: max(150px, 1px + 12px + value.preferred-width + 10px + 14px + 12px + 1px);
-        height: 37px;
-        border-radius: 10px * Theme.round;
-        border-width: 1px;
-        border-color: Menu.open && Menu.owner == "coll-sort" ? Theme.ink-a(0.35) : Theme.ink-a(0.12);
-        background: Theme.raised-2;
-        value := Text {
-            x: 13px;
-            text: Coll.sort-label;
-            font-size: 13px;
-            font-weight: Theme.fw-semi;
-            color: Theme.text-primary;
-            vertical-alignment: center;
-        }
-        Icon {
-            x: parent.width - 13px - self.width;
-            y: (parent.height - self.height) / 2;
-            size: 14px;
-            source: Menu.open && Menu.owner == "coll-sort" ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
-            colorize: Theme.text-primary.with-alpha(0.7);
-        }
-        TouchArea {
-            mouse-cursor: pointer;
-            clicked => { Coll.sort(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
-        }
-    }
-    rev := Rectangle {
-        x: parent.width - 14px - self.width;
-        y: (parent.height - self.height) / 2;
-        width: 2px + 44px + 16px;
-        height: 2px + 20px + 16px;
-        border-radius: 10px * Theme.round;
-        border-width: 1px;
-        border-color: Theme.ink-a(0.14);
-        background: rev-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
-        animate background { duration: 200ms; }
-        Icon {
-            size: 16px;
-            source: Coll.desc ? @image-url("icons/arrow-down-wide-narrow.svg") : @image-url("icons/arrow-up-narrow-wide.svg");
-            colorize: rev-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
-        }
-        rev-ta := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { Coll.reverse(); }
-        }
-    }
-    property <int> rev-n: Coll.top-rev;
-    changed rev-n => { input.text = ""; }
 }
 
 component Suggestions inherits VerticalLayout {
@@ -384,12 +295,18 @@ component Suggestions inherits VerticalLayout {
             border-width: 1px;
             border-color: Theme.ink-a(0.14);
             background: more-ta.has-hover && Coll.suggest != 1 ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
-            Icon {
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            if Coll.suggest == 1: Spinner {
                 x: 15px;
                 y: (parent.height - self.height) / 2;
                 size: 16px;
-                source: Coll.suggest == 1 ? @image-url("icons/loader-circle.svg") : @image-url("icons/rotate-cw.svg");
-                rotation-angle: Coll.suggest == 1 ? animation-tick() / 1s * 360deg : 0deg;
+                tone: Theme.text-secondary;
+            }
+            if Coll.suggest != 1: Icon {
+                x: 15px;
+                y: (parent.height - self.height) / 2;
+                size: 16px;
+                source: @image-url("icons/refresh-cw.svg");
                 colorize: Theme.text-secondary;
             }
             more-label := Text {
@@ -399,11 +316,13 @@ component Suggestions inherits VerticalLayout {
                 font-size: 13px;
                 font-weight: Theme.fw-bold;
                 color: more-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 vertical-alignment: center;
             }
-            more-ta := TouchArea {
+            more-ta := Press {
+                label: more-label.text;
+                radius: parent.border-radius;
                 enabled: Coll.suggest != 1;
-                mouse-cursor: pointer;
                 clicked => { Coll.suggest-more(); }
             }
         }
@@ -421,11 +340,9 @@ component Suggestions inherits VerticalLayout {
     if Coll.suggest == 1 && Coll.suggested.length == 0: HorizontalLayout {
         alignment: center;
         padding: 16px;
-        Icon {
+        Spinner {
             size: 24px;
-            source: @image-url("icons/loader-circle.svg");
-            rotation-angle: animation-tick() / 1s * 360deg;
-            colorize: Theme.text-secondary;
+            tone: Theme.text-secondary;
         }
     }
     for s[i] in Coll.suggested: HorizontalLayout {
@@ -436,6 +353,8 @@ component Suggestions inherits VerticalLayout {
             list: true;
             numbered: false;
             overlay: true;
+            index: i;
+            count: Coll.suggested.length;
             album-col: root.vw > 900px && s.album != "";
             narrow: root.vw <= 1100px;
             pad-y: 7px;
@@ -451,12 +370,18 @@ component Suggestions inherits VerticalLayout {
             border-width: 1px;
             border-color: Theme.ink-a(0.14);
             background: add-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
-            Icon {
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            if Coll.adding == s.id: Spinner {
                 x: 15px;
                 y: (parent.height - self.height) / 2;
                 size: 16px;
-                source: Coll.adding == s.id ? @image-url("icons/loader-circle.svg") : @image-url("icons/plus.svg");
-                rotation-angle: Coll.adding == s.id ? animation-tick() / 1s * 360deg : 0deg;
+                tone: Theme.text-secondary;
+            }
+            if Coll.adding != s.id: Icon {
+                x: 15px;
+                y: (parent.height - self.height) / 2;
+                size: 16px;
+                source: @image-url("icons/plus.svg");
                 colorize: Theme.text-secondary;
             }
             add-label := Text {
@@ -466,11 +391,13 @@ component Suggestions inherits VerticalLayout {
                 font-size: 13px;
                 font-weight: Theme.fw-bold;
                 color: add-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 vertical-alignment: center;
             }
-            add-ta := TouchArea {
+            add-ta := Press {
+                label: add-label.text + ", " + s.title;
+                radius: parent.border-radius;
                 enabled: Coll.adding == "";
-                mouse-cursor: pointer;
                 clicked => { Coll.suggest-add(i); }
             }
         }
@@ -506,26 +433,28 @@ export component CollView inherits Rectangle {
             }
         }
         slot := Rectangle {
-            height: root.tools-on ? 54px + 8px + 14px : 0;
+            height: root.tools-on || Coll.state == 0 ? 54px + 8px + 14px : 0;
+            if Coll.state == 0: Shimmer {
+                x: root.lg + 14px;
+                y: 8px;
+                width: min(340px, parent.width - 2 * self.x);
+                height: 37px;
+                border-radius: 10px * Theme.round;
+                lo: 0.03;
+                hi: 0.07;
+            }
         }
-        if Coll.state == 0: VerticalLayout {
-            padding-left: root.lg;
-            padding-right: root.lg;
-            spacing: 12px;
-            for i in 8: HorizontalLayout {
-                padding-left: 14px;
-                padding-right: 14px;
-                spacing: 14px;
-                Shimmer { width: 48px; height: 48px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.09; }
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 8px;
-                    Shimmer { height: 14px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.1; }
-                    Rectangle {
-                        height: 14px;
-                        Shimmer { x: 0; width: parent.width * 55%; height: 14px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.1; }
-                    }
-                }
+        if Coll.state == 0: Rectangle {
+            height: 8 * root.row-h;
+            for i in 8: RowSkeleton {
+                x: root.lg;
+                y: i * root.row-h;
+                width: parent.width - 2 * root.lg;
+                height: root.row-h;
+                index: i;
+                lead: 24px;
+                art: Coll.album ? 0px : 44px;
+                tail: true;
             }
         }
         if Coll.state == 1 && Coll.count == 0 && Coll.query != "": Text {
@@ -544,8 +473,10 @@ export component CollView inherits Rectangle {
                 width: parent.width - 2 * root.lg;
                 song: r;
                 list: true;
+                place: "collection";
+                count: Coll.count;
                 cover: !Coll.album;
-                album-col: !Coll.album && root.vw > 900px;
+                album-col: !Coll.album && root.vw > 900px && r.album != "";
                 own-w: root.vw > 1100px ? 124px : 34px;
                 narrow: root.vw <= 1100px;
                 pad-y: Coll.album ? 11px : 7px;
@@ -565,14 +496,22 @@ export component CollView inherits Rectangle {
     property <length> view-h: scroll.view-h;
     changed view-h => { Coll.scrolled(self.rel, scroll.view-h); }
     init => { Coll.scrolled(self.rel, scroll.view-h); }
-    if root.tools-on && slot.y - scroll.top < scroll.view-h: Tools {
+    if root.tools-on && slot.y - scroll.top < scroll.view-h: ListTools {
         x: scroll.pad + root.lg;
         y: max(slot.y - scroll.top, 0);
         width: scroll.inner - 2 * root.lg;
+        place: "collection";
+        query <=> Coll.query;
+        order: Coll.sort-label;
+        desc: Coll.desc;
+        filter(q) => { Coll.search(q); }
+        sort(x, y, w, h) => { Coll.sort(x, y, w, h); }
+        reverse => { Coll.reverse(); }
     }
     if Coll.picked > 0: SelectionBar {
         x: (root.width - self.width) / 2;
         y: root.height - 18px - self.height;
+        max-w: root.width - 24px;
         label: Coll.picked-label;
         remove-label: Coll.remove-label;
         unpick => { Coll.unpick(); }
@@ -598,7 +537,7 @@ export component CollView inherits Rectangle {
     }
     property <int> picked: Coll.picked;
     changed picked => {
-        if Coll.picked > 0 {
+        if Coll.picked > 0 && !Rows.on {
             keys.focus();
         }
     }

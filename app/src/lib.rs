@@ -22,6 +22,7 @@ pub mod fileformat;
 pub mod form;
 #[cfg(windows)]
 pub mod frames;
+pub mod flight;
 
 pub fn filters_changed() {
     collection::refilter();
@@ -79,6 +80,7 @@ pub mod video;
 pub mod own;
 pub mod paint;
 pub mod place;
+pub mod rows;
 pub mod play;
 pub mod player;
 pub mod playerview;
@@ -99,6 +101,7 @@ pub mod shot;
 pub mod sidebar;
 pub mod skin;
 pub mod smart;
+pub mod sorts;
 pub mod sound;
 pub mod spotify;
 pub mod suggest;

@@ -9,7 +9,6 @@ use std::rc::Rc;
 use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
 
-const OVERSCAN: f32 = 400.0;
 const KEEP: usize = 40;
 const GUEST_KEY: &str = "zenith_guest_library";
 
@@ -90,11 +89,12 @@ struct St {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::default();
+    static ST: Box<RefCell<St>> = Box::default();
     static ROWS: Rc<VecModel<Song>> = Rc::new(VecModel::default());
     static SUGGESTED: Rc<VecModel<Song>> = Rc::new(VecModel::default());
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
     static DONE: RefCell<Pending> = RefCell::default();
+    static SPARE: crate::rows::Spare = crate::rows::Spare::default();
 }
 
 type Pending = (u64, HashMap<u64, Box<dyn FnOnce(bool)>>);
@@ -122,7 +122,10 @@ fn is_album_id(id: &str) -> bool {
     [
         "MPREb",
         "OLAK5uy",
+        "spotify:album:",
         "FEmusic_library_privately_owned_release",
+        "srv:album:",
+        "file:album:",
     ]
     .iter()
     .any(|x| p.starts_with(x))
@@ -137,7 +140,8 @@ fn kind_label(card: &Value) -> String {
         "podcast" => "typePodcast",
         _ => "typeTrack",
     };
-    tr(key).to_uppercase()
+    let from = if zp::spotify_catalog::is_id(card["id"].as_str().unwrap_or("")) { " • SPOTIFY" } else { "" };
+    tr(key).to_uppercase() + from
 }
 
 fn is_count(part: &str) -> bool {
@@ -216,9 +220,13 @@ fn load(w: &AppWindow, id: String) {
     crate::own::reset();
     let card = crate::play::card(&format!("collection:{id}")).unwrap_or_else(|| guess_card(&id));
     let album = card["type"] == "album" || is_album_id(&id);
+    let kept = crate::sorts::get(plain(&id));
+    let by = SORTS.iter().find(|s| s.1 == kept.by && !(album && s.0 == By::Album)).map_or(By::Order, |s| s.0);
     let seq = ST.with(|st| {
         let mut st = st.borrow_mut();
         *st = St {
+            by,
+            desc: kept.desc,
             id: id.clone(),
             seq: st.seq + 1,
             card: card.clone(),
@@ -241,10 +249,11 @@ fn load(w: &AppWindow, id: String) {
     c.set_total(0);
     c.set_count(0);
     c.set_query("".into());
-    c.set_desc(false);
-    c.set_sort_label(sort_label(By::Order, album).into());
+    c.set_desc(kept.desc);
+    c.set_sort_label(sort_label(by, album).into());
     c.set_has_cover(false);
     c.set_cover_loaded(false);
+    c.set_cover_preview(false);
     c.set_has_backdrop(false);
     c.set_suggest(0);
     c.set_can_download(false);
@@ -276,33 +285,48 @@ fn load(w: &AppWindow, id: String) {
         });
     };
     zp::rt::spawn(async move {
-        let res = crate::recs::collection(card, on_page).await;
+        let res = crate::recs::opened(card, on_page).await;
+        let items = res.as_ref().ok().and_then(|r| r["items"].as_array());
+        let all: Vec<Row> = items.into_iter().flatten().map(Row::of).collect();
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|st| st.borrow().seq) != seq {
                 return;
             }
-            with_window(|w| finished(w, res));
+            with_window(|w| finished(w, res, all));
         });
     });
 }
 
-fn finished(w: &AppWindow, res: Result<Value, String>) {
+fn rest(shown: &mut Vec<Row>, mut all: Vec<Row>, cut: bool) -> Vec<Row> {
+    if cut && all.len() < shown.len() {
+        return Vec::new();
+    }
+    let same = all.len() >= shown.len() && all.iter().zip(shown.iter()).all(|(a, b)| a.json == b.json);
+    if !same {
+        shown.clear();
+    }
+    all.split_off(shown.len())
+}
+
+fn finished(w: &AppWindow, res: Result<Value, String>, all: Vec<Row>) {
     let episodes = ST.with(|st| plain(&st.borrow().id) == "SE");
     let empty = if episodes { 3 } else { 2 };
     let res = match res {
         Ok(r) => r,
         Err(e) => {
-            zp::diag::warn(format!("[native] collection: {e}"));
-            toast::push(&tr("playlistOpenFailed"), Tone::Error);
+            zp::diag::warn(format!("[app] collection: {e}"));
+            let why = crate::spotify::error(&e).unwrap_or_else(|| tr("playlistOpenFailed"));
+            toast::push(&why, Tone::Error);
             set_state(w, empty);
             return;
         }
     };
-    let items = res["items"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-    let have = ST.with(|st| st.borrow().rows.len());
-    let tail: Vec<Row> = items.iter().skip(have).map(Row::of).collect();
+    if res["copy"] == true {
+        toast::push(&tr("offlineCopy"), Tone::Info);
+    }
+    let tail = ST.with(|st| rest(&mut st.borrow_mut().rows, all, res["cut"] == true));
     arrived(w, tail, &res, false);
-    let yt = ST.with(|st| st.borrow().rows.iter().any(|r| crate::playerview::video_id(r.value()["id"].as_str().unwrap_or(""))));
+    let yt = ST.with(|st| st.borrow().rows.iter().any(|r| crate::playerview::video_id(&r.id)));
     w.global::<Coll>().set_can_download(yt);
     if ST.with(|st| st.borrow().rows.is_empty()) {
         set_state(w, if res["status"] == "failed" { 4 } else { empty });
@@ -350,7 +374,9 @@ fn arrived(w: &AppWindow, fresh: Vec<Row>, info: &Value, partial: bool) {
     if n == 0 {
         return;
     }
-    let mut meta = vec![owner(&card), crate::queue::tracks_label(n)];
+    let podcast = card["type"] == "podcast" || s(&card, "id").starts_with("MPSP");
+    let count = if podcast { crate::ago::episodes_label(n) } else { crate::queue::tracks_label(n) };
+    let mut meta = vec![owner(&card), count];
     if timed {
         meta.push(crate::queue::total(total));
     }
@@ -384,36 +410,51 @@ fn header_cover(w: &AppWindow, t: &Value) {
         st.cover_from = big.clone();
         st.seq
     });
-    w.global::<Coll>().set_has_cover(true);
+    let c = w.global::<Coll>();
+    c.set_has_cover(true);
+    let known = crate::flight::preview().and_then(|i| {
+        let back = covers::fit_img(&i, cover_cache::BACKDROP_PX, cover_cache::BACKDROP_PX, 1.0)?;
+        Some((covers::square(&i, px)?, back))
+    });
+    let preview = known.is_some();
+    c.set_cover_preview(preview);
+    if let Some((cover, back)) = known {
+        c.set_cover(cover);
+        ST.with(|st| st.borrow_mut().back = Some(back));
+        backdrop(w);
+    } else {
+        zp::rt::spawn(async move {
+            let bytes = match small.is_empty() {
+                true => None,
+                false => cover_cache::get(cover_cache::BACKDROP_PX, small).await.ok(),
+            };
+            let back = bytes.and_then(|b| image::load_from_memory(&b).ok()).map(|i| i.into_rgb8());
+            let _ = slint::invoke_from_event_loop(move || {
+                if ST.with(|st| st.borrow().seq) == seq {
+                    ST.with(|st| st.borrow_mut().back = back);
+                    with_window(backdrop);
+                }
+            });
+        });
+    }
     zp::rt::spawn(async move {
         let bytes = match big.is_empty() {
             true => None,
             false => cover_cache::get(covers::cache_px(px), big).await.ok(),
         };
-        let fitted = move || {
-            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
-            fit.unwrap_or_else(|| covers::stub(px, px))
-        };
-        let cover = zp::rt::spawn_blocking(fitted).await.ok();
-        let back = match small.is_empty() {
-            true => None,
-            false => cover_cache::get(cover_cache::BACKDROP_PX, small).await.ok(),
-        };
-        let back = back
-            .and_then(|b| image::load_from_memory(&b).ok())
-            .map(|i| i.into_rgb8());
+        let fit = zp::rt::heavy(move || bytes.and_then(|b| covers::fit(&b, px, px, 1.0))).await;
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|st| st.borrow().seq) != seq {
                 return;
             }
             with_window(|w| {
                 let c = w.global::<Coll>();
-                if let Some(cover) = cover {
-                    c.set_cover(Image::from_rgb8(cover));
-                    c.set_cover_loaded(true);
+                match fit.ok().flatten() {
+                    Some(buf) => c.set_cover(Image::from_rgb8(buf)),
+                    None if preview => {}
+                    None => c.set_cover(Image::from_rgb8(covers::stub(px, px))),
                 }
-                ST.with(|st| st.borrow_mut().back = back);
-                backdrop(w);
+                c.set_cover_loaded(true);
             });
         });
     });
@@ -568,27 +609,46 @@ fn reshow(w: &AppWindow, moved: bool) {
 }
 
 fn window(w: &AppWindow) {
+    lay(w, false);
+}
+
+fn lay(w: &AppWindow, moved: bool) {
     let px = (44.0 * w.window().scale_factor()).round() as u32;
     let built = ST.with(|st| {
         let mut st = st.borrow_mut();
         let row_h = if st.album { 60.0 } else { 58.0 };
         let (top, h) = st.view;
         let n = st.shown.len();
-        let from = (((top - OVERSCAN) / row_h).floor().max(0.0) as usize).min(n);
-        let to = (((top + h.max(800.0) + OVERSCAN) / row_h).ceil().max(0.0) as usize).min(n);
-        if st.window == (from, to) {
+        let range = || {
+            let spare = SPARE.with(crate::rows::Spare::px);
+            let from = (((top - spare) / row_h).floor().max(0.0) as usize).min(n);
+            (from, (((top + h.max(800.0) + spare) / row_h).ceil().max(0.0) as usize).min(n))
+        };
+        let old = st.window;
+        if old == range() {
             return None;
         }
+        if crate::rows::apart(old, range()) {
+            crate::rows::spread(&SPARE, w, |w| lay(w, true));
+        }
+        let (from, to) = range();
         st.window = (from, to);
-        let keep: HashSet<String> = st.shown[from.saturating_sub(KEEP)..(to + KEEP).min(n)]
-            .iter()
-            .map(|&i| covers::url(&st.rows[i].value(), Size::Small))
-            .collect();
-        st.thumbs.retain(|u, _| keep.contains(u));
-        st.asked.retain(|u| keep.contains(u));
+        let had: Vec<Song> = if moved { ROWS.with(|m| m.iter().collect()) } else { Vec::new() };
+        if st.asked.len() > 2 * (to - from) + 4 * KEEP {
+            let keep: HashSet<String> = st.shown[from.saturating_sub(KEEP)..(to + KEEP).min(n)]
+                .iter()
+                .map(|&i| covers::url(&st.rows[i].value(), Size::Small))
+                .collect();
+            st.thumbs.retain(|u, _| keep.contains(u));
+            st.asked.retain(|u| keep.contains(u));
+        }
         let mut want = Vec::new();
         let rows: Vec<Song> = (from..to)
             .map(|k| {
+                let same = k.checked_sub(old.0).and_then(|n| had.get(n));
+                if let Some(r) = same.filter(|r| r.at == k as i32) {
+                    return r.clone();
+                }
                 let i = st.shown[k];
                 let t = st.rows[i].value();
                 let n = if st.album { i + 1 } else { k + 1 };
@@ -613,22 +673,13 @@ fn window(w: &AppWindow) {
     let Some((rows, want)) = built else {
         return;
     };
-    ROWS.with(|m| sync(m, rows));
+    let top = ST.with(|st| st.borrow().view.0);
+    let line = |r: &Song| (r.at, r.id.clone(), r.y);
+    let old: Vec<_> = ROWS.with(|m| m.iter().map(|r| line(&r)).collect());
+    crate::veil::rows(w, top, &old, &rows.iter().map(line).collect::<Vec<_>>());
+    ROWS.with(|m| crate::rows::sync(m, rows));
     for url in want {
         fetch_thumb(url, px);
-    }
-}
-
-fn sync(m: &VecModel<Song>, rows: Vec<Song>) {
-    while m.row_count() > rows.len() {
-        m.remove(m.row_count() - 1);
-    }
-    for (i, r) in rows.into_iter().enumerate() {
-        if i >= m.row_count() {
-            m.push(r);
-        } else if m.row_data(i).as_ref() != Some(&r) {
-            m.set_row_data(i, r);
-        }
     }
 }
 
@@ -645,7 +696,7 @@ fn fetch_thumb(url: String, px: u32) {
             let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
             fit.unwrap_or_else(|| covers::stub(px, px))
         };
-        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+        let Ok(buf) = zp::rt::heavy(fitted).await else {
             return;
         };
         let _ = slint::invoke_from_event_loop(move || {
@@ -705,6 +756,10 @@ fn tracks(filtered: bool) -> Vec<Value> {
         };
         ids.iter().map(|&i| st.rows[i].value()).collect()
     })
+}
+
+fn page_id() -> Option<String> {
+    ST.with(|s| Some(s.borrow().id.clone()).filter(|id| !id.is_empty()))
 }
 
 fn title() -> String {
@@ -771,6 +826,10 @@ fn picked(w: &AppWindow) {
     c.set_remove_label(if n > 0 { remove_label().unwrap_or_default().into() } else { "".into() });
 }
 
+pub fn picked_rows() -> (Vec<usize>, Vec<Value>) {
+    (ST.with(|st| st.borrow().picked.keys().copied().collect()), picked_tracks())
+}
+
 fn picked_tracks() -> Vec<Value> {
     ST.with(|st| {
         let st = st.borrow();
@@ -826,20 +885,21 @@ pub fn remove_tracks(tracks: Vec<Value>) {
     let ids: Vec<String> = tracks.iter().map(|t| s(t, "id")).collect();
     let task = zp::rt::spawn(crate::playlists::remove_tracks(list.clone(), ids));
     let _ = slint::spawn_local(async move {
-        let gone = match task.await.map_err(|e| e.to_string()).and_then(|r| r) {
-            Ok(g) if !g.is_empty() => g,
+        let (gone, before) = match task.await.map_err(|e| e.to_string()).and_then(|r| r) {
+            Ok(g) if !g.0.is_empty() => g,
             _ => return toast::push(&tr("pmActionFailed"), Tone::Error),
         };
         let live = move || ST.with(|st| st.borrow().seq) == seq;
+        let mut taken: Vec<(usize, Value)> = Vec::new();
         if live() {
             ST.with(|st| {
-                let mut left = gone.clone();
-                st.borrow_mut().rows.retain(|r| match left.iter().position(|g| **g == *r.id) {
-                    Some(at) => {
-                        left.remove(at);
-                        false
-                    }
-                    None => true,
+                let (mut left, mut at) = (gone.clone(), 0);
+                st.borrow_mut().rows.retain(|r| {
+                    at += 1;
+                    let Some(g) = left.iter().position(|g| **g == *r.id) else { return true };
+                    left.remove(g);
+                    taken.push((at - 1, r.value()));
+                    false
                 });
             });
             with_window(|w| {
@@ -847,21 +907,25 @@ pub fn remove_tracks(tracks: Vec<Value>) {
                 reshow(w, false);
             });
         }
-        let back: Vec<Value> = tracks.into_iter().filter(|t| gone.contains(&s(t, "id"))).collect();
-        let text = if back.len() > 1 {
+        let text = if gone.len() > 1 {
             tr("pmRemoved").replace("{count}", &crate::library::tracks_label(gone.len()))
         } else {
             tr("removedFromPlaylist").replace("{name}", &title)
         };
         let undo = move |_: &AppWindow| {
-            let (list, back) = (list.clone(), back.clone());
-            let task = zp::rt::spawn(crate::playlists::add_tracks(list, back.iter().map(|t| s(t, "id")).collect()));
+            let ((was, keys), taken) = (before.clone(), taken.clone());
+            let task = zp::rt::spawn(crate::playlists::put_back(list.clone(), was, keys));
             let _ = slint::spawn_local(async move {
                 if task.await.map_err(|e| e.to_string()).and_then(|r| r).is_err() {
                     return toast::push(&tr("addToPlaylistFailed"), Tone::Error);
                 }
                 if ST.with(|st| st.borrow().seq) == seq {
-                    ST.with(|st| st.borrow_mut().rows.extend(back.iter().map(Row::of)));
+                    ST.with(|st| {
+                        let rows = &mut st.borrow_mut().rows;
+                        for (at, t) in &taken {
+                            rows.insert((*at).min(rows.len()), Row::of(t));
+                        }
+                    });
                     with_window(|w| {
                         w.global::<Coll>().set_total(ST.with(|st| st.borrow().rows.len()) as i32);
                         reshow(w, false);
@@ -904,27 +968,26 @@ fn open_row(at: usize, toggle: bool) {
         with_window(|w| w.global::<Now>().invoke_action("toggle-play".into()));
         return;
     }
-    let t = ST.with(|st| {
+    let picked = ST.with(|st| {
         let st = st.borrow();
-        st.shown.get(at).map(|&i| st.rows[i].value())
+        let &i = st.shown.get(at)?;
+        let all = order(&st.rows, st.by, st.desc, "", &st.id);
+        Some((st.rows[i].value(), all.iter().position(|&x| x == i).unwrap_or(at)))
     });
-    if let Some(t) = t {
-        crate::play::row(&t, &tracks(false), &title(), false);
+    if let Some((t, at)) = picked {
+        crate::play::row_of(&t, tracks(false), &title(), false, page_id().as_deref(), at);
     }
 }
 
 fn play(mode: &str) {
     let list = tracks(true);
-    let list = match mode {
-        "shuffle" => crate::play::smart_shuffle(list),
-        _ => list,
-    };
     let Some(first) = list.first().cloned() else {
         return;
     };
-    crate::play::tracks(&first, &list, Some(&title()));
-    if mode == "shuffle" {
-        headless::set_plan_value("shuffle", Value::from(true));
+    let page = page_id();
+    match mode {
+        "shuffle" => crate::play::shuffled(list, &title(), page.as_deref()),
+        _ => crate::play::tracks_of(&first, &list, Some(&title()), page.as_deref(), 0),
     }
 }
 
@@ -973,16 +1036,35 @@ pub fn saved(id: &str, on_page: bool) -> bool {
     on_page || (!innertube::native_signed_in() && guest().get(id).is_some())
 }
 
+pub fn guest_key(id: &str) -> Option<String> {
+    if innertube::native_signed_in() {
+        return None;
+    }
+    let all = guest();
+    all.iter().find(|(k, v)| plain(k) == plain(id) || v["id"] == id).map(|(k, _)| k.clone())
+}
+
+pub fn can_pin(id: &str) -> bool {
+    ["VL", "PL", "OLAK5uy", "RDCLAK", "MPREb", "MPSP", "lib:", "mix:", "spotify:", "srv:", "file:"]
+        .iter()
+        .any(|p| id.starts_with(p))
+}
+
 fn guest() -> serde_json::Map<String, Value> {
-    prefs::value(GUEST_KEY)
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
+    read_guest().unwrap_or_default()
+}
+
+fn read_guest() -> Result<serde_json::Map<String, Value>, String> {
+    let all = prefs::read(GUEST_KEY)?.and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    Ok(all.and_then(|v| v.as_object().cloned()).unwrap_or_default())
 }
 
 fn save_as_guest(id: &str, item: Option<&Value>) {
+    let Ok(all) = read_guest() else {
+        return toast::push(&tr("dbUnavailable"), Tone::Error);
+    };
     let mut rest: serde_json::Map<String, Value> =
-        guest().into_iter().filter(|(k, _)| k != id).collect();
+        all.into_iter().filter(|(k, _)| k != id).collect();
     if let Some(t) = item {
         let pick = |k: &str| t[k].clone();
         let entry = json!({ "id": pick("id"), "type": pick("type"), "title": pick("title"),
@@ -1136,9 +1218,12 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
         danger: false,
     };
     let mut items = Vec::new();
-    if ["VL", "PL", "OLAK5uy", "RDCLAK", "MPREb", "MPSP", "lib:", "mix:"].iter().any(|p| id.starts_with(p)) {
+    if can_pin(&id) {
         let on = crate::library::is_pinned(&crate::library::shelf(), &id);
         items.push(item("pin", if on { "unpin" } else { "pin" }));
+    }
+    if ["VL", "PL", "OLAK5uy", "RDCLAK", "MPREb"].iter().any(|p| id.starts_with(p)) {
+        items.push(MenuItem { mark: crate::autodl::keeps(&id), ..item("keep", "dlKeepList") });
     }
     let radio = ["PL", "OLAK5uy", "RDCLAK"]
         .iter()
@@ -1152,6 +1237,7 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
     items.extend(crate::playlists::export_items());
     crate::menu::open(w, "collection", anchor, items, move |_, key| match key {
         "pin" => crate::library::pin_and_tell(&card),
+        "keep" => crate::autodl::keep_list(&card),
         "radio" => {
             let card = ST.with(|st| st.borrow().card.clone());
             let radio = json!({ "id": format!("RDAMPL{}", s(&card, "playlistId")), "type": "playlist",
@@ -1173,9 +1259,21 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
         }
         ext => {
             let (ext, name) = (ext.to_string(), title());
-            with_all(move |list| crate::playlists::save_as(&ext, name, list));
+            with_all(move |list| {
+                let save = move |_: &AppWindow, list| crate::playlists::save_as(&ext, name, list);
+                with_window(|w| crate::spotify::settled(w, list, save));
+            });
         }
     });
+}
+
+fn keep_order() {
+    let (id, by, desc) = ST.with(|st| {
+        let st = st.borrow();
+        (st.id.clone(), st.by, st.desc)
+    });
+    let by = SORTS.iter().find(|s| s.0 == by).map_or("", |s| s.1).to_string();
+    crate::sorts::put(plain(&id), crate::sorts::Saved { by, desc, grid: false });
 }
 
 fn sort_menu(w: &AppWindow, anchor: [f32; 4]) {
@@ -1211,6 +1309,7 @@ fn sort_menu(w: &AppWindow, anchor: [f32; 4]) {
         let c = w.global::<Coll>();
         c.set_sort_label(sort_label(by, album).into());
         c.set_desc(false);
+        keep_order();
         reshow(w, true);
     });
 }
@@ -1247,7 +1346,7 @@ fn load_suggestions(w: &AppWindow, token: Option<String>) {
                     show_suggestions(w);
                 }
                 Err(e) => {
-                    zp::diag::warn(format!("[native] suggestions: {e}"));
+                    zp::diag::warn(format!("[app] suggestions: {e}"));
                     w.global::<Coll>().set_suggest(3);
                 }
             });
@@ -1259,7 +1358,7 @@ fn show_suggestions(w: &AppWindow) {
     let px = (44.0 * w.window().scale_factor()).round() as u32;
     let (rows, next, spent, want) = ST.with(|st| {
         let mut st = st.borrow_mut();
-        let have: HashSet<String> = st.rows.iter().map(|r| s(&r.value(), "id")).collect();
+        let have: HashSet<String> = st.rows.iter().map(|r| r.id.to_string()).collect();
         let fresh: Vec<Value> = st
             .suggested
             .iter()
@@ -1331,7 +1430,7 @@ fn suggest_add(i: usize) {
                     show_suggestions(w);
                 }),
                 Err(e) => {
-                    zp::diag::warn(format!("[native] suggestion add: {e}"));
+                    zp::diag::warn(format!("[app] suggestion add: {e}"));
                     toast::push(&tr("pmActionFailed"), Tone::Error);
                 }
             }
@@ -1359,7 +1458,7 @@ fn suggest_open(i: usize, toggle: bool) {
         Some((list.get(i)?.clone(), list))
     });
     if let Some((t, list)) = picked {
-        crate::play::item(&t, &list, &tr("suggestTitle"), false);
+        crate::play::row(&t, &list, &tr("suggestTitle"), false);
     }
 }
 
@@ -1370,7 +1469,7 @@ pub fn install(w: &AppWindow) {
     c.set_suggested(ModelRc::from(SUGGESTED.with(Rc::clone)));
     c.on_scrolled(|top, h| {
         ST.with(|st| st.borrow_mut().view = (top, h));
-        with_window(window);
+        with_window(|w| lay(w, true));
     });
     c.on_open(|at, toggle| open_row(at.max(0) as usize, toggle));
     c.on_play(|mode| play(mode.as_str()));
@@ -1393,6 +1492,7 @@ pub fn install(w: &AppWindow) {
                 st.desc
             });
             w.global::<Coll>().set_desc(desc);
+            keep_order();
             reshow(w, true);
         })
     });
@@ -1441,7 +1541,7 @@ pub fn install(w: &AppWindow) {
             [one] => s(one, "title"),
             _ => crate::library::tracks_label(tracks.len()),
         };
-        crate::library::enqueue(tracks, title);
+        crate::library::enqueue(tracks, title, false);
         with_window(|w| pick(w, false));
     });
     c.on_add_picked(|x, y, mw, mh| {
@@ -1469,6 +1569,23 @@ mod tests {
         assert!(is_count("5 utworów"));
         assert!(!is_count("2024"));
         assert!(!is_count("Songs"));
+    }
+
+    #[test]
+    fn network_list_extends_the_kept_one_or_replaces_it() {
+        let list = |names: &str| names.chars().map(|c| row(&c.to_string(), "X", 1.0)).collect::<Vec<_>>();
+        let after = |old: &str, new: &str, cut: bool| {
+            let mut shown = list(old);
+            let tail = rest(&mut shown, list(new), cut);
+            (shown.len(), tail.len())
+        };
+        let left = |old: &str, new: &str| after(old, new, false);
+        assert_eq!(left("", "abc"), (0, 3));
+        assert_eq!(left("abc", "abc"), (3, 0));
+        assert_eq!(left("ab", "abcd"), (2, 2));
+        assert_eq!(left("abc", "xabc"), (0, 4));
+        assert_eq!(left("abc", "ab"), (0, 2));
+        assert_eq!((after("abc", "ab", true), after("ab", "xyz", true)), ((3, 0), (0, 3)));
     }
 
     #[test]

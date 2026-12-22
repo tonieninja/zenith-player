@@ -77,7 +77,7 @@ pub fn create(w: &AppWindow) {
                 crate::library::session_expired();
             }
             other => {
-                zp::diag::warn(format!("[native] nowa playlista: {other:?}"));
+                zp::diag::warn(format!("[app] new playlist: {other:?}"));
                 f.set_failed(tr("npError").into());
             }
         }
