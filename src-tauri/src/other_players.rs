@@ -81,7 +81,6 @@ fn chosen() -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-#[tauri::command(async)]
 pub fn other_players() -> Vec<Player> {
     imp::players().unwrap_or_default()
 }

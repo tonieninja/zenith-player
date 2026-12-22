@@ -20,7 +20,35 @@ pub fn key(text: &str) -> Vec<u8> {
 
 #[cfg(not(windows))]
 pub fn key(text: &str) -> Vec<u8> {
-    plain(text)
+    by_letters(text, own_letters(&zenith_player_lib::innertube::native_lang()))
+}
+
+#[cfg(any(not(windows), test))]
+fn own_letters(lang: &str) -> &'static str {
+    match lang {
+        "pl" => "ąćęłńóśźż",
+        "es" => "ñ",
+        "tr" => "çğöşü",
+        "vi" => "ăâđêôơư",
+        _ => "",
+    }
+}
+
+#[cfg(any(not(windows), test))]
+fn by_letters(text: &str, own: &str) -> Vec<u8> {
+    use unicode_normalization::UnicodeNormalization;
+    if own.is_empty() {
+        return plain(text);
+    }
+    let mut out = String::new();
+    for c in text.nfc() {
+        out.extend(c.to_lowercase());
+        let low = c.to_lowercase().next().unwrap_or(c);
+        if let Some(i) = own.chars().position(|o| o == low) {
+            out.push(char::from_u32(0xE000 + i as u32).unwrap_or(c));
+        }
+    }
+    plain(&out)
 }
 
 fn plain(text: &str) -> Vec<u8> {
@@ -45,6 +73,14 @@ fn plain(text: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_letters_follow_their_base_letter() {
+        let key = |t| by_letters(t, own_letters("pl"));
+        let mut all = ["Żaba", "Źródło", "Zorza", "Ącki", "Azor", "Łoś", "Lwów", "Bal", "Éclair", "Echo"];
+        all.sort_by_key(|t| key(t));
+        assert_eq!(all, ["Azor", "Ącki", "Bal", "Echo", "Éclair", "Lwów", "Łoś", "Zorza", "Źródło", "Żaba"]);
+    }
 
     #[test]
     fn numbers_and_letters_go_in_reading_order() {
