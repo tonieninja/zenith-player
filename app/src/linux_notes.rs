@@ -1,4 +1,4 @@
-// LinuxNotes.tsx: droga ręczna tam, gdzie pulpit Linuksa nie pozwala aplikacji zrobić tego samej.
+// Droga ręczna tam, gdzie pulpit Linuksa nie pozwala aplikacji zrobić tego samej.
 use crate::ui::SetRow;
 use std::cell::RefCell;
 use zenith_player_lib as zp;

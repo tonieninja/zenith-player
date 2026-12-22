@@ -1,10 +1,11 @@
-// LicenseDialog: teksty są w binarce, bo wersja portable nie ma plików obok, a okno dostaje linie wokół widoku.
+// teksty są w binarce, bo wersja portable nie ma plików obok, a okno dostaje linie wokół widoku.
 use crate::mono::Mono;
 use crate::ui::{AppWindow, Lic};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 
-const TEXTS: [&str; 5] = [
+// `static`, bo stała wkleja się w każde użycie i ponad 1 MB tekstu leżał w programie dwa razy
+static TEXTS: [&str; 5] = [
     include_str!("../../NOTICE"),
     include_str!("../../THIRD_PARTY_NOTICES.md"),
     include_str!("../../LICENSE"),

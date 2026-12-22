@@ -1,4 +1,4 @@
-// Statystyki dla dociekliwych jak NerdStats.tsx: co sekundę z silnika, póki panel otwarty i okno widać.
+// Statystyki dla dociekliwych: co sekundę z silnika, póki panel otwarty i okno widać.
 use crate::ui::{AppWindow, Nerd, NerdRow};
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
@@ -19,15 +19,18 @@ fn khz(hz: f64) -> String {
     format!("{:.1} kHz", hz / 1000.0)
 }
 
-/// nerdRows: pola silnika są tylko przy grającej talii; bez niej zostaje źródło, klient i itag.
+/// Pola silnika są tylko przy grającej talii; bez niej zostaje źródło, klient i itag.
 pub fn rows(s: &Value) -> Vec<(String, String)> {
     let text = |k: &str| s[k].as_str().filter(|v| !v.is_empty()).unwrap_or(DASH).to_string();
     let source = match s["source"].as_str() {
         Some("stream") => tr("nerdSourceStream"),
         Some("local") => tr("nerdSourceLocal"),
+        Some("server") => tr("ownServer"),
+        Some("spotify") => "Spotify".into(),
         _ => DASH.into(),
     };
     let mut rows = vec![(tr("nerdSource"), source), (tr("nerdClient"), text("client")), ("itag".into(), text("itag"))];
+    rows.extend(s["refusals"].as_str().map(|n| (tr("nerdRefusals"), n.to_string())));
     let Some(out) = s["outputRate"].as_f64() else {
         return rows;
     };
@@ -58,7 +61,14 @@ pub fn rows(s: &Value) -> Vec<(String, String)> {
             },
         ),
         (tr("nerdOutput"), output),
-        (tr("nerdBitPerfect"), tr(if s["bitPerfect"].as_bool() == Some(true) { "nerdYes" } else { "nerdNo" })),
+        (
+            tr("nerdBitPerfect"),
+            match s["notBitPerfect"].as_str() {
+                None => tr("nerdYes"),
+                Some("Loading") => DASH.into(),
+                Some(why) => format!("{}: {}", tr("nerdNo"), tr(&format!("nerdWhy{why}"))),
+            },
+        ),
         (tr("nerdChannels"), num("channels").map_or(DASH.into(), |c| c.to_string())),
         (tr("nerdBuffer"), buffer),
         (tr("nerdLatency"), num("latencyMs").map_or(DASH.into(), |l| format!("{} ms", l.round()))),
@@ -89,7 +99,7 @@ fn lift(w: &AppWindow) {
     let k = w.window().scale_factor();
     let width = w.window().size().width as f32;
     let px = |v: f32| (v * k).round().max(0.0) as usize;
-    let top = w.global::<Theme>().get_titlebar_h() + 12.0;
+    let top = w.global::<Theme>().get_head_h() + 12.0;
     let right = width - px(16.0) as f32;
     let rect = [(right - 300.0 * k).max(0.0) as usize, px(top), right as usize, px(top + nerd.get_h())];
     let rect = crate::layers::flip_rect(w.window(), rect);
@@ -120,18 +130,28 @@ pub fn toggle(w: &AppWindow) {
 pub fn install(w: &AppWindow) {
     #[cfg(windows)]
     {
-        let placed = |id: u32, radius: f32| {
+        // `pad` to zasięg cienia; 0 = karta powitania, która wchodzi razem ze swoją stroną
+        let placed = |id: u32, radius: f32, pad: f32| {
             let weak = w.as_weak();
+            let last = std::cell::Cell::new(None);
             move |x: f32, y: f32, wd: f32, h: f32| {
                 let Some(w) = weak.upgrade() else { return };
+                let now = (wd > 0.0).then_some([x, y, wd, h]);
+                let was = last.replace(now);
+                if let Some(area) = now.xor(was).filter(|_| pad > 0.0) {
+                    let copied = now.is_some() && crate::layers::windows::existing().is_some();
+                    crate::veil::pop(&w, area, pad, copied);
+                }
                 let k = w.window().scale_factor();
                 let px = |v: f32| (v * k).round().max(0.0) as usize;
-                let rect = (wd > 0.0).then(|| [px(x), px(y), px(x + wd), px(y + h)]);
+                let rect = (wd > 0.0)
+                    .then(|| crate::layers::flip_rect(w.window(), [px(x), px(y), px(x + wd), px(y + h)]));
                 copy::sync(&w, id, rect, radius * w.global::<crate::ui::Theme>().get_round() * k);
             }
         };
-        w.global::<crate::ui::Tips>().on_placed(placed(7, 8.0));
-        w.global::<crate::ui::Fx>().on_placed(placed(8, 16.0));
+        w.global::<crate::ui::Tips>().on_placed(placed(7, 8.0, 16.0));
+        w.global::<crate::ui::Fx>().on_placed(placed(8, 16.0, 60.0));
+        w.global::<crate::ui::Onb>().on_placed(placed(9, 24.0, 0.0));
     }
     let weak = w.as_weak();
     w.global::<Nerd>().on_close(move || {
@@ -153,10 +173,11 @@ pub(crate) mod copy {
     use crate::layers::motion::{Ease, Step};
     use crate::layers::windows::{existing, shared, Node};
     use crate::ui::AppWindow;
+    use crate::veil::time;
     use slint::ComponentHandle;
     use std::cell::RefCell;
 
-    // 1 menu, 2 toasty, 3–4 tryb kinowy, 5 ten panel, 6 lista podpowiedzi, 7 dymek, 8 panel efektów
+    // 1 menu, 2 toasty, 3–4 tryb kinowy, 5 ten panel, 6 lista podpowiedzi, 7 dymek, 8 panel efektów, 9 karta powitania
     struct Copy {
         id: u32,
         owner: windows::Win32::Foundation::HWND,
@@ -164,6 +185,8 @@ pub(crate) mod copy {
         rect: [usize; 4],
         body: Option<(Node, usize, usize)>,
         radius: f32,
+        // przesunięcie (px), z którego nowa kopia wchodzi z przenikaniem; None pokazuje ją od razu
+        from: Option<f32>,
     }
 
     thread_local! {
@@ -193,29 +216,42 @@ pub(crate) mod copy {
             if c.iter().any(|x| x.id == id && x.rect == rect && x.radius == radius) {
                 return Ok(());
             }
-            let group = match c.iter().position(|x| x.id == id) {
-                Some(i) => c.remove(i).group,
-                None => shared(owner)?.overlay()?,
+            let (group, from) = match c.iter().position(|x| x.id == id) {
+                Some(i) => {
+                    let was = c.remove(i);
+                    (was.group, was.from)
+                }
+                // lista szukania, dymek i panel efektów wchodzą, reszta nadąża za klawiaturą
+                None => {
+                    let from = match id {
+                        6 | 7 => Some(0.0),
+                        8 => Some((time::POP_SHIFT * w.window().scale_factor()).round()),
+                        _ => None,
+                    };
+                    (shared(owner)?.overlay()?, from.filter(|_| crate::veil::allowed(w)))
+                }
             };
             i_slint_backend_winit::mirror(id, owner.0 as isize, Some(rect));
-            c.push(Copy { id, owner, group, rect, body: None, radius });
+            c.push(Copy { id, owner, group, rect, body: None, radius, from });
             w.window().request_redraw();
             Ok(())
         });
         if let Err(e) = res {
-            zenith_player_lib::diag::warn(format!("[native] kopia nad warstwami: {e}"));
+            zenith_player_lib::diag::warn(format!("[app] copy over layers: {e}"));
         }
     }
 
     /// Pod oknem dialogowym szyna tekstu i teledysk gasną; po zamknięciu wracają, przy otwartej kolejce przyciemnione.
     pub fn under_modal(w: &AppWindow, on: bool) {
+        crate::layers::windows::set_behind(on);
         let Some(comp) = existing() else { return };
-        let rest = if w.global::<crate::ui::Queue>().get_open() { 0.55 } else { 1.0 };
+        let drawer = w.global::<crate::ui::Queue>().get_open() && w.get_dock_w() == 0.0;
+        let rest = if drawer { 0.55 } else { 1.0 };
         let (from, to) = if on { (rest, 0.0) } else { (0.0, rest) };
         let step = Step { at: 0.0, secs: 0.2, from, to, ease: Ease::Css(0.25, 0.1, 0.25, 1.0) };
         let res = comp.motion(&[step]).and_then(|a| comp.fade_content(&a)).and_then(|_| comp.commit());
         if let Err(e) = res {
-            zenith_player_lib::diag::warn(format!("[native] warstwy pod oknem: {e}"));
+            zenith_player_lib::diag::warn(format!("[app] layers under the window: {e}"));
         }
     }
 
@@ -230,11 +266,17 @@ pub(crate) mod copy {
                     _ => comp.layer(x.owner, Some(&x.group), &px, rw as i32, rh as i32).and_then(|node| {
                         node.place(x.rect[0] as f32, x.rect[1] as f32)?;
                         x.body = Some((node, rw, rh));
-                        Ok(())
+                        let Some(from) = x.from.take() else { return Ok(()) };
+                        let ride = |from: f32, to: f32| {
+                            let ease = Ease::Css(0.16, 1.0, 0.3, 1.0);
+                            comp.motion(&[Step { at: 0.0, secs: time::POP, from, to, ease }])
+                        };
+                        x.group.fade(&ride(0.0, 1.0)?)?;
+                        x.group.move_y(&ride(from, 0.0)?)
                     }),
                 };
                 if let Err(e) = res.and_then(|_| comp.commit()) {
-                    zenith_player_lib::diag::warn(format!("[native] kopia nad warstwami: {e}"));
+                    zenith_player_lib::diag::warn(format!("[app] copy over layers: {e}"));
                 }
             }
         });
@@ -248,8 +290,8 @@ mod tests {
     #[test]
     fn stats_rows_follow_nerd_rows_from_the_web() {
         // bez grającej talii: same pola adresu
-        let web = super::rows(&json!({ "source": "stream", "client": "WEB_REMIX", "itag": "251" }));
-        assert_eq!(web.len(), 3);
+        let web = super::rows(&json!({ "source": "stream", "client": "WEB_REMIX", "itag": "251", "refusals": "429: 1" }));
+        assert_eq!((web.len(), web[3].1.as_str()), (4, "429: 1"));
         assert_eq!(web[2], ("itag".into(), "251".into()));
         let s = json!({
             "source": "local", "outputRate": 48000.0, "sampleRate": 44100.0, "codec": "opus", "mime": "audio/webm",

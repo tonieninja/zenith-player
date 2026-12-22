@@ -1,6 +1,8 @@
-// Statystyki dla dociekliwych (NerdStats.tsx, .nerd-stats w playerBar.css): Shift+I, co sekundę z silnika.
+// Statystyki dla dociekliwych: Shift+I, co sekundę z silnika.
 import { Theme } from "theme.slint";
+import { Press } from "press.slint";
 import { Tr } from "shell.slint";
+import { WithTip } from "tip.slint";
 
 export struct NerdRow {
     k: string,
@@ -22,7 +24,7 @@ export component NerdPanel inherits Rectangle {
     init => { Nerd.h = self.height; }
     changed height => { Nerd.h = self.height; }
     border-radius: 12px * Theme.round;
-    background: Theme.bg.with-alpha(0.86);
+    background: Theme.bg.with-alpha(0.97);
     border-width: 1px;
     border-color: Theme.ink-a(0.14);
     col := VerticalLayout {
@@ -45,15 +47,22 @@ export component NerdPanel inherits Rectangle {
                 height: 22px;
                 border-radius: 6px * Theme.round;
                 background: xa.has-hover ? Theme.ink-a(0.1) : transparent;
+                animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 Image {
                     source: @image-url("icons/x.svg");
                     width: 14px;
                     height: 14px;
                     colorize: xa.has-hover ? Theme.text-primary : Theme.text-muted;
+                    animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 }
-                xa := TouchArea {
-                    mouse-cursor: pointer;
+                xa := Press {
+                    label: Tr.get("winClose", Tr.rev);
+                    radius: parent.border-radius;
                     clicked => { Nerd.close(); }
+                }
+                WithTip {
+                    text: xa.label;
+                    over: xa.has-hover || xa.focused;
                 }
             }
         }

@@ -1,0 +1,267 @@
+// Wybór z podglądem: miniatury okna, układu i palety oraz kafelki z samym podpisem (start Ustawień i ekran startowy).
+import { Theme } from "theme.slint";
+import { KeyArea } from "press.slint";
+import { WithTip } from "tip.slint";
+import { Tr } from "shell.slint";
+import { Sketch } from "layouts.slint";
+
+// barwy jednego okna w miniaturze
+export struct PickLook {
+    bg: color,
+    bar: color,
+    ink: color,
+    accent: color,
+    primary: color,
+}
+
+export struct PickOpt {
+    id: string,
+    name: string,
+    on: bool,
+    best: bool,
+    look: PickLook,
+    // prawa połowa miniatury „jak w systemie”
+    half: bool,
+    look-2: PickLook,
+    round: float,
+}
+
+export struct PickSet {
+    id: string,
+    title: string,
+    note: string,
+    // window, layout, dot albo text
+    shape: string,
+    opts: [PickOpt],
+}
+
+// okno w skali kafelka: pasek boczny, okładki i odtwarzacz na dole
+component MiniWindow inherits Rectangle {
+    in property <PickLook> look;
+    in property <float> round: 1;
+    background: look.bg;
+    property <length> side: root.width * 24%;
+    property <length> foot: root.height * 22%;
+    property <length> art: (root.width - root.side - 4 * 6px) / 3;
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.side;
+        height: parent.height - root.foot;
+        background: look.bar;
+        for i in 4: Rectangle {
+            x: 5px;
+            y: 7px + i * 8px;
+            width: i == 0 ? 60% * parent.width : parent.width - 12px;
+            height: 3px;
+            border-radius: 1.5px * root.round;
+            background: i == 1 ? look.accent : look.ink.with-alpha(0.3);
+        }
+    }
+    for i in 3: Rectangle {
+        x: root.side + 6px + i * (root.art + 6px);
+        y: 8px;
+        width: root.art;
+        height: root.art;
+        border-radius: 5px * root.round;
+        background: i == 0 ? look.accent : look.ink.with-alpha(0.16);
+    }
+    for i in 2: Rectangle {
+        x: root.side + 6px;
+        y: 8px + root.art + 6px + i * 6px;
+        width: (i == 0 ? 46% : 30%) * (parent.width - root.side);
+        height: 3px;
+        border-radius: 1.5px * root.round;
+        background: look.ink.with-alpha(i == 0 ? 0.6 : 0.28);
+    }
+    Rectangle {
+        x: 0;
+        y: parent.height - self.height;
+        height: root.foot;
+        background: look.bar;
+        Rectangle {
+            x: 26%  * parent.width;
+            width: 52% * parent.width;
+            height: 3px;
+            border-radius: 1.5px * root.round;
+            background: look.ink.with-alpha(0.25);
+            Rectangle {
+                x: 0;
+                width: 45%;
+                border-radius: 1.5px * root.round;
+                background: look.accent;
+            }
+        }
+        Rectangle {
+            x: 9% * parent.width;
+            width: min(parent.height - 4px, 11px);
+            height: self.width;
+            border-radius: self.width / 2 * root.round;
+            background: look.primary;
+        }
+    }
+}
+
+component PickTile inherits Rectangle {
+    in property <PickOpt> opt;
+    in property <string> shape;
+    in property <length> art-h;
+    callback clicked();
+    property <bool> dot: shape == "dot";
+    property <bool> bare: shape == "text";
+    property <length> r: root.dot ? root.height / 2 : 12px * Theme.round;
+    accessible-role: button;
+    accessible-label: opt.name + (opt.best ? ", " + Tr.get("recommended", Tr.rev) : "");
+    accessible-checked: opt.on;
+    accessible-action-default => { root.clicked(); }
+    frame := Rectangle {
+        y: 0;
+        height: root.dot || root.bare ? parent.height : root.art-h;
+        border-radius: root.r;
+        border-width: opt.on ? 2px : 1px;
+        border-color: opt.on ? Theme.accent-1 : ta.has-hover ? Theme.ink-a(0.3) : Theme.ink-a(0.14);
+        background: !root.bare ? transparent : ta.has-hover ? Theme.ink-a(0.08) : Theme.ink-a(0.04);
+        animate border-color, background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        if !root.bare: Rectangle {
+            x: root.dot ? 4px : 3px;
+            y: self.x;
+            width: parent.width - 2 * self.x;
+            height: parent.height - 2 * self.y;
+            border-radius: max(0px, root.r - self.x);
+            clip: true;
+            if root.dot && opt.look.primary.alpha > 0: Rectangle {
+                border-radius: self.width / 2;
+                background: @linear-gradient(120deg, opt.look.bar 0%, opt.look.bar 34%, opt.look.primary 34%, opt.look.primary 67%, opt.look.accent 67%, opt.look.accent 100%);
+            }
+            if root.dot && opt.look.primary.alpha == 0: Image {
+                width: 18px;
+                height: 18px;
+                source: opt.id == "cover" ? @image-url("icons/disc-3.svg") : opt.id == "system" ? @image-url("icons/monitor-cog.svg")
+                    : @image-url("icons/palette.svg");
+                colorize: Theme.text-primary;
+            }
+            if root.shape == "window": MiniWindow {
+                look: opt.look;
+                round: opt.round;
+            }
+            if root.shape == "window" && opt.half: Rectangle {
+                x: parent.width / 2;
+                width: parent.width / 2;
+                clip: true;
+                MiniWindow {
+                    x: -parent.width;
+                    width: parent.width * 2;
+                    look: opt.look-2;
+                    round: opt.round;
+                }
+            }
+            if root.shape == "layout": Sketch {
+                layout: opt.id == "tabs" ? 1 : opt.id == "poster" ? 2 : opt.id == "text" ? 3 : opt.id == "shelf" ? 4 : opt.id == "cinema" ? 5 : 0;
+            }
+        }
+        if root.bare: VerticalLayout {
+            alignment: center;
+            padding-left: 10px;
+            padding-right: 10px;
+            Text {
+                text: opt.name;
+                font-size: 13px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-primary;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if opt.best: Text {
+                text: Tr.get("recommended", Tr.rev);
+                font-size: 11px;
+                font-weight: Theme.fw-semi;
+                color: Theme.accent-1;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+    if !root.dot && !root.bare: Text {
+        x: 0;
+        y: root.art-h + 6px;
+        width: parent.width;
+        text: opt.name;
+        font-size: 12.5px;
+        font-weight: opt.on ? Theme.fw-bold : Theme.fw-medium;
+        color: opt.on ? Theme.text-primary : Theme.text-secondary;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    // „Polecane” leży na górnej krawędzi miniatury, żeby nie zasłaniać rysunku ani nie dokładać wiersza
+    if opt.best && !root.dot && !root.bare: Rectangle {
+        y: -8px;
+        width: min(parent.width - 12px, tag.preferred-width + 14px);
+        height: 18px;
+        border-radius: 9px * Theme.round;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.ink-a(0.14);
+        tag := Text {
+            x: 7px;
+            width: parent.width - 14px;
+            text: Tr.get("recommended", Tr.rev);
+            font-size: 10.5px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-primary;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+    if opt.on && !root.bare: Rectangle {
+        x: parent.width - self.width - (root.dot ? 0 : 7px);
+        y: root.dot ? parent.height - self.height : 7px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px * Theme.round;
+        background: Theme.accent-fill;
+        Image {
+            width: 11px;
+            height: 11px;
+            source: @image-url("icons/check.svg");
+            colorize: Theme.on-accent;
+        }
+    }
+    ta := KeyArea {
+        radius: root.r;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    if root.dot: WithTip {
+        text: opt.name;
+        over: ta.has-hover || ta.focused;
+    }
+}
+
+export component PickGrid inherits Rectangle {
+    in property <PickSet> set;
+    in property <length> max-w: 200px;
+    callback picked(string);
+    property <bool> dot: set.shape == "dot";
+    property <bool> bare: set.shape == "text";
+    property <int> n: set.opts.length;
+    property <length> gap: root.dot ? 8px : 10px;
+    property <length> min-w: root.dot ? 38px : root.bare ? 116px : 118px;
+    // przy czterech dwa rzędy po dwa wyglądają lepiej niż trzy i jeden
+    property <int> fits: max(1, floor((root.width + root.gap) / (root.min-w + root.gap)));
+    property <int> cols: root.dot ? root.fits : root.n == 4 && root.fits == 3 ? 2 : min(max(1, root.n), root.fits);
+    property <length> cell-w: root.dot ? root.min-w : min(root.max-w, (root.width - (root.cols - 1) * root.gap) / root.cols);
+    property <length> art-h: root.cell-w * 0.6;
+    property <length> cell-h: root.dot ? root.min-w : root.bare ? 48px : root.art-h + 6px + Theme.lh(12.5px);
+    property <int> rows: ceil(root.n / root.cols);
+    height: root.n == 0 ? 0 : root.rows * root.cell-h + (root.rows - 1) * (root.dot || root.bare ? root.gap : 12px);
+    for o[i] in set.opts: PickTile {
+        x: mod(i, root.cols) * (root.cell-w + root.gap);
+        y: floor(i / root.cols) * (root.cell-h + (root.dot || root.bare ? root.gap : 12px));
+        width: root.cell-w;
+        height: root.cell-h;
+        art-h: root.art-h;
+        opt: o;
+        shape: root.set.shape;
+        clicked => { root.picked(o.id); }
+    }
+}
