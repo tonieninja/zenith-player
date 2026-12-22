@@ -542,13 +542,6 @@ export component AppWindow inherits Window {
             width: root.width;
             height: root.height;
         }
-        // pole i lista w px logicznych okna: klik poza nimi zamyka podpowiedzi jak blur w przeglądarce
-        menu := MenuLayer {
-            x: 0;
-            y: 0;
-            width: root.width;
-            height: root.height;
-        }
         if Lic.open: LicenseLayer {
             x: 0;
             y: 0;
@@ -563,6 +556,13 @@ export component AppWindow inherits Window {
             height: root.height;
         }
         if Form.open: FormLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        // nad oknami dialogowymi, bo ich listy rozwijane to też to menu; pole i lista w px logicznych okna
+        menu := MenuLayer {
             x: 0;
             y: 0;
             width: root.width;

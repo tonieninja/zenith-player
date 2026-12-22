@@ -111,7 +111,7 @@ pub use report::{bug_url, native_logs, native_text as report_text};
 pub use romanize::{furigana_lyrics, romanize_lyrics, translate_lyrics};
 pub use room::{room_create, room_get_code, room_join, room_leave, room_peer_count};
 pub use scrobble_clean::{scrobble_preview, Listen as ScrobbleListen};
-pub use smart::Rule as SmartRule;
+pub use smart::{lib_smart_pending, Rule as SmartRule};
 pub use takeout::{import_file as takeout_import_file, Imported as TakeoutImported};
 pub use transfer::{file_lists_native, transfer_load, transfer_save};
 mod link_import;

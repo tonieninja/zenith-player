@@ -138,7 +138,7 @@ component MenuRow inherits Rectangle {
 }
 
 export component MenuLayer inherits Rectangle {
-    out property <length> panel-w: clamp(list.preferred-width + 14px + (Menu.scrolls ? 8px : 0), Menu.min-w, 320px);
+    out property <length> panel-w: clamp(list.preferred-width + 14px + (Menu.scrolls ? 8px : 0), Menu.min-w, max(320px, Menu.min-w));
     out property <length> panel-h: min(list.preferred-height + 14px, Menu.max-h);
     property <bool> open: Menu.open;
     property <int> count: Menu.items.length;

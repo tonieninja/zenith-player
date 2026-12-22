@@ -70,6 +70,7 @@ pub mod shell;
 pub mod shot;
 pub mod sidebar;
 pub mod skin;
+pub mod smart;
 pub mod sound;
 pub mod suggest;
 pub mod taste;

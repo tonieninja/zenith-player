@@ -142,6 +142,11 @@ export global Lib {
     callback add-picked(length, length, length, length);
     callback remove-picked();
     callback dl(string);
+    // SmartPending: napis paska nad listą reguły i jego przycisk
+    in property <string> notice;
+    in property <string> notice-btn;
+    in property <string> notice-hint;
+    callback notice-clicked();
 }
 
 // TitledDialog: nowa kolekcja, zmiana nazwy albo usunięcie (PlaylistEditDialog), też folder paska
@@ -285,7 +290,7 @@ export component SmallBtn inherits Rectangle {
 }
 
 // .zen-select-trigger.settings-select: tło raised-2, wartość i strzałka 14 px na krańcach
-component SelectBtn inherits Rectangle {
+export component SelectBtn inherits Rectangle {
     in property <string> text;
     callback clicked(length, length, length, length);
     width: max(150px, 1px + 12px + label.preferred-width + 10px + 14px + 12px + 1px);
@@ -296,11 +301,13 @@ component SelectBtn inherits Rectangle {
     border-color: Theme.ink-a(0.12);
     label := Text {
         x: 13px;
+        width: min(self.preferred-width, root.width - 26px - 14px - 10px);
         text: root.text;
         font-size: 13px;
         font-weight: Theme.fw-semi;
         color: Theme.text-primary;
         vertical-alignment: center;
+        overflow: elide;
     }
     Icon {
         x: parent.width - 13px - self.width;
@@ -1439,6 +1446,27 @@ export component LibraryView inherits Rectangle {
                     if Lib.page-downloads: VerticalLayout {
                         padding-top: 12px;
                         DownloadsBar { }
+                    }
+                    if Lib.notice != "": HorizontalLayout {
+                        padding-top: 12px;
+                        padding-left: 14px;
+                        spacing: 8px;
+                        alignment: start;
+                        Text {
+                            text: Lib.notice;
+                            font-size: 13px;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                            accessible-role: text;
+                            accessible-live-region: polite;
+                        }
+                        SmallBtn {
+                            text: Lib.notice-btn;
+                            accessible-role: button;
+                            accessible-label: Lib.notice-btn;
+                            accessible-description: Lib.notice-hint;
+                            clicked => { Lib.notice-clicked(); }
+                        }
                     }
                     Rectangle { height: 12px; }
                     slot2 := Rectangle { height: Lib.tools ? 12px + 53px + 8px : 0; }

@@ -23,12 +23,13 @@ fn s(v: &Value, k: &str) -> String {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind {
+pub(crate) enum Kind {
     Credits,
     Tags,
     Tweak,
     Scrobble,
     FileTags,
+    Smart,
 }
 
 struct State {
@@ -54,24 +55,26 @@ fn live(gen: u64) -> bool {
     GEN.get() == gen && kind().is_some()
 }
 
-fn field(label: &str, value: String, hint: String, now: bool) -> FormField {
+pub(crate) fn field(label: &str, value: String, hint: String, now: bool) -> FormField {
     FormField {
         label: tr(label).into(),
         value: value.into(),
         hint: hint.into(),
         now,
         bad: false,
+        select: false,
     }
 }
 
 /// Czyści okno po poprzednim i zapamiętuje utwór; zwraca numer, po którym spóźnione odpowiedzi poznają nowe okno.
-fn show(w: &AppWindow, kind: Kind, t: &Value, title: String, fields: Vec<FormField>) -> u64 {
+pub(crate) fn show(w: &AppWindow, kind: Kind, t: &Value, title: String, fields: Vec<FormField>) -> u64 {
     let gen = GEN.get() + 1;
     GEN.set(gen);
     let f = w.global::<Form>();
     f.set_title(title.into());
     f.set_width(420.0);
     f.set_cols(1);
+    f.set_smart(false);
     for set in [Form::set_desc, Form::set_status, Form::set_tag_text, Form::set_tag_hint] {
         set(&f, SharedString::new());
     }
@@ -102,12 +105,12 @@ fn show(w: &AppWindow, kind: Kind, t: &Value, title: String, fields: Vec<FormFie
     gen
 }
 
-fn close(w: &AppWindow) {
+pub(crate) fn close(w: &AppWindow) {
     ST.with(|s| *s.borrow_mut() = None);
     w.global::<Form>().set_open(false);
 }
 
-fn set_field(w: &AppWindow, i: usize, change: impl Fn(&mut FormField)) {
+pub(crate) fn set_field(w: &AppWindow, i: usize, change: impl Fn(&mut FormField)) {
     let m = w.global::<Form>().get_fields();
     if let Some(mut f) = m.row_data(i) {
         change(&mut f);
@@ -115,7 +118,7 @@ fn set_field(w: &AppWindow, i: usize, change: impl Fn(&mut FormField)) {
     }
 }
 
-fn values() -> Vec<String> {
+pub(crate) fn values() -> Vec<String> {
     ST.with(|s| s.borrow().as_ref().map(|s| s.fields.clone()).unwrap_or_default())
 }
 
@@ -157,6 +160,13 @@ pub fn install(w: &AppWindow) {
         });
         tweak_check(&w);
         at.into()
+    });
+    let weak = w.as_weak();
+    f.on_options(move |i, x, y, aw, h| {
+        let Some(w) = weak.upgrade() else { return };
+        if kind() == Some(Kind::Smart) {
+            crate::smart::options(&w, i, [x, y, aw, h]);
+        }
     });
     let weak = w.as_weak();
     f.on_range(move |i| {
@@ -215,6 +225,7 @@ pub fn install(w: &AppWindow) {
             }
             Some(Kind::Scrobble) => scrobble_save(&w, &values()),
             Some(Kind::FileTags) => file_save(&w),
+            Some(Kind::Smart) => crate::smart::save(&w),
             _ => {}
         }
     });
@@ -226,6 +237,7 @@ fn edited(kind: Option<Kind>, i: usize, text: &str) -> String {
         (Some(Kind::FileTags), 4) => number(text, 9999),
         (Some(Kind::FileTags), 5) => number(text, 999),
         (Some(Kind::Tweak), _) => text.to_string(),
+        (Some(Kind::Smart), _) => text.chars().take(120).collect(),
         _ => text.chars().take(300).collect(),
     }
 }

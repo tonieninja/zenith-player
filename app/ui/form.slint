@@ -2,7 +2,8 @@
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
 import { StepSlider } from "effects.slint";
-import { LibChip } from "library.slint";
+import { LibChip, SelectBtn } from "library.slint";
+import { Menu } from "menu.slint";
 
 export struct FormField {
     label: string,
@@ -10,6 +11,8 @@ export struct FormField {
     hint: string,
     now: bool,
     bad: bool,
+    // lista rozwijana (Select) zamiast pola tekstowego
+    select: bool,
 }
 
 // .credits: dt i nazwiska jedno pod drugim
@@ -24,6 +27,8 @@ export global Form {
     in property <length> width: 420px;
     // .file-tags: dwie kolumny po 1fr z odstępem 14 px
     in property <int> cols: 1;
+    // .smart-form: ostatnie pole i przycisk na całą szerokość
+    in property <bool> smart;
     in property <string> desc;
     in property <string> status;
     in property <[FormPair]> pairs;
@@ -50,6 +55,8 @@ export global Form {
     // zwraca tekst pola po poprawce, np. same cyfry roku
     callback edit(int, string) -> string;
     callback now(int) -> string;
+    // lista rozwijana pola; prostokąt przycisku w px okna
+    callback options(int, length, length, length, length);
     callback range(int);
     callback unpick(int);
     callback pick(int);
@@ -75,7 +82,14 @@ component FieldView inherits Rectangle {
         color: Theme.text-muted;
         overflow: elide;
     }
-    HorizontalLayout {
+    if root.f.select: SelectBtn {
+        y: Theme.lh(11px) + 8px;
+        width: root.width;
+        text: root.f.value;
+        name: root.f.label;
+        clicked(x, y, w, h) => { Form.options(root.i, x, y, w, h); }
+    }
+    if !root.f.select: HorizontalLayout {
         y: Theme.lh(11px) + 8px;
         height: root.ih;
         spacing: 8px;
@@ -194,7 +208,7 @@ export component FormLayer inherits Rectangle {
     TouchArea {
         clicked => { Form.close(); }
     }
-    FocusScope {
+    fs := FocusScope {
         key-pressed(e) => {
             if e.text == Key.Escape {
                 Form.close();
@@ -203,6 +217,13 @@ export component FormLayer inherits Rectangle {
             reject
         }
         init => { self.focus(); }
+    }
+    // zamknięta lista rozwijana oddaje klawiaturę oknu, żeby Escape je zamykał
+    property <bool> menu-open: Menu.open;
+    changed menu-open => {
+        if !self.menu-open {
+            fs.focus();
+        }
     }
     box := Rectangle {
         width: min(Form.width, root.width - 32px);
@@ -378,14 +399,17 @@ export component FormLayer inherits Rectangle {
                 }
                 if Form.fields.length > 0: Rectangle {
                     property <length> gap: Form.cols == 2 ? 14px : 10px;
-                    property <length> cw: (self.width - (Form.cols - 1) * self.gap) / Form.cols;
+                    property <length> gap-x: Form.smart ? 16px : self.gap;
+                    property <length> cw: (self.width - (Form.cols - 1) * self.gap-x) / Form.cols;
                     property <length> fh: Theme.lh(11px) + 8px + 9px * 2 + Theme.lh(13px) + 2px;
-                    property <int> rows: ceil(Form.fields.length / Form.cols);
+                    property <int> last: Form.fields.length - 1;
+                    property <int> rows: Form.smart ? ceil(self.last / Form.cols) + 1 : ceil(Form.fields.length / Form.cols);
                     height: self.rows * self.fh + (self.rows - 1) * self.gap;
                     for f[i] in Form.fields: FieldView {
-                        x: mod(i, Form.cols) * (parent.cw + parent.gap);
-                        y: floor(i / Form.cols) * (parent.fh + parent.gap);
-                        width: parent.cw;
+                        property <bool> wide: Form.smart && i == parent.last;
+                        x: wide ? 0 : mod(i, Form.cols) * (parent.cw + parent.gap-x);
+                        y: (wide ? parent.rows - 1 : floor(i / Form.cols)) * (parent.fh + parent.gap);
+                        width: wide ? parent.width : parent.cw;
                         f: f;
                         i: i;
                     }
@@ -470,7 +494,7 @@ export component FormLayer inherits Rectangle {
                     Rectangle {
                         property <bool> off: Form.busy || Form.ok-off;
                         property <bool> hover: ok-ta.has-hover && !self.off;
-                        width: ok.preferred-width + 56px;
+                        width: Form.smart ? body.width - 48px : ok.preferred-width + 56px;
                         height: 10px + Theme.lh(13px) + 10px;
                         opacity: self.off ? 0.4 : 1;
                         Rectangle {

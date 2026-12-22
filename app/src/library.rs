@@ -794,6 +794,8 @@ fn render(w: &AppWindow) {
         lib.set_query(view.query.clone().into());
     }
     lib.set_desc(view.desc);
+    let ruled = ST.with(|s| own_collection(&s.borrow())).filter(|_| mode == 2);
+    crate::smart::page(w, ruled.as_ref());
     match mode {
         1 => sections_rows(w, &shown, &view),
         2 => page_rows(w, page.unwrap_or_default(), &view),
@@ -1385,6 +1387,14 @@ pub fn hide() {
     });
     if was {
         ROWS.with(|m| m.set_vec(Vec::new()));
+        with_window(|w| crate::smart::page(w, None));
+    }
+}
+
+/// Otwarta zakładka jeszcze raz, np. po sprawdzeniu utworów reguły.
+pub(crate) fn reload() {
+    if ST.with(|s| s.borrow().open) {
+        with_window(load);
     }
 }
 
@@ -1834,7 +1844,7 @@ fn go(w: &AppWindow, entry: String) {
 }
 
 /// openLibrary: zakładka albo lista z „Kolekcji i tagów”.
-fn open_library(w: &AppWindow, cat: &str, view: Option<&str>) {
+pub(crate) fn open_library(w: &AppWindow, cat: &str, view: Option<&str>) {
     let entry = match (cat, view) {
         ("collections", Some(v)) => format!("library:collections:{v}"),
         ("favorites" | "downloads", None) => cat.to_string(),
@@ -2485,10 +2495,7 @@ fn more_menu(w: &AppWindow, anchor: [f32; 4]) {
         ));
     }
     if let Some(c) = &coll {
-        // shortcut: inteligentna playlista nie ma edycji reguły (SmartPlaylistDialog); przenieść z formularzem reguł
-        if c["rule"].is_null() {
-            items.push(item("edit", tr("libRenameCollection")));
-        }
+        items.push(item("edit", tr(if c["rule"].is_null() { "libRenameCollection" } else { "smartEdit" })));
         items.push(item("delete", tr("libDeleteCollection")));
     }
     if items.is_empty() {
@@ -2500,7 +2507,10 @@ fn more_menu(w: &AppWindow, anchor: [f32; 4]) {
         ),
         "edit" => {
             if let Some(c) = &coll {
-                dialog_rename(w, c.clone());
+                match c["rule"].is_null() {
+                    true => dialog_rename(w, c.clone()),
+                    false => crate::smart::open(w, Some(c)),
+                }
             }
         }
         "delete" => {
@@ -2941,8 +2951,9 @@ pub fn install(w: &AppWindow) {
     lib.on_remove_picked(on(remove_picked));
     lib.on_reverse(on(|w| set_view(w, |v| v.desc = !v.desc)));
     lib.on_new_collection(on(|w| dialog_new(w, Vec::new())));
-    // shortcut: inteligentna playlista (SmartPlaylistDialog) i import M3U (okno wyboru pliku) czekają na swoje porty
-    lib.on_new_smart(|| {});
+    lib.on_new_smart(on(|w| crate::smart::open(w, None)));
+    lib.on_notice_clicked(on(crate::smart::toggle));
+    // shortcut: import M3U (okno wyboru pliku) czeka na swój port
     lib.on_import_m3u(|| {});
     lib.on_enqueue_picked(on(|w| {
         let (tracks, _) = picked_tracks();
