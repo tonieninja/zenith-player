@@ -1,4 +1,4 @@
-// Przełączniki strojenia radia (useRadio.ts i RadioChips.tsx) nad kolejką i listą „Następne”.
+// Przełączniki strojenia radia nad kolejką i listą „Następne”.
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Radio};
 use serde_json::{json, Value};
@@ -50,7 +50,7 @@ fn set_tune(tune: Value) {
     TUNE.with(|t| *t.borrow_mut() = tune);
 }
 
-/// loadRadioChips: przełączniki radia od utworu (`playlist` pusty) albo miksu, po starcie jego kolejki.
+/// Przełączniki radia od utworu (`playlist` pusty) albo miksu, po starcie jego kolejki.
 pub fn load(video: &str, playlist: Option<&str>) {
     let gen = GEN.get();
     let list = playlist.map_or_else(|| format!("RDAMVM{video}"), str::to_string);
@@ -72,7 +72,7 @@ pub fn load(video: &str, playlist: Option<&str>) {
     });
 }
 
-/// tuneRadio: zagrane, grany i dołożone zostają, a reszta kolejki idzie z dostrojonego radia.
+/// Zagrane, grany i dołożone zostają, a reszta kolejki idzie z dostrojonego radia.
 fn tune(w: &AppWindow, i: i32) {
     let r = w.global::<Radio>();
     let cur = headless::current_track()["id"].as_str().unwrap_or("").to_string();
