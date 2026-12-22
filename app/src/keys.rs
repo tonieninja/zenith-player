@@ -502,6 +502,7 @@ pub fn run(w: &AppWindow, id: &str) {
             || w.global::<crate::ui::Onb>().get_open()
             || w.global::<crate::ui::Mv>().get_open()
             || w.global::<crate::ui::LibDlg>().get_open()
+            || w.global::<crate::ui::RadioMany>().get_open()
             || w.global::<crate::ui::Form>().get_open();
         if modal {
             return;

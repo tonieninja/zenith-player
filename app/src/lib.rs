@@ -2,6 +2,7 @@ pub mod ago;
 pub mod account;
 pub mod app_icon;
 pub mod appearance;
+pub mod artist_radio;
 pub mod blocklist;
 pub mod blur;
 pub mod brand;
