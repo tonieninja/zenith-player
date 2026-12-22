@@ -1,7 +1,7 @@
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
-use crate::db::{artist_key, now_ms, with, with_read};
+use crate::db::{artist_key, now_ms, title_key, with, with_read};
 use crate::smart::{rule_of, Rule};
 
 const SCHEMA: &str = "
@@ -76,7 +76,7 @@ fn save_track(c: &Connection, t: &TrackIn) -> rusqlite::Result<()> {
         "INSERT INTO lib_tracks(video_id,title,artist,album,duration,cover,added_at,artist_key)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
          ON CONFLICT(video_id) DO UPDATE SET title=excluded.title, artist=excluded.artist,
-           album=COALESCE(excluded.album, album), duration=COALESCE(excluded.duration, duration),
+           artist_key=excluded.artist_key, album=COALESCE(excluded.album, album), duration=COALESCE(excluded.duration, duration),
            cover=COALESCE(excluded.cover, cover)",
         params![
             t.id,
@@ -88,6 +88,30 @@ fn save_track(c: &Connection, t: &TrackIn) -> rusqlite::Result<()> {
             now_ms(),
             artist_key(&t.artist)
         ],
+    )?;
+    Ok(())
+}
+
+/// Kolekcje, oceny i historia trzymają własną kopię tagów pliku, więc jego edycja musi trafić też do nich.
+pub(crate) fn retag(
+    c: &Connection,
+    id: &str,
+    title: &str,
+    artist: &str,
+    album: Option<&str>,
+) -> rusqlite::Result<()> {
+    let (title, artist, key) = (clean(title, 300), clean(artist, 300), artist_key(artist));
+    c.execute(
+        "UPDATE lib_tracks SET title=?2, artist=?3, album=?4, artist_key=?5 WHERE video_id=?1",
+        params![id, title, artist, album, key],
+    )?;
+    c.execute(
+        "UPDATE ratings SET title=?2, artist=?3, artist_key=?4 WHERE video_id=?1",
+        params![id, title, artist, key],
+    )?;
+    c.execute(
+        "UPDATE plays SET title=?2, artist=?3, album=?4, artist_key=?5, title_key=?6 WHERE video_id=?1",
+        params![id, title, artist, album, key, title_key(&title)],
     )?;
     Ok(())
 }
@@ -385,6 +409,48 @@ mod tests {
             duration_sec: Some(200.0),
             cover: None,
         }
+    }
+
+    #[test]
+    fn edited_file_tags_reach_every_saved_copy() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(crate::db::SCHEMA).unwrap();
+        migrate(&c);
+        for id in ["local", "other"] {
+            save_track(&c, &t(id, "Old", "Before")).unwrap();
+            c.execute(
+                "INSERT INTO plays(video_id,title,artist,at,artist_key,title_key) VALUES(?1,'Old','Before',1,'before','old')",
+                [id],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO ratings VALUES(?1,1,'Old','before','Before',1)",
+                [id],
+            )
+            .unwrap();
+        }
+        retag(&c, "local", "New (Live)", "After, Guest", Some("Album")).unwrap();
+        for table in ["lib_tracks", "plays", "ratings"] {
+            let row = |id: &str| -> (String, String, String) {
+                c.query_row(
+                    &format!("SELECT title, artist, artist_key FROM {table} WHERE video_id=?1"),
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap()
+            };
+            let new = ("New (Live)".into(), "After, Guest".into(), "after".into());
+            assert_eq!(row("local"), new, "{table}");
+            assert_eq!(row("other").0, "Old", "{table}");
+        }
+        let key: String = c
+            .query_row(
+                "SELECT title_key FROM plays WHERE video_id='local'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(key, title_key("New (Live)"));
     }
 
     #[test]

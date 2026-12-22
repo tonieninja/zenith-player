@@ -720,7 +720,7 @@ pub fn read_slice(id: &str, range: Option<&str>) -> Option<Slice> {
     Some((status, buf, start, end, len, mime))
 }
 
-fn duration_from_url(url: &str) -> Option<f64> {
+pub(crate) fn duration_from_url(url: &str) -> Option<f64> {
     let q = url.split_once('?')?.1;
     q.split('&')
         .find_map(|kv| kv.strip_prefix("dur="))

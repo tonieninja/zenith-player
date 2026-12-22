@@ -78,7 +78,7 @@ pub async fn of(id: &str) -> Option<Credits> {
     if let Some(c) = known.get(id) {
         return Some(c.clone());
     }
-    let lang = crate::prefs::value("zenith_lang").unwrap_or_default();
+    let lang = crate::i18n::chosen();
     let guest = |lang: &str| Ctx::with_cookie(lang, String::new()).ok();
     let found = ask(&guest(&lang)?, &guest("en")?, id).await.ok()?;
     if known.len() > 300 {

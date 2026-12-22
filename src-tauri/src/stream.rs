@@ -184,7 +184,7 @@ fn account_key(a: &Auth) -> Option<u64> {
     Some(cookie_fingerprint(&format!("{sapisid} {n} {page}")))
 }
 
-fn premium_known(a: &Auth) -> Option<bool> {
+pub(crate) fn premium_known(a: &Auth) -> Option<bool> {
     let key = account_key(a)?;
     let g = PREMIUM.lock().ok()?;
     g.filter(|(k, _)| *k == key).map(|(_, p)| p)
@@ -215,7 +215,7 @@ fn check_premium_later(video_id: &str, a: Auth) {
     });
 }
 
-// Premium (141/774) daje tylko zalogowany WEB_REMIX z tokenem PO; gość dostałby co najwyżej Opus 251
+// Premium (141/774) daje tylko zalogowany WEB_REMIX; gość dostałby co najwyżej Opus 251
 async fn premium_audio(video_id: &str) -> Option<DirectAudio> {
     if quality::tier() != Tier::High {
         return None;
@@ -224,18 +224,6 @@ async fn premium_audio(video_id: &str) -> Option<DirectAudio> {
     match premium_known(&a) {
         Some(true) if premium_paused(now_secs()) => None,
         Some(true) => {
-            // token z pamięci wystarcza na 2 h, więc ukryte okno BotGuard otwiera się tylko, gdy go brak
-            let warm = a
-                .data_sync_id
-                .as_deref()
-                .is_some_and(crate::potoken::has_token);
-            if !warm {
-                crate::potoken::want();
-                // zimne okno nie zdąży w 6 s, a urwany mint ginie; okno grzeje się w tle na następny utwór
-                if !crate::potoken::ready() {
-                    return None;
-                }
-            }
             let got = tokio::time::timeout(
                 PREMIUM_WAIT,
                 run_clients(video_id, &[Client::WebMusic], Some(&a)),

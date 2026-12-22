@@ -6,7 +6,7 @@ pub(super) static RADIO_RETRY: AtomicU64 = AtomicU64::new(0);
 /// Bez okna nikt inny nie dociągnie radia: 2 utwory przed końcem Rust dokleja do 25 nowych z radia bieżącego.
 // shortcut: bez zapasowego szukania podobnych, gdy radio jest puste; dodać, jeśli kolejka bez okna będzie stawać
 pub(super) fn extend_radio() {
-    if !engine().is_some_and(|e| e.live) {
+    if !engine().is_some_and(|e| e.live) || crate::together::guest() {
         return;
     }
     let (cfg, seed, wanted) = h(|h| {
@@ -23,7 +23,7 @@ pub(super) fn extend_radio() {
         return;
     }
     crate::rt::spawn(async move {
-        let found = match crate::innertube::radio_for(&id, &cfg).await {
+        let found = match radio_after(&id, &seed, &cfg).await {
             Ok(found) => {
                 RADIO_RETRY.store(0, Ordering::SeqCst);
                 found
@@ -66,6 +66,21 @@ pub(super) fn extend_radio() {
             }
         }
     });
+}
+
+/// Plik z dysku nie ma radia, więc gra radio tej samej piosenki z YouTube Music; bez pewnego trafienia nic.
+async fn radio_after(id: &str, seed: &Value, cfg: &Value) -> Result<Vec<Value>, String> {
+    if !crate::local_files::is_local_id(id) {
+        return crate::innertube::radio_for(id, cfg).await;
+    }
+    let Ok(song) = serde_json::from_value::<crate::spotify_api::Song>(seed.clone()) else {
+        return Ok(Vec::new());
+    };
+    let (sure, _) = crate::innertube::find_on_youtube_native(song).await?;
+    match sure.as_ref().and_then(|t| t["id"].as_str()) {
+        Some(twin) => crate::innertube::radio_for(twin, cfg).await,
+        None => Ok(Vec::new()),
+    }
 }
 
 // ten sam ranking co w oknie: bez remiksów tej samej piosenki, świeżo granych i blokowanych wykonawców

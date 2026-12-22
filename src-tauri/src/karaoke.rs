@@ -24,6 +24,8 @@ const MAX_SECS: u32 = if cfg!(target_pointer_width = "32") {
 } else {
     600
 };
+/// Ten sam napis oddaje dekoder, gdy długość wyszła dopiero w trakcie czytania.
+const TOO_LONG: &str = "too long";
 /// Po tylu sekundach bez pracy model znika z pamięci: duży zajmuje jej kilkaset MB.
 const IDLE: Duration = Duration::from_secs(30);
 
@@ -173,11 +175,18 @@ fn failed_event(id: &str, e: &str) -> serde_json::Value {
         .then(vc_redist)
         .flatten()
         .map(|(arch, url)| json!({ "arch": arch, "url": url }));
-    json!({ "kind": "failed", "id": id, "error": e, "vc": vc })
+    let max_min = (e == TOO_LONG).then_some(MAX_SECS / 60);
+    json!({ "kind": "failed", "id": id, "error": e, "vc": vc, "maxMin": max_min })
 }
 
 fn wanted(id: &str) -> bool {
-    ON.load(Ordering::SeqCst) && with_work(|w| w.want.iter().any(|x| x == id))
+    ON.load(Ordering::SeqCst) && with_work(|w| still_first(w, id, ready))
+}
+
+/// Utwór z dalszej części kolejki ustępuje grającemu, gdy ten nie ma jeszcze podkładu.
+fn still_first(w: &Work, id: &str, ready: impl Fn(&str) -> bool) -> bool {
+    let waits = |now: &String| now != id && !w.failed.contains(now) && !ready(now);
+    w.want.iter().any(|x| x == id) && !w.want.first().is_some_and(waits)
 }
 
 fn next_job(w: &Work) -> Option<String> {
@@ -206,6 +215,12 @@ fn separate(id: &str, engine: &mut Option<Worker>) -> Result<(), String> {
         .ok_or("no stream")?;
     let net = chosen();
     let stop = || !wanted(id) || !std::ptr::eq(net, chosen());
+    // adres źródłowy niesie długość, więc za długi utwór odpada bez pobierania
+    let secs = crate::stream_proxy::current_upstream(id)
+        .and_then(|u| crate::downloads::duration_from_url(&u.url));
+    if secs.is_some_and(|d| d > MAX_SECS as f64) {
+        return Err(TOO_LONG.into());
+    }
     emit(json!({ "kind": "progress", "id": id, "value": 0.0 }));
     let pcm = crate::native_audio::pcm(&url, SR, MAX_SECS, &stop)?;
     let gpu = on_gpu();
@@ -470,8 +485,9 @@ mod tests {
     #[test]
     fn a_runtime_that_will_not_load_points_to_the_matching_redistributable() {
         let ev = failed_event("a", "runtime: LoadLibraryExW failed");
-        let other = failed_event("a", "too long");
-        assert!(other["vc"].is_null());
+        let other = failed_event("a", TOO_LONG);
+        assert!(other["vc"].is_null() && ev["maxMin"].is_null());
+        assert_eq!(other["maxMin"], MAX_SECS / 60);
         if cfg!(all(windows, target_arch = "x86_64")) {
             assert_eq!(ev["vc"]["arch"], "x64");
             assert_eq!(ev["vc"]["url"], "https://aka.ms/vc14/vc_redist.x64.exe");
@@ -545,6 +561,18 @@ mod tests {
         w.failed.insert("c".into());
         set_want(&mut w, vec!["c".into()], true);
         assert!(w.failed.is_empty());
+    }
+
+    #[test]
+    fn the_playing_song_goes_before_the_ones_prepared_ahead() {
+        let mut w = Work::default();
+        set_want(&mut w, vec!["now".into(), "next".into()], true);
+        assert!(!still_first(&w, "next", |_| false));
+        assert!(still_first(&w, "now", |_| false));
+        assert!(still_first(&w, "next", |id| id == "now"));
+        assert!(!still_first(&w, "gone", |_| true));
+        w.failed.insert("now".into());
+        assert!(still_first(&w, "next", |_| false));
     }
 
     #[test]

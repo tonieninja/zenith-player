@@ -45,6 +45,14 @@ fn accent_in(v: &Value) -> Option<String> {
 }
 
 #[cfg(windows)]
+pub fn light_taskbar() -> bool {
+    user_dword(
+        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        "SystemUsesLightTheme",
+    ) == Some(1)
+}
+
+#[cfg(windows)]
 pub fn user_dword(key: &str, name: &str) -> Option<u32> {
     use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();

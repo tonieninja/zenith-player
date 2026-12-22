@@ -142,6 +142,7 @@ pub fn nerd(src: &str) -> Option<Nerd> {
         output_float: o.sample == exclusive::Sample::F32,
         exclusive: o.exclusive,
         bit_perfect: untouched
+            && !output::colored()
             && fmt.is_some_and(|f| exclusive::bit_perfect(f.sr, f.bits, f.ch, o)),
         bitrate_kbps: avg_kbps(total, d.dur),
         mime: d.buf.as_ref().map(|b| b.mime()).unwrap_or_default(),

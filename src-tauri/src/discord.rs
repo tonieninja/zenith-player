@@ -63,7 +63,7 @@ struct Look {
 impl Look {
     fn of(value: impl Fn(&str) -> Option<String>) -> Look {
         let on = |key: &str| value(key).as_deref() != Some("0");
-        let texts = crate::i18n::texts(&value("zenith_lang").unwrap_or_default());
+        let texts = crate::i18n::texts(&value("zenith_lang").unwrap_or_else(crate::i18n::chosen));
         Look {
             // status_display_type: 0 to nazwa aplikacji, 1 linia wykonawcy, 2 linia tytułu
             list: match value("zenith_discord_list").as_deref() {

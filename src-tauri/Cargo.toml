@@ -9,7 +9,6 @@ repository = "https://github.com/tonieninja/zenith-player"
 
 [lib]
 name = "zenith_player_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
 default = ["dialog-gtk"]
@@ -66,6 +65,8 @@ base64 = "0.22"
 cpal = "0.15.3"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 ring = "0.17"
+sys-locale = "0.3"
+minisign-verify = "0.3"
 aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }
 rfd = { version = "0.18", default-features = false }

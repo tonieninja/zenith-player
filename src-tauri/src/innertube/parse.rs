@@ -628,7 +628,8 @@ fn duration_sec(r: &Value) -> Option<f64> {
     (sec.is_finite() && sec > 0.0).then_some(sec)
 }
 
-// słowa typu z YouTube Music w językach interfejsu (en, pl, de, es, fr, it, pt), sprawdzone na odpowiedziach z hl
+// słowa typu z YouTube Music w językach interfejsu, sprawdzone na odpowiedziach z hl
+#[rustfmt::skip]
 const BYLINE_TYPE_WORDS: &[&str] = &[
     "Utwór",
     "Film",
@@ -661,6 +662,22 @@ const BYLINE_TYPE_WORDS: &[&str] = &[
     "Puntata",
     "Música",
     "Episódio",
+    "曲", "動画", "アルバム", "シングル", "プレイリスト", "エピソード", "ポッドキャスト", "노래", "동영상", "앨범", "싱글", "재생목록",
+    "에피소드", "팟캐스트", "歌曲", "视频", "专辑", "单曲", "播放列表", "分集", "播客", "影片", "專輯", "單曲", "播放清單", "單集",
+    "Bài hát", "Đĩa nhạc", "Đĩa đơn", "Danh sách phát", "Tập podcast", "गाना", "वीडियो",
+    "एल्\u{200d}बम", "सिंगल", "प्लेलिस्ट", "एपिसोड", "पॉडकास्ट", "Lagu", "Композиция", "Видео",
+    "Альбом", "Сингл", "Плейлист", "Выпуск", "Подкаст", "Пісня", "Відео", "Список відтворення",
+    "Серія", "เพลง", "วิดีโอ", "อัลบั้ม", "ซิงเกิล", "เพลย์ลิสต์", "ตอน", "พอดแคสต์",
+    "Şarkı", "Albüm", "Oynatma listesi", "Bölüm",
+    "Nummer", "Aflevering", "أغنية", "فيديو", "ألبوم", "أغنية منفردة", "قائمة تشغيل", "حلقة",
+    "بودكاست",
+];
+// licznik odtworzeń w językach, w których liczba stoi raz przed słowem, raz po nim
+#[rustfmt::skip]
+const COUNT_WORDS: &[&str] = &[
+    "再生回数", "回視聴", "회 재생", "조회수", "播放次数", "次观看", "播放次數", "觀看次數", "lượt phát", "lượt xem",
+    "बार चलाया गया", "व्यू", "pemutaran", "ditonton", "прослушиван", "просмотр", "відтворен", "перегляд", "ครั้ง",
+    "dinlenme", "görüntüleme", "keer afgespeeld", "weergaven", "تشغيل", "مشاهدة",
 ];
 
 /// Spójnik w języku interfejsu („et”, „und”, „oraz”) robiłby z tej samej pary innego wykonawcę w historii i scrobblach.
@@ -690,6 +707,10 @@ pub fn byline_from_runs(runs: &[Value]) -> String {
 // „65 Mio. Aufrufe”, „51 M de visualizaciones”, „2,5 Md lectures”, „Tocou 989 mi vezes” i ich odpowiedniki;
 // \p{L} zamiast [^\s0-9] kosztowałoby 0,7 MB pamięci
 fn is_play_count(text: &str) -> bool {
+    let counted = || COUNT_WORDS.iter().any(|w| text.contains(w));
+    if text.bytes().any(|b| b.is_ascii_digit()) && counted() {
+        return true;
+    }
     re!(
         r"(?i)^(?:[0-9][0-9.,\s]*\s*(?:[KMB]|tys\.|mln|mld|mio\.|mrd\.|tsd\.|md|mil|mi|bi)?\s*(?:d[ei]\s+)?(?:plays?|views?|odtworze[^\s0-9]*|wyświetle[^\s0-9]*|wiedergaben|aufrufe|reprodu[^\s0-9]+|riprodu[^\s0-9]+|visuali[^\s0-9]+|lectures?|vues?)|tocou\s+[0-9][0-9.,\s]*\s*(?:mil|mi|bi)?\s*vez(?:es)?)$"
     )

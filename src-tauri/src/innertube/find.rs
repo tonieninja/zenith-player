@@ -154,6 +154,19 @@ pub async fn find_on_youtube_native(
     Ok((None, options))
 }
 
+/// Utwór tego wykonawcy z YouTube Music; inny wykonawca o podobnym tytule to inna piosenka.
+pub(crate) async fn song_by(artist: &str, title: &str) -> Option<Value> {
+    let (ctx, l) = ctx().ok()?;
+    let q = format!("{artist} {title}");
+    let page = search(&ctx, &l, Some(q), Some(SONGS_PARAMS.into()), None)
+        .await
+        .ok()?;
+    let who = letters(artist);
+    let mut found = page.sections.into_iter().flat_map(|s| s.items);
+    let one = found.find(|t| t.kind == "track" && letters(&t.artist).contains(&who))?;
+    serde_json::to_value(one).ok()
+}
+
 static VIDEO_NOISE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(official|music|lyrics?|video|audio|visuali[sz]er|hd|hq|4k|explicit|uncensored|fixed|english|cc|mv)\b")
         .expect("stały wzorzec")
@@ -208,26 +221,19 @@ pub(crate) fn song_of_video(title: &str, uploader: &str) -> Vec<(String, String)
     vec![(song, TOPIC.replace(uploader, "").trim().to_string())]
 }
 
-/// pickVideoTwin: ta sama piosenka wśród filmów, bez koncertów i coverów, najlepiej z identycznym tytułem.
-pub(crate) fn pick_video_twin(
-    title: &str,
-    artist: &str,
-    id: &str,
-    found: Vec<Track>,
-) -> Option<Track> {
+/// sameSong: nagrania tej samej piosenki pod innym id.
+fn same_song(title: &str, artist: &str, id: &str, found: Vec<Track>) -> Vec<Track> {
     let wants: Vec<(String, String)> = song_of_video(title, artist)
         .into_iter()
         .map(|(s, a)| (letters(&s), letters(&a)))
         .collect();
-    let other = OTHER_TAKE.is_match(title);
-    let mut twins: Vec<Track> = found
+    let n = |x: &str| x.chars().count();
+    found
         .into_iter()
         .filter(|f| {
             let (t, fa) = (letters(&f.title), letters(&f.artist));
             f.id != id
-                && (other || !OTHER_TAKE.is_match(&f.title))
                 && wants.iter().any(|(s, a)| {
-                    let n = |x: &str| x.chars().count();
                     (t == *s
                         || (n(s) >= 3 && t.starts_with(s.as_str()))
                         || (n(&t) >= 3 && s.starts_with(t.as_str())))
@@ -236,7 +242,19 @@ pub(crate) fn pick_video_twin(
                             || (n(&fa) >= 3 && a.contains(fa.as_str())))
                 })
         })
-        .collect();
+        .collect()
+}
+
+/// pickVideoTwin: ta sama piosenka wśród filmów, bez koncertów i coverów, najlepiej z identycznym tytułem.
+pub(crate) fn pick_video_twin(
+    title: &str,
+    artist: &str,
+    id: &str,
+    found: Vec<Track>,
+) -> Option<Track> {
+    let other = OTHER_TAKE.is_match(title);
+    let mut twins = same_song(title, artist, id, found);
+    twins.retain(|f| other || !OTHER_TAKE.is_match(&f.title));
     let exact = twins
         .iter()
         .position(|f| letters(&f.title) == letters(title));
@@ -246,32 +264,61 @@ pub(crate) fn pick_video_twin(
     }
 }
 
+async fn tracks_like(title: &str, artist: &str, params: &str) -> Result<Vec<Track>, String> {
+    let (ctx, l) = ctx()?;
+    let (song, who) = song_of_video(title, artist)
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    let query = format!("{song} {who}").trim().to_string();
+    let page = search(&ctx, &l, Some(query), Some(params.into()), None).await?;
+    Ok(page
+        .sections
+        .into_iter()
+        .flat_map(|s| s.items)
+        .filter(|t| t.kind == "track")
+        .collect())
+}
+
 /// findVideoTwin: teledysk piosenki, która sama ma tylko okładkę; gość nie dostaje od YouTube tej pary.
 pub async fn video_twin_native(
     id: String,
     title: String,
     artist: String,
 ) -> Result<Option<Value>, String> {
-    let (ctx, l) = ctx()?;
-    let (song, who) = song_of_video(&title, &artist)
-        .into_iter()
-        .next()
-        .unwrap_or_default();
-    let page = search(
-        &ctx,
-        &l,
-        Some(format!("{song} {who}").trim().into()),
-        Some(VIDEOS_PARAMS.into()),
-        None,
-    )
-    .await?;
-    let found = page
-        .sections
-        .into_iter()
-        .flat_map(|s| s.items)
-        .filter(|t| t.kind == "track")
-        .collect();
+    let found = tracks_like(&title, &artist, VIDEOS_PARAMS).await?;
     Ok(pick_video_twin(&title, &artist, &id, found).and_then(|t| serde_json::to_value(t).ok()))
+}
+
+/// findOtherVersions: najpierw piosenka, potem teledysk, bo mają osobne licencje i blokady.
+pub(crate) async fn other_versions_native(
+    id: String,
+    title: String,
+    artist: String,
+) -> Vec<String> {
+    let (songs, videos) = tokio::join!(
+        tracks_like(&title, &artist, SONGS_PARAMS),
+        tracks_like(&title, &artist, VIDEOS_PARAMS)
+    );
+    let songs = same_song(&title, &artist, &id, songs.unwrap_or_default());
+    let video = pick_video_twin(&title, &artist, &id, videos.unwrap_or_default());
+    other_ids(songs, video)
+}
+
+fn other_ids(songs: Vec<Track>, video: Option<Track>) -> Vec<String> {
+    let mut songs = songs.into_iter().map(|t| t.id).take(3);
+    let mut ids: Vec<String> = Vec::new();
+    for id in songs
+        .next()
+        .into_iter()
+        .chain(video.map(|v| v.id))
+        .chain(songs)
+    {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
 }
 
 /// getSearchSuggestions: podpowiedzi tekstowe i pozycje pod polem wyszukiwania.
@@ -446,6 +493,16 @@ mod tests {
         ];
         let got = super::pick_video_twin("Bohemian Rhapsody", "Queen", "zzzzzzzzzzz", found);
         assert_eq!(got.map(|t| t.id), Some("bbbbbbbbbbb".into()));
+    }
+
+    #[test]
+    fn other_versions_start_with_a_song_then_the_video() {
+        let songs = ["s1", "s2", "v", "s4"].map(|id| track(id, "Song", "A"));
+        let got = other_ids(songs.into(), Some(track("v", "Song", "A")));
+        assert_eq!(got, ["s1", "v", "s2"]);
+        assert_eq!(other_ids(Vec::new(), None), Vec::<String>::new());
+        let found = vec![track("me", "Song", "A"), track("x", "Another", "A")];
+        assert!(same_song("Song", "A", "me", found).is_empty());
     }
 
     use super::*;

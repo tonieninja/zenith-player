@@ -16,6 +16,14 @@ pub(super) fn apply_volume(st: &State, i: usize) {
     d.out.set_gain(v);
 }
 
+pub(super) fn glide_volume(st: &State) {
+    if st.smooth_volume {
+        for d in &st.decks {
+            d.out.glide.store(180, Ordering::SeqCst);
+        }
+    }
+}
+
 // warunek sprawdzany pod blokadą silnika: wyłączenie wtyczki w trakcie callbacku nie zostawi wyciszenia
 pub(super) fn set_duck(f: f64, still: impl FnOnce() -> bool) {
     let Some(e) = engine() else { return };
@@ -45,6 +53,7 @@ pub(super) fn clear_deck(d: &mut Deck) {
 
 // kolejka zostaje do następnego load_deck: mikser wygasza z niej ułamek sekundy zamiast uciąć falę w pół
 pub(super) fn stop_deck(d: &mut Deck) {
+    d.out.glide.store(0, Ordering::SeqCst);
     set_playing(d, false);
     if let Some(b) = d.buf.take() {
         b.cancel();

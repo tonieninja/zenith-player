@@ -94,7 +94,7 @@ pub fn now_line() -> String {
 
 // pauza bez polecenia użytkownika (uśpienie, zniknięte wyjście) dotyczy grania na komputerze, nie telewizora
 pub fn pause_local() {
-    if !available() || snapshot().paused {
+    if !available() || cancel_start() || snapshot().paused {
         return;
     }
     run_cmd(Cmd::Pause);
@@ -110,6 +110,7 @@ pub(super) fn announce(playing: bool) {
     }
     crate::remote::publish_headless();
     crate::room::broadcast_headless(&api_state());
+    crate::together::changed();
     plugins::play_state(playing);
     discord_presence(playing);
     media_meta(playing);

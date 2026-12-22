@@ -10,7 +10,18 @@ pub(super) fn state_path() -> Option<std::path::PathBuf> {
     Some(dir.join("headless_state.json"))
 }
 
+/// Zapis w tle: kolejka ma do kilku MB, a pauzę i zmianę utworu woła wątek okna.
 pub fn save_state() {
+    static WAITING: AtomicBool = AtomicBool::new(false);
+    if !WAITING.swap(true, Ordering::SeqCst) {
+        crate::rt::spawn_blocking(|| {
+            WAITING.store(false, Ordering::SeqCst);
+            save_now();
+        });
+    }
+}
+
+fn save_now() {
     let Some(p) = state_path() else { return };
     // blokada już przed migawką, bo take_restore wpadał między nią a zapis i wracało stare „ext”
     let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
@@ -50,8 +61,10 @@ pub fn save_state() {
 
 /// Pozycja przed historią: zapis odtworzenia zeruje licznik bieżącego utworu.
 pub fn save_on_quit() {
-    save_state();
-    log_current(h(|h| h.heard));
+    save_now();
+    if let Some(play) = take_play(h(|h| h.heard)) {
+        let _ = crate::db::log_play(&play);
+    }
 }
 
 /// Zapisany stan i liczniki; te od razu wypadają z pliku, żeby nie liczyć ich drugi raz.

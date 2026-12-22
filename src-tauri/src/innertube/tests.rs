@@ -746,6 +746,30 @@ fn bylines_join_credits_and_drop_type_words_and_lengths() {
 }
 
 #[test]
+fn song_rows_keep_only_the_artist_in_the_added_languages() {
+    for (kind, views) in [
+        ("動画", "1.1万回視聴"),
+        ("동영상", "조회수 1.1만회"),
+        ("视频", "36万次观看"),
+        ("影片", "觀看次數：36萬次"),
+        ("Video", "144\u{a0}Tr lượt xem"),
+        ("वीडियो", "3.9\u{a0}क॰ व्यू"),
+        ("Video", "11\u{a0}rb x ditonton"),
+        ("Видео", "11\u{a0}млн просмотров"),
+        ("Відео", "1,1\u{a0}млн переглядів"),
+        ("วิดีโอ", "การดู 1.1 หมื่น ครั้ง"),
+        ("Video", "11\u{a0}B görüntüleme"),
+        ("Video", "1,2\u{a0}mln. weergaven"),
+        ("فيديو", "122\u{a0}مليون مشاهدة"),
+    ] {
+        let row = [kind, " • ", "Daft Punk", " • ", views, " • ", "4:09"];
+        let runs: Vec<Value> = row.iter().map(|t| json!({ "text": t })).collect();
+        let line = byline_from_runs(&runs);
+        assert_eq!(line, "Daft Punk", "{kind} {views}");
+    }
+}
+
+#[test]
 fn tidy_byline_drops_play_counts_and_lengths_like_the_frontend() {
     let cases = [
         (
@@ -850,6 +874,19 @@ fn play_counts_come_from_the_row_in_every_language() {
         "85\u{a0}k\u{a0}lectures",
         "97\u{a0}Mln riproduzioni",
         "Tocou 1,9\u{a0}bi vezes",
+        "再生回数 2.3億 回",
+        "2.3億회 재생",
+        "播放次数：1.3亿",
+        "播放次數：2.7億",
+        "1,3\u{a0}T lượt phát",
+        "2.8\u{a0}क॰ बार चलाया गया",
+        "10\u{a0}jt pemutaran",
+        "1,3\u{a0}млрд прослушиваний",
+        "116\u{a0}млн відтворень",
+        "เล่น 4.1 พันล้าน ครั้ง",
+        "1,1\u{a0}Mr dinlenme",
+        "1,2\u{a0}mld. keer afgespeeld",
+        "1.2\u{a0}مليار عملية تشغيل",
     ] {
         let album = row(vec![text("Song"), text("Daft Punk"), text(said)]);
         assert_eq!(count(album).as_deref(), Some(said));

@@ -22,6 +22,8 @@ struct H {
     fade_started_for: Option<usize>,
     prefetched_for: Option<usize>,
     busy: bool,
+    // zadanie, które trzyma busy; zastąpione nie może go zwolnić
+    busy_gen: u64,
     // ((indeks, crossfade, cichy ogon), koniec słyszalnego dźwięku): cisza na końcu pliku nie wydłuża przejścia
     tail: Option<((usize, bool, bool), Option<f64>)>,
     // pozycja z ostatniego tyknięcia; heard to sekundy faktycznie zagrane, bez przewinięć
@@ -52,6 +54,47 @@ pub fn driving() -> bool {
 }
 
 static MANUAL: AtomicU64 = AtomicU64::new(0);
+
+// (MANUAL wyboru, sekunda startu): kolejna ręczna zmiana albo pauza sama unieważnia wpis
+static STARTING: Mutex<(u64, f64)> = Mutex::new((u64::MAX, 0.0));
+
+/// Sekunda, od której zacznie wybrany utwór; Some, dopóki czeka na strumień.
+fn starting() -> Option<f64> {
+    let (manual, at) = *STARTING.lock().unwrap_or_else(|p| p.into_inner());
+    (manual == MANUAL.load(Ordering::SeqCst)).then_some(at)
+}
+
+fn set_starting(at: Option<f64>) {
+    let v = at.map_or((u64::MAX, 0.0), |t| (MANUAL.load(Ordering::SeqCst), t));
+    *STARTING.lock().unwrap_or_else(|p| p.into_inner()) = v;
+}
+
+/// Pauza przed pierwszym dźwiękiem: utwór zostaje wybrany i czeka na play.
+fn cancel_start() -> bool {
+    let Some(at) = starting() else { return false };
+    manual();
+    h(|h| h.resume = Some(at).filter(|t| *t > 0.0));
+    run_cmd(Cmd::ClearSrc);
+    save_state();
+    announce(false);
+    true
+}
+
+/// Stan silnika z punktu widzenia kolejki: wybrany utwór już się ładuje, choć w decku siedzi jeszcze poprzedni.
+fn snapshot() -> Snapshot {
+    let mut s = super::snapshot();
+    if let Some(t) = starting() {
+        s.t = t;
+        s.d = None;
+        s.paused = false;
+        s.ended = false;
+        s.buffering = true;
+        s.has_source = true;
+        s.crossfading = false;
+        s.src = String::new();
+    }
+    s
+}
 
 /// JS zaczyna ręczną zmianę utworu; trwające automatyczne przejście ma ustąpić.
 pub fn manual() {
@@ -149,6 +192,7 @@ fn mark_started(i: usize, listened: f64) {
         return;
     }
     crate::diag::log(format!("[zaudio] headless: started queue index {i}"));
+    set_starting(None);
     log_current(listened);
     h(|h| {
         h.plan["index"] = Value::from(i as u64);
@@ -173,19 +217,23 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
     // crossfade przestawia zegar na nowy utwór, zanim dojdziemy do zapisu poprzedniego
     let listened = h(|h| h.heard);
     let manual_at_start = MANUAL.load(Ordering::SeqCst);
-    let mut url = match again {
-        Some(u) => Some(u),
-        None => resolve(&id).await,
-    };
-    if url.is_none() {
-        url = resolve(&id).await;
-    }
     // okno wróciło, ktoś dał pauzę albo wybrał inny utwór w trakcie pobierania adresu: start grałby nie to, co UI
     let overtaken = || {
         (headless_at_start && !is_headless())
             || !driving()
             || MANUAL.load(Ordering::SeqCst) != manual_at_start
     };
+    let mut url = match again {
+        Some(u) => Some(u),
+        None => resolve(&id).await,
+    };
+    if url.is_none() && !overtaken() {
+        url = resolve(&id).await;
+    }
+    // stare okno samo szuka innego wydania
+    if url.is_none() && is_headless() && !overtaken() {
+        url = other_version(h(|h| h.plan["queue"][i].clone())).await;
+    }
     if overtaken() {
         // po wznowieniu przejście planuje się od nowa zamiast przepaść
         h(|h| h.fade_started_for = None);
@@ -230,36 +278,64 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
         mark_started(i, listened);
         return;
     }
+    // pauza albo inny utwór w trakcie startu to decyzja człowieka, nie awaria
+    if overtaken() {
+        return;
+    }
     // bez sieci padłby i następny, więc utwór czeka na miejscu; ogon poprzedniego bez nowego adresu dogra do końca
     if is_headless() && !reachable().await {
-        if !overtaken() && (replaced || snapshot().paused) {
+        if !overtaken() && (replaced || starting().is_some() || super::snapshot().paused) {
+            tell_failed(&id, Some("network"), true);
             resume_when_online(i, None);
         }
         return;
     }
-    // po trzech porażkach z rzędu stajemy, zamiast przewijać kolejkę
-    if ERR_STREAK.fetch_add(1, Ordering::SeqCst) >= 3 {
-        save_state();
-        announce(false);
-        return;
+    let kind = crate::stream::stream_last_failure(Some(id.clone()));
+    // limit albo „not a bot” dotyczy całego połączenia; przeskakiwanie kolejki tylko przedłużałoby blokadę
+    let blocked = matches!(kind.as_deref(), Some("ratelimit" | "bot"));
+    let stuck = ERR_STREAK.fetch_add(1, Ordering::SeqCst) >= 3 || blocked;
+    let next = h(|h| next_after(&h.plan, i)).filter(|n| *n != i && !stuck);
+    if is_headless() {
+        tell_failed(&id, kind.as_deref(), next.is_none());
     }
-    if let Some(n) = h(|h| {
-        h.plan["index"] = Value::from(i as u64);
-        next_index(&h.plan)
-    }) {
-        if n != i {
-            Box::pin(start_index(n, 0.0, None)).await;
+    // odsłuch poprzedniego zapisany, zanim indeks wskaże ten nieudany
+    if h(|h| index(&h.plan)) != i {
+        log_current(h(|h| h.heard));
+    }
+    let picked = starting().is_some();
+    if picked || super::snapshot().paused || next.is_some() {
+        h(|h| h.plan["index"] = Value::from(i as u64));
+    }
+    match next {
+        Some(n) => Box::pin(start_index(n, 0.0, None)).await,
+        // po trzech porażkach z rzędu stajemy, zamiast przewijać kolejkę
+        None => {
+            set_starting(None);
+            if picked || super::snapshot().paused {
+                run_cmd(Cmd::ClearSrc);
+            }
+            save_state();
+            announce(!snapshot().paused);
         }
     }
 }
 
 fn spawn_once(f: impl std::future::Future<Output = ()> + Send + 'static) {
-    if h(|h| std::mem::replace(&mut h.busy, true)) {
-        return;
+    if !h(|h| h.busy) {
+        spawn_now(f);
     }
+}
+
+/// Zastępuje trwające zadanie; tamto kończy samo, gdy zobaczy nowy numer MANUAL.
+fn spawn_now(f: impl std::future::Future<Output = ()> + Send + 'static) {
+    let gen = h(|h| {
+        h.busy = true;
+        h.busy_gen += 1;
+        h.busy_gen
+    });
     crate::rt::spawn(async move {
         f.await;
-        h(|h| h.busy = false);
+        h(|h| h.busy &= h.busy_gen != gen);
     });
 }
 
@@ -274,7 +350,34 @@ fn preroll_or_retry(url: &str, lead: bool, next: usize) {
     }
 }
 
+// (wersja kolejki, indeks), dla których adresy następnych utworów już są albo właśnie się pobierają
+static WARM: Mutex<(u64, usize)> = Mutex::new((u64::MAX, 0));
+
+/// Adresy następnych utworów z wyprzedzeniem, więc „dalej” gra od razu, zamiast dopiero pytać YouTube.
+fn warm_next() {
+    let place = || h(|h| (h.queue_rev, index(&h.plan)));
+    let here = place();
+    let was = std::mem::replace(&mut *WARM.lock().unwrap_or_else(|p| p.into_inner()), here);
+    if was == here {
+        return;
+    }
+    let depth = crate::prefs::value("zenith_preload_depth").and_then(|v| v.parse().ok());
+    let ids = h(|h| ahead(&h.plan, depth.unwrap_or(2).clamp(1, 3)));
+    crate::rt::spawn(async move {
+        for id in ids {
+            // jeden po drugim i tylko, póki kolejka stoi: kliknięty utwór nie może czekać za zapasem
+            if place() != here || starting().is_some() || resolve(&id).await.is_none() {
+                return;
+            }
+        }
+    });
+}
+
 pub fn on_tick(s: &Snapshot) {
+    // to jeszcze poprzedni utwór, a kolejka wskazuje już wybrany
+    if starting().is_some() {
+        return;
+    }
     h(|h| {
         let wall = h.tick_at.map_or(0.0, |at| at.elapsed().as_secs_f64());
         if !s.paused {
@@ -301,6 +404,10 @@ pub fn on_tick(s: &Snapshot) {
     // pętla A-B przy końcu utworu nie może zostać przerwana przejściem do następnego
     if s.paused || with(|st| st.ab.is_some()).unwrap_or(false) {
         return;
+    }
+    // pierwsze sekundy należą do grającego utworu: łącze ma napełnić jego bufor
+    if is_headless() && s.t > 3.0 {
+        warm_next();
     }
     // stop po tym utworze: przejście nie może zacząć następnego przed końcem
     if plugins::sleep_holds(at_queue_end()) {
@@ -367,7 +474,13 @@ pub fn on_tick(s: &Snapshot) {
         } else if let Some(id) = h(|h| track_id(&h.plan, next)) {
             crate::rt::spawn(async move {
                 // przejście bez wczytanego decku startuje z opóźnieniem i ucina koniec poprzedniego
-                if let Some(u) = resolve(&id).await {
+                let url = match resolve(&id).await {
+                    None if is_headless() => {
+                        other_version(h(|h| h.plan["queue"][next].clone())).await
+                    }
+                    u => u,
+                };
+                if let Some(u) = url {
                     preroll_or_retry(&u, fading, next);
                 }
             });
@@ -482,25 +595,34 @@ pub fn auto_fade(cf: f64, gapless: bool, remaining: f64) -> Option<f64> {
 
 /// Bez okna historię słuchania zapisuje Rust; przy oknie robi to JS przy zmianie utworu.
 fn log_current(listened: f64) {
-    let track = h(|h| h.plan["queue"][index(&h.plan)].clone());
-    let s = |k: &str| track[k].as_str().unwrap_or("").to_string();
-    if plugins::keeps_history() {
-        let _ = crate::db::log_play(&crate::db::PlayIn {
-            video_id: s("id"),
-            title: s("title"),
-            artist: s("artist"),
-            album: track["album"].as_str().map(String::from),
-            duration: track["durationSec"].as_f64(),
-            listened,
-            at: Some(h(|h| h.started_ms)).filter(|&t| t > 0),
+    if let Some(play) = take_play(listened) {
+        // baza potrafi czekać na blokadę, a woła to też wątek okna
+        crate::rt::spawn_blocking(move || {
+            let _ = crate::db::log_play(&play);
         });
     }
+}
+
+/// Odsłuch bieżącego utworu do zapisania; liczniki ruszają od zera.
+fn take_play(listened: f64) -> Option<crate::db::PlayIn> {
+    let track = h(|h| h.plan["queue"][index(&h.plan)].clone());
+    let s = |k: &str| track[k].as_str().unwrap_or("").to_string();
+    let play = plugins::keeps_history().then(|| crate::db::PlayIn {
+        video_id: s("id"),
+        title: s("title"),
+        artist: s("artist"),
+        album: track["album"].as_str().map(String::from),
+        duration: track["durationSec"].as_f64(),
+        listened,
+        at: Some(h(|h| h.started_ms)).filter(|&t| t > 0),
+    });
     h(|h| {
         h.cur_t = 0.0;
         h.heard = 0.0;
         h.tick_at = None;
         h.started_ms = crate::db::now_ms();
     });
+    play
 }
 
 /// Skok dalej, niż zdążyłoby zagrać 2× szybciej od poprzedniego odczytu (+1 s zapasu), to przewinięcie.
@@ -509,6 +631,9 @@ pub(super) fn heard_step(prev: f64, t: f64, wall_secs: f64) -> f64 {
 }
 
 pub fn on_ended() {
+    if starting().is_some() {
+        return;
+    }
     ERR_STREAK.store(0, Ordering::SeqCst);
     if is_headless() {
         log_current(h(|h| h.heard));
@@ -541,20 +666,26 @@ pub fn action(action: &str) {
         return;
     }
     match action {
+        "toggle-play" if cancel_start() => {}
         "toggle-play" => {
             if snapshot().paused {
                 if !snapshot().has_source {
-                    // podwójne kliknięcie nie może uruchomić dwóch startów naraz
+                    if h(|h| queue_len(&h.plan)) == 0 {
+                        return;
+                    }
                     let (i, at) = h(|h| (index(&h.plan), h.resume.take()));
+                    manual();
                     let manual = MANUAL.load(Ordering::SeqCst);
-                    spawn_once(async move {
+                    set_starting(Some(at.unwrap_or(0.0)));
+                    spawn_now(async move {
                         let resumed = match at {
                             Some(t) => resume_at(i, t, manual).await,
                             None => false,
                         };
-                        if !resumed {
+                        if !resumed && MANUAL.load(Ordering::SeqCst) == manual {
                             start_index(i, 0.0, None).await;
                         }
+                        started(manual);
                         save_state();
                         announce(!snapshot().paused);
                     });
@@ -648,7 +779,8 @@ fn set_volume(v: f64) {
 
 /// Okno natywne gra nową kolejkę od utworu `i`; `from` to nazwa półki, z której ją puszczono.
 pub fn play_queue(queue: Vec<Value>, i: usize, from: Option<&str>) {
-    manual();
+    // zanim zniknie stara kolejka, bo potem jej odsłuch zapisałby się nowemu utworowi
+    log_current(h(|h| h.heard));
     h(|h| {
         h.plan["queue"] = Value::from(queue);
         h.plan["index"] = Value::from(i as u64);
@@ -691,7 +823,7 @@ pub fn swap_current(track: Value, at: f64) {
     let playing = !snapshot().paused;
     manual();
     let manual_at = MANUAL.load(Ordering::SeqCst);
-    spawn_once(async move {
+    spawn_now(async move {
         if !resume_at(i, at.max(0.0), manual_at).await {
             start_index(i, 0.0, None).await;
         }
@@ -719,19 +851,57 @@ pub fn reopen() {
 }
 
 pub fn jump(i: usize) {
-    manual();
     play_at(i);
 }
 
+// MANUAL_FADE_SECS: po kliknięciu nowy utwór ma być słychać od razu, a nie po pełnym przenikaniu
+const MANUAL_FADE: f64 = 0.35;
+
+/// Wybór utworu: kolejka od razu wskazuje nowy, a start poprzednio wybranego ustępuje.
 fn play_at(i: usize) {
+    let again = starting().is_some();
+    manual();
     if crate::cast::live().is_some() {
         cast_at(i);
         return;
     }
+    let old = super::snapshot();
     let cf = h(|h| h.plan["crossfade"].as_f64().unwrap_or(0.0));
-    spawn_once(start_index(
-        i,
-        if snapshot().has_source { cf } else { 0.0 },
-        None,
-    ));
+    let fade = if old.has_source && !old.paused {
+        cf.min(MANUAL_FADE)
+    } else {
+        0.0
+    };
+    log_current(h(|h| h.heard));
+    h(|h| {
+        h.plan["index"] = Value::from(i as u64);
+        h.resume = None;
+        h.fade_started_for = None;
+        h.prefetched_for = None;
+        h.tail = None;
+    });
+    set_starting(Some(0.0));
+    if fade <= 0.0 {
+        run_cmd(Cmd::ClearSrc);
+    }
+    crate::host::emit("zenith-track", Value::Null);
+    let manual = MANUAL.load(Ordering::SeqCst);
+    spawn_now(async move {
+        // seria szybkich kliknięć „następny” pyta YouTube tylko o ostatni utwór
+        if again {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+        if MANUAL.load(Ordering::SeqCst) == manual {
+            start_index(i, fade, None).await;
+            started(manual);
+        }
+    });
+}
+
+/// Koniec czekania na strumień, o ile nikt nie wybrał w tym czasie czegoś innego.
+fn started(manual: u64) {
+    if MANUAL.load(Ordering::SeqCst) == manual {
+        set_starting(None);
+        crate::host::emit("zenith-track", Value::Null);
+    }
 }

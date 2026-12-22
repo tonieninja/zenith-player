@@ -86,8 +86,11 @@ pub(super) fn at_queue_end() -> bool {
 }
 
 pub(super) fn next_index(p: &Value) -> Option<usize> {
+    next_after(p, index(p))
+}
+
+pub(super) fn next_after(p: &Value, i: usize) -> Option<usize> {
     let n = queue_len(p);
-    let i = index(p);
     if i + 1 < n {
         Some(i + 1)
     } else if loop_mode(p) == "all" && n > 0 {
@@ -107,6 +110,16 @@ pub(super) fn prev_index(p: &Value) -> Option<usize> {
     } else {
         None
     }
+}
+
+/// Id najwyżej `n` utworów po bieżącym, bez bieżącego, gdy krótka kolejka się zapętla.
+pub(super) fn ahead(p: &Value, n: usize) -> Vec<String> {
+    let cur = index(p);
+    let next = std::iter::successors(next_after(p, cur), |i| next_after(p, *i));
+    next.take(n)
+        .take_while(|i| *i != cur)
+        .filter_map(|i| track_id(p, i))
+        .collect()
 }
 
 pub(super) fn track_id(p: &Value, i: usize) -> Option<String> {
@@ -219,10 +232,20 @@ pub fn insert_track(t: &Value, next: bool) {
     });
     save_state();
     if empty && ok {
-        spawn_once(async {
-            start_index(0, 0.0, None).await;
-            save_state();
-            announce(true);
-        });
+        play_at(0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn songs_ahead_stop_at_the_end_or_wrap_once() {
+        let plan = |mode: &str, index: usize| json!({ "queue": [{ "id": "a" }, { "id": "b" }, { "id": "c" }], "index": index, "loopMode": mode });
+        assert_eq!(ahead(&plan("off", 0), 2), ["b", "c"]);
+        assert_eq!(ahead(&plan("off", 2), 2), Vec::<String>::new());
+        assert_eq!(ahead(&plan("all", 2), 3), ["a", "b"]);
     }
 }

@@ -7,6 +7,10 @@ pub(super) static RELOADED: Mutex<Option<(String, i64)>> = Mutex::new(None);
 pub(super) static WAIT_GEN: AtomicU64 = AtomicU64::new(0);
 
 pub fn on_error() {
+    // start wybranego utworu sam wie o swoim błędzie, a poprzedni już nikogo nie obchodzi
+    if starting().is_some() {
+        return;
+    }
     let (i, t, key) = h(|h| {
         let i = index(&h.plan);
         (
@@ -77,9 +81,55 @@ pub(super) async fn resume_at(i: usize, t: f64, manual: u64) -> bool {
         return false;
     }
     ERR_STREAK.store(0, Ordering::SeqCst);
+    set_starting(None);
     save_state();
     announce(true);
     true
+}
+
+/// To samo nagranie pod innym id, gdy YouTube nie odda strumienia tego: piosenka, teledysk, a na końcu wyszukiwarka.
+pub(super) async fn other_version(track: Value) -> Option<String> {
+    // przejście pyta o nie dwa razy: przy wczytywaniu z wyprzedzeniem i przy starcie
+    static LAST: Mutex<Option<(String, String)>> = Mutex::new(None);
+    let s = |k: &str| track[k].as_str().unwrap_or("").to_string();
+    let (id, title, artist) = (s("id"), s("title"), s("artist"));
+    if title.is_empty() || crate::local_files::is_local_id(&id) || track["upload"].is_string() {
+        return None;
+    }
+    let last = LAST.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if let Some((_, url)) = last.filter(|l| l.0 == id) {
+        return Some(url);
+    }
+    // ta sama blokada zatrzyma każde wydanie, a szukanie tylko dołoży zapytań
+    let kind = crate::stream::stream_last_failure(Some(id.clone()));
+    if matches!(kind.as_deref(), Some("ratelimit" | "bot" | "network")) {
+        return None;
+    }
+    let ids =
+        crate::innertube::other_versions_native(id.clone(), title.clone(), artist.clone()).await;
+    let bypass = crate::prefs::value("zenith_age_bypass").as_deref() != Some("0");
+    // długość nieznana wyszukiwarce: teledysk bywa dłuższy o więcej, niż dopuszcza jej filtr
+    let url = crate::stream::resolve_alternate_stream(
+        id.clone(),
+        format!("{title} {artist}"),
+        Some(title),
+        None,
+        Some(bypass),
+        Some(ids),
+    )
+    .await
+    .ok()
+    .flatten()?;
+    *LAST.lock().unwrap_or_else(|p| p.into_inner()) = Some((id, url.clone()));
+    Some(url)
+}
+
+/// Okno mówi, czemu utwór nie zagrał; `stuck`, gdy kolejka nie idzie dalej sama.
+pub(super) fn tell_failed(id: &str, kind: Option<&str>, stuck: bool) {
+    crate::host::emit(
+        "zenith-stream-failed",
+        serde_json::json!({ "id": id, "kind": kind, "stuck": stuck }),
+    );
 }
 
 /// Bez sieci utwór zostaje na swoim miejscu i co 5 s pyta YouTube; po powrocie sieci gra od tej samej sekundy.
@@ -90,6 +140,7 @@ pub(super) fn resume_when_online(i: usize, at: Option<f64>) {
         "[zaudio] headless: no network, waiting at queue index {i}"
     ));
     h(|h| h.plan["index"] = Value::from(i as u64));
+    set_starting(None);
     // nierozpoczęty utwór nie może zapisać pozycji ani zagrać z play końcówki poprzedniego
     if at.is_none() {
         run_cmd(Cmd::ClearSrc);

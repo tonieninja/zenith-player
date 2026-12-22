@@ -40,6 +40,7 @@ mod known;
 mod lastfm;
 mod library;
 pub mod release_check;
+pub mod votes;
 pub use audio_export::{downloads_export, Format as ExportFormat};
 pub use auth_store::{
     accounts_native as accounts, forget_native as account_forget,
@@ -56,8 +57,13 @@ pub use browser_cookies::{
     list_profiles as browser_list, read_profile as browser_read, BrowserProfile, ImportError,
     RawCookie,
 };
-pub use db::{db_clear_plays, db_disliked, db_own_plays, db_rate, db_recent, Cand, OwnPlays};
+pub use db::{
+    db_clear_plays, db_disliked, db_notice, db_own_plays, db_rate, db_recent, db_retry, Cand,
+    Health as DbHealth, OwnPlays,
+};
+pub use deeplink::deeplink_register;
 pub use diag::Level as LogLevel;
+pub use discover::{discover_ready, discover_section};
 pub use downloads::{
     downloads_add, downloads_clear, downloads_delete, downloads_list, downloads_open_native,
     DownloadMeta,
@@ -95,9 +101,7 @@ pub use other_players::{
     other_players, watch as watch_other_players, Player as OtherPlayer, KEY as SCROBBLE_APPS,
 };
 pub use proxy::url_text as proxy_url;
-pub use proxy::{
-    get_native as proxy_get, init as proxy_init, set_native as proxy_set, Applied as ProxyApplied,
-};
+pub use proxy::{get_native as proxy_get, set_native as proxy_set, Applied as ProxyApplied};
 pub use quality::{network_metered, restore as quality_restore};
 pub use region::{content_regions, set_region};
 pub use remote::{
@@ -168,6 +172,9 @@ pub mod stream;
 mod stream_head;
 mod stream_proxy;
 mod system_color;
+pub mod together;
+#[cfg(windows)]
+pub use system_color::light_taskbar;
 pub use system_color::system_accent;
 // okno natywne bierze materiał za oknem i własną ikonę z tych samych ustawień co okno Tauri
 pub use app_icon::{custom as custom_app_icon, from_file as app_icon_from_file};
@@ -175,6 +182,7 @@ pub use windows::glass as window_glass;
 mod takeout;
 mod thumbbar;
 mod transfer;
+pub mod updater;
 pub mod user_plugins;
 mod vault;
 #[cfg(windows)]
@@ -1339,6 +1347,15 @@ pub fn start_engine() {
     });
     native_audio::init();
     power::init();
+}
+
+/// Na samym początku procesu okna: log paniki, tożsamość dla Windows i proxy, zanim powstanie pierwszy klient HTTP.
+pub fn prepare(id: &str) {
+    report::install_panic_hook();
+    #[cfg(windows)]
+    windows::set_app_id(id);
+    proxy::init(id);
+    win_proxy::init();
 }
 
 /// Proces potomny (piaskownica JS, separacja karaoke) uruchamia ten sam exe; true = to on i już skończył.

@@ -282,8 +282,12 @@ impl Peq {
         self.gain = 10f64.powf(preamp_db.clamp(-30.0, 10.0) / 20.0);
     }
 
+    pub fn is_flat(&self) -> bool {
+        self.n == 0 && self.gain == 1.0
+    }
+
     pub fn process(&mut self, stereo: &mut [f32]) {
-        if self.n == 0 && self.gain == 1.0 {
+        if self.is_flat() {
             return;
         }
         for fr in stereo.as_chunks_mut::<2>().0 {
