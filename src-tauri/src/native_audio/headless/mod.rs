@@ -485,7 +485,7 @@ fn log_current(listened: f64) {
     let track = h(|h| h.plan["queue"][index(&h.plan)].clone());
     let s = |k: &str| track[k].as_str().unwrap_or("").to_string();
     if plugins::keeps_history() {
-        let _ = crate::db::log_play(&crate::db::PlayIn {
+        let saved = crate::db::log_play(&crate::db::PlayIn {
             video_id: s("id"),
             title: s("title"),
             artist: s("artist"),
@@ -494,6 +494,13 @@ fn log_current(listened: f64) {
             listened,
             at: Some(h(|h| h.started_ms)).filter(|&t| t > 0),
         });
+        // liczniki odtworzeń na otwartych listach
+        if saved.is_ok() {
+            crate::host::emit(
+                "zenith-play",
+                serde_json::json!({ "id": s("id"), "title": s("title") }),
+            );
+        }
     }
     h(|h| {
         h.cur_t = 0.0;
