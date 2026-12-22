@@ -44,6 +44,8 @@ thread_local! {
     static ERROR: RefCell<String> = RefCell::default();
     // ChannelDialog jako lista pod wierszem „Zmień kanał”; None, dopóki nikt jej nie otworzył
     static CHANNELS: RefCell<Option<Channels>> = const { RefCell::new(None) };
+    // awatary w kolejności CHANNELS; znikają razem z listą
+    static FACES: RefCell<Vec<Image>> = const { RefCell::new(Vec::new()) };
 }
 
 fn tr(key: &str) -> String {
@@ -54,7 +56,7 @@ pub fn remember() -> bool {
     prefs::value(REMEMBER).as_deref() != Some("0")
 }
 
-fn signed_in() -> bool {
+pub fn signed_in() -> bool {
     zp::innertube::signed_in_native()
 }
 
@@ -98,6 +100,7 @@ fn load_profile() {
             PROFILE.with(|s| *s.borrow_mut() = profile);
             AVATAR.with(|a| *a.borrow_mut() = pixels.map(Image::from_rgb8).unwrap_or_default());
             crate::settings::refresh();
+            crate::topbar::refresh();
         });
     });
 }
@@ -106,15 +109,38 @@ fn load_profile() {
 fn changed() {
     PROFILE.with(|s| *s.borrow_mut() = None);
     CHANNELS.with(|c| *c.borrow_mut() = None);
+    FACES.with(|f| f.borrow_mut().clear());
     AVATAR.with(|a| *a.borrow_mut() = Image::default());
     zp::stream::clear_stream_cache();
     crate::home::load();
     crate::sidebar::load_user();
     crate::library::account_changed();
     crate::settings::refresh();
+    crate::topbar::refresh();
     if signed_in() {
         load_profile();
     }
+}
+
+/// Sieć wróciła: profil, którego start bez sieci nie wczytał.
+pub fn online() {
+    if signed_in() && PROFILE.with(|p| p.borrow().is_none()) {
+        load_profile();
+        crate::sidebar::load_user();
+    }
+}
+
+/// .account-menu-current: „nazwa · e-mail” bieżącego konta.
+pub fn line() -> Option<String> {
+    PROFILE.with(|p| {
+        let p = p.borrow();
+        let p = p.as_ref()?;
+        Some(if p.email.is_empty() {
+            p.name.clone()
+        } else {
+            format!("{} · {}", p.name, p.email)
+        })
+    })
 }
 
 // --- okno logowania ---
@@ -135,13 +161,20 @@ pub fn open(fresh: bool) {
         zp::diag::warn(format!("[native] login profile: {e}"));
         return;
     }
+    crate::topbar::login_busy(true);
     build(dir);
+}
+
+/// „Anuluj” na nakładce logowania.
+pub fn cancel_login() {
+    close();
 }
 
 fn settle(made: Result<Login, String>) {
     match made {
         Ok(login) => LOGIN.with(|l| *l.borrow_mut() = Some(login)),
         Err(e) => {
+            crate::topbar::login_busy(false);
             zp::diag::warn(format!("[native] login window: {e}"));
             crate::toast::push(&tr("loginFailed"), Tone::Error);
         }
@@ -305,6 +338,7 @@ fn focus() {
 }
 
 fn close() {
+    crate::topbar::login_busy(false);
     CAPTURE.with(|c| c.borrow_mut().take());
     let login = LOGIN.with(|l| l.borrow_mut().take());
     #[cfg(target_os = "linux")]
@@ -367,8 +401,24 @@ fn signed(from_window: bool) {
         close();
     }
     changed();
+    crate::toast::push(&tr("loginSuccess"), Tone::Success);
+    ask_history();
     // biblioteka bywa na koncie marki, a logowanie wybiera zawsze główny kanał
     channels_load(true);
+}
+
+/// Bez wysyłania historii rekomendacje YouTube Music nie uczą się z tego, co gra Zenith; pytanie raz.
+fn ask_history() {
+    const ASKED: &str = "zenith_ytm_history_asked";
+    if crate::settings::plugin_on("ytm-history") || prefs::value(ASKED).is_some() {
+        return;
+    }
+    prefs::put(ASKED, "1");
+    crate::toast::push_action(&tr("ytmHistoryAsk"), Tone::Info, 15_000, &tr("ytmHistoryAskYes"), |_| {
+        crate::settings::set_plugin_on("ytm-history", true);
+        crate::sound::apply();
+        crate::settings::refresh();
+    });
 }
 
 // --- ChannelDialog ---
@@ -381,7 +431,7 @@ enum Channels {
 }
 
 /// `offer`: po zalogowaniu lista pokazuje się tylko przy kilku kanałach, razem z toastem prowadzącym do niej.
-fn channels_load(offer: bool) {
+pub fn channels_load(offer: bool) {
     if !offer {
         CHANNELS.with(|c| *c.borrow_mut() = Some(Channels::Loading));
         crate::settings::refresh();
@@ -395,6 +445,7 @@ fn channels_load(offer: bool) {
             .unwrap_or_default();
         if offer {
             if list.len() > 1 {
+                faces_load(&list);
                 CHANNELS.with(|c| *c.borrow_mut() = Some(Channels::Ready(list)));
                 crate::toast::push_action(&tr("accountChannelsDesc"), Tone::Info, 15_000, &tr("accountChannels"), |w| {
                     w.global::<crate::ui::Nav>().invoke_go("settings:account:google-account".into());
@@ -402,8 +453,28 @@ fn channels_load(offer: bool) {
             }
             return;
         }
+        faces_load(&list);
         let state = if list.is_empty() { Channels::Failed } else { Channels::Ready(list) };
         CHANNELS.with(|c| *c.borrow_mut() = Some(state));
+        crate::settings::refresh();
+    });
+}
+
+fn faces_load(list: &[Value]) {
+    FACES.with(|f| f.borrow_mut().clear());
+    let urls: Vec<String> = list.iter().map(|c| s(c, "avatar")).collect();
+    let task = zp::rt::spawn(async move {
+        let mut out = Vec::new();
+        for url in urls {
+            let bytes = zp::cover_cache::get(72, url).await.ok();
+            out.push(bytes.and_then(|b| crate::covers::fit(&b, 72, 72, 1.0)));
+        }
+        out
+    });
+    let _ = slint::spawn_local(async move {
+        let Ok(got) = task.await else { return };
+        let faces = got.into_iter().map(|p| p.map(Image::from_rgb8).unwrap_or_default());
+        FACES.with(|f| *f.borrow_mut() = faces.collect());
         crate::settings::refresh();
     });
 }
@@ -420,10 +491,11 @@ fn channel_row() -> SetRow {
             l,
         ),
     };
-    // shortcut: bez awatarów kanałów (channel-avatar), sama nazwa, uchwyt i e-mail; do etapu 5
+    let faces = FACES.with(|f| f.borrow().clone());
     let items: Vec<SetItem> = list
         .iter()
-        .map(|c| {
+        .enumerate()
+        .map(|(i, c)| {
             let sub: Vec<&str> = ["handle", "email"]
                 .iter()
                 .filter_map(|k| c[*k].as_str().filter(|s| !s.is_empty()))
@@ -433,6 +505,9 @@ fn channel_row() -> SetRow {
                 title: if active { format!("{} ✓", s(c, "name")) } else { s(c, "name") }.into(),
                 note: sub.join(" • ").into(),
                 button: if active { String::new() } else { tr("accountUse") }.into(),
+                lead: true,
+                icon: faces.get(i).cloned().unwrap_or_default(),
+                ..SetItem::default()
             }
         })
         .collect();
@@ -468,6 +543,7 @@ fn channel_pick(i: usize) {
         return;
     };
     CHANNELS.with(|c| *c.borrow_mut() = None);
+    FACES.with(|f| f.borrow_mut().clear());
     let persist = remember();
     let task = zp::rt::spawn(async move {
         zp::account_use_channel(target, persist)?;
@@ -503,15 +579,40 @@ pub fn channel_item(id: &str, i: usize) -> bool {
     true
 }
 
+/// logoutAsk: wylogowanie zawsze po potwierdzeniu.
+pub fn ask_sign_out() {
+    let ask = crate::library::Ask {
+        title: tr("logoutConfirm"),
+        text: tr("logoutDesc"),
+        ok: tr("logout"),
+        danger: true,
+        ..Default::default()
+    };
+    crate::library::ask_free(ask, |_, which| {
+        if which == 1 {
+            sign_out();
+        }
+    });
+}
+
 /// signOut: lista innych kont zostaje, profil okna logowania znika.
-pub fn sign_out() {
+fn sign_out() {
     close();
     zp::logout(remember());
     changed();
     crate::toast::push(&tr("loggedOut"), Tone::Info);
 }
 
-fn switch(id: &str) {
+/// Usuwa zapamiętane konto z listy.
+pub fn forget(id: &str) {
+    if let Err(e) = zp::account_forget(id, remember()) {
+        zp::diag::warn(format!("[native] forgetting the account: {e}"));
+    }
+    crate::settings::refresh();
+    crate::topbar::refresh();
+}
+
+pub fn switch(id: &str) {
     let name = zp::accounts()
         .into_iter()
         .find(|a| a.id == id)
@@ -654,6 +755,8 @@ pub fn fill(r: &mut SetRow) {
     }
     r.button = tr(if on { "logout" } else { "signIn" }).into();
     r.primary = !on;
+    // .settings-logout-btn jest czerwony
+    r.armed = on;
 }
 
 fn row(id: &str) -> SetRow {
@@ -664,7 +767,7 @@ fn row(id: &str) -> SetRow {
     }
 }
 
-fn others(on: bool) -> Vec<zp::AccountInfo> {
+pub fn others(on: bool) -> Vec<zp::AccountInfo> {
     zp::accounts()
         .into_iter()
         .filter(|a| !(on && a.active))
@@ -719,6 +822,9 @@ pub fn rows() -> Vec<SetRow> {
 pub fn fill_remember(r: &mut SetRow) {
     r.kind = 1;
     r.on = remember();
+    if r.on && crate::linux_notes::no_keyring() {
+        r.note = tr("keyringNone").into();
+    }
 }
 
 /// Wiersz „Sesja z przeglądarki” i lista profili pod nim (BrowserImport bez okna dialogowego).
@@ -737,6 +843,7 @@ pub fn fill_browser(r: &mut SetRow) {
             title: format!("{} · {}", p.browser, p.profile).into(),
             note: Default::default(),
             button: tr(if busy == Some(i) { "working" } else { "biUse" }).into(),
+            ..SetItem::default()
         })
         .collect();
     r.items = ModelRc::new(VecModel::from(items));
@@ -761,18 +868,13 @@ pub fn browser_item(id: &str, i: usize) -> bool {
 
 pub fn press(id: &str, which: i32) -> bool {
     match id {
-        "google-account" if signed_in() => sign_out(),
+        "google-account" if signed_in() => ask_sign_out(),
         "google-account" => open(false),
         "google-account:add" => open(signed_in()),
         "browser-session" => browsers_open(),
         "google-account:channel" => channels_load(false),
         _ => match id.strip_prefix("google-account:use:") {
-            Some(acc) if which == 2 => {
-                if let Err(e) = zp::account_forget(acc, remember()) {
-                    zp::diag::warn(format!("[native] forgetting the account: {e}"));
-                }
-                crate::settings::refresh();
-            }
+            Some(acc) if which == 2 => forget(acc),
             Some(acc) => switch(acc),
             None => return false,
         },

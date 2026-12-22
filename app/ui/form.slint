@@ -195,6 +195,8 @@ export component FormLayer inherits Rectangle {
         clicked => { Form.close(); }
     }
     FocusScope {
+        // domyślnie zjada klik, więc klik obok okna by go nie zamykał
+        focus-on-click: false;
         key-pressed(e) => {
             if e.text == Key.Escape {
                 Form.close();
