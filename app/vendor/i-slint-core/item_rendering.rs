@@ -251,6 +251,9 @@ pub fn render_item_children(
 ) {
     let mut actual_visitor =
         |component: &ItemTreeRc, index: u32, item: Pin<ItemRef>| -> VisitChildrenResult {
+            if index == 0 && renderer.skips_tree(component) {
+                return VisitChildrenResult::CONTINUE;
+            }
             renderer.save_state();
             let item_rc = ItemRc::new(component.clone(), index);
 
@@ -795,6 +798,27 @@ pub trait ItemRenderer {
         RenderingResult::ContinueRenderingChildren
     }
 
+    /// Zenith: drzewo, w którym w tej klatce nie ma nic do narysowania.
+    fn skips_tree(&self, _tree: &ItemTreeRc) -> bool {
+        false
+    }
+    /// Zenith: treść Flickable; bez własnej warstwy samo przycięcie, jak w Slincie.
+    fn visit_flickable(&mut self, _item_rc: &ItemRc, size: LogicalSize) -> RenderingResult {
+        self.combine_clip(LogicalRect::from(size), LogicalBorderRadius::default());
+        RenderingResult::ContinueRenderingChildren
+    }
+    /// Zenith: przesuwa zapamiętane piksele treści o `delta` i zbiera dalsze rysowanie do nich, aż do
+    /// `end_scroll_layer`. `Some(true)`: warstwa jest nowa i pusta, `None`: nie da się, rysować wprost do okna.
+    fn begin_scroll_layer(&mut self, _delta: LogicalVector, _size: LogicalSize) -> Option<bool> {
+        None
+    }
+    /// Zenith: koniec treści, której zmienił się tylko obszar `_dirty`.
+    fn end_scroll_layer(&mut self, _dirty: &crate::partial_renderer::DirtyRegion) {}
+    /// Zenith: warstwa przewijania nadal trzyma piksele z poprzedniej klatki.
+    fn has_scroll_layer(&self) -> bool {
+        false
+    }
+
     /// Clip the further call until restore_state.
     /// (FIXME: consider removing radius and have another function that take a path instead)
     /// Returns a boolean indicating the state of the new clip region: true if the clip region covers
@@ -956,4 +980,6 @@ pub trait ItemRendererFeatures {
     const SUPPORTS_TRANSFORMATIONS: bool;
     /// The renderer draws [`BackdropBlur`] items, see [`ItemRenderer::draw_backdrop_blur`].
     const SUPPORTS_BACKDROP_BLUR: bool = false;
+    /// Zenith: rysownik umie `ItemRenderer::begin_scroll_layer`.
+    const SUPPORTS_SCROLL_LAYER: bool = false;
 }

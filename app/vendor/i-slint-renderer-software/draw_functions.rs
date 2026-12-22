@@ -130,20 +130,20 @@ pub(super) fn draw_texture_line(
         };
         while begin < len {
             if smooth {
-                let w = source_size.width;
-                for pix in &mut line_buffer[begin..end] {
-                    let x = (pos.0 + delta.0 / 2 - 128).clamp(0, (w - 1) << 8);
-                    let (x0, x1) = ((x >> 8) as usize, ((x >> 8) + 1).min(w - 1) as usize);
-                    let at = |xx: usize, yy: usize| {
-                        premultiplied_at(format, data, (yy * pixel_stride as usize + xx) * bpp)
-                    };
-                    let c = bilinear(
-                        [at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1)],
-                        (x & 255) as u32,
-                        fy,
-                    );
-                    blend_scaled(pix, c, alpha);
-                    pos += delta;
+                let source_row = |y: usize| {
+                    &data[y * pixel_stride as usize * bpp..][..source_size.width as usize * bpp]
+                };
+                let rows = (source_row(y0), source_row(y1), fy);
+                let steps = (pos.0 + delta.0 / 2 - 128, delta.0);
+                let out = &mut line_buffer[begin..end];
+                match format {
+                    TexturePixelFormat::Rgb => smooth_line(out, rows, steps, alpha, |p: &[u8; 3]| {
+                        u32::from_be_bytes([255, p[0], p[1], p[2]])
+                    }),
+                    TexturePixelFormat::Rgba => smooth_line(out, rows, steps, alpha, premultiplied_argb),
+                    _ => smooth_line(out, rows, steps, alpha, |p: &[u8; 4]| {
+                        u32::from_be_bytes([p[3], p[0], p[1], p[2]])
+                    }),
                 }
             } else if contiguous {
                 draw_contiguous_pixels(
@@ -764,40 +764,64 @@ pub(super) fn draw_rounded_rectangle_line(
 }
 
 // a is between 0 and 255. When 0, we get color1, when 255 we get color2
-/// Zenith: piksel obrazu jako premultiplied RGBA, żeby przezroczyste brzegi nie ciemniały przy mieszaniu.
+/// Zenith: piksel obrazu jako premultiplied ARGB, żeby przezroczyste brzegi nie ciemniały przy mieszaniu.
 #[inline(always)]
-fn premultiplied_at(format: TexturePixelFormat, data: &[u8], i: usize) -> [u32; 4] {
-    match format {
-        TexturePixelFormat::Rgb => [data[i] as u32, data[i + 1] as u32, data[i + 2] as u32, 255],
-        TexturePixelFormat::Rgba => {
-            let a = data[i + 3] as u32;
-            [data[i] as u32 * a / 255, data[i + 1] as u32 * a / 255, data[i + 2] as u32 * a / 255, a]
+fn premultiplied_argb(p: &[u8; 4]) -> u32 {
+    let a = p[3] as u32;
+    let c = |v: u8| if a == 255 { v as u32 } else { v as u32 * a / 255 };
+    a << 24 | c(p[0]) << 16 | c(p[1]) << 8 | c(p[2])
+}
+
+/// Zenith: odcinek wiersza próbkowany dwuliniowo z dwóch wierszy obrazu; `steps` to początek i krok w 1/256 piksela.
+#[inline(always)]
+fn smooth_line<const BPP: usize>(
+    out: &mut [impl TargetPixel],
+    (top, bottom, fy): (&[u8], &[u8], u32),
+    (mut x, step): (i32, i32),
+    alpha: u8,
+    read: impl Fn(&[u8; BPP]) -> u32,
+) {
+    let (top, bottom) = (top.as_chunks::<BPP>().0, bottom.as_chunks::<BPP>().0);
+    let last = top.len() - 1;
+    for pix in out {
+        let at = x.clamp(0, (last as i32) << 8) as usize;
+        x += step;
+        let (x0, x1) = (at >> 8, ((at >> 8) + 1).min(last));
+        let near = [read(&top[x0]), read(&top[x1]), read(&bottom[x0]), read(&bottom[x1])];
+        let mut c = bilinear(near, (at & 255) as u32, fy);
+        if alpha != 255 {
+            c = fade_argb(c, alpha as u32);
         }
-        _ => [data[i] as u32, data[i + 1] as u32, data[i + 2] as u32, data[i + 3] as u32],
+        let [a, r, g, b] = c.to_be_bytes();
+        match a {
+            0 => {}
+            0xff => *pix = TargetPixel::from_rgb(r, g, b),
+            _ => pix.blend(PremultipliedRgbaColor { alpha: a, red: r, green: g, blue: b }),
+        }
     }
 }
 
-/// Zenith: średnia czterech sąsiadów z wagami 0..256 w poziomie i pionie.
+/// Zenith: średnia czterech sąsiadów z wagami 0..256 w poziomie i pionie, dwa kanały w jednym mnożeniu.
 #[inline(always)]
-fn bilinear(p: [[u32; 4]; 4], fx: u32, fy: u32) -> [u32; 4] {
-    let mut out = [0u32; 4];
-    for (c, o) in out.iter_mut().enumerate() {
-        let top = p[0][c] * (256 - fx) + p[1][c] * fx;
-        let bottom = p[2][c] * (256 - fx) + p[3][c] * fx;
-        *o = (top * (256 - fy) + bottom * fy + (1 << 15)) >> 16;
+fn bilinear(p: [u32; 4], fx: u32, fy: u32) -> u32 {
+    let both = (fx * fy) >> 8;
+    let weights = [256 + both - fx - fy, fx - both, fy - both, both];
+    let (mut red_blue, mut alpha_green) = (0x80_0080, 0x80_0080);
+    for (p, w) in p.into_iter().zip(weights) {
+        red_blue += (p & 0xff_00ff) * w;
+        alpha_green += ((p >> 8) & 0xff_00ff) * w;
     }
-    out
+    ((red_blue >> 8) & 0xff_00ff) | (alpha_green & 0xff00_ff00)
 }
 
+/// Zenith: kolor z przemnożoną alfą razy krycie 0..255.
 #[inline(always)]
-fn blend_scaled(pix: &mut impl TargetPixel, c: [u32; 4], alpha: u8) {
-    let k = alpha as u32;
-    let [r, g, b, a] = c.map(|v| (v * k / 255) as u8);
-    match a {
-        0 => {}
-        0xff => *pix = TargetPixel::from_rgb(r, g, b),
-        _ => pix.blend(PremultipliedRgbaColor { alpha: a, red: r, green: g, blue: b }),
-    }
+fn fade_argb(c: u32, alpha: u32) -> u32 {
+    let scale = |pair: u32| {
+        let t = pair * alpha + 0x80_0080;
+        (t + ((t >> 8) & 0xff_00ff)) >> 8 & 0xff_00ff
+    };
+    scale(c & 0xff_00ff) | scale((c >> 8) & 0xff_00ff) << 8
 }
 
 pub(super) fn interpolate_color(
@@ -879,6 +903,9 @@ pub(super) struct SolidColor(pub PremultipliedRgbaColor);
 
 impl_line_command!(SolidColor, |c, _rect, _line, buffer, _left, _right| {
     TargetPixel::blend_slice(buffer, c.0)
+});
+impl_line_command!(super::scroll::Layer, |layer, _rect, line, buffer, left, _right| {
+    TargetPixel::blend_over(buffer, &layer.line(line.get())[left as usize..][..buffer.len()])
 });
 impl_line_command!(super::RoundedRectangle, |rr, rect, line, buffer, left, right| {
     draw_rounded_rectangle_line(rect, line, rr, buffer, left, right)
@@ -1700,6 +1727,75 @@ pub fn blend_argb_slice(slice: &mut [u32], color: PremultipliedRgbaColor) {
     }
 }
 
+/// Zenith: nakłada `over` na `slice`, oba 0xAARRGGBB premultiplied; wynik co do bitu jak `blend_argb` po pikselach.
+#[allow(unsafe_code)]
+pub fn blend_argb_over(slice: &mut [u32], over: &[u32]) {
+    let blend = |pixel: &mut u32, argb: u32| *pixel = blend_argb(*pixel, argb, 255 - (argb >> 24));
+    assert_eq!(slice.len(), over.len());
+    #[cfg(target_arch = "x86_64")]
+    let (slice, over) = {
+        use core::arch::x86_64::*;
+        let (chunks, rest) = slice.as_chunks_mut::<4>();
+        let (from, over) = over.as_chunks::<4>();
+        // SAFETY: SSE2 należy do każdego x86_64, a kawałki mają dokładnie 16 bajtów czytanych i pisanych bez wyrównania.
+        unsafe {
+            let zero = _mm_setzero_si128();
+            let all = |same: __m128i| _mm_movemask_epi8(same) == 0xffff;
+            // alfa zaokrągla się w górę, bo mieszanie liczy a + b - a·b/255
+            let up = _mm_set1_epi64x(254 << 48);
+            let scale = |v: __m128i, alpha: __m128i| {
+                let t = _mm_mullo_epi16(v, _mm_sub_epi16(_mm_set1_epi16(255), alpha));
+                let t = _mm_add_epi16(t, up);
+                let t = _mm_add_epi16(_mm_add_epi16(t, _mm_set1_epi16(1)), _mm_srli_epi16::<8>(t));
+                _mm_srli_epi16::<8>(t)
+            };
+            for (chunk, from) in chunks.iter_mut().zip(from) {
+                let o = _mm_loadu_si128(from.as_ptr().cast());
+                // większość treści to puste tło między kartami albo środek okładki
+                if all(_mm_cmpeq_epi32(o, zero)) {
+                    continue;
+                }
+                let p = chunk.as_mut_ptr().cast::<__m128i>();
+                let alpha = _mm_srli_epi32::<24>(o);
+                if all(_mm_cmpeq_epi32(alpha, _mm_set1_epi32(255))) {
+                    _mm_storeu_si128(p, o);
+                    continue;
+                }
+                let v = _mm_loadu_si128(p);
+                let alpha = _mm_or_si128(alpha, _mm_slli_epi32::<16>(alpha));
+                let low = scale(_mm_unpacklo_epi8(v, zero), _mm_unpacklo_epi32(alpha, alpha));
+                let high = scale(_mm_unpackhi_epi8(v, zero), _mm_unpackhi_epi32(alpha, alpha));
+                _mm_storeu_si128(p, _mm_add_epi8(_mm_packus_epi16(low, high), o));
+            }
+        }
+        (rest, over)
+    };
+    slice.iter_mut().zip(over).for_each(|(pixel, argb)| blend(pixel, *argb));
+}
+
+#[test]
+fn blending_a_layer_matches_the_pixels() {
+    let mut n = 7u32;
+    let mut next = || {
+        n = n.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        n >> 8
+    };
+    for round in 0..4000 {
+        // alfa 0 i 255 idą osobną drogą, więc muszą trafiać się całe czwórki
+        let mut pixel = || {
+            let a = match round % 4 { 0 => 0, 1 => 255, _ => next() & 255 };
+            let c = |v: u32| (v & 255) * a / 255;
+            a << 24 | c(next()) << 16 | c(next()) << 8 | c(next())
+        };
+        let over: [u32; 7] = core::array::from_fn(|_| pixel());
+        let under: [u32; 7] = core::array::from_fn(|_| pixel());
+        let (mut fast, mut slow) = (under, under);
+        blend_argb_over(&mut fast, &over);
+        slow.iter_mut().zip(over).for_each(|(p, o)| *p = blend_argb(*p, o, 255 - (o >> 24)));
+        assert_eq!(fast, slow);
+    }
+}
+
 /// Zenith: dwa kanały w jednym mnożeniu; `t / 255` to `(t + 1 + (t >> 8)) >> 8` dla każdego iloczynu bajtów.
 #[inline(always)]
 pub fn blend_argb(pixel: u32, argb: u32, inverse: u32) -> u32 {
@@ -1762,6 +1858,13 @@ pub trait TargetPixel: Sized + Copy {
             for x in slice {
                 Self::blend(x, color);
             }
+        }
+    }
+    /// Zenith: nakłada piksele 0xAARRGGBB premultiplied, po jednym na każdy piksel odcinka.
+    fn blend_over(slice: &mut [Self], over: &[u32]) {
+        for (x, argb) in slice.iter_mut().zip(over) {
+            let [alpha, red, green, blue] = argb.to_be_bytes();
+            x.blend(PremultipliedRgbaColor { red, green, blue, alpha });
         }
     }
     /// Create a pixel from the red, gree, blue component in the range 0..=255
@@ -2488,13 +2591,18 @@ fn clipped_line_does_not_depend_on_split() {
 
 #[test]
 fn bilinear_halfway_is_the_mean() {
-    let black = [0, 0, 0, 255];
-    let white = [255, 255, 255, 255];
-    assert_eq!(bilinear([black, white, black, white], 128, 0), [128, 128, 128, 255]);
+    let (black, white, grey) = (0xff00_0000, 0xffff_ffff, 0xff80_8080);
+    assert_eq!(bilinear([black, white, black, white], 128, 0), grey);
+    assert_eq!(bilinear([black, black, white, white], 0, 128), grey);
     assert_eq!(bilinear([black, white, black, white], 0, 200), black);
+    // stały kolor zostaje sobą przy każdej wadze
+    for (fx, fy) in [(0, 0), (1, 1), (85, 170), (255, 255)] {
+        assert_eq!(bilinear([0x8040_2010; 4], fx, fy), 0x8040_2010);
+    }
     // przezroczysty sąsiad nie przyciemnia koloru po odjęciu alfy
-    let clear = premultiplied_at(TexturePixelFormat::Rgba, &[255, 0, 0, 0], 0);
-    assert_eq!(bilinear([white, clear, white, clear], 128, 0), [128, 128, 128, 128]);
+    let clear = premultiplied_argb(&[255, 0, 0, 0]);
+    assert_eq!(bilinear([white, clear, white, clear], 128, 0), 0x8080_8080);
+    assert_eq!((fade_argb(white, 128), fade_argb(white, 255)), (0x8080_8080, white));
 }
 
 #[test]

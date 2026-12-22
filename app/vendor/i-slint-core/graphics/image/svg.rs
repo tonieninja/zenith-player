@@ -14,6 +14,8 @@ pub struct ParsedSVG {
     svg_tree: usvg::Tree,
     cache_key: ImageCacheKey,
     weight_in_bytes: usize,
+    /// Zenith: ostatni obrazek tej ikony, bo nowa strona rysuje te same ikony w tym samym rozmiarze.
+    last: core::cell::RefCell<Option<SharedImageBuffer>>,
 }
 
 impl super::OpaqueImage for ParsedSVG {
@@ -38,7 +40,7 @@ impl ParsedSVG {
         // the source size, plus a constant for the fixed cost of even a tiny tree,
         // so that the cache stays bounded without measuring the tree.
         let weight_in_bytes = source_size.saturating_mul(16).saturating_add(8192);
-        Self { svg_tree, cache_key, weight_in_bytes }
+        Self { svg_tree, cache_key, weight_in_bytes, last: Default::default() }
     }
 
     pub fn size(&self) -> crate::graphics::IntSize {
@@ -79,6 +81,11 @@ impl ParsedSVG {
             None => (tree.size().to_int_size(), tiny_skia::Transform::default()),
         };
 
+        let size: crate::graphics::IntSize = [target_size.width(), target_size.height()].into();
+        if let Some(last) = self.last.borrow().as_ref().filter(|last| last.size() == size) {
+            return Ok(last.clone());
+        }
+
         let mut buffer = SharedPixelBuffer::new(target_size.width(), target_size.height());
         let mut skia_buffer = tiny_skia::PixmapMut::from_bytes(
             buffer.make_mut_bytes(),
@@ -88,7 +95,12 @@ impl ParsedSVG {
         .ok_or(usvg::Error::InvalidSize)?;
 
         resvg::render(tree, transform, &mut skia_buffer);
-        Ok(SharedImageBuffer::RGBA8Premultiplied(buffer))
+        let image = SharedImageBuffer::RGBA8Premultiplied(buffer);
+        // bufor przeżywa stronę, więc tylko dla ikon: najwyżej 16 KB na sztukę
+        if size.area() <= 64 * 64 {
+            *self.last.borrow_mut() = Some(image.clone());
+        }
+        Ok(image)
     }
 }
 

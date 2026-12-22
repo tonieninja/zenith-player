@@ -8,6 +8,7 @@ use super::{
     Fixed, PhysicalBorderRadius, PhysicalLength, PhysicalPoint, PhysicalRect, PhysicalRegion,
     PhysicalSize, PremultipliedRgbaColor, RenderingRotation,
 };
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use euclid::Length;
 use i_slint_core::Color;
@@ -26,6 +27,8 @@ pub struct SceneVectors {
     pub conic_gradients: Vec<ConicGradientCommand>,
     pub box_shadows: Vec<BoxShadowCommand>,
     pub clips: Vec<ShapeClip>,
+    /// Zenith: gotowe piksele przewijanej treści, najwyżej jedne w oknie
+    pub layer: Option<super::scroll::Layer>,
 }
 
 pub struct Scene {
@@ -39,7 +42,8 @@ pub struct Scene {
     ///   sorted by z (front to back)
     pub(super) items: Vec<SceneItem>,
 
-    pub(super) vectors: SceneVectors,
+    /// Zenith: wspólne dla kopii sceny liczonych na osobnych wątkach (`rows`)
+    pub(super) vectors: Arc<SceneVectors>,
 
     pub(super) future_items_index: usize,
     pub(super) current_items_index: usize,
@@ -55,7 +59,7 @@ pub struct Scene {
 impl Scene {
     pub fn new(
         mut items: Vec<SceneItem>,
-        vectors: SceneVectors,
+        vectors: Arc<SceneVectors>,
         dirty_region: PhysicalRegion,
     ) -> Self {
         let current_line =
@@ -79,6 +83,24 @@ impl Scene {
         r.update_items_valid_until_line();
         debug_assert_eq!(r.current_line, r.dirty_region.bounding_rect().origin.y_length());
         r
+    }
+
+    /// Zenith: ta sama scena obcięta do wierszy [y0, y1); None, gdy nie ma w nich nic do narysowania.
+    pub fn rows(&self, y0: i16, y1: i16) -> Option<Self> {
+        let mut region = PhysicalRegion::default();
+        for mut b in self.dirty_region.iter_box() {
+            (b.min.y, b.max.y) = (b.min.y.max(y0), b.max.y.min(y1));
+            if b.min.y < b.max.y {
+                region.rectangles[region.count] = b;
+                region.count += 1;
+            }
+        }
+        if region.count == 0 {
+            return None;
+        }
+        let near = |i: &&SceneItem| i.pos.y < y1 && i.pos.y as i32 + i.size.height as i32 > y0 as i32;
+        let items = self.items.iter().filter(near).copied().collect();
+        Some(Self::new(items, self.vectors.clone(), region))
     }
 
     /// Updates `current_items_index` and `future_items_index` to match the invariant
@@ -260,9 +282,31 @@ impl Scene {
 
     /// Whether drawing `item` overwrites every pixel it spans on the current line.
     pub fn covers_line(&self, item: &SceneItem) -> bool {
-        if item.clip_len != 0 {
-            return false;
-        }
+        item.clip_len == 0 && self.opaque(item)
+    }
+
+    /// Zenith: część wiersza [begin, end) zasłonięta kryjącym elementem leżącym nad cieniem, zwykle okładką karty.
+    pub fn hidden(&self, front: &[SceneItem], begin: i16, end: i16) -> Option<(i16, i16)> {
+        // okładka leży zaraz nad cieniem, więc dalej nie warto szukać
+        front.iter().rev().take(6).filter(|item| self.opaque(item)).find_map(|item| {
+            let rect = PhysicalRect { origin: item.pos, size: item.size };
+            let clips = item.clips(&self.vectors);
+            let inner = super::draw_functions::LineClip::new(
+                &rect,
+                self.current_line,
+                clips,
+                item.size.width as usize,
+                0,
+                0,
+            )
+            .map_or(0..item.size.width as usize, |clip| clip.inner);
+            let at = |x: usize| item.pos.x + x as i16;
+            let (from, to) = (at(inner.start).max(begin), at(inner.end).min(end));
+            (from < to).then_some((from, to))
+        })
+    }
+
+    fn opaque(&self, item: &SceneItem) -> bool {
         match &item.command {
             SceneCommand::Rectangle { color } => color.alpha == 255,
             SceneCommand::Texture { texture_index } => {
@@ -376,6 +420,8 @@ pub enum SceneCommand {
     BoxShadow {
         box_shadow_index: u16,
     },
+    /// Zenith: [`SceneVectors::layer`]
+    Layer,
 }
 
 pub struct SceneTexture<'a> {
@@ -898,6 +944,29 @@ fn next_line_skipping_a_gap_drops_items_ending_at_the_new_line() {
 }
 
 #[test]
+fn shadow_is_hidden_only_under_an_opaque_item() {
+    let mut dirty_region = PhysicalRegion {
+        rectangles: [euclid::Box2D::zero(); super::PHYSICAL_REGION_MAX_SIZE],
+        count: 1,
+    };
+    dirty_region.rectangles[0] = euclid::Box2D::new((0, 0).into(), (100, 10).into());
+    let scene = Scene::new(Vec::new(), Default::default(), dirty_region);
+    let item = |x, alpha| SceneItem {
+        pos: PhysicalPoint::new(x, 0),
+        size: PhysicalSize::new(30, 10),
+        z: 1,
+        command: SceneCommand::Rectangle {
+            color: PremultipliedRgbaColor { alpha, ..Default::default() },
+        },
+        clip_start: 0,
+        clip_len: 0,
+    };
+    assert_eq!(scene.hidden(&[item(20, 255)], 10, 40), Some((20, 40)));
+    assert_eq!(scene.hidden(&[item(20, 128)], 10, 40), None);
+    assert_eq!(scene.hidden(&[item(50, 255)], 10, 40), None);
+}
+
+#[test]
 fn next_line_keeps_exactly_the_items_on_the_current_line() {
     let mut dirty_region = PhysicalRegion {
         rectangles: [euclid::Box2D::zero(); super::PHYSICAL_REGION_MAX_SIZE],
@@ -940,6 +1009,48 @@ fn next_line_keeps_exactly_the_items_on_the_current_line() {
         assert_eq!(active, expected, "line {line}");
         scene.next_line();
     }
+}
+
+#[test]
+fn a_frame_drawn_in_parts_is_the_same_frame() {
+    struct Buf(Vec<super::Rgb565Pixel>);
+    impl super::LineBufferProvider for Buf {
+        type TargetPixel = super::Rgb565Pixel;
+        fn process_line(
+            &mut self,
+            line: usize,
+            range: core::ops::Range<usize>,
+            render_fn: impl FnOnce(&mut [Self::TargetPixel]),
+        ) {
+            render_fn(&mut self.0[line * 40..][range]);
+        }
+    }
+    let mut region = PhysicalRegion::default();
+    region.rectangles[0] = euclid::Box2D::new((0, 3).into(), (30, 50).into());
+    region.rectangles[1] = euclid::Box2D::new((10, 70).into(), (40, 97).into());
+    region.count = 2;
+    let items: Vec<SceneItem> = (0..60u16)
+        .map(|z| SceneItem {
+            pos: PhysicalPoint::new((z as i16 * 7) % 33, (z as i16 * 13) % 90),
+            size: PhysicalSize::new(7, 4 + (z as i16 * 5) % 40),
+            z,
+            command: SceneCommand::Rectangle {
+                color: Color::from_argb_u8(120, z as u8 * 4, 255 - z as u8 * 4, 90).into(),
+            },
+            clip_start: 0,
+            clip_len: 0,
+        })
+        .collect();
+    let scene = Scene::new(items, Default::default(), region);
+    let frame = super::PreparedFrame { scene, background: Some(Color::from_rgb_u8(9, 9, 9).into()), layer: None };
+    let draw = |parts: &[core::ops::Range<usize>]| {
+        let mut buf = Buf(alloc::vec![super::Rgb565Pixel(1); 40 * 100]);
+        parts.iter().for_each(|rows| frame.draw(rows.clone(), &mut buf));
+        buf.0
+    };
+    let whole = draw(&[0..100]);
+    assert!(whole[45 * 40 + 1] != super::Rgb565Pixel(1) && whole[60 * 40] == super::Rgb565Pixel(1));
+    assert_eq!(draw(&[64..100, 48..64, 0..1, 1..48]), whole);
 }
 
 #[test]

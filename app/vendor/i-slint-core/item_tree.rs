@@ -211,8 +211,46 @@ pub fn ensure_item_tree_instantiated(item_tree: &vtable::VRc<ItemTreeVTable>) ->
     vtable::VRc::borrow_pin(item_tree).as_ref().ensure_instantiated()
 }
 
+/// Zenith: tyle ostatnich nowych drzew zna swoich przodków; więcej naraz powstaje tylko przy otwieraniu widoku.
+const TREES_KEPT: usize = 64;
+
+/// Zenith: nowe drzewa od `first`, każde jako klucze drzew nad nim: ich zapis o spokoju go nie zna.
+#[derive(Default)]
+pub(crate) struct NewTrees {
+    pub first: usize,
+    pub above: alloc::collections::VecDeque<alloc::vec::Vec<usize>>,
+}
+
+crate::thread_local! {
+    pub(crate) static NEW_TREES: core::cell::RefCell<NewTrees> = core::cell::RefCell::new(NewTrees::default());
+}
+
+/// Zenith: stały klucz drzewa, dopóki żyje.
+pub(crate) fn tree_key(tree: &ItemTreeRc) -> usize {
+    vtable::VRef::as_ptr(ItemTreeRc::borrow(tree)).as_ptr() as usize
+}
+
+/// Zenith: klucze wszystkich drzew nad `tree`, od najbliższego.
+pub(crate) fn trees_above(tree: &ItemTreeRc) -> impl Iterator<Item = usize> {
+    let parent = |tree: &ItemTreeRc| {
+        let mut parent = ItemWeak::default();
+        vtable::VRc::borrow_pin(tree).as_ref().parent_node(&mut parent);
+        parent.upgrade().map(|p| p.item_tree().clone())
+    };
+    core::iter::successors(parent(tree), move |t| parent(t)).map(|t| tree_key(&t))
+}
+
 /// Call init() on the ItemVTable for each item of the ItemTree.
 pub fn register_item_tree(item_tree_rc: &ItemTreeRc, window_adapter: Option<WindowAdapterRc>) {
+    let above = trees_above(item_tree_rc).collect();
+    NEW_TREES.with(|n| {
+        let mut n = n.borrow_mut();
+        n.above.push_back(above);
+        if n.above.len() > TREES_KEPT {
+            n.above.pop_front();
+            n.first += 1;
+        }
+    });
     let c = vtable::VRc::borrow_pin(item_tree_rc);
     let item_tree = c.as_ref().get_item_tree();
     item_tree.iter().enumerate().for_each(|(tree_index, node)| {
@@ -1486,6 +1524,29 @@ fn visit_internal<State>(
         };
     vtable::new_vref!(let mut actual_visitor : VRefMut<ItemVisitorVTable> for ItemVisitor = &mut actual_visitor);
     VRc::borrow_pin(item_tree).as_ref().visit_children_item(index, order, actual_visitor)
+}
+
+/// Zenith: jak [`visit_items`], ale każde drzewo odwiedza `around`, które może je pominąć.
+pub(crate) fn visit_trees<State>(
+    item_tree: &ItemTreeRc,
+    order: TraversalOrder,
+    visitor: &mut impl FnMut(&ItemTreeRc, Pin<ItemRef>, u32, &State) -> ItemVisitorResult<State>,
+    around: &impl Fn(&ItemTreeRc, &State, &mut dyn FnMut()),
+    index: isize,
+    state: &State,
+) {
+    let mut actual_visitor =
+        |item_tree: &ItemTreeRc, index: u32, item: Pin<ItemRef>| -> VisitChildrenResult {
+            let mut visit = || {
+                if let ItemVisitorResult::Continue(state) = visitor(item_tree, item, index, state) {
+                    visit_trees(item_tree, order, visitor, around, index as isize, &state);
+                }
+            };
+            if index == 0 { around(item_tree, state, &mut visit) } else { visit() }
+            VisitChildrenResult::CONTINUE
+        };
+    vtable::new_vref!(let mut actual_visitor : VRefMut<ItemVisitorVTable> for ItemVisitor = &mut actual_visitor);
+    VRc::borrow_pin(item_tree).as_ref().visit_children_item(index, order, actual_visitor);
 }
 
 /// One entry in the z-ordered traversal of an element's children: a plain child,

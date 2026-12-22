@@ -164,8 +164,7 @@ impl<T: InterpolatedPropertyValue + Clone> PropertyValueAnimationData<T> {
         }
         let spring = self.spring.as_ref()?;
         let elapsed_secs =
-            crate::animations::current_tick().duration_since(self.start_time).as_millis() as f32
-                / 1000.0;
+            crate::animations::current_tick().duration_since(self.start_time).as_secs_f32();
         let (_, rel_vel) = spring.evaluate(elapsed_secs);
         let to_value = self.to_value.as_ref().expect("The animation should have a to_value");
         Some(rel_vel * self.from_value.scalar_delta(to_value))
@@ -255,7 +254,9 @@ impl<T: InterpolatedPropertyValue + Clone> PropertyValueAnimationData<T> {
                                 AnimationState::Animating { current_iteration: next_iteration };
                             self.compute_interpolated_value()
                         } else {
-                            let elapsed_secs = time_progress as f32 / 1000.0;
+                            // Zenith: pełna milisekunda to przy 200 Hz piąta część klatki, więc ruch by drżał
+                            let elapsed_secs =
+                                new_tick.duration_since(self.start_time).as_secs_f32();
                             let (t, settled) =
                                 crate::animations::spring_settle_progress(spring, elapsed_secs);
                             if !settled
@@ -322,8 +323,8 @@ impl<T: InterpolatedPropertyValue + Clone> PropertyValueAnimationData<T> {
                     self.state = AnimationState::Animating { current_iteration };
 
                     let progress = {
-                        let progress =
-                            (time_progress as f32 / self.details.duration as f32).clamp(0., 1.);
+                        let elapsed = new_tick.duration_since(self.start_time).as_secs_f32() * 1000.;
+                        let progress = (elapsed / self.details.duration as f32).clamp(0., 1.);
                         if reversed(current_iteration) { 1. - progress } else { progress }
                     };
                     let t = crate::animations::easing_curve(&self.details.easing, progress);

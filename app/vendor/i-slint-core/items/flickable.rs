@@ -12,6 +12,7 @@ use super::{
 };
 use crate::animations::Instant;
 use crate::animations::simulations::ease_in_out_sine::EaseInOutSine;
+use crate::animations::simulations::pan::{self, Pan};
 use crate::animations::simulations::rubber_band;
 use crate::animations::simulations::spring::SpringPhysicalParameters;
 use crate::animations::simulations::spring_flick::SpringFlick;
@@ -39,7 +40,7 @@ use crate::items::flickable::velocity_tracker::MacOsVelocityTracker;
 use crate::items::flickable::velocity_tracker::{Velocity, VelocityTracker as _};
 use crate::layout::{LayoutInfo, Orientation};
 use crate::lengths::{
-    LogicalBorderRadius, LogicalLength, LogicalPoint, LogicalRect, LogicalSize, LogicalVector,
+    LogicalLength, LogicalPoint, LogicalRect, LogicalSize, LogicalVector,
     PointLengths, RectLengths,
 };
 use crate::once_box::OnceBox;
@@ -63,10 +64,8 @@ mod animation;
 mod velocity_tracker;
 use animation::{FlickAnimation, FlickAnimationParameter};
 
-/// Fixed-duration animation used for wheel scrolling, where we don't have enough phase
-/// information to derive a fling velocity.
-/// The unit is: millisecond
-const WHEEL_SCROLL_DURATION: Duration = Duration::from_millis(180);
+/// Zenith: sztywność sprężyny kółka i klawiszy; 90% drogi w 0,13 s, a pierwsza klatka już się rusza.
+const WHEEL_STIFFNESS: f32 = 900.;
 #[cfg(not(any(target_os = "ios", target_os = "linux", target_os = "none", target_os = "macos")))]
 const VELOCITY_TRACKER_SAMPLES: usize = 20;
 /// How long a pause between two tracked move samples is still considered part of the same
@@ -189,6 +188,9 @@ impl Item for Flickable {
         self_rc: &ItemRc,
         _: &mut super::MouseCursorInner,
     ) -> InputEventFilterResult {
+        if self.data.takes_pan(self, event, self_rc) {
+            return InputEventFilterResult::Intercept;
+        }
         if let Some(pos) = event.position() {
             let geometry = Self::geometry_without_virtual_keyboard(self_rc);
 
@@ -212,8 +214,11 @@ impl Item for Flickable {
         event: &MouseEvent,
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
-        _: &mut super::MouseCursorInner,
+        cursor: &mut super::MouseCursorInner,
     ) -> InputEventResult {
+        if self.data.takes_pan(self, event, self_rc) {
+            return self.data.handle_pan(self, event, self_rc, cursor);
+        }
         if !self.accepts_pan_event(event) {
             return InputEventResult::EventIgnored;
         }
@@ -262,14 +267,10 @@ impl Item for Flickable {
     fn render(
         self: Pin<&Self>,
         backend: &mut ItemRendererRef,
-        _self_rc: &ItemRc,
+        self_rc: &ItemRc,
         size: LogicalSize,
     ) -> RenderingResult {
-        (*backend).combine_clip(
-            LogicalRect::new(LogicalPoint::default(), size),
-            LogicalBorderRadius::zero(),
-        );
-        RenderingResult::ContinueRenderingChildren
+        (*backend).visit_flickable(self_rc, size)
     }
 
     fn bounding_rect(
@@ -526,8 +527,18 @@ enum SimulationSource {
     Synthetic,
 }
 
+/// Zenith: przewijanie środkowym przyciskiem od wciśnięcia do puszczenia, a po samym kliknięciu do następnego.
+struct Panning {
+    from: LogicalPoint,
+    dimension: Dimension,
+    /// Wskaźnik odjechał od `from` z wciśniętym przyciskiem, więc puszczenie kończy.
+    dragged: bool,
+    simulation: Option<Rc<RefCell<Pan>>>,
+}
+
 #[derive(Default)]
 struct FlickableDataInner {
+    panning: Option<Panning>,
     /// The time and position in which the press was made
     ///
     /// The position is in the coordinate system of the flickable, not of the content element.
@@ -557,6 +568,9 @@ struct FlickableDataInner {
     retained_velocity: Velocity,
 
     pending_flicked: bool,
+
+    /// Zenith: ułamek piksela ekranu z poprzedniego ruchu gładzikiem albo palcem.
+    leftover: LogicalVector,
 }
 
 impl FlickableDataInner {
@@ -671,7 +685,21 @@ impl FlickableDataInner {
         // Do not rely on the existing content position to be stable, as e.g. the
         // ListView will continuously update it.
         // So we cannot calculate the delta in content coordinates.
-        let new_pos = current_pos + self.calculate_move_offset(current_pos, delta, flick, flick_rc);
+        let aim = current_pos + self.calculate_move_offset(current_pos, delta, flick, flick_rc);
+        // Zenith: liter w pół piksela nie da się przesunąć razem z warstwą, więc ułamek czeka na następny ruch
+        let px = pixel(flick_rc);
+        let (x, left_x) = whole_pixels(aim.x, self.leftover.x, px);
+        let (y, left_y) = whole_pixels(aim.y, self.leftover.y, px);
+        let geo = Flickable::geometry_without_virtual_keyboard(flick_rc);
+        let inside = ensure_in_bound(flick, LogicalPoint::new(x, y), &geo, false, false);
+        let mut new_pos = aim;
+        self.leftover = LogicalVector::default();
+        if inside.x == x {
+            (new_pos.x, self.leftover.x) = (x, left_x);
+        }
+        if inside.y == y {
+            (new_pos.y, self.leftover.y) = (y, left_y);
+        }
         content_x.set(new_pos.x_length());
         content_y.set(new_pos.y_length());
 
@@ -705,6 +733,7 @@ impl FlickableDataInner {
             return InputEventResult::EventIgnored;
         }
 
+        let mut speed = [0f32; 2];
         if self.capture_events.is_none()
             && matches!(phase, TouchPhase::Moved)
             && let Some(RunningSimulation {
@@ -715,14 +744,20 @@ impl FlickableDataInner {
             }) = &self.running_animation
         {
             // If the animation is not finished, we add the remaining animations delta.
+            // Zenith: z prędkością, a ruch w drugą stronę porzuca resztę drogi, zamiast ją najpierw dogrywać
             let now = crate::animations::current_tick();
-
-            if let Some(x_simulation) = x_simulation {
-                delta.x += x_simulation.borrow().remaining_distance(now) as Coord;
-            }
-            if let Some(y_simulation) = y_simulation {
-                delta.y += y_simulation.borrow().remaining_distance(now) as Coord;
-            }
+            let carry = |simulation: &Option<Rc<RefCell<dyn PositionSimulation>>>,
+                         delta: &mut Coord,
+                         speed: &mut f32| {
+                let Some(simulation) = simulation else { return };
+                let rest = simulation.borrow().remaining_distance(now);
+                if rest * *delta as f32 >= 0. {
+                    *delta += rest as Coord;
+                    *speed = simulation.borrow().remaining_velocity(now);
+                }
+            };
+            carry(x_simulation, &mut delta.x, &mut speed[0]);
+            carry(y_simulation, &mut delta.y, &mut speed[1]);
         }
 
         if phase != TouchPhase::Ended {
@@ -783,10 +818,12 @@ impl FlickableDataInner {
                     //
                     // At the time of writing, in practice this means we must use a physics animation.
                     let geo = Flickable::geometry_without_virtual_keyboard(flick_rc);
-                    let x_simulation =
-                        Self::wheel_simulation(flick, flick_rc, Dimension::X, delta.x, &geo);
-                    let y_simulation =
-                        Self::wheel_simulation(flick, flick_rc, Dimension::Y, delta.y, &geo);
+                    let x_simulation = Self::wheel_simulation(
+                        flick, flick_rc, Dimension::X, delta.x, speed[0], &geo,
+                    );
+                    let y_simulation = Self::wheel_simulation(
+                        flick, flick_rc, Dimension::Y, delta.y, speed[1], &geo,
+                    );
 
                     if delta.x != 0 as Coord || delta.y != 0 as Coord {
                         self.pending_flicked = true;
@@ -959,11 +996,13 @@ impl FlickableDataInner {
     }
 
     /// Starts the animation for one axis of a wheel tick that has no phase.
+    /// Zenith: sprężyna z prędkości `speed`; na końcu treści hamuje przed krawędzią, a nie na niej.
     fn wheel_simulation(
         flick: Pin<&Flickable>,
         flick_rc: &ItemRc,
         dimension: Dimension,
         delta: Coord,
+        speed: f32,
         geo: &LogicalRect,
     ) -> Option<Rc<RefCell<dyn PositionSimulation>>> {
         if delta == Coord::default() {
@@ -975,16 +1014,25 @@ impl FlickableDataInner {
         if past_limit {
             return Some(Self::spring_back(flick, flick_rc, dimension, geo, 0.));
         }
+        let from = content.get().0 as f32;
+        let (length, view) = match dimension {
+            Dimension::X => (flick.content_width(), geo.width_length()),
+            Dimension::Y => (flick.content_height(), geo.height_length()),
+        };
+        let view = view.0 as f32;
+        let to = (from + delta as f32).clamp((view - length.0 as f32).min(0.), 0.);
+        let near = near(from, to, view, pixel(flick_rc));
+        if near != from {
+            content.set(LogicalLength::new(near as Coord));
+        }
         Some(Self::set_simulation(
             &content,
-            FlickAnimation::create_animation(
-                FlickAnimationParameter::Distance {
-                    delta: delta as f32,
-                    duration: WHEEL_SCROLL_DURATION,
-                },
-                effective_bounce(flick, geo, dimension),
-                content.get().0 as f32,
+            SpringFlick::with_velocity(
+                near - to,
+                speed,
+                pixel(flick_rc),
                 limit,
+                SpringPhysicalParameters::new_critical_damped(WHEEL_STIFFNESS),
             ),
         ))
     }
@@ -1240,6 +1288,84 @@ impl FlickableData {
             LogicalVector::new(delta_y, delta_x)
         } else {
             LogicalVector::new(delta_x, delta_y)
+        }
+    }
+
+    /// Zenith: czy zdarzenie należy do przewijania środkowym przyciskiem.
+    fn takes_pan(&self, flick: Pin<&Flickable>, event: &MouseEvent, flick_rc: &ItemRc) -> bool {
+        if self.inner.borrow().panning.is_some() {
+            return true;
+        }
+        let MouseEvent::Pressed { position, button: PointerEventButton::Middle, .. } = event else {
+            return false;
+        };
+        let size = Flickable::geometry_without_virtual_keyboard(flick_rc).size;
+        flick.interactive()
+            && LogicalRect::from_size(size).contains(*position)
+            && Self::can_pan(flick, flick_rc)
+    }
+
+    fn handle_pan(
+        &self,
+        flick: Pin<&Flickable>,
+        event: &MouseEvent,
+        flick_rc: &ItemRc,
+        cursor: &mut super::MouseCursorInner,
+    ) -> InputEventResult {
+        let mut inner = self.inner.borrow_mut();
+        let Some(panning) = &mut inner.panning else {
+            let MouseEvent::Pressed { position, .. } = event else {
+                return InputEventResult::EventIgnored;
+            };
+            let geo = Flickable::geometry_without_virtual_keyboard(flick_rc);
+            let tall = flick.content_height() > geo.height_length();
+            let dimension = if tall { Dimension::Y } else { Dimension::X };
+            inner.running_animation = None;
+            Flickable::FIELD_OFFSETS.content_x().apply_pin(flick).remove_binding();
+            Flickable::FIELD_OFFSETS.content_y().apply_pin(flick).remove_binding();
+            inner.panning =
+                Some(Panning { from: *position, dimension, dragged: false, simulation: None });
+            *cursor = super::MouseCursorInner::BuiltIn(super::BuiltInMouseCursor::Move);
+            return InputEventResult::GrabMouse;
+        };
+        let dimension = panning.dimension;
+        match event {
+            MouseEvent::Moved { position, .. } => {
+                let away = *position - panning.from;
+                let (speed, icon) = match dimension {
+                    Dimension::X => (pan::speed(away.x as f32), super::BuiltInMouseCursor::EwResize),
+                    Dimension::Y => (pan::speed(away.y as f32), super::BuiltInMouseCursor::NsResize),
+                };
+                *cursor = super::MouseCursorInner::BuiltIn(match speed == 0. {
+                    true => super::BuiltInMouseCursor::Move,
+                    false => icon,
+                });
+                panning.dragged |= speed != 0.;
+                match &panning.simulation {
+                    Some(s) if !s.borrow().done => s.borrow_mut().speed = speed,
+                    _ if speed != 0. => {
+                        let limit = FlickableDataInner::flick_limits(flick_rc, -1., dimension);
+                        let now = crate::animations::current_tick();
+                        panning.simulation = Some(FlickableDataInner::set_simulation(
+                            &flick.content(dimension),
+                            Pan::new(speed, limit, now, pixel(flick_rc)),
+                        ));
+                    }
+                    _ => {}
+                }
+                InputEventResult::GrabMouse
+            }
+            MouseEvent::Released { .. } if !panning.dragged => {
+                // sam klik: przewijanie trwa do następnego wciśnięcia, a ruch bez przycisku go nie kończy
+                panning.dragged = true;
+                *cursor = super::MouseCursorInner::BuiltIn(super::BuiltInMouseCursor::Move);
+                InputEventResult::GrabMouse
+            }
+            _ => {
+                inner.panning = None;
+                flick.content(dimension).remove_binding();
+                InputEventResult::EventAccepted
+            }
         }
     }
 
@@ -1521,6 +1647,25 @@ impl FlickableData {
     }
 }
 
+/// Zenith: bok fizycznego piksela w px logicznych.
+fn pixel(flick_rc: &ItemRc) -> f32 {
+    flick_rc.window_adapter().map_or(1., |a| 1. / a.window().scale_factor().max(0.1))
+}
+
+/// Zenith: Home i End długiej listy skaczą na dwa widoki przed cel, bo pędzących wierszy nie ma kto wczytać.
+/// Zostają całe piksele drogi, bo ostatni krok o ułamek rysowałby całą treść od nowa.
+fn near(from: f32, to: f32, view: f32, px: f32) -> f32 {
+    let far = (2. * view / px).floor() * px;
+    if (to - from).abs() <= far { from } else { to - far.copysign(to - from) }
+}
+
+/// Zenith: miejsce na siatce pikseli o boku `px` i ułamek, którego do niego zabrakło.
+fn whole_pixels(aim: Coord, leftover: Coord, px: f32) -> (Coord, Coord) {
+    let want = aim as f32 + leftover as f32;
+    let at = (want / px).round() * px;
+    (at as Coord, (want - at) as Coord)
+}
+
 fn abs(l: LogicalLength) -> LogicalLength {
     LogicalLength::new(l.get().abs())
 }
@@ -1574,6 +1719,26 @@ fn inside_bounds(flick: Pin<&Flickable>, p: LogicalPoint, geo: &LogicalRect) -> 
 #[cfg(test)]
 mod velocity_history_tests {
     use super::*;
+
+    #[test]
+    fn a_far_jump_lands_whole_pixels_from_its_goal() {
+        assert_eq!(near(-300., 0., 921.8, 1.), -300.);
+        assert_eq!(near(-597_123.4, 0., 921.8, 1.), -1843.);
+        assert_eq!(near(0., -640_000.375, 921.8, 1.) + 640_000.375, 1843.);
+        assert_eq!(near(-9000., 0., 921.8, 0.5), -1843.5);
+    }
+
+    #[test]
+    fn small_moves_add_up_to_whole_pixels() {
+        let (mut at, mut left, mut stops) = (0., 0., 0);
+        for _ in 0..100 {
+            let (next, rest) = whole_pixels(at - 0.3, left, 0.8);
+            stops += (next == at) as i32;
+            (at, left) = (next, rest);
+            assert!((at / 0.8 - (at / 0.8 as Coord).round()).abs() < 1e-3);
+        }
+        assert!((at + left + 30.).abs() < 0.01 && stops > 40);
+    }
 
     #[test]
     fn original_sample_time_is_independent_of_delivery_delay() {

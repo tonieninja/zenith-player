@@ -24,6 +24,7 @@ mod minimal_software_window;
 #[cfg(feature = "path")]
 mod path;
 mod scene;
+mod scroll;
 
 pub use self::api::*;
 use self::box_shadow::{BoxShadowCommand, process_drop_shadow};
@@ -641,7 +642,9 @@ impl SoftwareRenderer {
                     }
                 }
 
-                let partial = self.repaint_buffer_type.get() != RepaintBufferType::NewBuffer;
+                // Zenith: odbicie dla pisma od prawej liczy tylko PartialRenderer
+                let partial = self.repaint_buffer_type.get() != RepaintBufferType::NewBuffer
+                    || i_slint_core::mirrored();
                 for (component, origin) in components {
                     if let Some(component) = ItemTreeWeak::upgrade(component) {
                         i_slint_core::item_rendering::render_component_items(
@@ -660,6 +663,7 @@ impl SoftwareRenderer {
                 }
 
                 self.measure_frame_rendered(&mut renderer);
+                self.partial_rendering_state.settle();
 
                 dirty_region
             })
@@ -1326,21 +1330,32 @@ where
     }
 }
 
-fn render_window_frame_by_line(
+fn prepare_window_frame(
     window: &WindowInner,
     background: Brush,
     size: PhysicalSize,
     renderer: &SoftwareRenderer,
-    mut line_buffer: impl LineBufferProvider,
-) -> PhysicalRegion {
+) -> PreparedFrame {
     let gradient_background = gradient_background(&background);
-    let mut scene = prepare_scene(window, size, gradient_background, renderer);
+    let (scene, layer) = prepare_scene(window, size, gradient_background, renderer);
+    PreparedFrame {
+        scene,
+        layer,
+        background: gradient_background.is_none().then(|| background.color().into()),
+    }
+}
 
+/// Zenith: osobno od złożenia sceny, żeby kilka wątków liczyło swoje wiersze tej samej klatki.
+fn draw_scene<P: LineBufferProvider>(
+    mut scene: Scene,
+    background: Option<PremultipliedRgbaColor>,
+    line_buffer: &mut P,
+) {
     let to_draw_tr = scene.dirty_region.bounding_rect();
 
-    let mut background_color = TargetPixel::background();
-    if gradient_background.is_none() {
-        TargetPixel::blend(&mut background_color, background.color().into());
+    let mut background_color = P::TargetPixel::background();
+    if let Some(color) = background {
+        background_color.blend(color);
     }
 
     while scene.current_line < to_draw_tr.origin.y_length() + to_draw_tr.size.height_length() {
@@ -1367,7 +1382,7 @@ fn render_window_frame_by_line(
                             items
                         }
                     };
-                    for span in items.iter().rev() {
+                    for (k, span) in items.iter().enumerate().rev() {
                         debug_assert!(scene.current_line >= span.pos.y_length());
                         debug_assert!(
                             scene.current_line < span.pos.y_length() + span.size.height_length(),
@@ -1394,6 +1409,26 @@ fn render_window_frame_by_line(
                         }
                         let rect = PhysicalRect { origin: span.pos, size: span.size };
                         let clips = span.clips(&scene.vectors);
+                        // Zenith: cień pod okładką i tak zniknie, a jego piksel jest kilka razy droższy niż obrazu
+                        if let SceneCommand::BoxShadow { box_shadow_index } = span.command
+                            && let Some((from, to)) = scene.hidden(&items[..k], begin, end)
+                        {
+                            let shadow = &scene.vectors.box_shadows[box_shadow_index as usize];
+                            for (a, b) in [(begin, from), (to, end)] {
+                                if a < b {
+                                    draw_functions::draw_clipped_line(
+                                        &rect,
+                                        scene.current_line,
+                                        clips,
+                                        shadow,
+                                        &mut line_buffer[(a - offset) as usize..(b - offset) as usize],
+                                        a - span.pos.x,
+                                        span.pos.x + span.size.width - b,
+                                    );
+                                }
+                            }
+                            continue;
+                        }
                         // Closures can't be generic, and `&dyn` would dispatch every unclipped line.
                         macro_rules! draw {
                             ($cmd:expr) => {
@@ -1438,6 +1473,11 @@ fn render_window_frame_by_line(
                             SceneCommand::BoxShadow { box_shadow_index } => {
                                 draw!(&scene.vectors.box_shadows[box_shadow_index as usize])
                             }
+                            SceneCommand::Layer => {
+                                if let Some(layer) = &scene.vectors.layer {
+                                    draw!(layer)
+                                }
+                            }
                         }
                     }
                 },
@@ -1448,7 +1488,6 @@ fn render_window_frame_by_line(
             scene.next_line();
         }
     }
-    scene.dirty_region
 }
 
 /// Zenith: punkt pola tekstowego w odbitym oknie, bo sam tekst nie jest odbity.
@@ -1476,13 +1515,17 @@ fn prepare_scene(
     size: PhysicalSize,
     gradient_background: Option<&Brush>,
     software_renderer: &SoftwareRenderer,
-) -> Scene {
+) -> (Scene, Option<(scroll::Layer, Scene)>) {
     let factor = ScaleFactor::new(window.scale_factor());
     let prepare_scene = SceneBuilder::new(
         size,
         factor,
         window,
-        PrepareScene { scale_factor: factor, ..Default::default() },
+        PrepareScene {
+            scale_factor: factor,
+            scroll: software_renderer.scroll.clone(),
+            ..Default::default()
+        },
         software_renderer.rotation.get(),
         #[cfg(feature = "systemfonts")]
         &software_renderer.text_layout_cache,
@@ -1507,7 +1550,8 @@ fn prepare_scene(
             renderer.actual_renderer.draw_window_background_gradient(gradient);
         }
 
-        let partial = software_renderer.repaint_buffer_type.get() != RepaintBufferType::NewBuffer;
+        let partial = software_renderer.repaint_buffer_type.get() != RepaintBufferType::NewBuffer
+            || i_slint_core::mirrored();
         for (component, origin) in components {
             if let Some(component) = ItemTreeWeak::upgrade(component) {
                 i_slint_core::item_rendering::render_component_items(
@@ -1527,6 +1571,7 @@ fn prepare_scene(
     });
 
     software_renderer.measure_frame_rendered(&mut renderer);
+    software_renderer.partial_rendering_state.settle();
 
     let prepare_scene = renderer.into_inner();
 
@@ -1545,12 +1590,21 @@ fn prepare_scene(
         )
     } // */
 
-    Scene::new(prepare_scene.processor.items, prepare_scene.processor.vectors, dirty_region)
+    let PrepareScene { items, vectors, strip, .. } = prepare_scene.processor;
+    (Scene::new(items, vectors.into(), dirty_region), strip)
 }
 
 /// Receives the commands of a frame.
 /// Each command is clipped to the rounded clips it's given, and its rect lies inside theirs.
 trait ProcessScene {
+    /// Zenith: przewijana treść osobno, zob. `ItemRenderer::begin_scroll_layer`; `by` w pikselach ekranu.
+    fn begin_scroll_layer(&mut self, _rect: PhysicalRect, _by: (i32, i32)) -> Option<bool> {
+        None
+    }
+    fn end_scroll_layer(&mut self, _dirty: PhysicalRegion, _rounded_clips: &[RoundedClip]) {}
+    fn has_scroll_layer(&self) -> bool {
+        false
+    }
     fn process_scene_texture(
         &mut self,
         geometry: PhysicalRect,
@@ -1697,15 +1751,15 @@ fn process_rectangle_impl(
         bottom_left: args.bottom_left_radius as _,
         _unit: Default::default(),
     };
-    // Add a small value to make sure that the clip is always positive despite floating point
-    // issues. A clip past `i16::MAX` saturates, which is still larger than any radius or border.
-    const E: f32 = 0.00001;
+    // Zenith: liczone po zaokrągleniu, bo ucięcie 0,98 px dawało 0 i róg wychodził o wiersz za nisko.
+    // Past `i16::MAX` the cast saturates, which is still larger than any radius or border.
+    let (whole, visible) = (geom.round(), clipped.round());
     let rounded_shape = RoundedShape {
         radius,
-        top_clip: PhysicalLength::new((clipped.min_y() - geom.min_y() + E) as _),
-        bottom_clip: PhysicalLength::new((geom.max_y() - clipped.max_y() + E) as _),
-        left_clip: PhysicalLength::new((clipped.min_x() - geom.min_x() + E) as _),
-        right_clip: PhysicalLength::new((geom.max_x() - clipped.max_x() + E) as _),
+        top_clip: PhysicalLength::new((visible.min_y() - whole.min_y()) as _),
+        bottom_clip: PhysicalLength::new((whole.max_y() - visible.max_y()) as _),
+        left_clip: PhysicalLength::new((visible.min_x() - whole.min_x()) as _),
+        right_clip: PhysicalLength::new((whole.max_x() - visible.max_x()) as _),
     };
 
     let mut border_color =
@@ -2181,6 +2235,10 @@ struct PrepareScene {
     items: Vec<SceneItem>,
     vectors: SceneVectors,
     scale_factor: ScaleFactor,
+    scroll: scroll::Store,
+    /// Zenith: scena okna odłożona na czas zbierania treści warstwy
+    main: (Vec<SceneItem>, SceneVectors),
+    strip: Option<(scroll::Layer, Scene)>,
 }
 
 impl PrepareScene {
@@ -2206,6 +2264,30 @@ impl PrepareScene {
 }
 
 impl ProcessScene for PrepareScene {
+    fn begin_scroll_layer(&mut self, rect: PhysicalRect, by: (i32, i32)) -> Option<bool> {
+        let fresh = scroll::begin(&self.scroll, rect, by);
+        self.main = (core::mem::take(&mut self.items), core::mem::take(&mut self.vectors));
+        Some(fresh)
+    }
+
+    fn end_scroll_layer(&mut self, dirty: PhysicalRegion, rounded_clips: &[RoundedClip]) {
+        let (items, vectors) = core::mem::take(&mut self.main);
+        let items = core::mem::replace(&mut self.items, items);
+        let vectors = core::mem::replace(&mut self.vectors, vectors);
+        let Some(layer) = scroll::layer(&self.scroll) else { return };
+        let dirty = dirty.intersection(&layer.rect);
+        if dirty.count > 0 {
+            self.strip = Some((layer.clone(), Scene::new(items, vectors.into(), dirty)));
+        }
+        let rect = layer.rect;
+        self.vectors.layer = Some(layer);
+        self.push_item(rect, SceneCommand::Layer, rounded_clips, None);
+    }
+
+    fn has_scroll_layer(&self) -> bool {
+        self.scroll.borrow().is_some()
+    }
+
     fn process_scene_texture(
         &mut self,
         geometry: PhysicalRect,
@@ -2415,6 +2497,8 @@ struct SceneBuilder<'a, T> {
     state_stack: Vec<RenderState>,
     current_state: RenderState,
     rounded_clips: Vec<RoundedClip>,
+    /// Zenith: zaokrąglenia nad warstwą przewijania; przycinają ją całą, a nie jej przesuwaną treść
+    layer_clips: Vec<RoundedClip>,
     scale_factor: ScaleFactor,
     window: &'a WindowInner,
     rotation: RotationInfo,
@@ -2444,6 +2528,7 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
                 rounded_clip_count: 0,
             },
             rounded_clips: Vec::new(),
+            layer_clips: Vec::new(),
             scale_factor,
             window,
             rotation: RotationInfo { orientation, screen_size },
@@ -3046,6 +3131,45 @@ struct RenderState {
 impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilder<'_, T> {
     fn global_alpha_transparent(&self) -> bool {
         self.current_state.alpha == 0.0
+    }
+
+    fn visit_flickable(&mut self, _: &ItemRc, size: LogicalSize) -> RenderingResult {
+        self.combine_clip(LogicalRect::from(size), LogicalBorderRadius::default());
+        // przy skali 150% co drugi element leży na połówce piksela i bez tego raz zaokrągla się w górę, raz w dół
+        let nudge = (0.02 / self.scale_factor.get()) as Coord;
+        self.translate(LogicalVector::new(nudge, nudge));
+        RenderingResult::ContinueRenderingChildren
+    }
+
+    fn begin_scroll_layer(&mut self, delta: LogicalVector, size: LogicalSize) -> Option<bool> {
+        if self.rotation.orientation != RenderingRotation::NoRotation {
+            return None;
+        }
+        let mirrored = i_slint_core::mirrored();
+        let state = self.current_state;
+        if mirrored {
+            self.mirror(size);
+        }
+        let rect = self.physical_clip();
+        self.current_state = state;
+        let px = |v: Coord| (v as f32 * self.scale_factor.get()).round() as i32;
+        let by = (if mirrored { -px(delta.x) } else { px(delta.x) }, px(delta.y));
+        let fresh = self.processor.begin_scroll_layer(rect.filter(|r| !r.is_empty())?, by)?;
+        self.layer_clips = core::mem::take(&mut self.rounded_clips);
+        self.current_state.rounded_clip_count = 0;
+        Some(fresh)
+    }
+
+    fn end_scroll_layer(&mut self, dirty: &DirtyRegion) {
+        self.rounded_clips = core::mem::take(&mut self.layer_clips);
+        let size = self.rotation.screen_size;
+        let dirty =
+            to_physical_region(dirty, self.scale_factor, self.rotation, size, Default::default());
+        self.processor.end_scroll_layer(dirty, &self.rounded_clips);
+    }
+
+    fn has_scroll_layer(&self) -> bool {
+        self.processor.has_scroll_layer()
     }
 
     fn draw_rectangle(
@@ -3763,6 +3887,7 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
 
 impl<T: ProcessScene> i_slint_core::item_rendering::ItemRendererFeatures for SceneBuilder<'_, T> {
     const SUPPORTS_TRANSFORMATIONS: bool = false;
+    const SUPPORTS_SCROLL_LAYER: bool = true;
 }
 
 #[cfg(feature = "systemfonts")]

@@ -19,6 +19,8 @@ use crate::lengths::{LogicalPoint, LogicalRect, LogicalVector, RectLengths};
 
 pub enum FlickAnimationParameter {
     /// Cover a fixed distance in a fixed duration, e.g. wheel scrolling.
+    // Zenith: kółko jedzie na sprężynie, więc nikt już tego nie tworzy
+    #[allow(dead_code)]
     Distance { delta: f32, duration: Duration },
     /// Start from an estimated release velocity, e.g. a touch flick.
     Velocity { velocity: f32 },

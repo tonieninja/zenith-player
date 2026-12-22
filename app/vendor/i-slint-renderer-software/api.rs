@@ -5,7 +5,7 @@
 //! re-exports. The other public items of this crate are for the crates of this repository.
 
 pub use crate::draw_functions::{
-    blend_argb, blend_argb_slice,
+    blend_argb, blend_argb_over, blend_argb_slice,
     PremultipliedRgbaColor, Rgb565BigEndianPixel, Rgb565Pixel, TargetPixel,
 };
 pub use crate::minimal_software_window::MinimalSoftwareWindow;
@@ -15,9 +15,10 @@ pub use crate::target_pixel_buffer::{
 };
 pub use i_slint_core::partial_renderer::RepaintBufferType;
 
+use crate::scene::Scene;
 use crate::{
-    DirtyRegionAlignment, PhysicalRect, TargetPixelSlice, region_line_ranges,
-    render_window_frame_by_line,
+    DirtyRegionAlignment, PhysicalRect, TargetPixelSlice, draw_scene, prepare_window_frame,
+    region_line_ranges,
 };
 use alloc::rc::{Rc, Weak};
 use alloc::vec::Vec;
@@ -199,6 +200,7 @@ pub struct SoftwareRenderer {
     /// Only used if repaint_buffer_type == RepaintBufferType::SwappedBuffers
     pub(crate) prev_frame_dirty: Cell<DirtyRegion>,
     pub(crate) partial_rendering_state: PartialRenderingState,
+    pub(crate) scroll: super::scroll::Store,
     pub(crate) maybe_window_adapter: RefCell<Option<Weak<dyn i_slint_core::window::WindowAdapter>>>,
     pub(crate) rotation: Cell<RenderingRotation>,
     pub(crate) rendering_metrics_collector: Option<Rc<RenderingMetricsCollector>>,
@@ -210,6 +212,7 @@ impl Default for SoftwareRenderer {
     fn default() -> Self {
         Self {
             partial_rendering_state: Default::default(),
+            scroll: Default::default(),
             prev_frame_dirty: Default::default(),
             dirty_region_alignment: Default::default(),
             maybe_window_adapter: Default::default(),
@@ -257,6 +260,17 @@ impl SoftwareRenderer {
     /// Returns the kind of buffer that must be passed to  [`Self::render`]
     pub fn repaint_buffer_type(&self) -> RepaintBufferType {
         self.repaint_buffer_type.get()
+    }
+
+    /// Zenith: schowane okno nie potrzebuje niczego, co da się policzyć od nowa; następna klatka jest cała.
+    pub fn free_memory(&self) {
+        self.partial_rendering_state.clear_cache();
+        drop(self.scroll.take());
+        #[cfg(feature = "systemfonts")]
+        {
+            self.text_layout_cache.clear_all();
+            super::fonts::vectorfont::clear_glyphs();
+        }
     }
 
     /// Aligns dirty regions to a grid of `horizontal` by `vertical` physical pixels.
@@ -360,10 +374,23 @@ impl SoftwareRenderer {
     /// renderer.render_by_line(FrameBuffer{ frame_buffer: the_frame_buffer, stride: display_width });
     /// # }
     /// ```
-    pub fn render_by_line(&self, line_buffer: impl LineBufferProvider) -> PhysicalRegion {
+    pub fn render_by_line(&self, mut line_buffer: impl LineBufferProvider) -> PhysicalRegion {
+        let Some(PreparedFrame { scene, background, layer }) = self.prepare() else {
+            return Default::default();
+        };
+        if let Some((layer, scene)) = layer {
+            draw_scene(scene, None, &mut super::scroll::LayerRows(&layer));
+        }
+        let region = scene.dirty_region.clone();
+        draw_scene(scene, background, &mut line_buffer);
+        region
+    }
+
+    /// Zenith: jak [`Self::render_by_line`], ale samo rysowanie zostaje dla [`PreparedFrame::draw`].
+    pub fn prepare(&self) -> Option<PreparedFrame> {
         let Some(window) = self.maybe_window_adapter.borrow().as_ref().and_then(|w| w.upgrade())
         else {
-            return Default::default();
+            return None;
         };
         let window_inner = WindowInner::from_pub(window.window());
         let component_rc = window_inner.component();
@@ -375,15 +402,41 @@ impl SoftwareRenderer {
             let factor = ScaleFactor::new(window_inner.scale_factor());
             let size = LogicalSize::from_lengths(window_item.width(), window_item.height()).cast()
                 * factor;
-            render_window_frame_by_line(
-                window_inner,
-                window_item.background(),
-                size.cast(),
-                self,
-                line_buffer,
-            )
+            Some(prepare_window_frame(window_inner, window_item.background(), size.cast(), self))
         } else {
-            PhysicalRegion { ..Default::default() }
+            None
+        }
+    }
+}
+
+/// Zenith: złożona klatka okna, której wiersze można rysować na kilku wątkach naraz.
+pub struct PreparedFrame {
+    pub(crate) scene: Scene,
+    pub(crate) background: Option<PremultipliedRgbaColor>,
+    /// zmienione elementy przewijanej treści; ich wiersze powstają przed tymi samymi wierszami okna
+    pub(crate) layer: Option<(super::scroll::Layer, Scene)>,
+}
+
+// SAFETY: rysowanie tylko czyta scenę, a jej jedyne `Rc` (mapy glifów) kopiuje i zwalnia wątek, który ją złożył
+#[allow(unsafe_code)]
+unsafe impl Sync for PreparedFrame {}
+
+impl PreparedFrame {
+    /// Obszar zmieniony w tej klatce.
+    pub fn region(&self) -> PhysicalRegion {
+        self.scene.dirty_region.clone()
+    }
+
+    /// Rysuje tylko te wiersze z `rows`, które się zmieniły.
+    pub fn draw(&self, rows: core::ops::Range<usize>, line_buffer: &mut impl LineBufferProvider) {
+        let line = |y: usize| y.min(i16::MAX as usize) as i16;
+        if let Some((layer, scene)) = &self.layer
+            && let Some(scene) = scene.rows(line(rows.start), line(rows.end))
+        {
+            draw_scene(scene, None, &mut super::scroll::LayerRows(layer));
+        }
+        if let Some(scene) = self.scene.rows(line(rows.start), line(rows.end)) {
+            draw_scene(scene, self.background, line_buffer);
         }
     }
 }
