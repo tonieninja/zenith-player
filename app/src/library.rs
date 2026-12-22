@@ -172,50 +172,16 @@ pub fn fold(text: &str) -> String {
         .collect::<String>()
         .to_lowercase()
         .replace('ł', "l")
-}
-
-// shortcut: porównanie jak Intl.Collator (numeric, base) bez reguł języka, np. „ą” stoi przy „a”; ICU, gdy będą skargi
-fn collate(a: &str, b: &str) -> Ordering {
-    let (a, b) = (fold(a), fold(b));
-    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
-    loop {
-        match (x.peek().copied(), y.peek().copied()) {
-            (None, None) => return Ordering::Equal,
-            (None, _) => return Ordering::Less,
-            (_, None) => return Ordering::Greater,
-            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
-                let num = |it: &mut std::iter::Peekable<std::str::Chars>| {
-                    let mut n = String::new();
-                    while let Some(c) = it.peek().copied().filter(char::is_ascii_digit) {
-                        n.push(c);
-                        it.next();
-                    }
-                    n.trim_start_matches('0').to_string()
-                };
-                let (n, m) = (num(&mut x), num(&mut y));
-                let o = n.len().cmp(&m.len()).then_with(|| n.cmp(&m));
-                if o != Ordering::Equal {
-                    return o;
-                }
-            }
-            (Some(c), Some(d)) => {
-                if c != d {
-                    return c.cmp(&d);
-                }
-                x.next();
-                y.next();
-            }
-        }
-    }
+        .replace('ø', "o")
 }
 
 enum Field {
-    Text(String),
+    Text(Vec<u8>),
     Num(f64),
 }
 
 fn field(t: &Value, by: &str) -> Option<Field> {
-    let text = |k: &str| Some(s(t, k)).filter(|v| !v.is_empty()).map(Field::Text);
+    let text = |k: &str| Some(s(t, k)).filter(|v| !v.is_empty()).map(|v| Field::Text(crate::collate::key(&v)));
     let num = |v: &Value| v.as_f64().filter(|n| *n != 0.0).map(Field::Num);
     match by {
         "title" | "artist" | "album" => text(by),
@@ -227,22 +193,23 @@ fn field(t: &Value, by: &str) -> Option<Field> {
 }
 
 /// sortList: wiersze bez pola idą na koniec w obie strony; przy odsłuchach zwykła kolejność to największe.
-fn sort_list(mut out: Vec<Value>, by: &str, desc: bool) -> Vec<Value> {
+fn sort_list(mut items: Vec<Value>, by: &str, desc: bool) -> Vec<Value> {
     if by == "order" {
         if desc {
-            out.reverse();
+            items.reverse();
         }
-        return out;
+        return items;
     }
     let flip = desc != matches!(by, "plays" | "recent");
-    out.sort_by(|x, y| match (field(x, by), field(y, by)) {
+    let mut out: Vec<_> = items.into_iter().map(|t| (field(&t, by), t)).collect();
+    out.sort_by(|(x, _), (y, _)| match (x, y) {
         (None, None) => Ordering::Equal,
         (None, _) => Ordering::Greater,
         (_, None) => Ordering::Less,
         (Some(a), Some(b)) => {
             let o = match (a, b) {
-                (Field::Num(a), Field::Num(b)) => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
-                (Field::Text(a), Field::Text(b)) => collate(&a, &b),
+                (Field::Num(a), Field::Num(b)) => a.partial_cmp(b).unwrap_or(Ordering::Equal),
+                (Field::Text(a), Field::Text(b)) => a.cmp(b),
                 _ => Ordering::Equal,
             };
             if flip {
@@ -252,7 +219,7 @@ fn sort_list(mut out: Vec<Value>, by: &str, desc: bool) -> Vec<Value> {
             }
         }
     });
-    out
+    out.into_iter().map(|(_, t)| t).collect()
 }
 
 /// filterList: każde słowo zapytania w tytule, wykonawcy albo albumie.
@@ -2063,7 +2030,7 @@ fn play_row(i: usize, play: bool) {
             open_pin(w, &t);
             return;
         }
-        crate::play::item(&t, &list, &title, play);
+        crate::play::row(&t, &list, &title, play);
     });
 }
 
@@ -2147,9 +2114,30 @@ fn picked(w: &AppWindow) {
 }
 
 /// onClickCapture z useSelection: Ctrl przełącza, Shift zaznacza zakres od kotwicy, potem wystarczy klik.
+/// Zwraca nowe zaznaczenie i kotwicę; `can` odrzuca wiersze, których nie da się zaznaczyć.
+pub fn pick_rows(
+    picked: &BTreeSet<usize>,
+    anchor: usize,
+    i: usize,
+    (ctrl, shift): (bool, bool),
+    can: impl Fn(usize) -> bool,
+) -> (BTreeSet<usize>, usize) {
+    let mut next = if shift && !ctrl { BTreeSet::new() } else { picked.clone() };
+    if shift {
+        let from = if picked.is_empty() { i } else { anchor };
+        next.extend((from.min(i)..=from.max(i)).filter(|j| can(*j)));
+        return (next, from);
+    }
+    if !next.remove(&i) && can(i) {
+        next.insert(i);
+    }
+    (next, i)
+}
+
 fn select(w: &AppWindow, i: usize, ctrl: bool, shift: bool) {
     ST.with(|s| {
         let mut s = s.borrow_mut();
+        let s = &mut *s;
         let Some(t) = s.rows.get(i) else { return };
         if !is_track_row(t) {
             return;
@@ -2162,29 +2150,10 @@ fn select(w: &AppWindow, i: usize, ctrl: bool, shift: bool) {
         {
             s.picked.clear();
         }
-        let on = !s.picked.is_empty();
-        let mut next = if shift && !ctrl {
-            BTreeSet::new()
-        } else {
-            s.picked.clone()
+        let can = |j: usize| {
+            s.rows.get(j).is_some_and(is_track_row) && s.owner.get(j).copied().unwrap_or(0) == k
         };
-        if shift {
-            let from = if on { s.anchor } else { i };
-            for j in from.min(i)..=from.max(i) {
-                if s.rows.get(j).is_some_and(is_track_row)
-                    && s.owner.get(j).copied().unwrap_or(0) == k
-                {
-                    next.insert(j);
-                }
-            }
-            s.anchor = from;
-        } else {
-            if !next.remove(&i) {
-                next.insert(i);
-            }
-            s.anchor = i;
-        }
-        s.picked = next;
+        (s.picked, s.anchor) = pick_rows(&s.picked, s.anchor, i, (ctrl, shift), can);
     });
     window(w);
     picked(w);
@@ -3220,7 +3189,6 @@ mod tests {
 
     #[test]
     fn natural_order_and_missing_fields_last() {
-        assert_eq!(collate("Track 9", "track 10"), Ordering::Less);
         let items = vec![
             json!({ "id": "a", "title": "b2" }),
             json!({ "id": "b", "title": "" }),
@@ -3282,5 +3250,23 @@ mod tests {
     fn bytes_read_like_the_web() {
         assert_eq!(format_bytes(900), "900 B");
         assert_eq!(format_bytes(5 * 1024 * 1024 + 1), "5.0 MB");
+    }
+
+    #[test]
+    fn ctrl_toggles_and_shift_takes_a_range_without_headers() {
+        // wiersz 2 to nagłówek
+        let pick = |was: &[usize], anchor, i, keys| {
+            let (next, anchor) = pick_rows(&was.iter().copied().collect::<BTreeSet<_>>(), anchor, i, keys, |j| j != 2);
+            (next.into_iter().collect::<Vec<_>>(), anchor)
+        };
+        let (ctrl, shift, both) = ((true, false), (false, true), (true, true));
+        assert_eq!(pick(&[1], 1, 4, ctrl), (vec![1, 4], 4));
+        assert_eq!(pick(&[1, 4], 4, 1, ctrl), (vec![4], 1));
+        assert_eq!(pick(&[1], 1, 4, shift), (vec![1, 3, 4], 1));
+        assert_eq!(pick(&[4], 4, 1, shift), (vec![1, 3, 4], 4));
+        assert_eq!(pick(&[0, 3], 3, 5, shift), (vec![3, 4, 5], 3));
+        assert_eq!(pick(&[0, 3], 3, 5, both), (vec![0, 3, 4, 5], 3));
+        assert_eq!(pick(&[], 9, 3, shift), (vec![3], 3), "bez zaznaczenia stara kotwica się nie liczy");
+        assert_eq!(pick(&[1], 1, 2, ctrl), (vec![1], 2), "nagłówka nie da się zaznaczyć");
     }
 }

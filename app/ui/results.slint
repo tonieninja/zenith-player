@@ -20,8 +20,19 @@ export struct ResultItem {
     has-cover: bool,
 }
 
+// poprawiona literówka; `original` puste, gdy YouTube tylko proponuje inne zapytanie
+export struct SearchFix {
+    label: string,
+    query: string,
+    instead: string,
+    original: string,
+}
+
 export global Results {
     in property <[string]> chips;
+    in property <SearchFix> fix;
+    // zapytanie i czy szukać dosłownie
+    callback fixed(string, bool);
     in property <int> chip;
     // 0 szkielet, 1 wyniki, 2 brak wyników, 3 błąd
     in property <int> state;
@@ -402,6 +413,39 @@ component ResultSkeleton inherits Rectangle {
     }
 }
 
+component FixLine inherits HorizontalLayout {
+    in property <string> lead;
+    in property <string> text;
+    in property <bool> strong;
+    callback clicked();
+    alignment: start;
+    spacing: 6px;
+    Text {
+        text: root.lead;
+        font-size: root.strong ? 15px : 13px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+    link := Text {
+        horizontal-stretch: 1;
+        text: root.text;
+        font-size: root.strong ? 15px : 13px;
+        font-weight: root.strong ? Theme.fw-heavy : 500;
+        font-italic: root.strong;
+        color: touch.has-hover ? Theme.accent-1 : Theme.text-strong;
+        overflow: elide;
+        vertical-alignment: center;
+        accessible-role: button;
+        accessible-label: root.lead + " " + root.text;
+        accessible-action-default => { root.clicked(); }
+        animate color { duration: 150ms; }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
 export component ResultsView inherits Rectangle {
     in property <length> vw;
     in property <length> vh;
@@ -457,6 +501,23 @@ export component ResultsView inherits Rectangle {
                 width: 48px;
                 height: chips.height;
                 background: @linear-gradient(90deg, Theme.under.with-alpha(0) 0%, Theme.under 100%);
+            }
+        }
+        if Results.state != 0 && Results.fix.query != "": VerticalLayout {
+            padding-left: scroll.gutter;
+            padding-right: scroll.gutter;
+            padding-bottom: 20px;
+            spacing: 4px;
+            FixLine {
+                lead: Results.fix.label;
+                text: Results.fix.query;
+                strong: true;
+                clicked => { Results.fixed(Results.fix.query, false); }
+            }
+            if Results.fix.original != "": FixLine {
+                lead: Results.fix.instead;
+                text: Results.fix.original;
+                clicked => { Results.fixed(Results.fix.original, true); }
             }
         }
         if Results.state == 1 && Results.has-hero: Rectangle {

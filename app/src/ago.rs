@@ -1,5 +1,6 @@
 // „3 dni temu”, „wczoraj” jak utils/ago.ts (Intl.RelativeTimeFormat, style short, numeric auto).
 use std::cell::Cell;
+use std::time::{Duration, Instant};
 use zenith_player_lib as zp;
 
 const MIN: i64 = 60_000;
@@ -94,20 +95,21 @@ pub fn ago_at(at_ms: i64, lang: &str, now_ms: i64, offset_s: i64) -> String {
     format(lang, unit, days / size)
 }
 
+// lista pyta o strefę dla każdego wiersza, a system liczy ją od nowa; po minucie widać już zmianę czasu i podróż
+const OFFSET_LIFE: Duration = Duration::from_secs(60);
+
 thread_local! {
-    static OFFSET: Cell<Option<i64>> = const { Cell::new(None) };
+    static OFFSET: Cell<Option<(i64, Instant)>> = const { Cell::new(None) };
 }
 
 /// Przesunięcie strefy w sekundach.
-// shortcut: strefa czytana raz na uruchomienie, więc zmiana czasu na letni przesuwa granicę dnia o godzinę do restartu
 pub fn local_offset() -> i64 {
-    OFFSET.with(|o| {
-        o.get().unwrap_or_else(|| {
-            let v = zp::local_offset().unwrap_or(0);
-            o.set(Some(v));
-            v
-        })
-    })
+    if let Some((v, _)) = OFFSET.get().filter(|(_, at)| at.elapsed() < OFFSET_LIFE) {
+        return v;
+    }
+    let v = zp::local_offset().unwrap_or(0);
+    OFFSET.set(Some((v, Instant::now())));
+    v
 }
 
 /// „X temu” od teraz w języku aplikacji.

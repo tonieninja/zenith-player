@@ -303,6 +303,15 @@ pub fn poke() {
     TICK.with(|t| t.start(TimerMode::SingleShot, Duration::ZERO, tick));
 }
 
+/// Miejsce w utworze podane jako część jego długości; audycja na żywo jej nie ma.
+pub fn seek_part(part: f64) {
+    if let Some(d) = headless::shown_snapshot().d.filter(|d| *d > 0.0) {
+        // action zna telewizor: przy castowaniu przewija tam, a nie lokalny silnik
+        headless::action(&format!("seek:{}", part * d));
+        poke();
+    }
+}
+
 pub fn on_action(a: &str) {
     match a {
         "toggle-play" | "next" | "prev" | "mute" => {
@@ -346,7 +355,6 @@ pub fn on_action(a: &str) {
             headless::action(&format!("seek:{}", (headless::shown_position(&snap) + by).clamp(0.0, end)));
         }
         "mini" => crate::settings::toggle_entry("mini-player"),
-        // shortcut: efekty, minutnik i przesyłanie przychodzą z portem tych widoków (etapy 1–2 w PLAN-SLINT.md)
         _ => {}
     }
     poke();
@@ -447,12 +455,7 @@ pub fn install(w: &AppWindow, measuring: bool) {
             _ => {}
         }
     });
-    now.on_seek(|f| {
-        let d = headless::shown_snapshot().d.unwrap_or(0.0);
-        // action zna telewizor: przy castowaniu przewija tam, a nie lokalny silnik
-        headless::action(&format!("seek:{}", f as f64 * d));
-        poke();
-    });
+    now.on_seek(|f| seek_part(f.into()));
     now.on_set_volume(|v, commit| set_volume(v as f64, commit));
     now.on_wheel_volume(|delta, fine| {
         let cur = if na::zaudio_snapshot().muted {

@@ -773,7 +773,7 @@ fn on_open(i: usize, j: usize, play: bool) {
         Some((s.items.get(s.at(j))?.clone(), s.items.clone(), s.title.clone()))
     });
     if let Some((t, list, title)) = picked {
-        crate::play::item(&t, &list, &title, play);
+        crate::play::row(&t, &list, &title, play);
     }
 }
 

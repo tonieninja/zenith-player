@@ -254,7 +254,7 @@ pub fn rows() -> Vec<SetRow> {
             ..row(&format!("act={}", x.id))
         });
     }
-    for (keys, what) in [("Escape", "hkEscape"), ("Ctrl+A", "hkSelectAll")] {
+    for (keys, what) in [("Escape", "hkEscape"), ("Ctrl+A", "hkSelectAll"), ("0–9", "hkSeekPart")] {
         rows.push(SetRow {
             kind: 6,
             name: tr(what).into(),
@@ -432,7 +432,12 @@ fn press(w: &AppWindow, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bo
         return escape(w);
     }
     let Some(x) = action_of(&combo) else {
-        return false;
+        // jak na YouTube: cyfra skacze do tylu dziesiątych utworu
+        let part = combo.parse::<u8>().ok().filter(|n| *n < 10 && !typing(w));
+        if let Some(n) = part {
+            crate::player::seek_part(f64::from(n) / 10.0);
+        }
+        return part.is_some();
     };
     if typing(w) && !(x.typing && while_typing(&combo)) {
         return false;

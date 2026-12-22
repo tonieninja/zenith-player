@@ -1,6 +1,6 @@
 // Wyniki wyszukiwania w oknie natywnym: stan SearchResults.tsx i zakładki search z FeedView.
 use crate::covers::{self, Size};
-use crate::ui::{AppWindow, Nav, ResultItem, Results};
+use crate::ui::{AppWindow, Nav, ResultItem, Results, SearchFix};
 use serde_json::Value;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -289,10 +289,10 @@ pub fn open(w: &AppWindow, query: &str) {
     if same {
         return;
     }
-    search(w, query.to_string());
+    search(w, query.to_string(), false);
 }
 
-fn search(w: &AppWindow, query: String) {
+fn search(w: &AppWindow, query: String, exact: bool) {
     crate::own::reset();
     let seq = ST.with(|st| {
         let mut st = st.borrow_mut();
@@ -313,6 +313,7 @@ fn search(w: &AppWindow, query: String) {
     let r = w.global::<Results>();
     set_state(w, 0);
     r.set_chips(ModelRc::default());
+    r.set_fix(Default::default());
     r.set_chip(0);
     r.set_has_hero(false);
     r.set_hero(ResultItem::default());
@@ -320,7 +321,7 @@ fn search(w: &AppWindow, query: String) {
     r.set_top_rev(r.get_top_rev() + 1);
     ROWS.with(|m| m.set_vec(Vec::new()));
     zp::rt::spawn(async move {
-        let page = zp::innertube::search_page_native(query).await;
+        let page = zp::innertube::search_page_native(query, exact).await;
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|st| st.borrow().seq) != seq {
                 return;
@@ -360,6 +361,13 @@ fn shown_page(w: &AppWindow, page: Result<Value, String>, seq: u64) {
         st.hero = hero.clone();
     });
     let r = w.global::<Results>();
+    let fix = &page["fix"];
+    r.set_fix(SearchFix {
+        label: s(fix, "label").into(),
+        query: s(fix, "query").into(),
+        instead: s(fix, "instead").into(),
+        original: s(fix, "original").into(),
+    });
     let titles: Vec<SharedString> = std::iter::once(tr("searchAll"))
         .chain(chips.into_iter().map(|c| c.0))
         .map(Into::into)
@@ -491,7 +499,7 @@ fn open_row(i: usize, play: bool) {
         Some((t, items, s(owner, "title")))
     });
     if let Some((t, list, title)) = picked {
-        crate::play::item(&t, &list, &title, play);
+        crate::play::row(&t, &list, &title, play);
     }
 }
 
@@ -531,10 +539,17 @@ pub fn install(w: &AppWindow) {
         }))
     });
     r.on_load_more(load_more);
+    let weak = w.as_weak();
+    r.on_fixed(move |q, exact| {
+        if let Some(w) = weak.upgrade() {
+            crate::suggest::set_text(&w, &q);
+            search(&w, q.into(), exact);
+        }
+    });
     r.on_retry(|| {
         with_window(|w| {
             let q = ST.with(|st| st.borrow().query.clone());
-            search(w, q);
+            search(w, q, false);
         })
     });
     let weak = w.as_weak();

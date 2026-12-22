@@ -27,12 +27,13 @@ pub mod uploads;
 
 use parse::{
     about_text, account_profile, arr, artist_header, artist_names, chart_countries,
-    continuation_token, created_playlist_id, episode_about, extract_all_tracks, find_renderer,
-    home_chips, is_generated_mix_id, is_video_id, like_status, mood_groups, page_library,
-    parse_shelves, playlist_entries, playlist_head, playlist_root, radio_chips, related_browse_id,
-    says_logged_in, says_logged_out, search_chips, song_credits, suggested_songs, suggestions,
-    suggestions_token, taste_picks, AccountProfile, ArtistHeader, Chip, Credits, Labels, MoodGroup,
-    PlaylistEntry, PlaylistHead, RadioChip, Section, Suggestions, TastePick, Track, UPLOADED_ALBUM,
+    continuation_token, correction, created_playlist_id, episode_about, extract_all_tracks,
+    find_renderer, home_chips, is_generated_mix_id, is_video_id, like_status, mood_groups,
+    page_library, parse_shelves, playlist_entries, playlist_head, playlist_root, radio_chips,
+    related_browse_id, says_logged_in, says_logged_out, search_chips, song_credits,
+    suggested_songs, suggestions, suggestions_token, taste_picks, AccountProfile, ArtistHeader,
+    Chip, Correction, Credits, Labels, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip, Section,
+    Suggestions, TastePick, Track, UPLOADED_ALBUM,
 };
 
 pub use find::{
@@ -819,6 +820,7 @@ pub struct SearchPage {
     pub(crate) sections: Vec<Section>,
     chips: Vec<Chip>,
     next: Option<String>,
+    fix: Option<Correction>,
 }
 
 async fn search(
@@ -849,6 +851,7 @@ async fn search(
     Ok(SearchPage {
         sections: parse_shelves(root, l),
         chips: search_chips(&data),
+        fix: correction(root),
         next: continuation_token(root),
     })
 }

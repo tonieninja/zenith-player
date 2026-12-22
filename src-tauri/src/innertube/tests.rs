@@ -1011,6 +1011,31 @@ fn chip(title: &str, params: Option<&str>) -> Value {
 }
 
 #[test]
+fn a_typo_brings_the_fixed_query_and_the_way_back() {
+    let runs = |t: &str| json!({ "runs": [{ "text": t }] });
+    let ask = |q: &str| json!({ "searchEndpoint": { "query": q } });
+    let page = |r: Value| json!({ "contents": [{ "itemSectionRenderer": { "contents": [r] } }] });
+    let shown = page(json!({ "showingResultsForRenderer": {
+        "showingResultsFor": runs("Showing results for"),
+        "correctedQueryEndpoint": ask("fixed query"),
+        "searchInsteadFor": runs("Search instead for"),
+        "originalQueryEndpoint": ask("fixd qery"),
+    } }));
+    let c = correction(&shown).unwrap();
+    assert_eq!(
+        (c.query.as_str(), c.original.as_str()),
+        ("fixed query", "fixd qery")
+    );
+    let offered = page(json!({ "didYouMeanRenderer": {
+        "didYouMean": runs("Did you mean"),
+        "correctedQueryEndpoint": ask("fixed query"),
+    } }));
+    let c = correction(&offered).unwrap();
+    assert!(c.original.is_empty() && c.query == "fixed query");
+    assert_eq!(correction(&page(json!({}))), None);
+}
+
+#[test]
 fn search_chips_keep_their_params_and_drop_clear_filters() {
     let mut data = list_page(json!([]));
     data["header"] = json!({ "chipCloudRenderer": { "chips": [

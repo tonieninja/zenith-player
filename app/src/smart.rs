@@ -383,7 +383,7 @@ fn step(w: &AppWindow, run: u64) {
         done + 1
     });
     notice(w);
-    if done % 5 == 0 {
+    if done.is_multiple_of(5) {
         crate::library::reload();
     }
 }

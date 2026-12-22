@@ -793,7 +793,7 @@ fn on_open(i: usize, j: usize, play: bool) {
     let Some((t, list, title)) = picked else {
         return;
     };
-    crate::play::item(&t, &list, &title, play);
+    crate::play::row(&t, &list, &title, play);
 }
 
 fn play_hero() {

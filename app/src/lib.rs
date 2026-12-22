@@ -9,6 +9,7 @@ pub mod brand;
 pub mod browse;
 #[cfg(windows)]
 pub mod chrome;
+pub mod collate;
 pub mod collection;
 pub mod colors;
 pub mod comments;

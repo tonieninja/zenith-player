@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp, innertube};
 
@@ -84,6 +84,26 @@ pub fn item(t: &Value, list: &[Value], title: &str, play: bool) {
         _ if kind == "track" || is_video(id) => tracks(t, list, Some(title)),
         _ => collection(t.clone(), false),
     }
+}
+
+// tyle Windows daje domyślnie na drugie kliknięcie
+const DOUBLE: Duration = Duration::from_millis(500);
+
+/// Kliknięcie wiersza; gdy użytkownik woli podwójne, pierwsze kliknięcie utworu nic nie robi.
+pub fn row(t: &Value, list: &[Value], title: &str, play: bool) {
+    thread_local! {
+        static LAST: RefCell<Option<(String, Instant)>> = const { RefCell::new(None) };
+    }
+    let id = t["id"].as_str().unwrap_or("");
+    if !play && t["type"] == "track" && crate::plugin_opts::flag("zenith_double_click", false) {
+        let now = Instant::now();
+        let first = LAST.take().filter(|(was, at)| was == id && now - *at < DOUBLE).is_none();
+        if first {
+            LAST.set(Some((id.to_string(), now)));
+            return;
+        }
+    }
+    item(t, list, title, play);
 }
 
 /// Utwór gra z kolejką z utworów listy, start od klikniętego; wybór otwiera widok odtwarzacza.

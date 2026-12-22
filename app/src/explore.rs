@@ -1067,6 +1067,19 @@ fn load_releases(w: &AppWindow) {
     });
 }
 
+/// Silnik znalazł nowości obserwowanych; otwarta strona pokazuje je od razu.
+pub fn releases_changed() {
+    let gen = gen();
+    if ST.with(|st| st.borrow().entry != "new-releases") {
+        return;
+    }
+    zp::rt::spawn_blocking(move || {
+        if let Ok(own) = innertube::releases::releases_list() {
+            let _ = slint::invoke_from_event_loop(move || own_arrived(gen, own, None));
+        }
+    });
+}
+
 fn own_arrived(gen: u64, own: Vec<Value>, state: Option<&'static str>) {
     if gen != self::gen() {
         return;
@@ -1317,7 +1330,7 @@ fn on_open(i: usize, j: usize, play: bool) {
         Some((t, r.items.clone(), r.title.clone()))
     });
     if let Some((t, list, title)) = picked {
-        crate::play::item(&t, &list, &title, play);
+        crate::play::row(&t, &list, &title, play);
     }
 }
 
