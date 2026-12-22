@@ -1,8 +1,9 @@
-// Szuflada kolejki (QueueDrawer.tsx i useQueueActions.ts): wiersze z kolejki silnika, zmiany przez edit_queue.
+// Szuflada kolejki: wiersze z kolejki silnika, zmiany przez edit_queue.
 pub(crate) use crate::ago::tracks_label;
 use crate::covers::{self, Size};
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, MenuItem, Now, QRow, Queue};
+use crate::veil::Kind as Move;
 use serde_json::Value;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -12,11 +13,12 @@ use zenith_player_lib::native_audio::{self as na, headless};
 use zenith_player_lib::{self as zp, cover_cache, prefs};
 
 const AUTOPLAY: &str = "zenith_autoplay_similar";
+pub const PINNED: &str = "zenith_queue_pinned";
+// przypięta kolejka zamknięta krzyżykiem nie wraca sama po starcie
+const PINNED_OPEN: &str = "zenith_queue_pinned_open";
 // wysokości z queue.slint: wiersz 60, nagłówek sekcji 30 + 6, odstęp 6 (pierwszy 12 = padding listy)
 const ROW: f32 = 60.0;
 const HEAD: f32 = 36.0;
-// wiersze w Slincie: widok i tyle px nad nim i pod nim, jak overscan useWindowedList
-const OVERSCAN: f32 = 400.0;
 // okładki zostają w pamięci jeszcze tyle wierszy poza oknem, żeby krótkie przewinięcie ich nie dekodowało od nowa
 const KEEP: usize = 40;
 // QUEUE_SORT_MAX: każdy utwór to pobranie minuty dźwięku, więc dalsza część kolejki zostaje jak była
@@ -68,10 +70,13 @@ struct St {
     rev: u64,
     index: usize,
     rows: Vec<Lite>,
+    // szukany tekst i numery pokazanych wierszy; bez szukania wszystkie, więc miejsce na liście to numer w kolejce
+    query: String,
+    shown: Vec<usize>,
     // górna krawędź bloku każdego wiersza (z nagłówkiem sekcji) w px logicznych treści listy
     tops: Vec<f32>,
     heads: HashMap<usize, SharedString>,
-    // wiersze od..do wysłane do Slinta
+    // miejsca od..do wysłane do Slinta
     window: (usize, usize),
     thumbs: HashMap<String, Image>,
     asked: std::collections::HashSet<String>,
@@ -81,10 +86,12 @@ struct St {
     slide: bool,
     // sortowanie w toku: przeanalizowane i wszystkie
     sorting: Option<(usize, usize)>,
-    // useSelection: zaznaczone wiersze z id utworu (przesunięty wiersz unieważnia zaznaczenie) i kotwica Shift
+    // zaznaczone wiersze z id utworu (przesunięty wiersz unieważnia zaznaczenie) i kotwica Shift
     picked: BTreeMap<usize, String>,
     anchor: usize,
     drag: Option<Drag>,
+    // kolejka przypięta zniknęła na czas trybu kinowego
+    cinema: bool,
     #[cfg(windows)]
     layers: Option<layers::Layers>,
 }
@@ -99,9 +106,10 @@ struct Drag {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::new(St::default());
+    static ST: Box<RefCell<St>> = Box::default();
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
     static ROWS: Rc<VecModel<QRow>> = Rc::new(VecModel::default());
+    static SPARE: crate::rows::Spare = crate::rows::Spare::default();
 }
 
 fn tr(key: &str) -> String {
@@ -118,7 +126,7 @@ fn flag(t: &Value, key: &str) -> bool {
     t[key].as_bool().unwrap_or(false)
 }
 
-/// queueSections z utils/queue.ts: początek każdej niepustej sekcji.
+/// Początek każdej niepustej sekcji.
 fn sections(q: &[Value], index: usize) -> Vec<(usize, Kind)> {
     if index >= q.len() {
         return Vec::new();
@@ -146,7 +154,7 @@ fn sections(q: &[Value], index: usize) -> Vec<(usize, Kind)> {
         .collect()
 }
 
-/// dropFromQueue: nowy indeks, czy zniknął bieżący i czy coś jest za nim; `gone` tylko z indeksami < len.
+/// Nowy indeks, czy zniknął bieżący i czy coś jest za nim; `gone` tylko z indeksami < len.
 fn drop_rows(len: usize, index: usize, gone: &BTreeSet<usize>) -> (usize, bool, bool) {
     let left = len - gone.len();
     let before = index - gone.range(..index).count();
@@ -157,15 +165,17 @@ fn drop_rows(len: usize, index: usize, gone: &BTreeSet<usize>) -> (usize, bool, 
     )
 }
 
-/// fmtTotal: zaokrąglona całość, bo osobno zaokrąglona reszta z godziny dawała „1 h 60 min”.
+/// Zaokrąglona całość, bo osobno zaokrąglona reszta z godziny dawała „1 h 60 min”.
 pub fn total(sec: f64) -> String {
     let all = (sec / 60.0).round() as u64;
     let (h, m) = (all / 60, all % 60);
-    if h > 0 {
-        format!("{h} h {m} min")
+    let s = if h > 0 {
+        tr("hoursMinutes").replace("{h}", &h.to_string()).replace("{m}", &m.to_string())
     } else {
-        format!("{m} min")
-    }
+        tr("recapMin").replace("{n}", &m.to_string())
+    };
+    // w wierszu od prawej liczba godzin nie może odskoczyć od swojego skrótu, a ten jest arabski
+    if i_slint_core::mirrored() { format!("\u{2067}{s}\u{2069}") } else { s }
 }
 
 fn duration(t: &Value) -> f64 {
@@ -219,7 +229,7 @@ pub fn install(w: &AppWindow) {
     let on = prefs::value(AUTOPLAY).is_none_or(|v| v == "1");
     g.set_autoplay(on);
     radio(on);
-    g.on_close(|| with_window(close));
+    g.on_close(|| with_window(toggle));
     g.on_select(|i, ctrl, shift| click(i as usize, ctrl, shift));
     g.on_remove(|i| remove(&[i as usize]));
     g.on_unpick(|| unpick(true));
@@ -231,15 +241,52 @@ pub fn install(w: &AppWindow) {
     });
     g.on_add_picked(|x, y, wd, h| {
         with_window(|w| {
-            let picked: Vec<(usize, String)> = ST.with(|s| s.borrow().picked.iter().map(|(i, id)| (*i, id.clone())).collect());
-            // autoodtwarzanie mogło przesunąć kolejkę od ostatniego odświeżenia zaznaczenia
-            let tracks: Vec<Value> = headless::with_queue(|q, _| {
-                picked.iter().filter_map(|(i, id)| q.get(*i).filter(|t| t["id"] == id.as_str()).cloned()).collect()
-            });
+            let tracks = picked().1;
             if tracks.is_empty() {
                 return unpick(true);
             }
             crate::library::add_menu(w, [x, y, wd, h], tracks, |_| unpick(true));
+        })
+    });
+    g.on_picked_menu(|x, y, wd, h| {
+        with_window(|w| {
+            let tracks = picked().1;
+            if tracks.is_empty() {
+                return unpick(true);
+            }
+            crate::pickmenu::open(w, "queue", tracks, [x, y, wd, h]);
+        })
+    });
+    g.on_filter(|q| {
+        with_window(|w| {
+            ST.with(|s| {
+                let mut s = s.borrow_mut();
+                s.query = q.to_string();
+                // bez starej listy render nie bierze szukania za usunięcie wierszy i nie gra przejścia
+                s.shown.clear();
+                s.picked.clear();
+            });
+            w.global::<Queue>().set_query(q);
+            render(w);
+        })
+    });
+    g.set_pinned(crate::sound::flag(PINNED, false));
+    g.on_pin(|| {
+        with_window(|w| {
+            let on = !w.global::<Queue>().get_pinned();
+            prefs::put_later(PINNED, if on { "1" } else { "0" });
+            set_pinned(on);
+        })
+    });
+    // w wąskim oknie przypięta byłaby szufladą nad treścią, więc sama się nie otwiera; próg jak w app.slint
+    slint::Timer::single_shot(std::time::Duration::ZERO, || {
+        with_window(|w| {
+            let width = w.window().size().to_logical(w.window().scale_factor()).width;
+            let g = w.global::<Queue>();
+            if g.get_pinned() && !g.get_open() && width >= g.get_dock_from() && crate::sound::flag(PINNED_OPEN, true) {
+                open(w);
+                crate::rows::forget(w);
+            }
         })
     });
     g.on_clear(clear);
@@ -249,30 +296,67 @@ pub fn install(w: &AppWindow) {
             let on = !g.get_autoplay();
             g.set_autoplay(on);
             radio(on);
-            zp::rt::spawn_blocking(move || prefs::put(AUTOPLAY, if on { "1" } else { "0" }));
+            prefs::put_later(AUTOPLAY, if on { "1" } else { "0" });
         })
     });
     g.on_more(|x, y, mw, mh| with_window(|w| more(w, [x, y, mw, mh])));
     g.on_scrolled(|top, h| {
-        ST.with(|s| s.borrow_mut().view = (top, h));
-        with_window(window);
+        let edge = ST.with(|s| {
+            let mut s = s.borrow_mut();
+            s.view = (top, h);
+            s.range() != s.window
+        });
+        if edge {
+            with_window(window);
+        }
     });
     g.on_drag(|phase, row, y| with_window(|w| drag(w, phase, row, y)));
-    g.on_nav(|delta, alt| with_window(|w| nav(w, delta, alt)));
-    g.on_activate(|| {
-        with_window(|w| {
-            let at = w.global::<Queue>().get_focus_row();
-            if at >= 0 {
-                pick(at as usize);
-            }
-        })
-    });
     g.on_moved(|x, y, dw, dh| {
         ST.with(|s| s.borrow_mut().rect = (x, y, dw, dh));
-        with_window(|w| marks(w, dw));
-        #[cfg(windows)]
-        with_window(layers::moved);
+        with_window(|w| {
+            marks(w, dw);
+            // przypięta stoi obok treści, więc szyny tekstu ani nie przycina, ani nie przyciemnia;
+            // zamykana melduje się jeszcze raz, już bez przypięcia
+            #[cfg(windows)]
+            if docked(w) || !w.global::<Queue>().get_open() {
+                layers::hide();
+            } else {
+                layers::moved(w);
+            }
+        });
     });
+}
+
+/// Przypięcie z nagłówka kolejki i z ustawień.
+pub fn set_pinned(on: bool) {
+    with_window(|w| {
+        crate::veil::all(w);
+        w.global::<Queue>().set_pinned(on);
+    });
+}
+
+/// Kolejka stoi obok treści, a nie na niej.
+fn docked(w: &AppWindow) -> bool {
+    w.get_dock_w() > 0.0
+}
+
+/// Tryb kinowy chowa przypiętą kolejkę i oddaje ją na wyjściu.
+pub fn cinema(w: &AppWindow, on: bool) {
+    let hide = on && docked(w);
+    let was = ST.with(|s| std::mem::replace(&mut s.borrow_mut().cinema, hide));
+    if hide {
+        close(w);
+    } else if !on && was && !w.global::<Queue>().get_open() {
+        open(w);
+    }
+}
+
+/// Numery zaznaczonych wierszy i ich utwory; autoodtwarzanie mogło przesunąć kolejkę od ostatniego odświeżenia.
+pub fn picked() -> (Vec<usize>, Vec<Value>) {
+    let picked = ST.with(|s| s.borrow().picked.clone());
+    headless::with_queue(|q, _| {
+        picked.iter().filter_map(|(i, id)| Some((*i, q.get(*i).filter(|t| t["id"] == id.as_str())?.clone()))).unzip()
+    })
 }
 
 /// Przełącznik z ustawień: ten sam stan co w panelu kolejki.
@@ -293,10 +377,14 @@ fn radio(on: bool) {
 }
 
 pub fn toggle(w: &AppWindow) {
-    if w.global::<Queue>().get_open() {
-        close(w);
-    } else {
+    let on = !w.global::<Queue>().get_open();
+    if w.global::<Queue>().get_pinned() {
+        prefs::put_later(PINNED_OPEN, if on { "1" } else { "0" });
+    }
+    if on {
         open(w);
+    } else {
+        close(w);
     }
 }
 
@@ -305,25 +393,39 @@ fn open(w: &AppWindow) {
     let start = ST.with(|s| {
         let s = s.borrow();
         let gap = if s.index == 0 { 12.0 } else { 6.0 };
-        // przewijamy raz na otwarcie jak rowTop − 30 − 12; rowTop w wersji webowej liczy się bez paddingu listy
+        // raz na otwarcie do nagłówka „Teraz gra”; przy 12 px odstępu wystawał nad nim pasek poprzedniej okładki
         s.tops
             .get(s.index)
-            .map_or(0.0, |t| (t + gap + HEAD - 12.0 - 30.0 - 12.0).max(0.0))
+            .map_or(0.0, |t| (t + gap + HEAD - 12.0 - 30.0 - 4.0).max(0.0))
     });
     let g = w.global::<Queue>();
     g.set_start_y(start);
     ST.with(|s| s.borrow_mut().slide = true);
     #[cfg(windows)]
-    g.set_layered(crate::layers::windows::existing().is_some());
+    g.set_layered(layers::over(w));
+    // nad szyną tekstu szuflada jedzie razem z jej przycięciem (zob. `moved`)
+    let docks = g.get_pinned() && w.window().size().to_logical(w.window().scale_factor()).width >= g.get_dock_from();
+    // obok treści nic nie ciemnieje
+    let kind = if docks { Move::Slide { from: (380.0, 0.0), fade: false } } else { Move::DrawerIn };
+    let slides = !g.get_layered() && crate::veil::drawer(w, kind);
+    g.set_ready(slides);
+    if !slides {
+        crate::veil::all(w);
+    }
     g.set_open(true);
+    crate::rows::at(w, "queue", -1);
     w.global::<Now>().set_queue_open(true);
 }
 
 fn close(w: &AppWindow) {
     let g = w.global::<Queue>();
+    // przypięta stoi obok strony, więc nie ma dokąd odjechać
+    if g.get_layered() || docked(w) || !crate::veil::drawer(w, Move::DrawerOut) {
+        crate::veil::all(w);
+    }
     g.set_open(false);
-    g.set_focus_row(-1);
-    g.set_focus_ring(false);
+    g.set_query("".into());
+    crate::rows::forget(w);
     end_drag(w);
     w.global::<Now>().set_queue_open(false);
     #[cfg(windows)]
@@ -333,6 +435,11 @@ fn close(w: &AppWindow) {
         s.thumbs.clear();
         s.asked.clear();
         s.rows = Vec::new();
+        s.shown = Vec::new();
+        s.query.clear();
+        // chowany pasek zaznaczenia jeszcze raz pyta o okno wierszy, a te bez rzędów nie mogą mieć miejsc
+        s.tops = Vec::new();
+        s.heads.clear();
         s.window = (0, 0);
         s.picked.clear();
     });
@@ -350,21 +457,27 @@ pub fn on_tick(w: &AppWindow) {
         render(w);
     }
     #[cfg(windows)]
-    layers::ensure(w);
+    if !docked(w) {
+        layers::ensure(w);
+    }
 }
 
 fn render(w: &AppWindow) {
     let rev = headless::queue_rev();
-    let (index, sections, rows, summary) = headless::with_queue(|q, index| {
+    let query = ST.with(|s| s.borrow().query.clone());
+    let (index, sections, rows, shown, summary) = headless::with_queue(|q, index| {
         let rows: Vec<Lite> = q.iter().map(Lite::of).collect();
-        (index, sections(q, index), rows, status(q))
+        let shown = matching(q, &query);
+        // wyniki szukania nie mają sekcji, bo numer wiersza nie jest już jego miejscem na liście
+        let sections = if shown.len() == q.len() { sections(q, index) } else { Vec::new() };
+        (index, sections, rows, shown, status(q))
     });
     let heads: HashMap<usize, SharedString> = sections
         .into_iter()
         .map(|(i, k)| (i, head(k).into()))
         .collect();
     let mut y = 0.0;
-    let tops: Vec<f32> = (0..rows.len())
+    let tops: Vec<f32> = (0..shown.len())
         .map(|i| {
             let top = y;
             let gap = if i == 0 { 12.0 } else { 6.0 };
@@ -373,11 +486,35 @@ fn render(w: &AppWindow) {
         })
         .collect();
     let len = rows.len();
+    if w.global::<Queue>().get_open() {
+        let change = ST.with(|s| {
+            let s = s.borrow();
+            let ids = |r: &[Lite], shown: &[usize]| shown.iter().map(|&i| r[i].id.clone()).collect::<Vec<_>>();
+            let at = shift(&ids(&s.rows, &s.shown), &ids(&rows, &shown))?;
+            let top = |t: &[f32], i: usize| t.get(i).copied().or(t.last().map(|t| t + ROW)).unwrap_or(0.0);
+            let head = |h: &HashMap<usize, SharedString>, i: usize| if h.contains_key(&i) { HEAD } else { 0.0 };
+            // nagłówek sekcji przechodzi na następny wiersz, więc stoi w miejscu
+            let (was, is) = (head(&s.heads, at.0), head(&heads, at.0));
+            let by = at.1.map(|gone| {
+                let i = at.0 + gone;
+                top(&s.tops, i) + head(&s.heads, i) - top(&s.tops, at.0) - is
+            });
+            // widoczna część listy od pierwszej zmiany w dół
+            let (x, _, dw, _) = s.rect;
+            let from = (top(&s.tops, at.0) + was.min(is) - s.view.0).max(0.0);
+            Some(([x, w.global::<Queue>().get_list_top() + from, dw, s.view.1 - from], by))
+        });
+        if let Some((area, by)) = change {
+            let kind = by.map_or(Move::Fade, |by| Move::Slide { from: (0.0, by), fade: false });
+            crate::veil::start(w, area, kind);
+        }
+    }
     let picked = ST.with(|s| {
         let mut s = s.borrow_mut();
         s.rev = rev;
         s.index = index;
         s.rows = rows;
+        s.shown = shown;
         s.tops = tops;
         s.heads = heads;
         // wiersze mogły się przesunąć (sortowanie, usunięcie), a indeks wskazywałby wtedy inny utwór
@@ -392,40 +529,83 @@ fn render(w: &AppWindow) {
         s.picked.len()
     });
     let g = w.global::<Queue>();
-    if g.get_focus_row() >= len as i32 {
-        g.set_focus_row(len as i32 - 1);
-    }
     g.set_summary(summary.into());
     g.set_many(len > 1);
     g.set_count(len as i32);
     picked_label(w, picked);
     // padding listy 12 px pod ostatnim wierszem
-    g.set_list_h(if len == 0 { 0.0 } else { y + 12.0 });
+    g.set_list_h(if y == 0.0 { 0.0 } else { y + 12.0 });
     window(w);
 }
 
-/// useWindowedList: do Slinta idą wiersze widoku z zapasem, każdy z dokładnym `y`; okładki tylko dla nich.
+/// Numery wierszy, w których są wszystkie słowa szukanego tekstu, jak w ListTools na stronach list.
+fn matching(q: &[Value], query: &str) -> Vec<usize> {
+    let words: Vec<String> = query.split_whitespace().map(crate::library::fold).collect();
+    let text = |t: &Value| {
+        let f = |k: &str| t[k].as_str().unwrap_or("");
+        crate::library::fold(&format!("{} {} {}", f("title"), f("artist"), f("album")))
+    };
+    let hit = |i: &usize| {
+        words.is_empty() || {
+            let text = text(&q[*i]);
+            words.iter().all(|w| text.contains(w.as_str()))
+        }
+    };
+    (0..q.len()).filter(hit).collect()
+}
+
+/// Pierwszy zmieniony wiersz kolejki; z liczbą usuniętych, gdy zniknął jeden ciąg, a reszta tylko podjeżdża.
+fn shift(old: &[String], new: &[String]) -> Option<(usize, Option<usize>)> {
+    if old == new || old.is_empty() || new.is_empty() {
+        return None;
+    }
+    let at = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let gone = old.len().saturating_sub(new.len());
+    let slid = gone > 0 && at < new.len() && old[at + gone..] == new[at..];
+    Some((at, slid.then_some(gone)))
+}
+
+/// Wiersz, na którym Home i End stawiają klawiaturę.
+pub fn edge(combo: &str) -> Option<i32> {
+    ST.with(|s| {
+        let s = s.borrow();
+        let row = match combo {
+            "Home" => s.shown.first(),
+            "End" => s.shown.last(),
+            _ => None,
+        };
+        row.map(|i| *i as i32)
+    })
+}
+
+impl St {
+    /// Wiersze widoku z zapasem.
+    fn range(&self) -> (usize, usize) {
+        let ((top, h), spare) = (self.view, SPARE.with(crate::rows::Spare::px));
+        let from = self.tops.partition_point(|&t| t <= top - spare).saturating_sub(1);
+        (from, self.tops.partition_point(|&t| t < top + h.max(800.0) + spare))
+    }
+}
+
+/// Do Slinta idą wiersze widoku z zapasem, każdy z dokładnym `y`; okładki tylko dla nich.
 fn window(w: &AppWindow) {
     let px = (44.0 * w.window().scale_factor()).round() as u32;
     let (rows, want) = ST.with(|s| {
         let mut s = s.borrow_mut();
-        let (top, h) = s.view;
-        let from = s
-            .tops
-            .partition_point(|&t| t <= top - OVERSCAN)
-            .saturating_sub(1);
-        let to = s
-            .tops
-            .partition_point(|&t| t < top + h.max(800.0) + OVERSCAN);
+        if crate::rows::apart(s.window, s.range()) {
+            crate::rows::spread(&SPARE, w, window);
+        }
+        let (from, to) = s.range();
         s.window = (from, to);
-        let keep = from.saturating_sub(KEEP)..(to + KEEP).min(s.rows.len());
+        let keep = from.saturating_sub(KEEP)..(to + KEEP).min(s.shown.len());
         let kept: std::collections::HashSet<String> =
-            s.rows[keep].iter().map(|r| r.url.clone()).collect();
+            s.shown[keep].iter().map(|&i| s.rows[i].url.clone()).collect();
         s.thumbs.retain(|u, _| kept.contains(u));
         s.asked.retain(|u| kept.contains(u));
         let mut want = Vec::new();
         let rows: Vec<QRow> = (from..to)
-            .map(|i| {
+            .map(|at| {
+                let i = s.shown[at];
                 let r = &s.rows[i];
                 let cover = s.thumbs.get(&r.url).cloned();
                 if cover.is_none() && !s.asked.contains(&r.url) {
@@ -433,8 +613,11 @@ fn window(w: &AppWindow) {
                 }
                 QRow {
                     index: i as i32,
-                    y: s.tops[i],
-                    head: s.heads.get(&i).cloned().unwrap_or_default(),
+                    y: s.tops[at],
+                    up: at.checked_sub(1).map_or(0.0, |i| item_top(&s, i) - item_top(&s, at)),
+                    down: if at + 1 < s.tops.len() { item_top(&s, at + 1) - item_top(&s, at) } else { 0.0 },
+                    first: at == 0,
+                    head: s.heads.get(&at).cloned().unwrap_or_default(),
                     title: r.title.clone(),
                     artist: r.artist.clone(),
                     explicit: r.explicit,
@@ -449,23 +632,9 @@ fn window(w: &AppWindow) {
         s.asked.extend(want.iter().cloned());
         (rows, want)
     });
-    ROWS.with(|m| sync(m, rows));
+    ROWS.with(|m| crate::rows::sync(m, rows));
     for url in want {
         fetch(url, px);
-    }
-}
-
-// pozycje modelu zostają, zmieniają się tylko ich dane, więc Slint nie buduje widocznych wierszy od nowa
-fn sync(m: &VecModel<QRow>, rows: Vec<QRow>) {
-    while m.row_count() > rows.len() {
-        m.remove(m.row_count() - 1);
-    }
-    for (i, r) in rows.into_iter().enumerate() {
-        if i >= m.row_count() {
-            m.push(r);
-        } else if m.row_data(i).as_ref() != Some(&r) {
-            m.set_row_data(i, r);
-        }
     }
 }
 
@@ -481,7 +650,7 @@ fn fetch(url: String, px: u32) {
             let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
             fit.unwrap_or_else(|| covers::stub(px, px))
         };
-        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+        let Ok(buf) = zp::rt::heavy(fitted).await else {
             return;
         };
         let _ = slint::invoke_from_event_loop(move || {
@@ -494,8 +663,8 @@ fn fetch(url: String, px: u32) {
                 }
                 s.thumbs.insert(url.clone(), img.clone());
                 let (from, to) = s.window;
-                (from..to.min(s.rows.len()))
-                    .filter(|&i| s.rows[i].url == url)
+                (from..to.min(s.shown.len()))
+                    .filter(|&i| s.rows[s.shown[i]].url == url)
                     .map(|i| i - from)
                     .collect()
             });
@@ -563,7 +732,24 @@ fn item_top(s: &St, i: usize) -> f32 {
     s.tops[i] + gap + if s.heads.contains_key(&i) { HEAD } else { 0.0 }
 }
 
-/// slotAt z useReorder: pierwszy wiersz, którego środek leży pod wskaźnikiem, albo koniec listy.
+/// Upuszczenie bloku `rows` przed wierszem `over` niczego nie zmieni.
+fn stays(rows: &[usize], over: usize) -> bool {
+    let (Some(&a), Some(&b)) = (rows.first(), rows.last()) else { return true };
+    b - a + 1 == rows.len() && (a..=b + 1).contains(&over)
+}
+
+/// Wiersze, które jadą razem z `i`: całe zaznaczenie, gdy do niego należy.
+fn block(i: usize) -> Vec<usize> {
+    ST.with(|s| {
+        let s = s.borrow();
+        match s.picked.contains_key(&i) {
+            true => s.picked.keys().copied().collect(),
+            false => vec![i],
+        }
+    })
+}
+
+/// Pierwszy wiersz, którego środek leży pod wskaźnikiem, albo koniec listy.
 fn slot(s: &St, y: f32) -> usize {
     (0..s.tops.len())
         .find(|&i| y < item_top(s, i) + ROW / 2.0)
@@ -589,8 +775,15 @@ fn drag(w: &AppWindow, phase: i32, row: i32, y: f32) {
                 start: y,
                 moved: false,
             };
-            ST.with(|s| s.borrow_mut().drag = Some(d));
+            let grab = ST.with(|s| {
+                let mut s = s.borrow_mut();
+                s.drag = Some(d);
+                y - item_top(&s, from.min(s.tops.len().saturating_sub(1)))
+            });
+            g.set_drag_grab(grab);
+            g.set_drag_row(ROWS.with(|m| m.iter().find(|r| r.index == row)).unwrap_or_default());
             g.set_drag_from(row);
+            g.set_drag_picked(block(from).len() > 1);
         }
         1 => {
             let next = ST.with(|s| {
@@ -609,7 +802,7 @@ fn drag(w: &AppWindow, phase: i32, row: i32, y: f32) {
             });
             if let Some(d) = next {
                 g.set_dragging(true);
-                g.set_drag_over(d.over as i32);
+                g.set_drag_over(if stays(&block(d.from), d.over) { -1 } else { d.over as i32 });
             }
         }
         _ => {
@@ -618,85 +811,100 @@ fn drag(w: &AppWindow, phase: i32, row: i32, y: f32) {
             let Some(d) = d.filter(|d| d.moved && phase == 2) else {
                 return;
             };
-            let len = ST.with(|s| s.borrow().tops.len());
-            let to = if d.over > d.from { d.over - 1 } else { d.over };
-            let to = to.min(len.saturating_sub(1));
-            if to != d.from {
-                reorder(d.from, to);
+            let rows = block(d.from);
+            if !stays(&rows, d.over) {
+                let to = d.over - rows.iter().filter(|&&r| r < d.over).count();
+                reorder(&rows, to);
+                // strzałki i Alt+strzałka idą dalej od przeciągniętego wiersza
+                crate::rows::at(w, "queue", (to + rows.iter().filter(|&&r| r < d.from).count()) as i32);
+            } else {
+                // odłożony na swoje miejsce: kopia spod kursora gaśnie, zamiast zniknąć
+                let (x, _, dw, _) = ST.with(|s| s.borrow().rect);
+                let h = ST.with(|s| s.borrow().view.1);
+                crate::veil::start(w, [x, g.get_list_top(), dw, h], Move::Fade);
             }
         }
     }
 }
 
-/// Strzałki przenoszą fokus między wierszami (pierwsza pokazuje bieżący), z Altem przestawiają wiersz.
-fn nav(w: &AppWindow, delta: i32, alt: bool) {
-    let g = w.global::<Queue>();
-    let len = ST.with(|s| s.borrow().tops.len()) as i32;
-    let f = g.get_focus_row();
-    let to = if f < 0 {
-        ST.with(|s| s.borrow().index) as i32
-    } else {
-        f + delta
-    };
-    if !(0..len).contains(&to) {
-        return;
+/// Alt+strzałka przestawia wiersz `i` (z zaznaczeniem, do którego należy) o jedno miejsce; oddaje jego nowy numer.
+pub fn nudge(i: usize, down: bool) -> Option<usize> {
+    let rows = block(i);
+    let len = ST.with(|s| {
+        let s = s.borrow();
+        // wśród wyników szukania sąsiad na liście nie jest sąsiadem w kolejce
+        (s.shown.len() == s.rows.len()).then_some(s.rows.len())
+    })?;
+    let first = *rows.first()?;
+    let to = if down { first + 1 } else { first.checked_sub(1)? };
+    if to + rows.len() > len {
+        return None;
     }
-    if alt && f >= 0 {
-        reorder(f as usize, to as usize);
-    }
-    g.set_focus_row(to);
-    g.set_focus_ring(true);
-    let top = ST.with(|s| item_top(&s.borrow(), to as usize));
-    g.set_reveal_top(top);
-    g.set_reveal_bottom(top + ROW);
-    g.set_reveal_seq(g.get_reveal_seq() + 1);
+    reorder(&rows, to);
+    Some(to + rows.iter().position(|&r| r == i)?)
 }
 
-/// moveInQueue: przestawia wiersz i ustala, czy należy do dołożonych przez użytkownika.
-fn move_in(q: &mut Vec<Value>, index: usize, from: usize, to: usize) -> usize {
-    let moved = q.remove(from);
-    q.insert(to, moved);
-    let at = if from == index {
-        to
-    } else if from < index && to >= index {
-        index - 1
-    } else if from > index && to <= index {
-        index + 1
-    } else {
-        index
+/// Bieżący utwór, od którego strzałki zaczynają w świeżo otwartej kolejce.
+pub fn current() -> usize {
+    ST.with(|s| s.borrow().index)
+}
+
+/// Przestawia `rows` (rosnąco) razem na miejsce `to` i ustala, które należą do dołożonych przez użytkownika.
+fn move_in(q: &mut Vec<Value>, index: usize, rows: &[usize], to: usize) -> usize {
+    let (mut moved, mut rest) = (Vec::with_capacity(rows.len()), Vec::with_capacity(q.len()));
+    for (i, t) in q.drain(..).enumerate() {
+        match rows.binary_search(&i) {
+            Ok(_) => moved.push(t),
+            Err(_) => rest.push(t),
+        }
+    }
+    let n = moved.len();
+    let at = match rows.binary_search(&index) {
+        Ok(k) => to + k,
+        // `k` przestawianych stało przed grającym
+        Err(k) if index - k >= to => index - k + n,
+        Err(k) => index - k,
     };
+    rest.splice(to..to, moved);
+    *q = rest;
     // upuszczony między dołożone należy do nich, a wyniesiony w resztę źródła już nie
-    let added = to > at
-        && (q.get(to + 1).is_some_and(|t| flag(t, "added"))
-            || (flag(&q[to], "added") && (to == at + 1 || flag(&q[to - 1], "added"))));
-    if added != flag(&q[to], "added") {
-        if let Some(o) = q[to].as_object_mut() {
-            if added {
-                o.insert("added".into(), Value::Bool(true));
-            } else {
-                o.remove("added");
+    let joins = q.get(to + n).is_some_and(|t| flag(t, "added"));
+    for i in to..to + n {
+        let added = i > at && (joins || flag(&q[i], "added") && (i == at + 1 || flag(&q[i - 1], "added")));
+        if added != flag(&q[i], "added") {
+            if let Some(o) = q[i].as_object_mut() {
+                if added {
+                    o.insert("added".into(), Value::Bool(true));
+                } else {
+                    o.remove("added");
+                }
             }
         }
     }
     at
 }
 
-fn reorder(from: usize, to: usize) {
-    let mut q = headless::plan_value("queue")
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    if from == to || from >= q.len() || to >= q.len() {
+/// Przestawia `rows` tak, że pierwszy z nich ląduje na `to`; zaznaczenie jedzie z nimi.
+fn reorder(rows: &[usize], to: usize) {
+    let mut q = headless::plan_value("queue").as_array().cloned().unwrap_or_default();
+    if rows.last().is_none_or(|&i| i >= q.len()) || to + rows.len() > q.len() {
         return;
     }
-    let at = move_in(&mut q, headless::upcoming(0).0, from, to);
+    let at = move_in(&mut q, headless::upcoming(0).0, rows, to);
     if edit(0, 0, q, at, true) {
+        ST.with(|s| {
+            let s = &mut *s.borrow_mut();
+            if rows.iter().all(|i| s.picked.contains_key(i)) {
+                s.picked = std::mem::take(&mut s.picked).into_values().enumerate().map(|(k, id)| (to + k, id)).collect();
+                s.anchor = to;
+            }
+        });
         with_window(render);
     }
 }
 
 fn playing() -> bool {
-    let s = na::zaudio_snapshot();
+    let s = headless::shown_snapshot();
     !s.paused && s.has_source
 }
 
@@ -724,12 +932,17 @@ pub fn edit(start: usize, delete: usize, insert: Vec<Value>, index: usize, full:
 
 /// remove: usunięty bieżący oddaje miejsce następnemu; bez następnego staje na poprzednim, pusta kolejka cichnie.
 fn remove(rows: &[usize]) {
-    let (len, index) = headless::with_queue(|q, i| (q.len(), i));
+    let (before, index) = headless::with_queue(|q, i| (q.to_vec(), i));
+    let len = before.len();
     let gone: BTreeSet<usize> = rows.iter().copied().filter(|&i| i < len).collect();
     let Some(&first) = gone.first() else {
         return;
     };
     let was_playing = playing();
+    let text = match gone.len() {
+        1 => before[first]["title"].as_str().unwrap_or("").to_string(),
+        n => tracks_label(n),
+    };
     let (at, swapped, follows) = drop_rows(len, index, &gone);
     if swapped {
         headless::log_removed();
@@ -751,13 +964,60 @@ fn remove(rows: &[usize]) {
     }
     if len == gone.len() {
         na::zaudio_cmd(na::Cmd::ClearSrc);
-    } else if swapped && follows && was_playing {
+    // telewizor nie umie wczytać następnego na pauzie, a usunięty grałby tam dalej
+    } else if swapped && follows && (was_playing || zp::cast_live().is_some()) {
         headless::jump(at);
     } else if swapped {
         headless::load_paused(at);
     }
     crate::player::poke();
     with_window(render);
+    let text = tr("pmRemoved").replace("{count}", &text);
+    toast::push_action(&text, Tone::Success, 6000, &tr("undo"), move |w| undo(w, &before, &gone, index));
+}
+
+/// Usunięte wiersze wracają, także gdy od usunięcia ubył inny utwór albo doszło radio; grający gra dalej.
+fn undo(w: &AppWindow, before: &[Value], gone: &BTreeSet<usize>, index: usize) {
+    let Some((q, at)) = headless::with_queue(|q, i| put_back(before, gone, q, i)) else { return };
+    let empty = headless::with_queue(|q, _| q.is_empty());
+    let at = if empty { gone.range(..index).count().min(q.len() - 1) } else { at };
+    if edit(0, 0, q, at, true) {
+        if empty {
+            headless::load_paused(at);
+        }
+        crate::player::poke();
+        render(w);
+    }
+}
+
+/// Kolejka `now` z wierszami `gone` przed ich dawnymi następcami i nowy numer grającego; None, gdy gra już coś innego.
+fn put_back(before: &[Value], gone: &BTreeSet<usize>, now: &[Value], index: usize) -> Option<(Vec<Value>, usize)> {
+    let have: std::collections::HashSet<&str> = now.iter().filter_map(|t| t["id"].as_str()).collect();
+    let (mut q, mut back) = (Vec::with_capacity(now.len() + gone.len()), Vec::new());
+    let (mut from, mut cur, mut found) = (0, index, 0);
+    for (i, t) in before.iter().enumerate() {
+        if gone.contains(&i) {
+            back.push(t.clone());
+            continue;
+        }
+        if !have.contains(t["id"].as_str().unwrap_or("")) {
+            continue;
+        }
+        found += 1;
+        let Some(n) = now[from..].iter().position(|x| x["id"] == t["id"]) else { continue };
+        let at = from + n;
+        q.extend_from_slice(&now[from..at]);
+        cur += if at <= index { back.len() } else { 0 };
+        q.append(&mut back);
+        q.push(now[at].clone());
+        from = at + 1;
+    }
+    cur += if from <= index && !now.is_empty() { back.len() } else { 0 };
+    q.append(&mut back);
+    q.extend_from_slice(&now[from..]);
+    let kept = before.len() - gone.len();
+    let ours = now.is_empty() || found > 0 && found * 2 >= kept.min(now.len());
+    (ours && !q.is_empty()).then_some((q, cur))
 }
 
 fn picked_label(w: &AppWindow, n: usize) {
@@ -774,11 +1034,14 @@ fn show_picked() {
     });
 }
 
-/// onClickCapture z useSelection: Ctrl+klik przełącza, Shift+klik bierze zakres od kotwicy, potem samo klikanie.
+/// Ctrl+klik przełącza, Shift+klik bierze zakres od kotwicy, potem samo klikanie.
 fn click(i: usize, ctrl: bool, shift: bool) {
     let on = ST.with(|s| !s.borrow().picked.is_empty());
     if !(on || ctrl || shift) {
-        return pick(i);
+        if !crate::play::first_click(&format!("q{i}")) {
+            pick(i);
+        }
+        return;
     }
     ST.with(|s| {
         let s = &mut *s.borrow_mut();
@@ -797,8 +1060,8 @@ fn click(i: usize, ctrl: bool, shift: bool) {
                 i
             };
             let (lo, hi) = (from.min(i), from.max(i));
-            for (k, r) in s.rows.iter().enumerate().take(hi + 1).skip(lo) {
-                next.insert(k, r.id.clone());
+            for &k in s.shown.iter().filter(|k| (lo..=hi).contains(*k)) {
+                next.insert(k, s.rows[k].id.clone());
             }
             s.anchor = from;
         } else {
@@ -815,12 +1078,7 @@ fn click(i: usize, ctrl: bool, shift: bool) {
 fn pick_all() {
     ST.with(|s| {
         let s = &mut *s.borrow_mut();
-        s.picked = s
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(i, r)| (i, r.id.clone()))
-            .collect();
+        s.picked = s.shown.iter().map(|&i| (i, s.rows[i].id.clone())).collect();
     });
     show_picked();
 }
@@ -835,12 +1093,8 @@ fn unpick(redraw: bool) {
 /// clear: zostaje sam bieżący utwór.
 fn clear() {
     let (before, at) = headless::with_queue(|q, i| (q.to_vec(), i));
-    let cur = headless::current_track();
-    let keep = if cur.is_object() {
-        vec![cur.clone()]
-    } else {
-        Vec::new()
-    };
+    let keep: Vec<Value> = before.get(at).cloned().into_iter().collect();
+    let gone: BTreeSet<usize> = (0..before.len()).filter(|i| *i != at).collect();
     if !edit(0, 0, keep, 0, true) {
         return;
     }
@@ -850,14 +1104,7 @@ fn clear() {
         Tone::Success,
         6000,
         &tr("undo"),
-        move |w| {
-            // cofamy tylko, gdy od wyczyszczenia nikt nie ruszył kolejki
-            let now = cur.is_object().then_some(&cur);
-            let untouched = headless::with_queue(|q, _| q.len() <= 1 && q.first() == now);
-            if untouched && edit(0, 0, before.clone(), at, true) {
-                render(w);
-            }
-        },
+        move |w| undo(w, &before, &gone, at),
     );
 }
 
@@ -908,9 +1155,14 @@ fn save() {
     zp::rt::spawn(async move {
         let res = zp::innertube::save_queue_native(name.clone(), tracks).await;
         let _ = slint::invoke_from_event_loop(move || match res {
-            Ok(()) => toast::push(&tr("recapSaved").replace("{name}", &name), Tone::Success),
+            Ok(()) => {
+                toast::push(&tr("recapSaved").replace("{name}", &name), Tone::Success);
+                crate::library::reload();
+                crate::library::refresh_shelf();
+                crate::sidebar::load_user();
+            }
             Err(e) => {
-                zp::diag::warn(format!("[native] zapis kolejki: {e}"));
+                zp::diag::warn(format!("[app] queue not saved: {e}"));
                 toast::push(&tr("recapSaveFailed"), Tone::Error);
             }
         });
@@ -948,7 +1200,7 @@ fn remove_played(w: &AppWindow) {
     );
 }
 
-/// replaceUpcoming: zagrane, grany i dołożone ręcznie zostają, resztę kolejki zastępuje `list` bez powtórek.
+/// Zagrane, grany i dołożone ręcznie zostają, resztę kolejki zastępuje `list` bez powtórek.
 pub fn replace_upcoming(list: Vec<Value>) -> bool {
     let (mut q, index) = headless::with_queue(|q, i| (q.to_vec(), i));
     q.truncate(added_end(&q, index));
@@ -966,7 +1218,7 @@ pub fn replace_upcoming(list: Vec<Value>) -> bool {
     true
 }
 
-/// startRadio dla grającego: gra dalej, a radio zastępuje resztę kolejki.
+/// Gra dalej, a radio zastępuje resztę kolejki.
 pub fn radio_here(list: Vec<Value>) {
     if !replace_upcoming(list) {
         return;
@@ -978,7 +1230,7 @@ pub fn radio_here(list: Vec<Value>) {
     with_window(render);
 }
 
-/// addedEnd z utils/queue.ts: koniec dołożonych zaraz za bieżącym.
+/// Koniec dołożonych zaraz za bieżącym.
 fn added_end(q: &[Value], index: usize) -> usize {
     let mut i = index + 1;
     while i < q.len() && flag(&q[i], "added") {
@@ -997,7 +1249,7 @@ fn sort_from(q: &[Value], index: usize) -> usize {
     }
 }
 
-/// sortUpcoming z api/feel.ts: tempo rosnąco albo gatunkami w kolejności pierwszego wystąpienia; nieznane na koniec.
+/// Tempo rosnąco albo gatunkami w kolejności pierwszego wystąpienia; nieznane na koniec.
 fn sort_upcoming(q: &[Value], index: usize, feel: &Feels, by: By) -> Vec<Value> {
     let start = (index + 1).min(q.len());
     let end = (start + SORT_MAX).min(q.len());
@@ -1069,7 +1321,7 @@ fn sort(by: By) {
                         let artist = t["artist"].as_str().unwrap_or("").to_string();
                         let title = t["title"].as_str().unwrap_or("").to_string();
                         let genre = (by == By::Genre).then_some((artist.as_str(), title.as_str()));
-                        let got = na::feel(&id, duration(t), by == By::Tempo, genre).await;
+                        let got = na::feel(&id, duration(t), by == By::Tempo, genre, false).await;
                         let done = {
                             let mut f = feel.lock().unwrap_or_else(|p| p.into_inner());
                             if let Ok(g) = got {
@@ -1113,8 +1365,8 @@ fn sorted(by: By, feel: &Feels, n: usize) {
 }
 
 #[cfg(windows)]
-mod layers {
-    use super::ST;
+pub(crate) mod layers {
+    use super::{with_window, ST};
     use crate::layers::motion::{Ease, Step};
     use crate::layers::windows::{existing, Node};
     use crate::ui::{AppWindow, Theme};
@@ -1123,9 +1375,12 @@ mod layers {
     // box-shadow: -12px 0 40px rgb(0 0 0 / .5·shade); rozmycie CSS to dwie sigmy
     const SHADOW_X: f32 = -12.0;
     const SIGMA: f32 = 20.0;
+    // wjazd szuflady z zapasem na klatkę
+    const RIDE: std::time::Duration = std::time::Duration::from_millis(320);
 
     /// Szyna tekstu leży nad oknem, więc szuflada przycina ją i przyciemnia, a cień rysuje kompozytor nad nią.
     pub struct Layers {
+        since: std::time::Instant,
         _group: Node,
         // pas cienia na lewo od szuflady i pod nią
         side: Node,
@@ -1162,6 +1417,11 @@ mod layers {
         (sw, side, bw, below)
     }
 
+    /// Treść kompozytora (tekst, teledysk, widmo) leży nad oknem tylko w odtwarzaczu.
+    pub fn over(w: &AppWindow) -> bool {
+        existing().is_some() && w.global::<crate::ui::Nav>().get_tab() == "player"
+    }
+
     /// Szyna tekstu mogła powstać dopiero przy otwartej szufladzie.
     pub fn ensure(w: &AppWindow) {
         if ST.with(|s| s.borrow().layers.is_none()) && existing().is_some() {
@@ -1175,7 +1435,7 @@ mod layers {
             let (x, y, dw, dh) = s.rect;
             (x, y, dw, dh, std::mem::take(&mut s.slide))
         });
-        let Some(comp) = existing() else { return };
+        let Some(comp) = existing().filter(|_| over(w)) else { return };
         let Some(owner) = crate::chrome::hwnd_of(w) else {
             return;
         };
@@ -1208,6 +1468,7 @@ mod layers {
                 )?;
                 let below = comp.layer(owner, Some(&group), &below, bw as i32, pad as i32)?;
                 s.layers = Some(Layers {
+                    since: std::time::Instant::now(),
                     _group: group,
                     side,
                     below,
@@ -1222,15 +1483,15 @@ mod layers {
             let (side_w, below_w) = (l.pad + off, size.0 as f32 + l.pad - off);
             l.side.place(flip(left - off - l.pad, side_w), top)?;
             l.below.place(flip(left, below_w), top + size.1 as f32)?;
-            // queueSlideIn: krawędź jedzie od prawego brzegu okna tą samą krzywą co szuflada w Slincie
+            // krawędź jedzie od prawego brzegu okna tą samą sprężyną co szuflada w Slincie: spring(0) o czasie 0,28 s
             let from = left + size.0 as f32;
             let ride = |to: f32, width: f32| {
                 comp.motion(&[Step {
                     at: 0.0,
-                    secs: 0.28,
+                    secs: crate::layers::motion::spring_secs(0.28),
                     from: flip(from + to - left, width),
                     to: flip(to, width),
-                    ease: Ease::Css(0.25, 1.0, 0.4, 1.2),
+                    ease: Ease::Spring(0.0),
                 }])
             };
             if slide && fresh {
@@ -1241,7 +1502,7 @@ mod layers {
                 comp.clip_content(flip(left, 0.0), None)?;
             }
             if fresh {
-                // backdrop rgba(0,0,0,.45) z fadeIn 0,2 s ease
+                // przyciemnienie 45% wchodzi przez 0,2 s
                 let fade = comp.motion(&[Step {
                     at: 0.0,
                     secs: 0.2,
@@ -1254,8 +1515,17 @@ mod layers {
             Ok(())
         });
         if let Err(e) = res.and_then(|_| comp.commit()) {
-            zenith_player_lib::diag::warn(format!("[native] szuflada kolejki nad tekstem: {e}"));
+            zenith_player_lib::diag::warn(format!("[app] queue drawer over lyrics: {e}"));
         }
+        slint::Timer::single_shot(RIDE, || with_window(crate::cinema::tick));
+    }
+
+    /// Lewa krawędź szuflady, która już wjechała: za nią widać okno, więc nic nie kopiuje jego pikseli na wierzch.
+    pub fn edge() -> Option<f32> {
+        ST.with(|s| {
+            let s = s.borrow();
+            s.layers.as_ref().filter(|l| l.since.elapsed() >= RIDE).map(|_| s.rect.0)
+        })
     }
 
     pub fn hide() {
@@ -1267,8 +1537,9 @@ mod layers {
             .clip_content(if i_slint_core::mirrored() { -1e6 } else { 1e6 }, None)
             .and_then(|_| comp.content_opacity(1.0))
             .and_then(|_| comp.commit());
+        with_window(crate::cinema::tick);
         if let Err(e) = res {
-            zenith_player_lib::diag::warn(format!("[native] szuflada kolejki nad tekstem: {e}"));
+            zenith_player_lib::diag::warn(format!("[app] queue drawer over lyrics: {e}"));
         }
     }
 }
@@ -1277,6 +1548,17 @@ mod layers {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn removed_rows_slide_and_other_changes_fade() {
+        let v = |s: &str| s.chars().map(String::from).collect::<Vec<_>>();
+        assert_eq!(shift(&v("abcd"), &v("abcd")), None);
+        assert_eq!(shift(&v("abcd"), &v("acd")), Some((1, Some(1))));
+        assert_eq!(shift(&v("abcde"), &v("ade")), Some((1, Some(2))));
+        assert_eq!(shift(&v("abcd"), &v("abdc")), Some((2, None)));
+        assert_eq!(shift(&v("abc"), &v("abxc")), Some((2, None)));
+        assert_eq!(shift(&v("abc"), &v("ab")), Some((2, None)), "ostatni wiersz nie ma czym się zakryć");
+    }
 
     #[test]
     fn sort_keeps_added_and_unknown_last() {
@@ -1352,6 +1634,27 @@ mod tests {
     }
 
     #[test]
+    fn undo_puts_rows_back_after_other_changes() {
+        let q = |s: &str| s.chars().map(|c| json!({ "id": c.to_string() })).collect::<Vec<_>>();
+        let back = |before: &str, gone: &[usize], now: &str, index: usize| {
+            let gone: BTreeSet<usize> = gone.iter().copied().collect();
+            let (q, cur) = put_back(&q(before), &gone, &q(now), index)?;
+            Some((q.iter().map(|t| t["id"].as_str().unwrap()).collect::<String>(), cur))
+        };
+        let is = |s: &str, cur: usize| Some((s.to_string(), cur));
+        assert_eq!(back("abcde", &[2], "abde", 1), is("abcde", 1));
+        assert_eq!(back("axa", &[0], "xa", 0), is("axa", 1), "ten sam utwór dwa razy");
+        // „c”, potem „d”: cofnięte w tej samej kolejności stoją jak na początku
+        assert_eq!(back("abcde", &[2], "abe", 2), is("abce", 3));
+        assert_eq!(back("abde", &[2], "abce", 3), is("abcde", 4));
+        // radio doszło na koniec, a ostatni utwór wraca przed nie
+        assert_eq!(back("ab", &[1], "arstu", 0), is("abrstu", 0));
+        // pusta kolejka i kolejka, która nie ma już z tamtą nic wspólnego
+        assert_eq!(back("ab", &[0], "", 0), is("a", 0));
+        assert_eq!(back("abcde", &[1], "arstuvw", 0), None);
+    }
+
+    #[test]
     fn move_keeps_index_and_added() {
         let mut q = vec![
             json!({ "id": "a" }),
@@ -1360,16 +1663,39 @@ mod tests {
             json!({ "id": "d" }),
         ];
         // d przeniesiony między dołożone za bieżącym staje się dołożony
-        assert_eq!(move_in(&mut q, 1, 3, 2), 1);
+        assert_eq!(move_in(&mut q, 1, &[3], 2), 1);
         assert_eq!(q[2]["id"], "d");
         assert_eq!(q[2]["added"], true);
         // bieżący przeniesiony na początek zabiera ze sobą indeks
-        assert_eq!(move_in(&mut q, 1, 1, 0), 0);
+        assert_eq!(move_in(&mut q, 1, &[1], 0), 0);
         assert_eq!(q[0]["id"], "b");
         // dołożony wyniesiony przed bieżący przestaje nim być
         let mut q = vec![json!({ "id": "a" }), json!({ "id": "b", "added": true })];
-        assert_eq!(move_in(&mut q, 0, 1, 0), 1);
+        assert_eq!(move_in(&mut q, 0, &[1], 0), 1);
         assert!(q[0].get("added").is_none());
+    }
+
+    #[test]
+    fn a_block_moves_together_and_keeps_the_playing_song() {
+        let ids = |q: &[Value]| q.iter().map(|t| t["id"].as_str().unwrap().to_string()).collect::<String>();
+        let queue = || "abcdef".chars().map(|c| json!({ "id": c.to_string() })).collect::<Vec<_>>();
+        // a i d przed f: grające c cofa się o jedno miejsce, a kolejność w bloku zostaje
+        let mut q = queue();
+        assert_eq!(move_in(&mut q, 2, &[0, 3], 3), 1);
+        assert_eq!(ids(&q), "bceadf");
+        // grający w środku bloku jedzie razem z nim
+        let mut q = queue();
+        assert_eq!(move_in(&mut q, 4, &[2, 4], 0), 1);
+        assert_eq!(ids(&q), "ceabdf");
+        assert!(stays(&[1, 2], 1) && stays(&[1, 2], 3) && !stays(&[1, 2], 0) && !stays(&[1, 3], 2));
+    }
+
+    #[test]
+    fn search_in_the_queue_ignores_accents_and_keeps_numbers() {
+        let q = [json!({ "title": "Żółw", "artist": "A" }), json!({ "title": "B", "artist": "Zolw" }), json!({ "title": "C" })];
+        assert_eq!(matching(&q, " zolw "), [0, 1]);
+        assert_eq!(matching(&q, "zolw a"), [0]);
+        assert_eq!(matching(&q, ""), [0, 1, 2]);
     }
 
     #[test]
