@@ -132,6 +132,7 @@ export component LyricsWindow inherits Window {
                 spacing: root.second ? 14px : 8px;
                 Text {
                     text: root.has-track && root.state == 3 ? root.labels[1] : root.labels[0];
+                    accessible-description: root.labels[4];
                     font-size: root.second ? max(16px, min(26px, 2 * root.vw)) : 13px;
                     font-weight: 700;
                     letter-spacing: 3px;

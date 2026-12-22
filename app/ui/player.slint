@@ -4,6 +4,7 @@ import { Menu } from "menu.slint";
 import { Fx } from "effects.slint";
 import { SkinButton, Bevel, Wall, Blocks } from "skin.slint";
 import { Tr } from "shell.slint";
+import { WithTip } from "tip.slint";
 
 // Stan odtwarzacza; ustawia go src/player.rs tylko przy zmianie.
 export global Now {
@@ -26,6 +27,12 @@ export global Now {
     in property <string> title;
     in property <string> artist;
     in property <string> from;
+    // „Gra z” z id strony daje się otworzyć
+    in property <bool> from-link;
+    in property <bool> explicit;
+    // serce w pasku: tylko przy utworze z YouTube
+    in property <bool> can-save;
+    in property <bool> saved;
     in property <image> cover;
     in property <bool> has-cover;
     in property <bool> playing;
@@ -47,6 +54,10 @@ export global Now {
     in property <bool> mini-on;
     // .cast-btn.active: gra telewizor
     in property <bool> casting;
+    // „Gra na: urządzenie” (castingTo), pusty bez przesyłania
+    in property <string> cast-label;
+    // etykieta wyłącznika czasowego: co i kiedy zatrzyma granie
+    in property <string> sleep-label;
     // szerokość toru postępu w px: Rust przesuwa wypełnienie co jeden piksel, nie częściej
     in-out property <length> track-w;
     // drop-shadow aktywnego trybu: rozmyte ikony gotowe z Rusta (renderer nie ma filtrów)
@@ -91,6 +102,8 @@ component ControlButton inherits Rectangle {
     callback clicked();
     accessible-role: button;
     accessible-label: label;
+    accessible-checkable: root.mode;
+    accessible-checked: root.active;
     accessible-action-default => { root.clicked(); }
     // pixel: płytka 34 × 28 px z krawędzią 3D zamiast samej ikony
     property <bool> pixel: Theme.skin == "pixel";
@@ -161,6 +174,16 @@ component ExtraButton inherits Rectangle {
     in property <bool> active;
     // .sleep-left: liczba za ikoną, odstęp 3 px
     in property <string> badge;
+    in property <string> label;
+    // aria-pressed przełączników; bez niego przycisk otwiera menu
+    in property <bool> toggle;
+    in property <bool> enabled: true;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.toggle;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
     out property <bool> hover: ta.has-hover;
     in property <color> tint: active ? Theme.accent-1 : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
     callback clicked();
@@ -186,13 +209,37 @@ component ExtraButton inherits Rectangle {
         vertical-alignment: center;
     }
     ta := TouchArea {
-        mouse-cursor: pointer;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover;
+    }
+}
+
+// .explicit-badge przy rozmiarze tekstu `em`
+component ExplicitMark inherits Rectangle {
+    in property <length> em;
+    width: 1.6 * em;
+    height: 0.75 * em * 1.35 + 2px;
+    border-radius: 3px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.text-secondary;
+    Text {
+        text: "E";
+        font-size: 0.75 * root.em;
+        font-weight: Theme.fw-heavy;
+        color: Theme.text-secondary;
     }
 }
 
 component PlayButton inherits Rectangle {
     callback clicked();
+    property <string> label: Tr.get(Now.playing ? "pause" : "play", Tr.rev);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
     // coral: sam znak 30 px bez koła; fjord na akcencie, contrast na primary, pixel płytka 34 × 28 px
     property <string> skin: Theme.skin;
     property <length> side: ta.has-hover ? 40px * 1.12 : 40px;
@@ -225,6 +272,10 @@ component PlayButton inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover;
     }
 }
 
@@ -421,7 +472,7 @@ export component PlayerBar inherits Rectangle {
         y: 1px + (parent.height - 1px - self.height) / 2;
         height: cover.height + 12px;
         border-radius: 12px * Theme.round;
-        background: now-ta.has-hover ? Theme.ink-a(0.07) : transparent;
+        background: now-ta.has-hover || who-ta.has-hover ? Theme.ink-a(0.07) : transparent;
         animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
         now-ta := TouchArea {
             mouse-cursor: pointer;
@@ -471,27 +522,52 @@ export component PlayerBar inherits Rectangle {
                 overflow: elide;
             }
             Rectangle { height: 4px; }
-            Text {
-                text: Now.artist;
-                font-size: 12px;
-                font-weight: Theme.fw-medium;
-                color: Theme.text-secondary;
-                overflow: elide;
-            }
-            if Now.from != "": HorizontalLayout {
-                padding-top: 3px;
-                spacing: 5px;
-                Image {
-                    source: @image-url("icons/list-music.svg");
-                    width: 12px;
-                    height: 12px;
-                    colorize: Theme.text-muted;
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                if Now.explicit: ExplicitMark {
+                    em: 12px;
+                    y: (parent.height - self.height) / 2;
                 }
                 Text {
-                    text: Now.from;
-                    font-size: 11px;
-                    color: Theme.text-muted;
+                    text: Now.artist;
+                    font-size: 12px;
+                    font-weight: Theme.fw-medium;
+                    color: who-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
                     overflow: elide;
+                    accessible-role: button;
+                    accessible-label: Now.artist;
+                    accessible-action-default => { Now.action("artist"); }
+                    who-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Now.action("artist"); }
+                    }
+                }
+            }
+            // podczas przesyłania miejsce „Gra z” zajmuje urządzenie
+            if Now.from != "" || Now.cast-label != "": HorizontalLayout {
+                property <bool> casting: Now.cast-label != "";
+                property <color> ink: self.casting ? Theme.accent-1
+                    : from-ta.has-hover && Now.from-link ? Theme.text-primary : Theme.text-muted;
+                padding-top: 3px;
+                spacing: 5px;
+                alignment: start;
+                Image {
+                    source: parent.casting ? @image-url("icons/cast.svg") : @image-url("icons/list-music.svg");
+                    width: 12px;
+                    height: 12px;
+                    colorize: parent.ink;
+                }
+                Text {
+                    text: parent.casting ? Now.cast-label : Now.from;
+                    font-size: 11px;
+                    font-weight: parent.casting ? Theme.fw-semi : 400;
+                    color: parent.ink;
+                    overflow: elide;
+                    from-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Now.action(Now.from-link && Now.cast-label == "" ? "from" : "open-player"); }
+                    }
                 }
             }
         }
@@ -573,6 +649,9 @@ export component PlayerBar inherits Rectangle {
                 }
                 Rectangle {
                     min-width: max(42px, end.preferred-width);
+                    accessible-role: button;
+                    accessible-label: Tr.get(Now.remaining ? "remainingLabel" : "durationLabel", Tr.rev) + ": " + Now.end-text;
+                    accessible-action-default => { Now.action("toggle-remaining"); }
                     end := TimeText {
                         text: Now.end-text;
                         color: end-ta.has-hover ? Theme.text-secondary : Theme.text-muted;
@@ -580,6 +659,10 @@ export component PlayerBar inherits Rectangle {
                     end-ta := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { Now.action("toggle-remaining"); }
+                    }
+                    WithTip {
+                        text: Tr.get(Now.remaining ? "remainingLabel" : "durationLabel", Tr.rev);
+                        over: end-ta.has-hover;
                     }
                 }
             }
@@ -629,26 +712,61 @@ export component PlayerBar inherits Rectangle {
         width: max(self.preferred-width, root.content * 30%);
         alignment: end;
         spacing: narrow ? 8px : mid ? 12px : 20px;
+        // .ytm-rating-btn: 34 px, ikona 18 px; układ rzędu ma 28 px, więc tło wychodzi poza niego
+        if Now.has-track && Now.can-save: Rectangle {
+            width: 34px;
+            accessible-role: button;
+            accessible-label: Tr.get(Now.saved ? "saved" : "save", Tr.rev);
+            accessible-checkable: true;
+            accessible-checked: Now.saved;
+            accessible-action-default => { Now.action("save"); }
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 34px;
+                border-radius: 10px * Theme.round;
+                background: Now.saved ? Theme.ink-a(0.1) : fav-ta.has-hover ? Theme.ink-a(0.08) : transparent;
+                Icon {
+                    source: Now.saved ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
+                    box: 34px;
+                    size: 18px;
+                    colorize: Now.saved ? Theme.accent-1 : fav-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                }
+                fav-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Now.action("save"); }
+                }
+                WithTip {
+                    text: Tr.get(Now.saved ? "saved" : "save", Tr.rev);
+                    over: fav-ta.has-hover;
+                }
+            }
+        }
         ExtraButton {
             icon: @image-url("icons/disc-3.svg");
             pad: 0;
             active: Now.player-open;
+            toggle: true;
+            enabled: Now.has-track;
+            label: Tr.get("nowPlaying", Tr.rev);
             clicked => { Now.action("toggle-player"); }
         }
         ExtraButton {
             icon: @image-url("icons/sliders-vertical.svg");
             active: Fx.open || Fx.preset != "normal" || Fx.phase != "off";
+            label: Tr.get("effects", Tr.rev);
             clicked => { Now.menu("effects", self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
         }
         ExtraButton {
             icon: Now.sleep-on ? @image-url("icons/moon-fill.svg") : @image-url("icons/moon.svg");
             active: Now.sleep-on || (Menu.open && Menu.owner == "sleep");
             badge: Now.sleep-left;
+            label: Now.sleep-on ? Now.sleep-label : Tr.get("sleepTimer", Tr.rev);
             clicked => { Now.menu("sleep", self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
         }
         ExtraButton {
             icon: @image-url("icons/cast.svg");
             active: Now.casting || (Menu.open && Menu.owner == "cast");
+            label: Now.cast-label != "" ? Now.cast-label : Tr.get("castTo", Tr.rev);
             clicked => { Now.menu("cast", self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
         }
         // .volume-control-block: kółko myszy działa nad całym blokiem
@@ -666,6 +784,7 @@ export component PlayerBar inherits Rectangle {
                 ExtraButton {
                     icon: silent ? @image-url("icons/volume-x.svg") : Now.volume < 0.5 ? @image-url("icons/volume-1.svg") : @image-url("icons/volume-2.svg");
                     tint: silent ? Theme.danger : self.hover ? Theme.text-primary : Theme.text-secondary;
+                    label: Tr.get(silent ? "unmute" : "mute", Tr.rev);
                     clicked => { Now.action("mute"); }
                 }
                 if !narrow: Rectangle {
@@ -724,11 +843,15 @@ export component PlayerBar inherits Rectangle {
         ExtraButton {
             icon: @image-url("icons/list-music.svg");
             active: Now.queue-open;
+            toggle: true;
+            label: Tr.get("openQueue", Tr.rev);
             clicked => { Now.action("queue"); }
         }
         ExtraButton {
             icon: @image-url("icons/picture-in-picture-2.svg");
             active: Now.mini-on;
+            toggle: true;
+            label: Tr.get("pluginName_mini-player", Tr.rev);
             clicked => { Now.action("mini"); }
         }
     }

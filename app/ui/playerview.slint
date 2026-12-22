@@ -447,6 +447,8 @@ component ComItem inherits Rectangle {
                 size: 12px;
                 source: @image-url("icons/pin.svg");
                 colorize: Theme.text-muted;
+                accessible-role: image;
+                accessible-label: Tr.get("commentsPinned", Tr.rev);
             }
         }
     }
@@ -546,7 +548,14 @@ component PrimaryAction inherits Rectangle {
 component ActionButton inherits Rectangle {
     in property <image> icon;
     in property <bool> on;
+    in property <string> label;
+    in property <bool> toggle;
     callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: root.toggle;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
     property <bool> hover: ta.has-hover;
     width: 41px;
     height: 37px;
@@ -590,12 +599,18 @@ component ActionButton inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover;
+    }
 }
 
 // .video-switch: dwa przyciski w pigułce, wciśnięty ma gradient i wewnętrzną ramkę
 component VideoSwitch inherits Rectangle {
     in property <bool> video;
     callback pick(bool);
+    accessible-role: radio-group;
+    accessible-label: Tr.get("audioOrVideo", Tr.rev);
     // pixel: bez obudowy, dwa przyciski z krawędzią 3D, wciśnięty w kratkę
     property <bool> pixel: Theme.skin == "pixel";
     width: lay.preferred-width + 2 * lay.x;
@@ -611,6 +626,10 @@ component VideoSwitch inherits Rectangle {
         spacing: root.pixel ? 0 : 2px;
         for v in [false, true]: Rectangle {
             property <bool> pressed: v == root.video;
+            accessible-role: radio-button;
+            accessible-label: t.text;
+            accessible-checked: self.pressed;
+            accessible-action-default => { root.pick(v); }
             min-width: 62px;
             preferred-width: max(62px, t.preferred-width + 20px);
             height: Theme.lh(12px) + 12px;
@@ -1080,9 +1099,16 @@ component Heading inherits Rectangle {
                 text: Now.artist;
                 font-size: 16px;
                 font-weight: Theme.fw-semi;
-                color: Theme.text-secondary;
+                color: who-ta.has-hover ? Theme.accent-1 : Theme.text-secondary;
                 overflow: elide;
                 vertical-alignment: center;
+                accessible-role: button;
+                accessible-label: Now.artist;
+                accessible-action-default => { Now.action("artist"); }
+                who-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Now.action("artist"); }
+                }
             }
         }
     }
@@ -1315,9 +1341,14 @@ export component PlayerView inherits Rectangle {
                     text: Now.from;
                     font-size: 13px;
                     font-weight: Theme.fw-semi;
-                    color: Theme.text-secondary;
+                    color: from-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
                     overflow: elide;
                     vertical-alignment: center;
+                    from-ta := TouchArea {
+                        enabled: Now.from-link;
+                        mouse-cursor: Now.from-link ? pointer : default;
+                        clicked => { Now.action("from"); }
+                    }
                 }
             }
             HorizontalLayout {
@@ -1329,19 +1360,23 @@ export component PlayerView inherits Rectangle {
                 ActionButton {
                     icon: Playing.saved ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
                     on: Playing.saved;
+                    toggle: true;
+                    label: Tr.get(Playing.saved ? "saved" : "save", Tr.rev);
                     clicked => { Playing.action("save"); }
                 }
                 if Playing.video-id: ActionButton {
                     icon: @image-url("icons/list-plus.svg");
+                    label: Tr.get("addToPlaylist", Tr.rev);
                     clicked => { Playing.add-to(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
                 }
                 if Playing.video-id: VideoSwitch {
-                    y: (37px - self.height) / 2;
+                    y: (root.narrow ? 12px : 18px) + (37px - self.height) / 2;
                     video: Playing.video-mode;
                     pick(v) => { Playing.action(v ? "video" : "audio"); }
                 }
                 ActionButton {
                     icon: root.cine ? @image-url("icons/minimize-2.svg") : @image-url("icons/maximize-2.svg");
+                    label: Tr.get(root.cine ? "exitFullScreen" : "fullScreen", Tr.rev);
                     clicked => { Playing.action("cinema"); }
                 }
             }

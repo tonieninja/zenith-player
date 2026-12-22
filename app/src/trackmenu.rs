@@ -339,7 +339,7 @@ fn hide(t: &Value, list: Option<(String, String)>) {
 }
 
 /// openTrackArtist: odcinek prowadzi do audycji, utwór do strony pierwszego wykonawcy.
-fn go_artist(t: &Value) {
+pub fn go_artist(t: &Value) {
     let show = s(t, "show");
     if !show.is_empty() {
         let page = json!({

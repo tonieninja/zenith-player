@@ -447,10 +447,12 @@ fn press(w: &AppWindow, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bo
     true
 }
 
-/// Escape cofa o krok: zamyka szufladę kolejki, a z widoku odtwarzacza wraca na poprzednią stronę.
+/// Escape cofa o krok: zamyka efekty albo szufladę kolejki, a z widoku odtwarzacza wraca na poprzednią stronę.
 fn escape(w: &AppWindow) -> bool {
     if crate::cinema::on() {
         crate::cinema::toggle(w);
+    } else if w.global::<crate::ui::Fx>().get_open() {
+        w.global::<crate::ui::Fx>().set_open(false);
     } else if w.global::<Queue>().get_open() {
         crate::queue::toggle(w);
     } else if w.global::<Nav>().get_tab() == "player" && !typing(w) {
