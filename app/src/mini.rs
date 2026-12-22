@@ -126,6 +126,7 @@ fn labels() -> ModelRc<SharedString> {
         "auxLyricsLoading",
         "auxLyricsUnsynced",
         "auxLyricsNone",
+        "auxDrag",
     ];
     // .mini-idle i .mini-lyrics.is-empty mają text-transform: uppercase
     let upper = ["nothingPlaying", "auxLyricsLoading", "auxLyricsUnsynced", "auxLyricsNone"];

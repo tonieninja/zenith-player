@@ -32,6 +32,20 @@ fn tr(key: &str) -> String {
     zp::i18n::current().get(key).to_string()
 }
 
+/// openPlayingFrom: strona wykonawcy, albumu albo playlisty, z której gra kolejka.
+pub fn open_from() {
+    let (id, title) = (headless::plan_value("playingFromId"), headless::plan_value("playingFrom"));
+    let Some(id) = id.as_str().filter(|id| !id.is_empty()) else { return };
+    let kind = if id.starts_with("UC") {
+        "artist"
+    } else if id.starts_with("MPRE") || id.starts_with("OLAK5uy") {
+        "album"
+    } else {
+        "playlist"
+    };
+    item(&json!({ "id": id, "type": kind, "title": title, "artist": "", "cover": "" }), &[], "", false);
+}
+
 pub fn install(w: &AppWindow) {
     WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
 }
@@ -118,10 +132,13 @@ pub fn tracks(t: &Value, list: &[Value], from: Option<&str>) {
         Some(at) => (queue, at, from),
         None => (vec![t.clone()], 0, None),
     };
-    start(queue, at, from.map(str::to_string), None);
+    start(queue, at, from.map(str::to_string), None, None);
 }
 
-fn start(queue: Vec<Value>, at: usize, from: Option<String>, original: Option<Vec<Value>>) {
+/// `page` to id strony, z której puszczono kolejkę: prowadzi do niej „Gra z” w odtwarzaczu.
+fn start(queue: Vec<Value>, at: usize, from: Option<String>, page: Option<&str>, original: Option<Vec<Value>>) {
+    crate::radio::reset();
+    headless::set_plan_value("playingFromId", page.map_or(Value::Null, |p| plain(p).into()));
     headless::play_queue(queue, at, from.as_deref());
     if original.is_some() {
         headless::set_plan_value("shuffle", Value::from(true));
@@ -154,6 +171,11 @@ pub fn smart_shuffle(mut items: Vec<Value>) -> Vec<Value> {
         }
     }
     items
+}
+
+/// Zatrzymuje dociąganie reszty kolekcji, żeby nie dokleiła się za nową kolejką.
+pub fn drop_tail() {
+    SEQ.fetch_add(1, Ordering::Relaxed);
 }
 
 fn added_end(q: &[Value], i: usize) -> usize {
@@ -238,12 +260,119 @@ pub fn toggle_shuffle() {
         (_, false) => Some((Some((shuffle_upcoming(q, i), 0)), Some(q.to_vec()))),
     });
     let Some((order, keep)) = next else { return };
+    // grająca propozycja sprzed wyłączenia nie może sama przywrócić trybu z propozycjami
+    MIX.with(|m| *m.borrow_mut() = Mix { on: Some(false), ..Mix::default() });
     keep_original(keep);
     if let Some((queue, at)) = order {
         headless::reorder_queue(queue, at);
     }
     headless::set_plan_value("shuffle", Value::from(!on));
     crate::player::poke();
+}
+
+// co tyle utworów źródła wchodzi jedna propozycja (MIX_EVERY) i tyle propozycji na raz
+const MIX_EVERY: usize = 4;
+const MIX_PICKS: usize = 5;
+
+#[derive(Default)]
+struct Mix {
+    /// None po starcie: odtworzona kolejka z propozycjami wraca od razu w tym trybie (hasMix).
+    on: Option<bool>,
+    /// Kolejka i miejsce przy ostatnim sprawdzeniu oraz utwór, dla którego już pytano o propozycje.
+    seen: (u64, usize),
+    asked: String,
+}
+
+thread_local! {
+    static MIX: RefCell<Mix> = RefCell::default();
+}
+
+/// Klik w losowanie: wyłączone → losowanie → losowanie z propozycjami → wyłączone.
+pub fn press_shuffle() {
+    let on = headless::plan_value("shuffle").as_bool().unwrap_or(false);
+    if on && !mix(on) {
+        MIX.with(|m| *m.borrow_mut() = Mix { on: Some(true), ..Mix::default() });
+        crate::player::poke();
+    } else {
+        toggle_shuffle();
+    }
+}
+
+/// Stan trybu z propozycjami przy odświeżaniu paska; nowe dobiera tylko po zmianie kolejki albo utworu.
+pub fn mix(shuffle: bool) -> bool {
+    let on = MIX.with(|m| {
+        let mut m = m.borrow_mut();
+        if !shuffle {
+            *m = Mix::default();
+            return false;
+        }
+        *m.on.get_or_insert_with(|| headless::with_queue(|q, _| q.iter().any(|t| t["suggested"] == true)))
+    });
+    if on {
+        mix_more();
+    }
+    on
+}
+
+fn mix_more() {
+    let now = (headless::queue_rev(), headless::upcoming(0).0);
+    if MIX.with(|m| std::mem::replace(&mut m.borrow_mut().seen, now)) == now {
+        return;
+    }
+    let Some(cur) = headless::with_queue(|q, i| q.get(i).filter(|_| wants_mix(q, i)).cloned()) else { return };
+    let id = cur["id"].as_str().unwrap_or("").to_string();
+    if MIX.with(|m| std::mem::replace(&mut m.borrow_mut().asked, id.clone())) == id {
+        return;
+    }
+    let task = zp::rt::spawn(headless::similar_to(cur, innertube::native_lang()));
+    let _ = slint::spawn_local(async move {
+        let Ok(Ok(picks)) = task.await else { return };
+        if MIX.with(|m| m.borrow().on) != Some(true) {
+            return;
+        }
+        let next = headless::with_queue(|q, i| {
+            let has = |id: &Value| q.iter().any(|t| t["id"] == *id);
+            // w trakcie pobierania mogła ruszyć inna kolejka
+            has(&Value::from(id.as_str())).then(|| {
+                let fresh = picks.iter().filter(|t| !has(&t["id"])).take(MIX_PICKS).cloned();
+                (mix_in(q, i, fresh.collect()), i)
+            })
+        });
+        if let Some((q, i)) = next {
+            crate::queue::edit(0, 0, q, i, true);
+            crate::player::poke();
+        }
+    });
+}
+
+/// wantsMix: poprzednie propozycje już zagrały, a przed końcem źródła jest miejsce na nowe.
+fn wants_mix(q: &[Value], i: usize) -> bool {
+    let left: Vec<&Value> = q[added_end(q, i).min(q.len())..].iter().filter(|t| t["similar"] != true).collect();
+    left.len() >= MIX_EVERY && !left.iter().any(|t| t["suggested"] == true)
+}
+
+/// mixIn: propozycje co kilka utworów źródła, za dołożonymi przez użytkownika; radio na końcu zostaje całe.
+fn mix_in(q: &[Value], i: usize, picks: Vec<Value>) -> Vec<Value> {
+    let end = added_end(q, i);
+    let mut fresh = picks.into_iter();
+    let mut run = 0;
+    let mut out = Vec::with_capacity(q.len() + MIX_PICKS);
+    for (n, t) in q.iter().enumerate() {
+        out.push(t.clone());
+        if n < end || t["similar"] == true {
+            continue;
+        }
+        run = if t["suggested"] == true { 0 } else { run + 1 };
+        if run < MIX_EVERY || q.get(n + 1).is_some_and(|t| t["suggested"] == true) {
+            continue;
+        }
+        if let Some(mut p) = fresh.next() {
+            run = 0;
+            p["suggested"] = true.into();
+            out.push(p);
+        }
+    }
+    out
 }
 
 /// Kolejność sprzed tasowania: w pamięci i jako id w planie, bo plan przeżywa zamknięcie (queuePersist `shuffle`).
@@ -296,6 +425,7 @@ pub fn collection(card: Value, shuffle: bool) {
     });
     let first = Arc::clone(&started);
     let from = title.clone();
+    let page_id = id.clone();
     let on_page = move |page: Value| {
         let items = page["items"].as_array().cloned().unwrap_or_default();
         if shuffle || items.is_empty() || SEQ.load(Ordering::Relaxed) != seq {
@@ -306,8 +436,8 @@ pub fn collection(card: Value, shuffle: bool) {
             return;
         }
         *f = Some(items.len());
-        let from = from.clone();
-        let _ = slint::invoke_from_event_loop(move || start(items, 0, Some(from), None));
+        let (from, id) = (from.clone(), page_id.clone());
+        let _ = slint::invoke_from_event_loop(move || start(items, 0, Some(from), Some(&id), None));
     };
     zp::rt::spawn(async move {
         let res = crate::recs::collection(card.clone(), on_page).await;
@@ -324,6 +454,8 @@ pub fn collection(card: Value, shuffle: bool) {
                 }
             };
             let shown = started.lock().ok().and_then(|s| *s);
+            let mix = plain(card["id"].as_str().unwrap_or("")).to_string();
+            let first = all.first().and_then(|t| t["id"].as_str()).unwrap_or("").to_string();
             match shown {
                 Some(n) => append_tail(&all, n, &title),
                 None if all.is_empty() => {
@@ -332,8 +464,12 @@ pub fn collection(card: Value, shuffle: bool) {
                         Some(card),
                     );
                 }
-                None if shuffle => start(smart_shuffle(all.clone()), 0, Some(title), Some(all)),
-                None => start(all, 0, Some(title), None),
+                None if shuffle => start(smart_shuffle(all.clone()), 0, Some(title), Some(&id), Some(all)),
+                None => start(all, 0, Some(title), Some(&id), None),
+            }
+            // miks z YouTube ma przełączniki strojenia, jak radio od utworu
+            if innertube::is_generated_mix_id(&mix) {
+                crate::radio::load(&first, Some(&mix));
             }
         });
     });
@@ -451,6 +587,23 @@ mod tests {
         let (back, at) = unshuffle(&shuffled, 0, &original);
         let ids: Vec<&str> = back.iter().map(|v| v["id"].as_str().unwrap()).collect();
         assert_eq!((ids, at), (vec!["a", "b", "x", "c", "d"], 1));
+    }
+
+    #[test]
+    fn suggestions_come_every_four_source_tracks() {
+        let t = |id: String| json!({ "id": id });
+        let mut q: Vec<Value> = (0..12).map(|i| t(format!("s{i}"))).collect();
+        q[1]["added"] = json!(true);
+        q[11]["similar"] = json!(true);
+        assert!(wants_mix(&q, 0));
+        let out = mix_in(&q, 0, (0..5).map(|i| t(format!("p{i}"))).collect());
+        let ids: Vec<&str> = out.iter().map(|v| v["id"].as_str().unwrap()).collect();
+        // dołożony s1 gra przed propozycjami, a radio s11 zostaje na końcu nietknięte
+        assert_eq!(ids, ["s0", "s1", "s2", "s3", "s4", "s5", "p0", "s6", "s7", "s8", "s9", "p1", "s10", "s11"]);
+        assert_eq!(out[6]["suggested"], true);
+        assert!(!wants_mix(&out, 0));
+        // za ostatnią propozycją zostało mniej niż cztery utwory źródła
+        assert!(!wants_mix(&out, 11));
     }
 
     #[test]

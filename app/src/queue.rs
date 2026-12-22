@@ -286,7 +286,7 @@ fn radio(on: bool) {
     let cur = headless::plan_value("radio");
     let next = match (on, cur.is_object()) {
         (true, true) => return,
-        (true, false) => serde_json::json!({ "lang": zp::innertube::native_lang() }),
+        (true, false) => serde_json::json!({ "lang": zp::innertube::native_lang(), "tune": crate::radio::tuned() }),
         (false, _) => Value::Bool(false),
     };
     headless::set_plan_value("radio", next);
@@ -710,7 +710,7 @@ fn pick(i: usize) {
     crate::player::poke();
 }
 
-fn edit(start: usize, delete: usize, insert: Vec<Value>, index: usize, full: bool) -> bool {
+pub fn edit(start: usize, delete: usize, insert: Vec<Value>, index: usize, full: bool) -> bool {
     headless::edit_queue(headless::QueueEdit {
         base: headless::queue_rev(),
         full,
@@ -731,6 +731,9 @@ fn remove(rows: &[usize]) {
     };
     let was_playing = playing();
     let (at, swapped, follows) = drop_rows(len, index, &gone);
+    if swapped {
+        headless::log_removed();
+    }
     let ok = if gone.len() == 1 {
         edit(first, 1, Vec::new(), at, false)
     } else {
@@ -746,11 +749,12 @@ fn remove(rows: &[usize]) {
     if !ok {
         return;
     }
-    if len == gone.len() || (swapped && !(follows && was_playing)) {
-        // shortcut: bez wczytania utworu na pauzie; play rusza go od zera z indeksu silnika
+    if len == gone.len() {
         na::zaudio_cmd(na::Cmd::ClearSrc);
-    } else if swapped {
+    } else if swapped && follows && was_playing {
         headless::jump(at);
+    } else if swapped {
+        headless::load_paused(at);
     }
     crate::player::poke();
     with_window(render);
@@ -944,9 +948,8 @@ fn remove_played(w: &AppWindow) {
     );
 }
 
-/// addedEnd z utils/queue.ts: koniec dołożonych zaraz za bieżącym.
-/// startRadio dla grającego: gra dalej, a radio zastępuje resztę kolejki poza dołożonymi ręcznie (replaceUpcoming).
-pub fn radio_here(list: Vec<Value>) {
+/// replaceUpcoming: zagrane, grany i dołożone ręcznie zostają, resztę kolejki zastępuje `list` bez powtórek.
+pub fn replace_upcoming(list: Vec<Value>) -> bool {
     let (mut q, index) = headless::with_queue(|q, i| (q.to_vec(), i));
     q.truncate(added_end(&q, index));
     let have: std::collections::HashSet<String> = q.iter().filter_map(|t| t["id"].as_str().map(str::to_string)).collect();
@@ -956,6 +959,16 @@ pub fn radio_here(list: Vec<Value>) {
             .filter(|t| keep.track(t, None) && t["id"].as_str().is_some_and(|id| !have.contains(id))),
     );
     if !edit(0, 0, q, index, true) {
+        return false;
+    }
+    crate::player::poke();
+    with_window(render);
+    true
+}
+
+/// startRadio dla grającego: gra dalej, a radio zastępuje resztę kolejki.
+pub fn radio_here(list: Vec<Value>) {
+    if !replace_upcoming(list) {
         return;
     }
     headless::set_plan_value("shuffle", Value::Bool(false));
@@ -965,6 +978,7 @@ pub fn radio_here(list: Vec<Value>) {
     with_window(render);
 }
 
+/// addedEnd z utils/queue.ts: koniec dołożonych zaraz za bieżącym.
 fn added_end(q: &[Value], index: usize) -> usize {
     let mut i = index + 1;
     while i < q.len() && flag(&q[i], "added") {

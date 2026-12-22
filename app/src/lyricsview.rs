@@ -458,6 +458,7 @@ fn plain_ruby(w: &AppWindow, s: &St) -> Vec<Option<(slint::Image, f32)>> {
 fn show_offset(w: &AppWindow, ms: i64) {
     let l = w.global::<Lyrics>();
     l.set_offset_text(offset_text(ms, &zenith_player_lib::innertube::native_lang()).into());
+    l.set_offset_zero(ms == 0);
     l.set_offset_min(ms <= -LIMIT_MS);
     l.set_offset_max(ms >= LIMIT_MS);
 }

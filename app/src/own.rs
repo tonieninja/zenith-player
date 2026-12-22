@@ -10,8 +10,8 @@ use zenith_player_lib::{self as zp, prefs, Cand, OwnPlays};
 type Label = (SharedString, SharedString);
 
 thread_local! {
-    // puste napisy: zapytanie w drodze albo utwór nie był grany
-    static KNOWN: RefCell<HashMap<String, Label>> = RefCell::new(HashMap::new());
+    // puste napisy: zapytanie w drodze albo utwór nie był grany; tytuł i wykonawca do ponownego pytania
+    static KNOWN: RefCell<HashMap<String, (Label, Cand)>> = RefCell::new(HashMap::new());
     static WANTED: RefCell<Vec<Cand>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -22,29 +22,44 @@ fn label(t: &Value) -> Label {
     if id.is_empty() || t["type"] != "track" || prefs::plugin_flag("play-history") == Some(false) {
         return Label::default();
     }
-    if let Some(l) = KNOWN.with(|k| k.borrow().get(id).cloned()) {
+    if let Some(l) = KNOWN.with(|k| k.borrow().get(id).map(|e| e.0.clone())) {
         return l;
     }
+    let song = Cand {
+        id: id.to_string(),
+        title: t["title"].as_str().unwrap_or("").to_string(),
+        artist: t["artist"].as_str().unwrap_or("").to_string(),
+    };
     KNOWN.with(|k| {
         let mut k = k.borrow_mut();
         if k.len() > 3000 {
             k.clear();
         }
-        k.insert(id.to_string(), Label::default());
+        k.insert(id.to_string(), (Label::default(), song.clone()));
     });
+    ask(song);
+    Label::default()
+}
+
+fn ask(song: Cand) {
     let first = WANTED.with(|w| {
         let mut w = w.borrow_mut();
-        w.push(Cand {
-            id: id.to_string(),
-            title: t["title"].as_str().unwrap_or("").to_string(),
-            artist: t["artist"].as_str().unwrap_or("").to_string(),
-        });
+        w.push(song);
         w.len() == 1
     });
     if first {
         slint::Timer::single_shot(std::time::Duration::ZERO, flush);
     }
-    Label::default()
+}
+
+/// ownPlaysChanged po zapisaniu odtworzenia; ta sama piosenka bywa na liście pod innym id, więc liczy się też tytuł.
+pub fn changed(played: &Value) {
+    let (id, title) = (played["id"].as_str().unwrap_or(""), played["title"].as_str().unwrap_or("").to_lowercase());
+    let again: Vec<Cand> = KNOWN.with(|k| {
+        let k = k.borrow();
+        k.values().filter(|(_, c)| c.id == id || c.title.to_lowercase() == title).map(|(_, c)| c.clone()).collect()
+    });
+    again.into_iter().for_each(ask);
 }
 
 pub fn song(t: &Value) -> Song {
@@ -65,12 +80,11 @@ pub fn result(t: &Value) -> ResultItem {
     }
 }
 
-// shortcut: liczby bez separatora tysięcy (toLocaleString), przy 1000+ odtworzeń jednego utworu dopisać grupowanie
 fn text(o: &OwnPlays) -> Label {
     if o.plays == 0 {
         return Label::default();
     }
-    let n = format!("{}×", o.plays);
+    let n = format!("{}×", crate::icu::grouped(o.plays.max(0) as u64, &zp::innertube::native_lang()));
     match o.last {
         Some(at) => (format!("{n} • {}", crate::ago::ago(at)).into(), n.into()),
         None => (n.clone().into(), n.into()),
@@ -87,8 +101,10 @@ fn flush() {
         let _ = slint::invoke_from_event_loop(move || {
             KNOWN.with(|k| {
                 let mut k = k.borrow_mut();
-                for (id, o) in ids.into_iter().zip(&rows) {
-                    k.insert(id, text(o));
+                for (id, o) in ids.iter().zip(&rows) {
+                    if let Some(e) = k.get_mut(id) {
+                        e.0 = text(o);
+                    }
                 }
             });
             crate::collection::own_ready();
@@ -124,7 +140,7 @@ pub fn fill<T: Owned>(m: &VecModel<T>) {
             };
             let (id, own, own_n) = row.slot();
             match k.get(id) {
-                Some(l) if *own != l.0 => {
+                Some((l, _)) if *own != l.0 => {
                     (*own, *own_n) = l.clone();
                     m.set_row_data(i, row);
                 }
@@ -135,7 +151,6 @@ pub fn fill<T: Owned>(m: &VecModel<T>) {
 }
 
 /// Nowe wejście na stronę liczy od nowa, bo w międzyczasie mogły dojść odtworzenia.
-// shortcut: liczby nie rosną na żywo po zapisaniu odtworzenia, tylko po ponownym otwarciu strony
 pub fn reset() {
     KNOWN.with(|k| k.borrow_mut().clear());
 }
@@ -156,5 +171,18 @@ mod tests {
             last: None,
         };
         assert_eq!(text(&undated), ("3×".into(), "3×".into()));
+    }
+
+    #[test]
+    fn a_saved_play_asks_again_for_every_copy_of_the_song() {
+        let t = |id: &str, title: &str| serde_json::json!({ "id": id, "type": "track", "title": title, "artist": "A" });
+        for (id, title) in [("a", "Song"), ("b", "SONG"), ("c", "Other")] {
+            label(&t(id, title));
+        }
+        WANTED.with(|w| w.borrow_mut().clear());
+        changed(&t("a", "Song"));
+        let mut ids: Vec<String> = WANTED.with(|w| w.borrow().iter().map(|c| c.id.clone()).collect());
+        ids.sort();
+        assert_eq!(ids, ["a", "b"]);
     }
 }

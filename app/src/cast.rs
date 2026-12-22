@@ -185,8 +185,10 @@ fn pick(w: &AppWindow, key: &str) {
 }
 
 fn show(w: &AppWindow) {
-    let on = ST.with(|s| s.borrow().device.is_some());
-    w.global::<Now>().set_casting(on);
+    let device = ST.with(|s| s.borrow().device.clone());
+    let now = w.global::<Now>();
+    now.set_casting(device.is_some());
+    now.set_cast_label(device.map_or(String::new(), |d| tr("castingTo").replace("{device}", &d)).into());
     crate::player::poke();
 }
 

@@ -30,14 +30,16 @@ import { BrowseView, Browse, Section, BrowseRow } from "browse.slint";
 import { CollView, Coll } from "collection.slint";
 import { RecapView, Recap, RecapTile, RecapRow, RecapHour } from "recap.slint";
 export { Recap, RecapTile, RecapRow, RecapHour }
-import { RadioLayer, RadioMany, RadioHit } from "radio.slint";
+import { RadioLayer, RadioMany, RadioHit } from "artistradio.slint";
 export { RadioMany, RadioHit }
 import { Song } from "feed.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "playerview.slint";
 import { Queue, QRow, QueueLayer } from "queue.slint";
 import { Toasts, ToastRow, ToastHost } from "toast.slint";
 import { Nerd, NerdRow, NerdPanel } from "nerd.slint";
-export { Nerd, NerdRow }
+import { Tips, TipLayer } from "tip.slint";
+import { Radio } from "radio.slint";
+export { Nerd, NerdRow, Tips, Radio }
 import { EffectsPanel, Fx } from "effects.slint";
 import { SettingsView, Settings, SetRow, SetGroup, SetItem, RowsCard } from "settings.slint";
 import { LibraryView, Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, LibDialogLayer } from "library.slint";
@@ -293,6 +295,8 @@ export component AppWindow inherits Window {
     changed height => { Theme.win-h = self.height; }
     changed icons => { Nav.icons = self.icons; Brand.needed(); }
     changed sidebar-w => { Brand.needed(); }
+    property <bool> modal: Pm.open || Form.open || LibDlg.open || Mv.open || Onb.open || RadioMany.open;
+    changed modal => { Keys.modal(self.modal); }
     in property <length> sidebar-w: Theme.cinema ? 0px : icons ? 80px : clamp(self.width * 18%, 180px, 280px);
     // .player-bar z ramką --panel-gap pod spodem: ukryty panel systemu nie zasłania przycisków
     in property <length> panel-gap;
@@ -583,6 +587,12 @@ export component AppWindow inherits Window {
             height: root.height;
         }
         if Form.open: FormLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        TipLayer {
             x: 0;
             y: 0;
             width: root.width;

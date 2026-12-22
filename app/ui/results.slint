@@ -274,7 +274,9 @@ component ResultHero inherits Rectangle {
                 Text {
                     x: 0;
                     width: min(self.preferred-width, parent.width);
-                    height: parent.height;
+                    // rysowanie przycina tekst do pola, a w linii 1,05 nie mieszczą się ogonki „p” i „y”
+                    height: self.preferred-height;
+                    y: (parent.height - self.height) / 2;
                     text: line;
                     font-size: root.fs;
                     font-weight: Theme.fw-black;
@@ -469,6 +471,8 @@ export component ResultsView inherits Rectangle {
         // .mood-chips-container.search-chips: pas chipów przewijany w poziomie, 8 px pod spodem
         if Results.state == 1 && Results.chips.length > 0: Rectangle {
             height: 4px + row.preferred-height + 12px + 24px;
+            accessible-role: groupbox;
+            accessible-label: Tr.get("searchFilters", Tr.rev);
             chips := Flickable {
                 x: scroll.gutter;
                 y: 4px;

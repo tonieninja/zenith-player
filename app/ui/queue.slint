@@ -2,6 +2,8 @@ import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
 import { Menu, TrackCtx } from "menu.slint";
 import { Bevel, SkinButton } from "skin.slint";
+import { WithTip } from "tip.slint";
+import { Radio, RadioChips } from "radio.slint";
 
 // wiersz QueueDrawer: nagłówek sekcji (już wielkimi literami) stoi nad pierwszym utworem sekcji
 export struct QRow {
@@ -96,7 +98,11 @@ component Explicit inherits Rectangle {
 component RoundButton inherits Rectangle {
     in property <image> icon;
     in property <length> size;
+    in property <string> label;
     callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
     width: 36px;
     height: 36px;
     // pixel: .queue-drawer-close i .queue-drawer-more to płytki 3D
@@ -219,6 +225,13 @@ component QueueItem inherits Rectangle {
     callback remove();
     // 0 wciśnięcie, 1 ruch, 2 puszczenie, 3 przerwanie; y wskaźnika względem wiersza
     callback drag(int, length);
+    accessible-role: list-item;
+    accessible-label: root.r.title + ", " + root.r.artist;
+    accessible-item-index: root.r.index;
+    accessible-item-count: Queue.count;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.r.active || root.r.picked;
+    accessible-action-default => { root.clicked(false, false); }
     height: 60px;
     border-radius: 10px * Theme.round;
     property <bool> hot: hand.has-hover || sel.has-hover || bin.has-hover;
@@ -245,6 +258,8 @@ component QueueItem inherits Rectangle {
     }
     Rectangle {
         visible: root.grip;
+        accessible-role: button;
+        accessible-label: Tr.get("queueDragHandle", Tr.rev);
         x: 0;
         width: 22px;
         border-radius: 6px * Theme.round;
@@ -256,6 +271,10 @@ component QueueItem inherits Rectangle {
             width: 16px;
             height: 16px;
             colorize: root.mark ? #ffffff : hand.has-hover ? Theme.text-primary : Theme.text-muted;
+        }
+        if root.grip: WithTip {
+            text: Tr.get("queueDragHandle", Tr.rev);
+            over: hand.has-hover;
         }
         hand := TouchArea {
             mouse-cursor: grab;
@@ -352,6 +371,9 @@ component QueueItem inherits Rectangle {
         height: 33px;
         border-radius: 8px * Theme.round;
         background: bin.has-hover ? #ff50501f : transparent;
+        accessible-role: button;
+        accessible-label: Tr.get("removeFromQueue", Tr.rev);
+        accessible-action-default => { root.remove(); }
         Image {
             source: @image-url("icons/trash.svg");
             width: 14px;
@@ -361,6 +383,10 @@ component QueueItem inherits Rectangle {
         bin := TouchArea {
             mouse-cursor: pointer;
             clicked => { root.remove(); }
+        }
+        WithTip {
+            text: Tr.get("removeFromQueue", Tr.rev);
+            over: bin.has-hover;
         }
     }
 }
@@ -534,19 +560,29 @@ export component QueueLayer inherits Rectangle {
                 if Queue.count > 0: RoundButton {
                     icon: @image-url("icons/ellipsis.svg");
                     size: 18px;
+                    label: Tr.get("more", Tr.rev);
                     clicked => { Queue.more(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
                 }
                 RoundButton {
                     icon: @image-url("icons/x.svg");
                     size: 20px;
+                    label: Tr.get("closeQueue", Tr.rev);
                     clicked => { Queue.close(); }
                 }
             }
         }
+        // .queue-drawer .radio-chips: padding 12/18/4
+        property <length> chips-h: Radio.chips.length > 0 ? 12px + Theme.lh(12px) + 14px + 4px : 0;
+        if Radio.chips.length > 0: RadioChips {
+            x: 1px;
+            y: head.height + 12px;
+            pad: 18px;
+            width: parent.width - 1px;
+        }
         hint := Text {
             visible: Queue.many;
             x: 19px;
-            y: head.height + 10px;
+            y: head.height + drawer.chips-h + 10px;
             // Slint zaokrągla wiersz 11 px × 1,4 do 16 px, Chromium nie (lista zaczyna się na 163,39)
             height: self.preferred-height * 15.4 / 16;
             width: parent.width - 19px - 18px;
@@ -557,7 +593,7 @@ export component QueueLayer inherits Rectangle {
             wrap: word-wrap;
             color: Theme.text-muted;
         }
-        property <length> list-y: head.height + (Queue.many ? 10px + hint.height + 8px : 0);
+        property <length> list-y: head.height + drawer.chips-h + (Queue.many ? 10px + hint.height + 8px : 0);
         foot := Rectangle {
             x: 1px;
             width: parent.width - 1px;
@@ -593,6 +629,11 @@ export component QueueLayer inherits Rectangle {
                 x: parent.width - 18px - self.width;
                 y: (parent.height - self.height) / 2 + 1px;
                 on: Queue.autoplay;
+                accessible-role: switch;
+                accessible-label: Tr.get("queueAutoplay", Tr.rev);
+                accessible-checkable: true;
+                accessible-checked: Queue.autoplay;
+                accessible-action-default => { Queue.toggle-autoplay(); }
                 toggled => { Queue.toggle-autoplay(); }
             }
         }

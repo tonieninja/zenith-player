@@ -189,6 +189,9 @@ fn refresh(w: &AppWindow) -> Duration {
         now.set_episode(crate::episode::is_episode(&track));
         let from = headless::plan_value("playingFrom");
         now.set_from(from.as_str().unwrap_or("").into());
+        now.set_from_link(headless::plan_value("playingFromId").as_str().is_some_and(|id| !id.is_empty()));
+        now.set_explicit(track["explicit"].as_bool().unwrap_or(false));
+        now.set_can_save(crate::playerview::video_id(&id));
         let url = crate::covers::url(&track, crate::covers::Size::Small);
         let px = if w.window().scale_factor() * 56.0 > 120.0 {
             240
@@ -208,7 +211,7 @@ fn refresh(w: &AppWindow) -> Duration {
     crate::episode::on_tick(w, &track);
     crate::queue::on_tick(w);
     let t = headless::shown_position(&snap);
-    let d = snap.d.or_else(|| track["duration"].as_f64()).unwrap_or(0.0);
+    let d = snap.d.or_else(|| track["durationSec"].as_f64()).unwrap_or(0.0);
     crate::episode::progress(&track, t, d, snap.has_source);
     let playing = !snap.paused && snap.has_source;
     set_if(now.get_playing() != playing, || now.set_playing(playing));
@@ -230,7 +233,8 @@ fn refresh(w: &AppWindow) -> Duration {
         now.set_progress(progress);
     }
     set_if(now.get_duration() != d as f32, || {
-        now.set_duration(d as f32)
+        now.set_duration(d as f32);
+        crate::comments::on_duration();
     });
     crate::marks::sync(w, track["id"].as_str().unwrap_or(""), d);
     crate::wave::sync(w, &snap, d);
@@ -256,6 +260,12 @@ fn refresh(w: &AppWindow) -> Duration {
         None if left > 0 => left.div_ceil(60).to_string(),
         _ => String::new(),
     };
+    let sleep = match &after {
+        Some(kind) => zp::i18n::current().get(if kind == "queue" { "sleepStopsAtQueueEnd" } else { "sleepStopsAfterTrack" }).to_string(),
+        None if left > 0 => zp::i18n::current().get("sleepStopsIn").replace("{n}", &mins),
+        None => String::new(),
+    };
+    set_if(now.get_sleep_label() != sleep.as_str(), || now.set_sleep_label(sleep.into()));
     set_if(now.get_sleep_on() != sleep_on, || {
         now.set_sleep_on(sleep_on)
     });
@@ -264,6 +274,8 @@ fn refresh(w: &AppWindow) -> Duration {
     });
     let shuffle = headless::plan_value("shuffle").as_bool().unwrap_or(false);
     set_if(now.get_shuffle() != shuffle, || now.set_shuffle(shuffle));
+    let mix = crate::play::mix(shuffle);
+    set_if(now.get_mix() != mix, || now.set_mix(mix));
     let mode = headless::plan_value("loopMode");
     let mode = mode
         .as_str()
@@ -343,10 +355,14 @@ pub fn on_action(a: &str) {
             now.set_remaining(on);
             save("zenith_show_remaining", if on { "1" } else { "0" }.into());
         }),
+        "save" => crate::favorites::toggle(),
+        "artist" => crate::trackmenu::go_artist(&headless::current_track()),
+        "from" => crate::play::open_from(),
         "open-player" => with_window(crate::playerview::open),
         "toggle-player" => with_window(crate::playerview::toggle),
         "queue" => with_window(crate::queue::toggle),
         "shuffle" => crate::play::toggle_shuffle(),
+        "shuffle-mix" => crate::play::press_shuffle(),
         // PlayerBar jump: od pokazanej pozycji, w granicach utworu; action przewija też telewizor przy castowaniu
         j if j.starts_with("jump:") => {
             let by: f64 = j[5..].parse().unwrap_or(0.0);

@@ -155,6 +155,13 @@ pub fn on_track(w: &AppWindow, id: &str) {
     ensure(w);
 }
 
+/// Czas z komentarza jest linkiem tylko w granicach utworu, a jego długość bywa znana dopiero po starcie.
+pub fn on_duration() {
+    if ST.with(|s| !s.borrow().threads.is_empty()) {
+        render();
+    }
+}
+
 /// Pierwsza strona przy otwartej zakładce; gotowa zostaje, nieudana idzie jeszcze raz.
 fn ensure(w: &AppWindow) {
     if w.global::<Playing>().get_tab() != "comments" {
@@ -330,7 +337,6 @@ fn render() {
 
 impl St {
     /// Wiersze listy i adres awatara każdego z nich (pusty dla „Więcej odpowiedzi”).
-    // shortcut: czasy w treści liczą się z długością z chwili budowania; zmiana długości nie przebudowuje listy
     fn rows(&self, duration: f64) -> (Vec<ComRow>, Vec<String>) {
         let mut rows = Vec::new();
         let mut urls = Vec::new();

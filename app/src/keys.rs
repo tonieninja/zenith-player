@@ -437,6 +437,9 @@ fn press(w: &AppWindow, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bo
         if let Some(n) = part {
             crate::player::seek_part(f64::from(n) / 10.0);
         }
+        if combo == "Ctrl+V" && !typing(w) && !modal(w) {
+            crate::suggest::paste();
+        }
         return part.is_some();
     };
     if typing(w) && !(x.typing && while_typing(&combo)) {
@@ -449,10 +452,12 @@ fn press(w: &AppWindow, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bo
     true
 }
 
-/// Escape cofa o krok: zamyka szufladę kolejki, a z widoku odtwarzacza wraca na poprzednią stronę.
+/// Escape cofa o krok: zamyka efekty albo szufladę kolejki, a z widoku odtwarzacza wraca na poprzednią stronę.
 fn escape(w: &AppWindow) -> bool {
     if crate::cinema::on() {
         crate::cinema::toggle(w);
+    } else if w.global::<crate::ui::Fx>().get_open() {
+        w.global::<crate::ui::Fx>().set_open(false);
     } else if w.global::<Queue>().get_open() {
         crate::queue::toggle(w);
     } else if w.global::<Nav>().get_tab() == "player" && !typing(w) {
@@ -500,16 +505,20 @@ pub fn palette_actions() -> Vec<(&'static str, String, String, String)> {
         .collect()
 }
 
+/// modalOpen() z wersji webowej: otwarte okno dialogowe blokuje skróty.
+fn modal(w: &AppWindow) -> bool {
+    w.global::<crate::ui::Pm>().get_open()
+        || w.global::<crate::ui::Onb>().get_open()
+        || w.global::<crate::ui::Mv>().get_open()
+        || w.global::<crate::ui::LibDlg>().get_open()
+        || w.global::<crate::ui::RadioMany>().get_open()
+        || w.global::<crate::ui::Form>().get_open()
+}
+
 pub fn run(w: &AppWindow, id: &str) {
     if matches!(id, "palette" | "search" | "find") {
-        // web: modalOpen() blokuje skróty; lista podpowiedzi leży pod oknami modalnymi
-        let modal = w.global::<crate::ui::Pm>().get_open()
-            || w.global::<crate::ui::Onb>().get_open()
-            || w.global::<crate::ui::Mv>().get_open()
-            || w.global::<crate::ui::LibDlg>().get_open()
-            || w.global::<crate::ui::RadioMany>().get_open()
-            || w.global::<crate::ui::Form>().get_open();
-        if modal {
+        // lista podpowiedzi leży pod oknami modalnymi
+        if modal(w) {
             return;
         }
         // pole szukania siedzi w pasku tytułu, którego tryb kinowy nie pokazuje
@@ -554,6 +563,15 @@ pub fn run(w: &AppWindow, id: &str) {
 pub fn install(w: &AppWindow) {
     MAIN.with(|m| *m.borrow_mut() = w.as_weak());
     palette_chip(w);
+    #[cfg(windows)]
+    {
+        let weak = w.as_weak();
+        w.global::<Keys>().on_modal(move |on| {
+            if let Some(w) = weak.upgrade() {
+                crate::nerd::copy::under_modal(&w, on);
+            }
+        });
+    }
     let weak = w.as_weak();
     w.global::<Keys>()
         .on_press(move |text, ctrl, alt, shift, meta, repeat| {

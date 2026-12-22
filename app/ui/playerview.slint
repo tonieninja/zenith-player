@@ -7,6 +7,8 @@ import { Menu, TrackCtx } from "menu.slint";
 import { Episode, EpisodeAbout } from "episode.slint";
 import { SkinButton, Bevel, Checker } from "skin.slint";
 import { StepSlider } from "effects.slint";
+import { WithTip } from "tip.slint";
+import { Radio, RadioChips } from "radio.slint";
 
 export struct UpRow {
     title: string,
@@ -42,6 +44,8 @@ export global Playing {
     // useMusicVideo: obraz teledysku już gra (okładka 16:9) i tryb wideo wybrany w przełączniku
     in property <bool> video-shown;
     in property <bool> video-mode;
+    // animowana okładka: obraz w miejscu okładki, bez przełącznika „Audio | Wideo” i proporcji 16:9
+    in property <bool> cover-loop;
     // godzina w trybie kinowym (CinemaClock), w zapisie systemu
     in property <string> clock;
     // górna krawędź gradientu pod opisem teledysku w trybie kinowym, w px logicznych okna
@@ -143,9 +147,12 @@ export global Lyrics {
     in property <bool> karaoke-on;
     in property <bool> karaoke-busy;
     in property <bool> karaoke-installing;
+    // etykieta z tego, co przycisk teraz zrobi albo co liczy
+    in property <string> karaoke-label;
     in property <int> karaoke-level;
     callback karaoke-level-set(int);
     in property <string> offset-text: "0.0 s";
+    in property <bool> offset-zero: true;
     in property <bool> offset-min;
     in property <bool> offset-max;
     in property <bool> scale-min;
@@ -443,6 +450,8 @@ component ComItem inherits Rectangle {
                 size: 12px;
                 source: @image-url("icons/pin.svg");
                 colorize: Theme.text-muted;
+                accessible-role: image;
+                accessible-label: Tr.get("commentsPinned", Tr.rev);
             }
         }
     }
@@ -542,7 +551,14 @@ component PrimaryAction inherits Rectangle {
 component ActionButton inherits Rectangle {
     in property <image> icon;
     in property <bool> on;
+    in property <string> label;
+    in property <bool> toggle;
     callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: root.toggle;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
     property <bool> hover: ta.has-hover;
     width: 41px;
     height: 37px;
@@ -586,12 +602,18 @@ component ActionButton inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover;
+    }
 }
 
 // .video-switch: dwa przyciski w pigułce, wciśnięty ma gradient i wewnętrzną ramkę
 component VideoSwitch inherits Rectangle {
     in property <bool> video;
     callback pick(bool);
+    accessible-role: radio-group;
+    accessible-label: Tr.get("audioOrVideo", Tr.rev);
     // pixel: bez obudowy, dwa przyciski z krawędzią 3D, wciśnięty w kratkę
     property <bool> pixel: Theme.skin == "pixel";
     width: lay.preferred-width + 2 * lay.x;
@@ -607,6 +629,10 @@ component VideoSwitch inherits Rectangle {
         spacing: root.pixel ? 0 : 2px;
         for v in [false, true]: Rectangle {
             property <bool> pressed: v == root.video;
+            accessible-role: radio-button;
+            accessible-label: t.text;
+            accessible-checked: self.pressed;
+            accessible-action-default => { root.pick(v); }
             min-width: 62px;
             preferred-width: max(62px, t.preferred-width + 20px);
             height: Theme.lh(12px) + 12px;
@@ -643,6 +669,20 @@ component Tool inherits Rectangle {
     in property <bool> on;
     // .karaoke-btn.busy: ikona pulsuje (ab-loop-wait 1,4 s)
     in property <bool> busy;
+    // aria-label i drugi wiersz dymka; `toggle` ogłasza stan jak aria-pressed
+    in property <string> name;
+    in property <string> desc;
+    in property <bool> toggle;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: !root.off;
+    accessible-checkable: root.toggle;
+    accessible-checked: root.on;
+    accessible-action-default => {
+        if !root.off {
+            root.clicked();
+        }
+    }
     callback clicked();
     width: max(min-w, (label != "" ? t.preferred-width : icon-size) + 14px);
     height: 32px;
@@ -670,6 +710,10 @@ component Tool inherits Rectangle {
         mouse-cursor: root.off ? default : pointer;
         clicked => { root.clicked(); }
     }
+    WithTip {
+        text: root.desc == "" ? root.name : root.name + "\n" + root.desc;
+        over: ta.has-hover;
+    }
 }
 
 // .lyrics-bar: źródło z lewej, narzędzia z prawej; gdy się nie mieszczą, narzędzia schodzą do drugiego rzędu
@@ -684,6 +728,15 @@ component LyricsBar inherits Rectangle {
         spacing: 2px;
         trigger := Rectangle {
             width: tl.preferred-width + 20px;
+            accessible-role: button;
+            accessible-label: Tr.get("lyricsSources", Tr.rev) + ": " + Lyrics.provider
+                + (Lyrics.star ? ", " + Tr.get("lyricsSourceTop", Tr.rev) : "");
+            accessible-expandable: true;
+            accessible-expanded: Menu.open && Menu.owner == "lyrics";
+            accessible-action-default => { self.toggle(); }
+            function toggle() {
+                Lyrics.sources(self.absolute-position.x, self.absolute-position.y + 1.5px, self.width, 29px);
+            }
             // .lyrics-provider-trigger ma 29 px (padding 6 + wiersz 17) wyśrodkowane w 32 px paska
             Rectangle {
                 y: 1.5px;
@@ -744,13 +797,12 @@ component LyricsBar inherits Rectangle {
             }
             tta := TouchArea {
                 mouse-cursor: pointer;
-                clicked => {
-                    Lyrics.sources(trigger.absolute-position.x, trigger.absolute-position.y + 1.5px, trigger.width, 29px);
-                }
+                clicked => { trigger.toggle(); }
             }
         }
         Tool {
             icon: @image-url("icons/settings-2.svg");
+            name: Tr.get("lyricsSourcesManage", Tr.rev);
             clicked => { Lyrics.tool("manage"); }
         }
     }
@@ -760,21 +812,32 @@ component LyricsBar inherits Rectangle {
         width: self.preferred-width;
         height: 32px;
         spacing: 10px;
+        accessible-role: groupbox;
+        accessible-label: Tr.get("lyricsTools", Tr.rev);
         HorizontalLayout {
             spacing: 4px;
             Tool {
                 icon: @image-url("icons/languages.svg");
                 on: Lyrics.translate-on;
+                name: Tr.get("lyricsTranslate", Tr.rev);
+                desc: Tr.get("lyricsTranslateDesc", Tr.rev);
+                toggle: true;
                 clicked => { Lyrics.tool("translate"); }
             }
             Tool {
                 label: "あa";
                 on: Lyrics.romanize-on;
+                name: Tr.get("lyricsRomanize", Tr.rev);
+                desc: Tr.get("lyricsRomanizeDesc", Tr.rev);
+                toggle: true;
                 clicked => { Lyrics.tool("romanize"); }
             }
             if Lyrics.kanji: Tool {
                 label: "ふり";
                 on: Lyrics.furigana-on;
+                name: Tr.get("lyricsFurigana", Tr.rev);
+                desc: Tr.get("lyricsFuriganaDesc", Tr.rev);
+                toggle: true;
                 clicked => { Lyrics.tool("furigana"); }
             }
             if Lyrics.karaoke-shown: Tool {
@@ -782,49 +845,67 @@ component LyricsBar inherits Rectangle {
                 on: Lyrics.karaoke-on;
                 busy: Lyrics.karaoke-busy;
                 off: Lyrics.karaoke-installing;
+                name: Lyrics.karaoke-label;
+                toggle: true;
                 clicked => { Lyrics.tool("karaoke"); }
             }
             if Lyrics.karaoke-shown && Lyrics.karaoke-on: Rectangle {
                 width: 84px + 2 * 6px;
-                StepSlider {
+                level := StepSlider {
                     x: 6px;
                     width: 84px;
                     count: 21;
                     index: Lyrics.karaoke-level / 5;
+                    label: Tr.get("karaokeLevel", Tr.rev);
+                    shown: Lyrics.karaoke-level + "%";
                     changed(i) => { Lyrics.karaoke-level-set(i * 5); }
+                }
+                WithTip {
+                    text: level.label + ": " + level.shown;
+                    over: level.hover;
                 }
             }
         }
         HorizontalLayout {
             spacing: 4px;
+            accessible-role: groupbox;
+            accessible-label: Tr.get("lyricsSyncOffset", Tr.rev);
             Tool {
                 icon: @image-url("icons/minus.svg");
                 icon-size: 14px;
                 off: Lyrics.offset-min;
+                name: Tr.get("lyricsLater", Tr.rev);
                 clicked => { Lyrics.tool("later"); }
             }
             Tool {
                 label: Lyrics.offset-text;
                 min-w: 52px;
+                off: Lyrics.offset-zero;
+                name: Tr.get("lyricsShiftReset", Tr.rev) + " (" + Lyrics.offset-text + ")";
                 clicked => { Lyrics.tool("offset-reset"); }
             }
             Tool {
                 icon: @image-url("icons/plus.svg");
                 icon-size: 14px;
                 off: Lyrics.offset-max;
+                name: Tr.get("lyricsEarlier", Tr.rev);
                 clicked => { Lyrics.tool("earlier"); }
             }
         }
         HorizontalLayout {
             spacing: 4px;
+            accessible-role: groupbox;
+            accessible-label: Tr.get("overlayFontSize", Tr.rev);
             Tool {
                 icon: @image-url("icons/a-arrow-down.svg");
                 off: Lyrics.scale-min;
+                name: Tr.get("lyricsSmaller", Tr.rev);
                 clicked => { Lyrics.tool("smaller"); }
             }
             Tool {
                 icon: @image-url("icons/a-arrow-up.svg");
                 off: Lyrics.scale-max;
+                name: Tr.get("lyricsLarger", Tr.rev);
                 clicked => { Lyrics.tool("larger"); }
             }
         }
@@ -833,11 +914,17 @@ component LyricsBar inherits Rectangle {
             Tool {
                 icon: @image-url("icons/picture-in-picture-2.svg");
                 on: Lyrics.overlay-on;
+                name: Tr.get("pluginName_lyrics-overlay", Tr.rev);
+                desc: Tr.get("pluginDesc_lyrics-overlay", Tr.rev);
+                toggle: true;
                 clicked => { Lyrics.tool("overlay"); }
             }
             Tool {
                 icon: @image-url("icons/monitor-up.svg");
                 on: Lyrics.second-on;
+                name: Tr.get("pluginName_second-screen-lyrics", Tr.rev);
+                desc: Tr.get("pluginDesc_second-screen-lyrics", Tr.rev);
+                toggle: true;
                 clicked => { Lyrics.tool("second-screen"); }
             }
         }
@@ -1015,9 +1102,16 @@ component Heading inherits Rectangle {
                 text: Now.artist;
                 font-size: 16px;
                 font-weight: Theme.fw-semi;
-                color: Theme.text-secondary;
+                color: who-ta.has-hover ? Theme.accent-1 : Theme.text-secondary;
                 overflow: elide;
                 vertical-alignment: center;
+                accessible-role: button;
+                accessible-label: Now.artist;
+                accessible-action-default => { Now.action("artist"); }
+                who-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Now.action("artist"); }
+                }
             }
         }
     }
@@ -1127,7 +1221,7 @@ export component PlayerView inherits Rectangle {
                 width: side;
                 height: side-h;
                 // warstwa wideo kompozytora śledzi okładkę, także w animacji pauzy
-                property <string> vkey: Playing.video-mode
+                property <string> vkey: Playing.video-mode || Playing.cover-loop
                     ? self.absolute-position.x / 1px + "," + self.absolute-position.y / 1px + "," + self.width / 1px + "," + self.height / 1px
                     : "";
                 changed vkey => {
@@ -1250,9 +1344,14 @@ export component PlayerView inherits Rectangle {
                     text: Now.from;
                     font-size: 13px;
                     font-weight: Theme.fw-semi;
-                    color: Theme.text-secondary;
+                    color: from-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
                     overflow: elide;
                     vertical-alignment: center;
+                    from-ta := TouchArea {
+                        enabled: Now.from-link;
+                        mouse-cursor: Now.from-link ? pointer : default;
+                        clicked => { Now.action("from"); }
+                    }
                 }
             }
             HorizontalLayout {
@@ -1264,19 +1363,23 @@ export component PlayerView inherits Rectangle {
                 ActionButton {
                     icon: Playing.saved ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
                     on: Playing.saved;
+                    toggle: true;
+                    label: Tr.get(Playing.saved ? "saved" : "save", Tr.rev);
                     clicked => { Playing.action("save"); }
                 }
                 if Playing.video-id: ActionButton {
                     icon: @image-url("icons/list-plus.svg");
+                    label: Tr.get("addToPlaylist", Tr.rev);
                     clicked => { Playing.add-to(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
                 }
                 if Playing.video-id: VideoSwitch {
-                    y: (37px - self.height) / 2;
+                    y: (root.narrow ? 12px : 18px) + (37px - self.height) / 2;
                     video: Playing.video-mode;
                     pick(v) => { Playing.action(v ? "video" : "audio"); }
                 }
                 ActionButton {
                     icon: root.cine ? @image-url("icons/minimize-2.svg") : @image-url("icons/maximize-2.svg");
+                    label: Tr.get(root.cine ? "exitFullScreen" : "fullScreen", Tr.rev);
                     clicked => { Playing.action("cinema"); }
                 }
             }
@@ -1488,12 +1591,22 @@ export component PlayerView inherits Rectangle {
         height: max(0, root.height - 20px - self.y);
         if Playing.upnext.length == 0: Text {
             x: 10px;
-            y: 0;
+            y: parent.chips-h;
             text: Tr.get("upNextEmpty", Tr.rev);
             font-size: 13px;
             color: Theme.text-muted;
         }
+        // .radio-chips: padding 4/0/10, poziomy pas nad listą
+        property <length> chips-h: Radio.chips.length > 0 ? 4px + Theme.lh(12px) + 14px + 10px : 0;
+        if Radio.chips.length > 0: RadioChips {
+            x: 0;
+            y: 4px;
+            pad: 10px;
+            width: parent.width;
+        }
         Flickable {
+            y: parent.chips-h;
+            height: parent.height - self.y;
             mouse-drag-pan-enabled: false;
             content-height: list.preferred-height;
             list := VerticalLayout {

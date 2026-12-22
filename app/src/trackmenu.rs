@@ -81,7 +81,6 @@ fn item(key: &str, section: &str, label: String) -> MenuItem {
     }
 }
 
-// shortcut: bez karty udostępniania; pozycja dojdzie z portem tego okna
 fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
     let id = s(&t, "id");
     let yt = crate::playerview::video_id(&id);
@@ -150,6 +149,9 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
             items.push(item("link-at", SEP, tr("ctxCopyLinkAt").replace("{time}", &clock(sec))));
         }
     }
+    if current {
+        items.push(item("share", SEP, tr("shareCard")));
+    }
     let any = crate::playerview::track_id(&id);
     if any {
         items.push(item("tweak", SEP, tr("tweakTitle")));
@@ -217,6 +219,7 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
             "link-at" => crate::collection::copy_link(&link(&id, at)),
             "download" => crate::downloads::add(&t),
             "export" => crate::downloads::export(vec![id.clone()]),
+            "share" => crate::form::share(w),
             "tweak" => crate::form::tweak(w, &t),
             "scrobble" => crate::form::scrobble(w, &t),
             "credits" => crate::form::credits(w, &t),
@@ -291,7 +294,10 @@ fn radio(t: &Value) {
             _ => Vec::new(),
         };
         match list.iter().find(|x| x["id"] == id.as_str()).or(list.first()).cloned() {
-            Some(seed) => crate::play::tracks(&seed, &list, None),
+            Some(seed) => {
+                crate::play::tracks(&seed, &list, None);
+                crate::radio::load(&s(&seed, "id"), None);
+            }
             None => toast::push(&tr("radioFailed"), Tone::Error),
         }
     });
@@ -314,6 +320,8 @@ fn radio_here(t: &Value) {
             return;
         }
         crate::queue::radio_here(list);
+        crate::radio::reset();
+        crate::radio::load(&id, None);
         toast::push(&tr("radioStarted").replace("{title}", &title), Tone::Success);
     });
 }
@@ -335,7 +343,7 @@ fn hide(t: &Value, list: Option<(String, String)>) {
 }
 
 /// openTrackArtist: odcinek prowadzi do audycji, utwór do strony pierwszego wykonawcy.
-fn go_artist(t: &Value) {
+pub fn go_artist(t: &Value) {
     let show = s(t, "show");
     if !show.is_empty() {
         let page = json!({

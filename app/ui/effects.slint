@@ -1,6 +1,6 @@
 // Okienko efektów nad paskiem odtwarzacza: EffectsButton.tsx, .effects-panel i wiersze z OptionRow.
 import { Theme } from "theme.slint";
-import { Tr } from "shell.slint";
+import { Tr, Nav } from "shell.slint";
 
 export global Fx {
     in property <bool> open;
@@ -24,13 +24,29 @@ export global Fx {
     callback step(string, int);
     callback ab();
     callback close();
+    // prostokąt otwartego panelu w px okna (szerokość 0 = zamknięty): nad szyną tekstu pokazuje go kopia w kompozytorze
+    callback placed(length, length, length, length);
 }
 
 // <input type="range" accent-color: primary> w Chromium: tor 8 px z obwódką, gałka 16 px, krok po stopniach
 export component StepSlider inherits Rectangle {
     in property <int> count;
     in property <int> index;
+    in property <string> label;
+    in property <string> shown;
     callback changed(int);
+    out property <bool> hover: ta.has-hover;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.shown;
+    accessible-action-increment => { root.step(1); }
+    accessible-action-decrement => { root.step(-1); }
+    function step(by: int) {
+        let i = root.index + by;
+        if i >= 0 && i < root.count {
+            root.changed(i);
+        }
+    }
     property <length> travel: root.width - 16px;
     property <length> knob-x: root.count > 1 ? root.travel * root.index / (root.count - 1) : 0;
     width: 140px;
@@ -67,7 +83,7 @@ export component StepSlider inherits Rectangle {
             root.changed(i);
         }
     }
-    TouchArea {
+    ta := TouchArea {
         mouse-cursor: pointer;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
@@ -79,6 +95,35 @@ export component StepSlider inherits Rectangle {
                 root.pick(self.mouse-x);
             }
         }
+    }
+}
+
+// .np-cancel-btn
+export component PlainButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: text.preferred-width + 44px + 2px;
+    height: 10px + Theme.lh(13px) + 10px + 2px;
+    border-radius: 10px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.14);
+    background: ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    text := Text {
+        text: root.label;
+        font-size: 13px;
+        font-weight: Theme.fw-bold;
+        color: ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        opacity: root.enabled ? 1 : 0.45;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
 }
 
@@ -109,6 +154,8 @@ component StepRow inherits HorizontalLayout {
                 y: (parent.height - self.height) / 2;
                 count: root.count;
                 index: root.index;
+                label: root.label;
+                shown: root.shown;
                 changed(i) => { root.changed(i); }
             }
         }
@@ -128,6 +175,11 @@ component PresetButton inherits Rectangle {
     in property <string> text;
     in property <bool> active;
     callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
     // flex: 1 liczy od zera, więc trzy przyciski są równe niezależnie od długości napisu
     preferred-width: 0;
     height: 16px + Theme.lh(12.5px) + 2px;
@@ -154,7 +206,18 @@ component PresetButton inherits Rectangle {
 component AbButton inherits Rectangle {
     in property <string> phase;
     in property <bool> enabled;
+    in property <string> label;
     callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked: root.phase == "ab";
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
     property <color> violet: #8b5cf6.mix(Theme.text-strong, 0.65);
     property <color> pink: #ec4899.mix(Theme.text-strong, 0.65);
     property <color> base: root.phase == "ab" ? Theme.text-primary : ta.has-hover && root.enabled ? Theme.text-primary : Theme.text-secondary;
@@ -206,6 +269,8 @@ component AbButton inherits Rectangle {
 }
 
 export component EffectsPanel inherits Rectangle {
+    accessible-role: groupbox;
+    accessible-label: Tr.get("effects", Tr.rev);
     width: min(430px, root.vw - 24px);
     in property <length> vw;
     height: col.preferred-height;
@@ -216,6 +281,15 @@ export component EffectsPanel inherits Rectangle {
     drop-shadow-offset-y: 18px;
     drop-shadow-blur: 50px;
     drop-shadow-color: #000000.with-alpha(0.55 * Theme.shade);
+    property <bool> open: Fx.open;
+    changed open => { self.report(); }
+    changed x => { self.report(); }
+    changed y => { self.report(); }
+    changed width => { self.report(); }
+    changed height => { self.report(); }
+    function report() {
+        Fx.placed(self.x, self.y, self.open ? self.width : 0, self.height);
+    }
     TouchArea { }
     fs := FocusScope {
         init => { self.focus(); }
@@ -232,6 +306,8 @@ export component EffectsPanel inherits Rectangle {
         spacing: 14px;
         HorizontalLayout {
             spacing: 6px;
+            accessible-role: groupbox;
+            accessible-label: Tr.get("effectPreset", Tr.rev);
             PresetButton {
                 horizontal-stretch: 1;
                 text: Tr.get("presetNormal", Tr.rev);
@@ -283,7 +359,7 @@ export component EffectsPanel inherits Rectangle {
                     font-weight: Theme.fw-bold;
                     color: Theme.text-primary;
                 }
-                Text {
+                ab-hint := Text {
                     height: 18px;
                     text: Fx.phase == "ab" ? Tr.get("abLoopClear", Tr.rev) : Fx.phase == "a" ? Tr.get("abLoopSetB", Tr.rev) : Tr.get("abLoopSetA", Tr.rev);
                     font-size: 12px;
@@ -298,7 +374,26 @@ export component EffectsPanel inherits Rectangle {
                 AbButton {
                     phase: Fx.phase;
                     enabled: Fx.can-loop;
+                    label: Tr.get("abLoop", Tr.rev) + ": " + ab-hint.text;
                     clicked => { Fx.ab(); }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            Text {
+                horizontal-stretch: 1;
+                text: Tr.get("pluginName_equalizer", Tr.rev);
+                font-size: 13px;
+                font-weight: Theme.fw-bold;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+            }
+            PlainButton {
+                label: Tr.get("openAction", Tr.rev);
+                clicked => {
+                    Fx.close();
+                    Nav.go("settings:sound:equalizer");
                 }
             }
         }

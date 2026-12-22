@@ -1,7 +1,7 @@
 // Okna z menu utworu (CreditsDialog, TagsDialog, SongTweakDialog, ScrobbleFixDialog, FileTagsDialog) w jednej warstwie.
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
-import { StepSlider } from "effects.slint";
+import { StepSlider, PlainButton } from "effects.slint";
 import { LibChip, SelectBtn } from "library.slint";
 import { Menu } from "menu.slint";
 
@@ -62,7 +62,13 @@ export global Form {
     in property <string> range-shown;
     in property <string> note;
     in property <string> failed;
+    // ShareCardDialog: podgląd nad polem, a fala to osobny pas, więc jej ruch nie rysuje całej karty
+    in property <bool> card;
+    in property <image> card-base;
+    in property <image> card-wave;
+    in property <string> card-alt;
     in property <string> left;
+    in property <string> mid;
     in property <string> ok;
     in property <bool> ok-off;
     in property <bool> busy;
@@ -76,6 +82,8 @@ export global Form {
     callback pick(int);
     callback tag-add();
     callback left-clicked();
+    callback mid-clicked();
+    callback card-sized(length);
     callback submit();
     callback close();
 }
@@ -197,7 +205,11 @@ component FieldView inherits Rectangle {
                         self.text = v;
                     }
                 }
-                accepted => { Form.submit(); }
+                accepted => {
+                    if !Form.card {
+                        Form.submit();
+                    }
+                }
                 key-pressed(e) => {
                     if e.text == Key.Escape {
                         Form.close();
@@ -362,9 +374,32 @@ export component FormLayer inherits Rectangle {
                 height: self.preferred-height;
                 padding-left: Form.titled ? 25px : 24px;
                 padding-right: self.padding-left;
-                padding-top: Form.titled ? 24px : 16px;
-                padding-bottom: Form.titled ? 32px : 22px;
-                spacing: Form.titled ? 18px : Form.cols == 2 ? 14px : 10px;
+                padding-top: Form.titled || Form.card ? 24px : 16px;
+                padding-bottom: Form.titled || Form.card ? 32px : 22px;
+                spacing: Form.titled || Form.card ? 18px : Form.cols == 2 ? 14px : 10px;
+                // canvas: szerokość min(100%, 46vh)
+                if Form.card: Rectangle {
+                    property <length> side: round(min(body.width - 48px, root.height * 0.46) / 1px) * 1px;
+                    height: self.side;
+                    accessible-role: image;
+                    accessible-label: Form.card-alt;
+                    init => { Form.card-sized(self.side); }
+                    changed side => { Form.card-sized(self.side); }
+                    Image {
+                        x: floor((parent.width - parent.side) / 2px) * 1px;
+                        y: 0;
+                        width: parent.side;
+                        height: parent.side;
+                        source: Form.card-base;
+                    }
+                    Image {
+                        x: floor((parent.width - parent.side) / 2px) * 1px;
+                        y: parent.side * 850 / 1080;
+                        width: parent.side;
+                        height: parent.side * 120 / 1080;
+                        source: Form.card-wave;
+                    }
+                }
                 if Form.desc != "": Text {
                     text: Form.desc;
                     font-size: 12px;
@@ -578,24 +613,15 @@ export component FormLayer inherits Rectangle {
                     alignment: end;
                     spacing: 10px;
                     padding-top: 4px;
-                    if Form.left != "": Rectangle {
-                        width: left.preferred-width + 44px + 2px;
-                        height: 10px + Theme.lh(13px) + 10px + 2px;
-                        border-radius: 10px * Theme.round;
-                        border-width: 1px;
-                        border-color: Theme.ink-a(0.14);
-                        background: left-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
-                        animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
-                        left := Text {
-                            text: Form.left;
-                            font-size: 13px;
-                            font-weight: Theme.fw-bold;
-                            color: left-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
-                        }
-                        left-ta := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { Form.left-clicked(); }
-                        }
+                    if Form.left != "": PlainButton {
+                        enabled: !(Form.card && Form.busy);
+                        label: Form.left;
+                        clicked => { Form.left-clicked(); }
+                    }
+                    if Form.mid != "": PlainButton {
+                        enabled: !(Form.card && Form.busy);
+                        label: Form.mid;
+                        clicked => { Form.mid-clicked(); }
                     }
                     Rectangle {
                         property <bool> off: Form.busy || Form.ok-off;
@@ -612,7 +638,7 @@ export component FormLayer inherits Rectangle {
                             drop-shadow-blur: 22px;
                             drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
                             ok := Text {
-                                text: !Form.busy ? Form.ok : Form.busy-text != "" ? Form.busy-text : Tr.get("working", Tr.rev);
+                                text: !Form.busy || Form.card ? Form.ok : Form.busy-text != "" ? Form.busy-text : Tr.get("working", Tr.rev);
                                 font-size: 13px;
                                 font-weight: Theme.fw-heavy;
                                 color: Theme.on-primary;

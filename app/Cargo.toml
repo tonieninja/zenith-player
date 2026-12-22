@@ -29,7 +29,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["time"] }
 # schowek i przeglądarka jak wtyczki clipboard-manager i opener silnika; te same wersje, więc nic nowego się nie kompiluje
-arboard = { version = "=3.7.0", default-features = false }
+arboard = { version = "=3.7.0", default-features = false, features = ["image-data"] }
 open = "=5.4.5"
 unicode-normalization = "0.1"
 # okno logowania Google; ta sama wersja co w Tauri (łatka w src-tauri/vendor/wry), więc nic nowego się nie kompiluje
