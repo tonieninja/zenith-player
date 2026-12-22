@@ -302,6 +302,7 @@ export component SmallBtn inherits Rectangle {
 // .zen-select-trigger.settings-select: tło raised-2, wartość i strzałka 14 px na krańcach
 export component SelectBtn inherits Rectangle {
     in property <string> text;
+    in property <string> name;
     callback clicked(length, length, length, length);
     width: max(150px, 1px + 12px + label.preferred-width + 10px + 14px + 12px + 1px);
     height: 9px + Theme.lh(13px) + 9px + 2px;
@@ -328,6 +329,9 @@ export component SelectBtn inherits Rectangle {
     }
     TouchArea {
         mouse-cursor: pointer;
+        accessible-role: combobox;
+        accessible-label: root.name;
+        accessible-value: root.text;
         clicked => {
             root.clicked(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
         }
@@ -561,6 +565,7 @@ component ToolsBar inherits Rectangle {
         x: rev.x - 8px - self.width;
         y: 8px;
         text: Lib.sort-label;
+        name: Tr.get("libSort", Tr.rev);
         clicked(x, y, w, h) => { Lib.sort(x, y, w, h); }
     }
     rev := SmallBtn {
