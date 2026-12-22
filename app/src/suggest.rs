@@ -265,6 +265,9 @@ fn palette_rows(st: &St) -> Vec<Row> {
         pages.push(page(tr("forYou"), String::new(), Run::Go("for-you".into())));
     }
     pages.push(page(tr("moveTitle"), String::new(), Run::Move));
+    if taste {
+        pages.push(page(tr("recapTitle"), String::new(), Run::Go("recap".into())));
+    }
     pages.extend(
         crate::library::CATS
             .iter()

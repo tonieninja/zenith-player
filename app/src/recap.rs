@@ -1,0 +1,390 @@
+// Podsumowanie słuchania: RecapView.tsx z api/recap.ts i baner RecapBanner.tsx na Głównej.
+use crate::covers::{self, Size};
+use crate::toast::{self, Tone};
+use crate::ui::{AppWindow, Recap, RecapHour, RecapRow, RecapTile};
+use serde_json::{json, Value};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
+use std::rc::Rc;
+use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
+
+const HIDDEN_KEY: &str = "zenith_recap_banner_hidden";
+const SHOWN_TRACKS: usize = 5;
+const DAY_MS: i64 = 86_400_000;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Period {
+    Year,
+    Days30,
+    LastYear,
+    All,
+}
+
+const PERIODS: [(Period, &str); 4] =
+    [(Period::Year, "recapYear"), (Period::Days30, "recap30"), (Period::LastYear, "recapLastYear"), (Period::All, "recapAll")];
+
+#[derive(Default)]
+struct St {
+    gen: u64,
+    period: usize,
+    year: i32,
+    // wszystkie do zapisu (do 50), okno pokazuje pierwsze pięć
+    tracks: Vec<Value>,
+    busy: bool,
+}
+
+thread_local! {
+    static ST: RefCell<St> = RefCell::default();
+    static TRACKS: RefCell<Rc<VecModel<RecapRow>>> = RefCell::default();
+}
+
+fn tr(key: &str) -> String {
+    zp::i18n::current().get(key).to_string()
+}
+
+fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(rows))
+}
+
+/// Intl.NumberFormat dla liczb całkowitych; pl, es i it dzielą dopiero od pięciu cyfr.
+fn num(n: u64, lang: &str) -> String {
+    let sep = match lang {
+        "pl" => '\u{a0}',
+        "fr" => '\u{202f}',
+        "en" => ',',
+        _ => '.',
+    };
+    let digits = n.to_string();
+    if digits.len() < 4 || (digits.len() == 4 && matches!(lang, "pl" | "es" | "it")) {
+        return digits;
+    }
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(sep);
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// recapYear: rok, którego dotyczy okres, albo None dla okresów bez roku.
+fn year_of(p: Period, now: i32) -> Option<i32> {
+    match p {
+        Period::Year => Some(now),
+        Period::LastYear => Some(now - 1),
+        _ => None,
+    }
+}
+
+/// recapBanner: grudzień zaprasza do bieżącego roku, styczeń do minionego.
+fn banner_of(y: i32, m: u32) -> Option<(Period, i32)> {
+    match m {
+        12 => Some((Period::Year, y)),
+        1 => Some((Period::LastYear, y - 1)),
+        _ => None,
+    }
+}
+
+/// getRecap z periodRange: granice w czasie lokalnym, bo „ten rok” zaczyna się o północy u słuchacza.
+fn read(p: Period, y: i32) -> Result<Value, String> {
+    let end = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+        + 1;
+    let start = |y| zp::local_midnight(y, 1, 1);
+    let (from, to) = match p {
+        Period::Year => (start(y)?, end),
+        Period::LastYear => (start(y - 1)?, start(y)?),
+        Period::Days30 => (end - 30 * DAY_MS, end),
+        Period::All => (0, end),
+    };
+    serde_json::to_value(zp::listening_recap(from, to)?).map_err(|e| e.to_string())
+}
+
+fn heading(i: usize, y: i32) -> String {
+    let (p, label) = PERIODS[i];
+    year_of(p, y).map_or_else(|| tr(label), |y| tr("recapYour").replace("{year}", &y.to_string()))
+}
+
+pub fn open(w: &AppWindow) {
+    // w styczniu „ten rok” ma kilka dni, więc podsumowanie otwiera się na minionym
+    let january = zp::today_local().is_ok_and(|d| d.1 == 1);
+    let r = w.global::<Recap>();
+    r.set_periods(model(PERIODS.iter().map(|p| tr(p.1).into()).collect::<Vec<SharedString>>()));
+    load(w, if january { 2 } else { 0 });
+}
+
+/// Inna zakładka na wierzchu: okładki i listy zwalniają pamięć.
+pub fn hide(w: &AppWindow) {
+    if ST.with(|s| s.borrow().tracks.is_empty()) {
+        return;
+    }
+    ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.gen += 1;
+        s.tracks.clear();
+    });
+    clear(w);
+}
+
+fn clear(w: &AppWindow) {
+    let r = w.global::<Recap>();
+    TRACKS.with(|t| *t.borrow_mut() = Rc::default());
+    r.set_tracks(ModelRc::default());
+    r.set_artists(ModelRc::default());
+    r.set_tiles(ModelRc::default());
+    r.set_hours(ModelRc::default());
+}
+
+fn load(w: &AppWindow, period: usize) {
+    let today = zp::today_local().map_or(0, |d| d.0);
+    let gen = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.gen += 1;
+        s.period = period;
+        s.year = today;
+        s.tracks.clear();
+        s.gen
+    });
+    let r = w.global::<Recap>();
+    r.set_period(period as i32);
+    r.set_heading(heading(period, today).into());
+    r.set_state(0);
+    clear(w);
+    let task = zp::rt::spawn_blocking(move || read(PERIODS[period].0, today));
+    let weak = w.as_weak();
+    let _ = slint::spawn_local(async move {
+        let got = task.await.map_err(|e| e.to_string()).and_then(|r| r);
+        let Some(w) = weak.upgrade().filter(|_| ST.with(|s| s.borrow().gen) == gen) else { return };
+        match got {
+            Ok(v) => show(&w, &v),
+            Err(e) => {
+                zp::diag::warn(format!("[native] recap: {e}"));
+                w.global::<Recap>().set_state(2);
+            }
+        }
+    });
+}
+
+fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] {
+    v[k].as_array().map_or(&[], Vec::as_slice)
+}
+
+fn s(v: &Value, k: &str) -> String {
+    v[k].as_str().unwrap_or("").to_string()
+}
+
+fn show(w: &AppWindow, v: &Value) {
+    let lang = innertube::native_lang();
+    let n = |x: &Value| num(x.as_u64().unwrap_or(0), &lang);
+    let minutes = |x: &Value| tr("recapMin").replace("{n}", &n(x));
+    let r = w.global::<Recap>();
+    if v["plays"].as_u64().unwrap_or(0) == 0 {
+        r.set_state(3);
+        return;
+    }
+    let mut tiles: Vec<RecapTile> = ["minutes", "plays", "artists", "tracks", "newArtists", "streak"]
+        .iter()
+        .zip(["recapMinutes", "recapPlays", "recapArtists", "recapTracks", "recapNewArtists", "recapStreak"])
+        .filter(|(k, _)| !v[**k].is_null())
+        .map(|(k, label)| RecapTile { value: n(&v[*k]).into(), label: tr(label).into(), small: false })
+        .collect();
+    let busiest = &v["busiestDay"];
+    if let Some((y, m, d)) = busiest["date"].as_str().and_then(ymd) {
+        tiles.push(RecapTile {
+            value: crate::queue::long_date(&lang, y, m, d).into(),
+            label: format!("{} · {}", tr("recapBusiestDay"), minutes(&busiest["minutes"])).into(),
+            small: true,
+        });
+    }
+    r.set_tiles(model(tiles));
+    let row = |name: String, sub: String, meta: String| RecapRow {
+        name: name.into(),
+        sub: sub.into(),
+        meta: meta.into(),
+        ..RecapRow::default()
+    };
+    let artists = list(v, "topArtists").iter().map(|a| row(s(a, "name"), String::new(), minutes(&a["minutes"])));
+    r.set_artists(model(artists.collect()));
+    // odsłuchy ze starego importu Last.fm nie mają id, więc nie da się ich zagrać ani zapisać
+    let top: Vec<&Value> = list(v, "topTracks").iter().filter(|t| !s(t, "id").is_empty()).collect();
+    let rows = top.iter().take(SHOWN_TRACKS).map(|t| row(s(t, "title"), s(t, "artist"), format!("×{}", n(&t["plays"]))));
+    let rows = Rc::new(VecModel::from(rows.collect::<Vec<_>>()));
+    TRACKS.with(|t| *t.borrow_mut() = rows.clone());
+    r.set_tracks(ModelRc::from(rows));
+    let tracks: Vec<Value> = top
+        .iter()
+        .map(|t| json!({ "id": t["id"], "type": "track", "title": t["title"], "artist": t["artist"], "cover": "" }))
+        .collect();
+    let peak = list(v, "hours").iter().filter_map(Value::as_u64).max().unwrap_or(0).max(1);
+    let hours = list(v, "hours").iter().enumerate().map(|(h, m)| RecapHour {
+        part: m.as_u64().unwrap_or(0) as f32 / peak as f32,
+        tip: tr("recapHourTip").replace("{hour}", &format!("{h}:00")).replace("{n}", &n(m)).into(),
+    });
+    r.set_hours(model(hours.collect()));
+    covers_for(w, &tracks);
+    ST.with(|st| st.borrow_mut().tracks = tracks);
+    sync_save(w);
+    r.set_state(1);
+}
+
+/// `2026-12-22` z bazy.
+fn ymd(date: &str) -> Option<(i32, u32, u32)> {
+    let mut p = date.split('-');
+    Some((p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?))
+}
+
+fn covers_for(w: &AppWindow, tracks: &[Value]) {
+    let px = (40.0 * w.window().scale_factor()).round() as u32;
+    let gen = ST.with(|s| s.borrow().gen);
+    for (i, t) in tracks.iter().take(SHOWN_TRACKS).enumerate() {
+        let url = covers::url(t, Size::Small);
+        zp::rt::spawn(async move {
+            let bytes = cover_cache::get(covers::cache_px(px), url).await.ok();
+            let Some(buf) = zp::rt::spawn_blocking(move || covers::fit(&bytes?, px, px, 1.0)).await.ok().flatten() else {
+                return;
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if ST.with(|s| s.borrow().gen) != gen {
+                    return;
+                }
+                let rows = TRACKS.with(|t| t.borrow().clone());
+                if let Some(mut row) = rows.row_data(i) {
+                    row.cover = Image::from_rgb8(buf);
+                    row.has_cover = true;
+                    rows.set_row_data(i, row);
+                }
+            });
+        });
+    }
+}
+
+// playlista YouTube przyjmie tylko filmy YouTube, kolekcja w bibliotece także pliki lokalne
+fn to_save() -> Vec<Value> {
+    let authed = innertube::native_signed_in();
+    let video = |t: &&Value| !authed || crate::playerview::video_id(t["id"].as_str().unwrap_or(""));
+    ST.with(|s| s.borrow().tracks.iter().filter(video).cloned().collect())
+}
+
+fn sync_save(w: &AppWindow) {
+    let n = to_save().len();
+    let r = w.global::<Recap>();
+    r.set_save_label(tr("recapSaveTop").replace("{n}", &n.to_string()).into());
+    r.set_can_save(n > 0 && !ST.with(|s| s.borrow().busy));
+}
+
+fn save(w: &AppWindow) {
+    let tracks = to_save();
+    if tracks.is_empty() || ST.with(|s| std::mem::replace(&mut s.borrow_mut().busy, true)) {
+        return;
+    }
+    sync_save(w);
+    let (period, year) = ST.with(|s| (s.borrow().period, s.borrow().year));
+    let (p, label) = PERIODS[period];
+    let period = year_of(p, year).map_or_else(|| tr(label), |y| y.to_string());
+    let name = tr("recapPlaylistName").replace("{n}", &tracks.len().to_string()).replace("{period}", &period);
+    let task = zp::rt::spawn(innertube::save_queue_native(name.clone(), tracks));
+    let weak = w.as_weak();
+    let _ = slint::spawn_local(async move {
+        let got = task.await.map_err(|e| e.to_string()).and_then(|r| r);
+        ST.with(|s| s.borrow_mut().busy = false);
+        if let Some(w) = weak.upgrade() {
+            sync_save(&w);
+        }
+        match got {
+            Ok(()) => {
+                toast::push(&tr("recapSaved").replace("{name}", &name), Tone::Success);
+                // bez konta to nowa kolekcja, z kontem nowa playlista w pasku
+                crate::library::refresh_shelf();
+                crate::sidebar::load_user();
+            }
+            Err(e) => {
+                zp::diag::warn(format!("[native] recap save: {e}"));
+                toast::push(&tr("recapSaveFailed"), Tone::Error);
+            }
+        }
+    });
+}
+
+/// RecapBanner na Głównej: w grudniu i styczniu, póki słuchacz go nie schowa.
+pub fn banner(w: &AppWindow) {
+    let lang = innertube::native_lang();
+    let task = zp::rt::spawn_blocking(move || {
+        let (y, m, _) = zp::today_local().ok()?;
+        let (p, year) = banner_of(y, m)?;
+        if prefs::value(HIDDEN_KEY).as_deref() == Some(&year.to_string()) {
+            return None;
+        }
+        read(p, y).ok().filter(|v| v["plays"].as_u64() > Some(0)).map(|v| (year, v))
+    });
+    let weak = w.as_weak();
+    let _ = slint::spawn_local(async move {
+        let got = task.await.ok().flatten();
+        let Some(w) = weak.upgrade() else { return };
+        let (title, sub) = got.map_or_else(Default::default, |(year, v)| {
+            let n = num(v["minutes"].as_u64().unwrap_or(0), &lang);
+            let artist = s(&v["topArtists"][0], "name");
+            let key = if artist.is_empty() { "recapMin" } else { "recapBannerSub" };
+            (tr("recapYour").replace("{year}", &year.to_string()), tr(key).replace("{n}", &n).replace("{artist}", &artist))
+        });
+        let r = w.global::<Recap>();
+        r.set_banner_title(title.into());
+        r.set_banner_sub(sub.into());
+    });
+}
+
+pub fn install(w: &AppWindow) {
+    let r = w.global::<Recap>();
+    let weak = w.as_weak();
+    r.on_pick(move |i| {
+        if let Some(w) = weak.upgrade() {
+            load(&w, (i as usize).min(PERIODS.len() - 1));
+        }
+    });
+    let weak = w.as_weak();
+    r.on_save(move || {
+        if let Some(w) = weak.upgrade() {
+            save(&w);
+        }
+    });
+    r.on_play(|i| {
+        let shown: Vec<Value> = ST.with(|s| s.borrow().tracks.iter().take(SHOWN_TRACKS).cloned().collect());
+        if let Some(t) = shown.get(i as usize) {
+            crate::play::tracks(t, &shown, Some(&tr("recapTopTracks")));
+        }
+    });
+    let weak = w.as_weak();
+    r.on_hide_banner(move || {
+        let Some(w) = weak.upgrade() else { return };
+        w.global::<Recap>().set_banner_title(SharedString::new());
+        zp::rt::spawn_blocking(|| {
+            if let Some((_, year)) = zp::today_local().ok().and_then(|(y, m, _)| banner_of(y, m)) {
+                prefs::put(HIDDEN_KEY, &year.to_string());
+            }
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_group_like_intl() {
+        let all = |n| ["en", "pl", "de", "es", "fr", "it", "pt-BR"].map(|l| num(n, l));
+        assert_eq!(all(1234), ["1,234", "1234", "1.234", "1234", "1\u{202f}234", "1234", "1.234"]);
+        assert_eq!(num(12345, "pl"), "12\u{a0}345");
+        assert_eq!(num(1_234_567, "es"), "1.234.567");
+        assert_eq!(num(999, "en"), "999");
+    }
+
+    #[test]
+    fn banner_and_years_follow_the_month() {
+        assert_eq!(banner_of(2026, 12), Some((Period::Year, 2026)));
+        assert_eq!(banner_of(2027, 1), Some((Period::LastYear, 2026)));
+        assert_eq!(banner_of(2026, 11), None);
+        assert_eq!(PERIODS.map(|p| year_of(p.0, 2026)), [Some(2026), None, Some(2025), None]);
+        assert_eq!(ymd("2026-12-05"), Some((2026, 12, 5)));
+    }
+}

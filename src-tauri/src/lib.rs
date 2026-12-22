@@ -78,8 +78,8 @@ pub use lastfm::{
 };
 pub use library::{
     lib_collection_add, lib_collection_delete, lib_collection_remove, lib_collection_save,
-    lib_collections, lib_query, lib_set_tags, lib_tags, lib_track_tags, local_offset, today_local,
-    Query as LibQuery, TrackIn as LibTrackIn,
+    lib_collections, lib_query, lib_set_tags, lib_tags, lib_track_tags, local_midnight,
+    local_offset, today_local, Query as LibQuery, TrackIn as LibTrackIn,
 };
 pub use link_import::playlist_import_link_native;
 pub use listenbrainz::{
@@ -102,6 +102,7 @@ pub use proxy::{
     get_native as proxy_get, init as proxy_init, set_native as proxy_set, Applied as ProxyApplied,
 };
 pub use quality::{network_metered, restore as quality_restore};
+pub use recap::listening_recap;
 pub use region::{content_regions, set_region};
 pub use remote::{
     firewall_allow as remote_firewall_allow_native, liked_changed as remote_liked,

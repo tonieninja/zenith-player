@@ -1,8 +1,9 @@
 // Główna: MoodChips, FeedHero i SectionRow z FeedCarousel.tsx; style z feed.css.
 import { Theme } from "theme.slint";
-import { Tr } from "shell.slint";
+import { Tr, Nav } from "shell.slint";
 import { Card, Shelf, ShelfView, PageScroll, FeedHero, MoodChipRow } from "feed.slint";
 import { TrackCtx } from "menu.slint";
+import { Recap, RecapBanner } from "recap.slint";
 export { Card, Shelf }
 
 export global Home {
@@ -48,6 +49,14 @@ export component HomeView inherits Rectangle {
             chips: Home.chips;
             chip(i) => { Home.chip(i); }
             moods => { Home.moods(); }
+        }
+        if Nav.has-taste && Recap.banner-title != "": Rectangle {
+            height: banner.height + 18px;
+            banner := RecapBanner {
+                x: scroll.gutter;
+                y: 0;
+                width: parent.width - 2 * scroll.gutter;
+            }
         }
         if Home.has-hero: Rectangle {
             height: hero.height + 8px;

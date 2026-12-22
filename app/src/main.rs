@@ -242,6 +242,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::settings::apply_panel_gap(&window);
     zenith::home::install(&window);
     zenith::explore::install(&window);
+    zenith::recap::install(&window);
     zenith::playerview::install(&window);
     zenith::favorites::install(&window);
     zenith::results::install(&window);

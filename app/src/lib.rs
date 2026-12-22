@@ -61,6 +61,7 @@ pub mod player;
 pub mod playerview;
 pub mod plugin_opts;
 pub mod queue;
+pub mod recap;
 pub mod recs;
 pub mod remote;
 pub mod results;

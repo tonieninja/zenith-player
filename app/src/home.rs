@@ -954,9 +954,10 @@ pub fn rescale(w: &AppWindow) {
     hero_backdrop(w);
 }
 
-/// Wejście na Główną: czy historia wystarcza na „Dla ciebie”.
+/// Wejście na Główną: baner podsumowania i „Dla ciebie” zależą od historii, więc liczą się od nowa.
 pub fn entered(w: &AppWindow) {
     crate::recs::check_taste(w);
+    crate::recap::banner(w);
 }
 
 pub fn install(w: &AppWindow) {

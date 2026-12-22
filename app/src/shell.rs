@@ -80,6 +80,7 @@ fn show(w: &AppWindow) {
             "collection" => crate::collection::open(w, arg),
             "settings" => crate::settings::open(w, raw, arg),
             "home" => crate::home::entered(w),
+            "recap" => crate::recap::open(w),
             _ => {}
         }
         if matches!(
@@ -89,6 +90,9 @@ fn show(w: &AppWindow) {
             crate::explore::open(w, &h.now);
         } else {
             crate::explore::hide(w);
+        }
+        if tab != "recap" {
+            crate::recap::hide(w);
         }
         nav.set_tab(tab.into());
         nav.set_settings_cat(cat.into());

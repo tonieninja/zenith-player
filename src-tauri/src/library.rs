@@ -149,6 +149,17 @@ pub fn local_offset() -> Result<i64, String> {
     })
 }
 
+/// Początek dnia czasu lokalnego w milisekundach; SQLite zna czas letni z tamtej daty.
+pub fn local_midnight(y: i32, m: u32, d: u32) -> Result<i64, String> {
+    with_read(|c| {
+        c.query_row(
+            "SELECT CAST(strftime('%s', ?1, 'utc') AS INTEGER) * 1000",
+            [format!("{y:04}-{m:02}-{d:02}")],
+            |r| r.get(0),
+        )
+    })
+}
+
 #[tauri::command(async)]
 pub fn lib_collection_save(
     id: Option<i64>,

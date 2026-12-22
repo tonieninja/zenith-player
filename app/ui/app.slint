@@ -27,6 +27,8 @@ import { ResultsView, Results, ResultItem } from "results.slint";
 import { ExploreView, Explore, Rack, GridRow, MoodGroup, MoodTile } from "explore.slint";
 import { BrowseView, Browse, Section, BrowseRow } from "browse.slint";
 import { CollView, Coll } from "collection.slint";
+import { RecapView, Recap, RecapTile, RecapRow, RecapHour } from "recap.slint";
+export { Recap, RecapTile, RecapRow, RecapHour }
 import { Song } from "feed.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "playerview.slint";
 import { Queue, QRow, QueueLayer } from "queue.slint";
@@ -418,6 +420,13 @@ export component AppWindow inherits Window {
             height: root.height - Theme.titlebar-h - root.player-h;
             vw: root.width;
             vh: root.height;
+        }
+        if Nav.tab == "recap": RecapView {
+            x: root.sidebar-w;
+            y: Theme.titlebar-h;
+            width: root.width - root.sidebar-w;
+            height: root.height - Theme.titlebar-h - root.player-h;
+            vw: root.width;
         }
         if Nav.tab == "settings": SettingsView {
             x: root.sidebar-w;
