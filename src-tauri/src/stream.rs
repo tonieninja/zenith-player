@@ -1,11 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::command;
 
 use crate::now_secs;
 use crate::player::{self, Auth, Client, DirectAudio};
@@ -52,6 +51,9 @@ fn save_cache(map: &CacheMap) {
 }
 
 fn url_expiry(url: &str) -> Option<u64> {
+    if crate::hls::is(url) {
+        return crate::hls::param(url, "expire")?.parse().ok();
+    }
     let q = url.split_once('?')?.1;
     q.split('&').find_map(|kv| {
         let (k, v) = kv.split_once('=')?;
@@ -64,6 +66,17 @@ fn cache_fresh(url: &str, fetched_at: u64, now: u64) -> bool {
         Some(exp) => now + 600 < exp && now.saturating_sub(fetched_at) < 3 * 3600,
         None => now.saturating_sub(fetched_at) < 240,
     }
+}
+
+fn second_best(url: &str, tier: Tier, premium: bool, fetched_at: u64, now: u64) -> bool {
+    premium && tier == Tier::High && !premium_file(url) && now.saturating_sub(fetched_at) >= 600
+}
+
+fn premium_file(url: &str) -> bool {
+    matches!(
+        player::query_param(url, "itag").as_deref(),
+        Some("141" | "774")
+    )
 }
 
 pub(crate) fn validate_video_id(video_id: &str) -> Result<(), String> {
@@ -145,7 +158,72 @@ fn auth() -> Option<Auth> {
 }
 
 static PREMIUM: Mutex<Option<(u64, bool)>> = Mutex::new(None);
+const PREMIUM_SEEN: &str = "zenith_premium_seen";
 const PREMIUM_WAIT: Duration = Duration::from_secs(6);
+static PREMIUM_TOOK: Took = Took::new(2500, 500, PREMIUM_WAIT.as_millis() as u32);
+static GUEST_TOOK: Took = Took::new(1000, 300, 2500);
+
+struct Took {
+    last: Mutex<VecDeque<u32>>,
+    unknown: u32,
+    least: u32,
+    most: u32,
+}
+
+impl Took {
+    const fn new(unknown: u32, least: u32, most: u32) -> Self {
+        Self {
+            last: Mutex::new(VecDeque::new()),
+            unknown,
+            least,
+            most,
+        }
+    }
+
+    fn add(&self, t: Duration) {
+        let mut l = self.last.lock().unwrap_or_else(|p| p.into_inner());
+        l.push_back(t.as_millis().min(self.most as u128) as u32);
+        if l.len() > 40 {
+            l.pop_front();
+        }
+    }
+
+    fn wait(&self) -> Duration {
+        let l = self.last.lock().unwrap_or_else(|p| p.into_inner());
+        let mut all: Vec<u32> = l.iter().copied().collect();
+        let ms = if all.len() < 5 {
+            self.unknown
+        } else {
+            all.sort_unstable();
+            all[(all.len() * 19).div_ceil(20) - 1] * 5 / 4
+        };
+        Duration::from_millis(ms.clamp(self.least, self.most) as u64)
+    }
+}
+
+pub(crate) async fn better_or_ready<T>(
+    better: impl std::future::Future<Output = Option<T>>,
+    ready: impl std::future::Future<Output = Option<T>>,
+    wait: Duration,
+) -> (Option<T>, bool) {
+    let end = tokio::time::Instant::now() + wait;
+    tokio::pin!(better, ready);
+    let ready = tokio::select! {
+        biased;
+        b = &mut better => return match b {
+            Some(b) => (Some(b), false),
+            None => (ready.await, false),
+        },
+        r = &mut ready => r,
+    };
+    if ready.is_none() {
+        return (better.await, false);
+    }
+    match tokio::time::timeout_at(end, better).await {
+        Ok(b) => (b.or(ready), false),
+        Err(_) => (ready, true),
+    }
+}
 static PREMIUM_PROBING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static PREMIUM_MISSES: AtomicU64 = AtomicU64::new(0);
 static PREMIUM_PAUSED_UNTIL: AtomicU64 = AtomicU64::new(0);
@@ -167,17 +245,32 @@ fn premium_paused(now: u64) -> bool {
     now < PREMIUM_PAUSED_UNTIL.load(Ordering::SeqCst)
 }
 
-fn account_key(a: &Auth) -> Option<u64> {
-    let sapisid = a.cookie.split(';').find_map(|p| {
+fn login_of(cookie: &str) -> Option<&str> {
+    cookie.split(';').find_map(|p| {
         let (k, v) = p.trim().split_once('=')?;
         matches!(k, "SAPISID" | "__Secure-3PAPISID").then_some(v)
-    })?;
+    })
+}
+
+fn account_key(a: &Auth) -> Option<u64> {
+    let sapisid = login_of(&a.cookie)?;
     let (n, page) = (a.who.auth_user, &a.who.page_id);
     Some(cookie_fingerprint(&format!("{sapisid} {n} {page}")))
 }
 
+pub(crate) fn login_tag() -> u64 {
+    auth().and_then(|a| account_key(&a)).unwrap_or(0)
+}
+
 pub(crate) fn premium_known(a: &Auth) -> Option<bool> {
     let key = account_key(a)?;
+    premium_checked(key).or_else(|| {
+        let seen = crate::prefs::value(PREMIUM_SEEN)?;
+        (seen == key.to_string()).then_some(true)
+    })
+}
+
+fn premium_checked(key: u64) -> Option<bool> {
     let g = PREMIUM.lock().ok()?;
     g.filter(|(k, _)| *k == key).map(|(_, p)| p)
 }
@@ -188,6 +281,8 @@ fn set_premium(key: u64, p: bool) {
     }
     PREMIUM_MISSES.store(0, Ordering::SeqCst);
     PREMIUM_PAUSED_UNTIL.store(0, Ordering::SeqCst);
+    let seen = if p { key.to_string() } else { String::new() };
+    crate::prefs::put_later(PREMIUM_SEEN, seen);
     crate::diag::log(format!("[Zenith] premium audio: {p}"));
 }
 
@@ -212,9 +307,14 @@ async fn premium_audio(video_id: &str) -> Option<DirectAudio> {
         return None;
     }
     let a = auth()?;
-    match premium_known(&a) {
+    let known = premium_known(&a);
+    if account_key(&a).is_some_and(|k| premium_checked(k).is_none()) {
+        check_premium_later(video_id, a.clone());
+    }
+    match known {
         Some(true) if premium_paused(now_secs()) => None,
         Some(true) => {
+            let began = std::time::Instant::now();
             let got = tokio::time::timeout(
                 PREMIUM_WAIT,
                 run_clients(video_id, &[Client::WebMusic], Some(&a)),
@@ -223,13 +323,12 @@ async fn premium_audio(video_id: &str) -> Option<DirectAudio> {
             .ok()
             .flatten();
             note_premium(got.is_some(), now_secs());
+            if got.is_some() {
+                PREMIUM_TOOK.add(began.elapsed());
+            }
             got
         }
-        Some(false) => None,
-        None => {
-            check_premium_later(video_id, a);
-            None
-        }
+        _ => None,
     }
 }
 
@@ -238,7 +337,7 @@ static DATASYNC: Mutex<Option<(u64, String, u64)>> = Mutex::new(None);
 fn cookie_fingerprint(cookie: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    cookie.hash(&mut h);
+    login_of(cookie).unwrap_or(cookie).hash(&mut h);
     h.finish()
 }
 
@@ -266,16 +365,10 @@ async fn warm_data_sync_id(a: &Auth) -> Option<String> {
         return None;
     }
     let http = crate::player::client(crate::login_nav::user_agent(), 10, true)?;
-    let page = http
-        .get("https://music.youtube.com/")
-        .header("Cookie", a.cookie.as_str())
-        .send()
-        .await
-        .ok()?
-        .text()
-        .await
-        .ok()?;
+    let page = http.get("https://music.youtube.com/");
+    let page = crate::pace::page(page.header("Cookie", a.cookie.as_str())).await?;
     let id = parse_data_sync_id(&page)?;
+    crate::potoken::note_page(&id, &page);
     if let Ok(mut g) = DATASYNC.lock() {
         *g = Some((cookie_fingerprint(&a.cookie), id.clone(), now_secs()));
     }
@@ -323,10 +416,7 @@ pub async fn recover_upstream(
     if signed && a.is_none() {
         return None;
     }
-    let premium_failed = matches!(
-        player::query_param(failed_url, "itag").as_deref(),
-        Some("141" | "774")
-    );
+    let premium_failed = premium_file(failed_url);
     let again = if attempt == 0 && premium_failed {
         premium_audio(video_id).await
     } else {
@@ -370,7 +460,6 @@ fn reported_failure(
     }
 }
 
-#[tauri::command]
 pub fn stream_last_failure(video_id: Option<String>) -> Option<String> {
     let kind = video_id.as_deref().and_then(player::failure_of);
     reported_failure(
@@ -474,7 +563,6 @@ fn resolve_lock(video_id: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
         .clone()
 }
 
-const INNERTUBE_HEAD_START_MS: u64 = 2500;
 static INNERTUBE_MISS: AtomicU64 = AtomicU64::new(0);
 
 pub fn innertube_struggling() -> bool {
@@ -494,30 +582,6 @@ pub fn upstream_on_demand(video_id: String) -> UpstreamFuture {
     })
 }
 
-#[derive(serde::Deserialize)]
-pub struct TrackHint {
-    artist: String,
-    title: String,
-    duration: Option<f64>,
-    #[serde(default)]
-    upload: bool,
-}
-
-#[command]
-pub async fn track_stream_url(
-    video_id: String,
-    track: Option<TrackHint>,
-    fresh: Option<bool>,
-) -> Result<Option<String>, String> {
-    if let Some(t) = track {
-        crate::local_files::bind(&video_id, &t.artist, &t.title, t.duration);
-        if t.upload {
-            player::note_upload(&video_id);
-        }
-    }
-    get_stream_url(video_id, fresh).await
-}
-
 pub async fn file_url(video_id: String) -> Result<Option<String>, String> {
     let tier = quality::file_tier();
     if tier == quality::tier() || crate::downloads::has_file(&video_id) {
@@ -527,7 +591,7 @@ pub async fn file_url(video_id: String) -> Result<Option<String>, String> {
     READY.store(true, Ordering::SeqCst);
     stream_proxy::ensure_ready().await?;
     let key = stream_proxy::video_key(&video_id, 0);
-    if find_file(&video_id, &key, tier).await.is_none() {
+    if Box::pin(find_file(&video_id, &key, tier)).await.is_none() {
         return Ok(None);
     }
     Ok(stream_proxy::video_url(&key))
@@ -548,7 +612,23 @@ pub async fn get_stream_url(
     video_id: String,
     fresh: Option<bool>,
 ) -> Result<Option<String>, String> {
-    resolve(video_id, fresh, false).await
+    Box::pin(resolve(video_id, fresh, false)).await
+}
+
+async fn note_file_loudness(id: &str) {
+    if player::loudness_db(id).is_some() {
+        return;
+    }
+    let Some(path) = crate::downloads::source_for(id) else {
+        return;
+    };
+    let db = crate::rt::spawn_blocking(move || {
+        crate::local_tags::loudness(&path).or_else(|| crate::native_audio::sampled_loudness(&path))
+    })
+    .await;
+    if let Ok(Some(db)) = db {
+        player::remember_loudness(id, db);
+    }
 }
 
 async fn resolve(
@@ -557,9 +637,19 @@ async fn resolve(
     light: bool,
 ) -> Result<Option<String>, String> {
     validate_video_id(&video_id)?;
+    if fresh == Some(true) {
+        crate::media_server::lossless::give_up(&video_id);
+    }
+    if let Some(u) = crate::media_server::stream_url(&video_id).await {
+        return Ok(Some(u));
+    }
+    if crate::live::is_id(&video_id) {
+        return Ok(crate::live::stream_url(&video_id).await);
+    }
     if crate::downloads::has_file(&video_id) {
         crate::stream_proxy::ensure_ready().await?;
         if let Some(u) = crate::stream_proxy::offline_url(&video_id) {
+            note_file_loudness(&video_id).await;
             return Ok(Some(u));
         }
     }
@@ -596,11 +686,15 @@ async fn get_stream_url_locked(
     }
 
     if !force {
+        let premium = plays_premium();
         let cache = get_cache()
             .lock()
             .map_err(|e| format!("Cache lock error: {}", e))?;
         if let Some((url, ua, timestamp, tier)) = cache.get(&video_id) {
-            if cache_fresh(url, *timestamp, now) && *tier == quality::tier() {
+            if cache_fresh(url, *timestamp, now)
+                && *tier == quality::tier()
+                && !second_best(url, *tier, premium, *timestamp, now)
+            {
                 stream_proxy::store_upstream(
                     &video_id,
                     stream_proxy::Upstream {
@@ -615,7 +709,7 @@ async fn get_stream_url_locked(
         }
     }
     let got = find_audio(&video_id, light, now).await;
-    if got.is_some() || matches!(player::failure_of(&video_id), Some("blocked" | "dead")) {
+    if got.is_some() || refused(&video_id, &["blocked", "dead"]) {
         crate::rules::outcome(got.is_some());
     }
     crate::potoken::warm();
@@ -630,11 +724,11 @@ async fn get_stream_url_locked(
 }
 
 fn youtube_changed(video_id: &str) -> bool {
-    !player::is_upload(video_id)
-        && matches!(
-            player::failure_of(video_id),
-            Some("blocked" | "dead" | "sabr")
-        )
+    !player::is_upload(video_id) && refused(video_id, &["blocked", "dead", "sabr"])
+}
+
+fn refused(video_id: &str, kinds: &[&str]) -> bool {
+    stream_last_failure(Some(video_id.into())).is_some_and(|k| kinds.contains(&k.as_str()))
 }
 
 async fn find_audio(video_id: &str, light: bool, now: u64) -> Option<DirectAudio> {
@@ -661,29 +755,40 @@ async fn find_audio(video_id: &str, light: bool, now: u64) -> Option<DirectAudio
     if player::is_upload(video_id) {
         return uploaded_audio(video_id).await;
     }
-    if let Some(got) = premium_audio(video_id).await {
+    let premium = async {
+        let got = premium_audio(video_id).await?;
         crate::mark(format!("layer premium {video_id}"));
-        return Some(got);
-    }
-    let struggling = innertube_struggling();
-    let head_start = if struggling {
-        0
-    } else {
-        INNERTUBE_HEAD_START_MS
+        Some(got)
     };
-    let innertube = player::fetch_direct_audio(video_id);
-    tokio::pin!(innertube);
+    let wait = PREMIUM_TOOK.wait();
+    let (got, late) = better_or_ready(premium, usual_audio(video_id, light, now), wait).await;
+    if late {
+        PREMIUM_TOOK.add(wait * 3 / 2);
+        note_premium(false, now_secs());
+    }
+    got
+}
+
+async fn usual_audio(video_id: &str, light: bool, now: u64) -> Option<DirectAudio> {
+    let head_start = if innertube_struggling() {
+        Duration::ZERO
+    } else {
+        GUEST_TOOK.wait()
+    };
+    let began = std::time::Instant::now();
+    let mut innertube = Box::pin(player::fetch_direct_audio(video_id));
     let mut it_done = false;
     tokio::select! {
         r = &mut innertube => {
             it_done = true;
             if let Some(got) = r {
+                GUEST_TOOK.add(began.elapsed());
                 crate::mark(format!("layer innertube {video_id}"));
                 return Some(got);
             }
             INNERTUBE_MISS.store(now.max(1), Ordering::SeqCst);
         }
-        _ = tokio::time::sleep(Duration::from_millis(head_start)) => {}
+        _ = tokio::time::sleep(head_start) => {}
     }
     let signed = auth();
     let mut second: Vec<Client> = Vec::new();
@@ -696,20 +801,22 @@ async fn find_audio(video_id: &str, light: bool, now: u64) -> Option<DirectAudio
         }
     }
     let vid = video_id.to_string();
-    let js_layer = async move {
+    let mut js_layer = Box::pin(async move {
         if let Some(got) = run_clients(&vid, &second, None).await {
             return Some(got);
         }
         let a = auth()?;
         run_clients(&vid, resolve_plan::SIGNED_IN, Some(&a)).await
-    };
-    tokio::pin!(js_layer);
+    });
     let mut js_done = false;
     while !(js_done && it_done) {
         tokio::select! {
             r = &mut js_layer, if !js_done => {
                 js_done = true;
                 if let Some(got) = r {
+                    if !it_done {
+                        GUEST_TOOK.add(began.elapsed());
+                    }
                     crate::mark(format!("layer js {video_id}"));
                     return Some(got);
                 }
@@ -717,6 +824,7 @@ async fn find_audio(video_id: &str, light: bool, now: u64) -> Option<DirectAudio
             r = &mut innertube, if !it_done => {
                 it_done = true;
                 if let Some(got) = r {
+                    GUEST_TOOK.add(began.elapsed());
                     crate::mark(format!("layer innertube {video_id}"));
                     return Some(got);
                 }
@@ -826,7 +934,6 @@ fn no_video_known(map: &mut HashMap<String, u64>, video_id: &str, now: u64) -> b
     map.contains_key(video_id)
 }
 
-#[command]
 pub async fn zvideo_stream(
     video_id: String,
     max_height: u32,
@@ -852,7 +959,10 @@ pub async fn zvideo_stream(
             return Ok(None);
         }
         let Some(got) = player::fetch_video(&video_id, max_h, avc, moving).await else {
-            if !player::bot_blocked() {
+            if NETWORK_FAILED_AT.load(Ordering::SeqCst) >= now {
+                return Err("network".into());
+            }
+            if !player::bot_blocked() && player::video_manifest(&video_id, moving).is_none() {
                 no_video()
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -875,8 +985,34 @@ pub async fn zvideo_file(
     moving: bool,
     path: std::path::PathBuf,
 ) -> Result<bool, String> {
+    if let Some(dir) = path.parent() {
+        let _ = tokio::fs::create_dir_all(dir).await;
+    }
+    let whole = whole_video(&video_id, max_height, moving, &path).await;
+    if matches!(whole, Ok(true)) {
+        return whole;
+    }
+    let Some(m) = player::video_manifest(&video_id, moving) else {
+        return whole;
+    };
+    if let Err(e) = &whole {
+        crate::diag::warn(format!(
+            "[Zenith] video of {video_id} goes on from hls: {e}"
+        ));
+        let _ = tokio::fs::remove_file(&path).await;
+    }
+    let max_h = max_height.clamp(144, 1080).min(quality::max_video_height());
+    crate::hls::save_video(&m.url, &m.user_agent, max_h, &path).await
+}
+
+async fn whole_video(
+    video_id: &str,
+    max_height: u32,
+    moving: bool,
+    path: &std::path::Path,
+) -> Result<bool, String> {
     use tokio::io::AsyncWriteExt;
-    let Some(url) = zvideo_stream(video_id, max_height, true, moving).await? else {
+    let Some(url) = zvideo_stream(video_id.into(), max_height, true, moving).await? else {
         return Ok(false);
     };
     let err = |e: &dyn std::fmt::Display| e.to_string();
@@ -890,13 +1026,10 @@ pub async fn zvideo_file(
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(|e| err(&e))?;
-    if let Some(dir) = path.parent() {
-        let _ = tokio::fs::create_dir_all(dir).await;
-    }
     let mut file = tokio::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&path)
+        .open(path)
         .await
         .map_err(|e| err(&e))?;
     while let Some(chunk) = res.chunk().await.map_err(|e| err(&e))? {
@@ -904,6 +1037,7 @@ pub async fn zvideo_file(
     }
     file.flush().await.map_err(|e| err(&e))?;
     drop(file);
+    let path = path.to_path_buf();
     let fixed = tokio::task::spawn_blocking(move || crate::remux::defragment(&path))
         .await
         .map_err(|e| err(&e))?;
@@ -921,7 +1055,7 @@ pub async fn recover_video(key: &str, failed_url: &str) -> Option<stream_proxy::
         }
     }
     if max_h == "0" {
-        return find_file(video_id, key, quality::file_tier()).await;
+        return Box::pin(find_file(video_id, key, quality::file_tier())).await;
     }
     let avc = VIDEO_AVC.load(Ordering::Relaxed);
     let got = player::fetch_video(video_id, max_h.parse().ok()?, avc, false).await?;
@@ -933,7 +1067,6 @@ pub async fn recover_video(key: &str, failed_url: &str) -> Option<stream_proxy::
     Some(up)
 }
 
-#[command(async)]
 pub fn clear_stream_cache() {
     if let Ok(mut cache) = get_cache().lock() {
         for key in cache.keys().cloned().collect::<Vec<_>>() {
@@ -1037,6 +1170,7 @@ pub async fn yt_search_in(
     let lang = crate::lyrics::Lang::of(lang);
     let spec = player::spec(Client::Web);
     let http = player::client(spec.user_agent, 12, true).ok_or("http client")?;
+    crate::pace::turn().await?;
     let body = json!({
         "context": crate::innertube::context(json!({ "clientName": spec.name, "clientVersion": spec.version, "hl": lang.hl, "gl": lang.gl })),
         "query": query,
@@ -1055,6 +1189,7 @@ pub async fn yt_search_in(
             note_network_failure();
             e.to_string()
         })?;
+    crate::pace::seen(res.status().as_u16());
     if !res.status().is_success() {
         return Err(format!("search http {}", res.status().as_u16()));
     }
@@ -1064,7 +1199,6 @@ pub async fn yt_search_in(
     Ok(found)
 }
 
-#[command]
 pub async fn search_videos(query: String, limit: u32) -> Result<Vec<SearchHit>, String> {
     READY.store(true, Ordering::SeqCst);
     let limit = limit.min(30) as usize;
@@ -1090,7 +1224,6 @@ pub async fn search_videos(query: String, limit: u32) -> Result<Vec<SearchHit>, 
         .collect())
 }
 
-#[command]
 pub async fn resolve_alternate_stream(
     video_id: String,
     query: String,
@@ -1150,7 +1283,7 @@ pub async fn resolve_alternate_stream(
 }
 
 async fn play_alternate(video_id: &str, alt: String) -> Option<String> {
-    resolve(alt.clone(), None, true).await.ok()??;
+    Box::pin(resolve(alt.clone(), None, true)).await.ok()??;
     stream_proxy::current_upstream(&alt)?;
     crate::diag::log(format!(
         "[Zenith] playing alternate upload {} for {}",
@@ -1210,6 +1343,140 @@ mod tests {
             !premium_paused(t + PREMIUM_PAUSE),
             "Premium comes back after the pause"
         );
+    }
+
+    #[test]
+    fn nothing_that_used_to_hold_premium_back_does_it_now() {
+        use super::*;
+        let a = Auth {
+            cookie: "SAPISID=premium-test".into(),
+            data_sync_id: None,
+            who: Default::default(),
+        };
+        let key = account_key(&a).unwrap();
+        set_premium(key, true);
+        assert!(!crate::potoken::ready());
+        assert_eq!(premium_known(&a), Some(true));
+        assert!(!player::wants_token(Client::WebMusic, true, true));
+
+        let file = |itag: u32| format!("https://x.googlevideo.com/v?expire=99999&itag={itag}");
+        let kept = |itag, tier, premium, age: u64| {
+            assert!(cache_fresh(&file(itag), 50_000, 50_000 + age));
+            !second_best(&file(itag), tier, premium, 50_000, 50_000 + age)
+        };
+        assert!(kept(251, Tier::High, true, 500));
+        assert!(!kept(251, Tier::High, true, 600));
+        assert!(kept(774, Tier::High, true, 9000) && kept(141, Tier::High, true, 9000));
+        assert!(
+            kept(251, Tier::High, false, 9000),
+            "no Premium, nothing better to get"
+        );
+        assert!(
+            kept(250, Tier::Low, true, 9000),
+            "lower quality was asked for"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "talks to youtube"]
+    async fn live_age_restricted_songs() {
+        super::stream_proxy::ensure_ready().await.unwrap();
+        let songs = [
+            (
+                "HtVdAasjOgU",
+                "The Sword Of Destiny Trailer",
+                "The Witcher",
+                true,
+            ),
+            (
+                "6kLq3WMV1nU",
+                "Dedication To My Ex (Miss That)",
+                "Lloyd",
+                false,
+            ),
+            ("Tq92D6wQ1mg", "Adios", "EVERGLOW", false),
+        ];
+        for (id, title, artist, itself) in songs {
+            let t = std::time::Instant::now();
+            let got = super::get_stream_url(id.into(), None).await.unwrap();
+            let why = super::player::failure_of(id);
+            println!("{id} itself: {} {why:?} {:?}", got.is_some(), t.elapsed());
+            assert_eq!(got.is_some(), itself, "{id}");
+            if itself {
+                continue;
+            }
+            assert_eq!(why, Some("age"));
+            let (name, by) = (title.to_string(), artist.to_string());
+            let twins = crate::innertube::other_versions_native(id.into(), name, by).await;
+            println!("{id} songs: {twins:?} {:?}", t.elapsed());
+            let query = format!("{title} {artist}");
+            let title = Some(title.to_string());
+            let got =
+                super::resolve_alternate_stream(id.into(), query, title, None, None, Some(twins));
+            let got = got.await.unwrap();
+            println!("{id} song: {got:?} {:?}", t.elapsed());
+            assert!(got.is_some(), "{id}");
+        }
+    }
+
+    #[test]
+    fn waiting_follows_what_was_measured() {
+        let ms = std::time::Duration::from_millis;
+        let t = super::Took::new(2500, 500, 6000);
+        (0..4).for_each(|_| t.add(ms(400)));
+        assert_eq!(t.wait(), ms(2500), "za mało pomiarów");
+        t.add(ms(800));
+        assert_eq!(t.wait(), ms(1000));
+        (0..40).for_each(|_| t.add(ms(100)));
+        assert_eq!(t.wait(), ms(500), "nigdy krócej");
+        (0..3).for_each(|_| t.add(ms(60_000)));
+        assert_eq!(t.wait(), ms(6000), "nigdy dłużej");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn premium_and_guest_start_together() {
+        use std::time::Duration;
+        async fn after(ms: u64, what: Option<&str>) -> Option<&str> {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            what
+        }
+        let cases = [
+            (
+                (300, Some("256")),
+                (200, Some("251")),
+                Some("256"),
+                false,
+                300,
+            ),
+            (
+                (900, Some("256")),
+                (200, Some("251")),
+                Some("251"),
+                true,
+                500,
+            ),
+            (
+                (900, Some("256")),
+                (700, Some("251")),
+                Some("251"),
+                true,
+                700,
+            ),
+            ((400, None), (200, Some("251")), Some("251"), false, 400),
+            ((0, None), (200, Some("251")), Some("251"), false, 200),
+            ((900, Some("256")), (100, None), Some("256"), false, 900),
+            ((100, None), (300, None), None, false, 300),
+        ];
+        for (better, usual, plays, late, took) in cases {
+            let t = tokio::time::Instant::now();
+            let got = super::better_or_ready(
+                after(better.0, better.1),
+                after(usual.0, usual.1),
+                Duration::from_millis(500),
+            );
+            assert_eq!(got.await, (plays, late));
+            assert_eq!(t.elapsed().as_millis(), took, "{plays:?}");
+        }
     }
 
     #[test]
@@ -1280,6 +1547,8 @@ mod tests {
     fn expiry_drives_cache() {
         let u = "https://rr1---sn-x.googlevideo.com/videoplayback?expire=20000&ei=a&itag=251";
         assert_eq!(super::url_expiry(u), Some(20000));
+        let list = "https://manifest.googlevideo.com/api/manifest/hls_playlist/expire/20000/ei/a/itag/234/playlist/index.m3u8";
+        assert_eq!(super::url_expiry(list), Some(20000));
         assert!(super::cache_fresh(u, 10000, 10500));
         assert!(!super::cache_fresh(u, 10000, 19500));
         assert!(!super::cache_fresh(
