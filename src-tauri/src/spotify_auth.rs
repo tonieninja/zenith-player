@@ -42,7 +42,8 @@ const PAGE_ERR: &str = "<!doctype html><meta charset=utf-8><title>Zenith</title>
 pub fn parse_callback(request_line: &str) -> Option<Vec<(String, String)>> {
     let target = request_line.split_whitespace().nth(1)?;
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    if path != "/callback" {
+    // „/login” ma na sztywno logowanie do grania ze Spotify
+    if path != "/callback" && path != "/login" {
         return None;
     }
     Some(
@@ -97,7 +98,6 @@ fn wait(port: u16, state: String, timeout: Duration) -> Result<String, String> {
     }
 }
 
-#[tauri::command]
 pub async fn spotify_wait_for_code(
     port: u16,
     state: String,
@@ -106,6 +106,32 @@ pub async fn spotify_wait_for_code(
     crate::rt::spawn_blocking(move || wait(port, state, Duration::from_secs(timeout_secs.min(900))))
         .await
         .map_err(|e| e.to_string())?
+}
+
+// tokeny Spotify pozwalają zmieniać playlisty, więc leżą zaszyfrowane jak sesje Last.fm i YouTube
+fn token_path() -> Option<std::path::PathBuf> {
+    let dir = crate::host::data_dir().ok()?;
+    let _ = std::fs::create_dir_all(&dir);
+    Some(dir.join("spotify.bin"))
+}
+
+pub(crate) fn token_read() -> Result<Option<String>, String> {
+    let p = token_path().ok_or("no app data dir")?;
+    if !p.exists() {
+        return Ok(None);
+    }
+    crate::secret_store::read_session(&p).map(|(json, _)| Some(json))
+}
+
+pub(crate) fn token_write(body: Option<String>) -> Result<(), String> {
+    let p = token_path().ok_or("no app data dir")?;
+    match body {
+        Some(b) => crate::secret_store::write_session(&p, &b),
+        None => {
+            let _ = std::fs::remove_file(p);
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]
@@ -117,6 +143,7 @@ mod tests {
         let p = parse_callback("GET /callback?code=abc%2B1&state=xyz HTTP/1.1").unwrap();
         assert!(p.contains(&("code".into(), "abc+1".into())));
         assert!(p.contains(&("state".into(), "xyz".into())));
+        assert!(parse_callback("GET /login?code=abc HTTP/1.1").is_some());
         assert!(parse_callback("GET /favicon.ico HTTP/1.1").is_none());
     }
 
@@ -147,44 +174,5 @@ mod tests {
         let _ = c.read_to_string(&mut out);
         assert!(out.contains("Spotify is connected"));
         assert_eq!(h.join().unwrap().unwrap(), "C0DE");
-    }
-}
-
-// tokeny Spotify pozwalają zmieniać playlisty, więc leżą zaszyfrowane jak sesje Last.fm i YouTube
-fn token_path() -> Option<std::path::PathBuf> {
-    let dir = crate::host::data_dir().ok()?;
-    let _ = std::fs::create_dir_all(&dir);
-    Some(dir.join("spotify.bin"))
-}
-
-#[tauri::command(async)]
-// brak pliku to „niepołączone”, a nieczytelny plik to błąd, którego okno nie może pokazać jako braku połączenia
-pub fn spotify_token_load(webview: tauri::Webview) -> Result<Option<String>, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    token_read()
-}
-
-pub(crate) fn token_read() -> Result<Option<String>, String> {
-    let p = token_path().ok_or("no app data dir")?;
-    if !p.exists() {
-        return Ok(None);
-    }
-    crate::secret_store::read_session(&p).map(|(json, _)| Some(json))
-}
-
-#[tauri::command(async)]
-pub fn spotify_token_save(webview: tauri::Webview, body: Option<String>) -> Result<(), String> {
-    crate::auth_store::main_window_only(&webview)?;
-    token_write(body)
-}
-
-pub(crate) fn token_write(body: Option<String>) -> Result<(), String> {
-    let p = token_path().ok_or("no app data dir")?;
-    match body {
-        Some(b) => crate::secret_store::write_session(&p, &b),
-        None => {
-            let _ = std::fs::remove_file(p);
-            Ok(())
-        }
     }
 }

@@ -1,4 +1,4 @@
-// Spotify Web API i dopasowanie utworów (api/spotify.ts) dla okna natywnego: przenoszenie muzyki i eksport playlist.
+// Spotify Web API i dopasowanie utworów: przenoszenie muzyki i eksport playlist.
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
@@ -16,6 +16,9 @@ const SCOPES: &str = "playlist-modify-private playlist-modify-public playlist-re
     playlist-read-collaborative user-library-read";
 const CLIENT_KEY: &str = "zenith_spotify_client_id";
 const API: &str = "https://api.spotify.com/v1";
+const ACCOUNTS: &str = "https://accounts.spotify.com/api/token";
+// dłuższej kary nie ma co przeczekiwać: okno mówi o limicie od razu
+const MAX_WAIT: u64 = 30;
 pub const MATCH_THRESHOLD: f64 = 0.62;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -41,6 +44,18 @@ static MEMO: Mutex<Memo> = Mutex::new(Memo {
     unreadable: None,
 });
 
+/// Adres udawanego serwera Spotify; w wydaniu nie istnieje.
+fn fake() -> Option<String> {
+    #[cfg(any(test, debug_assertions))]
+    return std::env::var("ZENITH_SPOTIFY_API").ok();
+    #[cfg(not(any(test, debug_assertions)))]
+    None
+}
+
+fn base() -> String {
+    fake().map_or_else(|| API.into(), |f| format!("{f}/v1"))
+}
+
 fn memo() -> std::sync::MutexGuard<'static, Memo> {
     MEMO.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -52,6 +67,15 @@ fn now_ms() -> f64 {
 // plik szyfrowany czyta się raz; nieczytelny (antywirus trzyma plik) próbuje się znowu przy następnym pytaniu
 fn token() -> Option<Token> {
     let mut m = memo();
+    if !m.read && fake().is_some() {
+        m.read = true;
+        m.token = Some(Token {
+            access: "old".into(),
+            refresh: "refresh".into(),
+            expires: now_ms() + 3_600_000.0,
+            scope: Some(SCOPES.into()),
+        });
+    }
     if !m.read {
         match crate::spotify_auth::token_read() {
             Ok(raw) => {
@@ -74,8 +98,11 @@ fn store(t: Option<Token>) {
         m.token = t;
         m.read = true;
     }
+    if fake().is_some() {
+        return;
+    }
     if let Err(e) = crate::spotify_auth::token_write(body) {
-        crate::diag::warn(format!("[spotify] zapis tokenu: {e}"));
+        crate::diag::warn(format!("[spotify] token not saved: {e}"));
     }
 }
 
@@ -116,6 +143,12 @@ fn scoped(scope: &str) -> bool {
         .is_some_and(|s| s.split(' ').any(|x| x == scope))
 }
 
+/// Czy katalog jest do użycia, bez czytania pliku; None, dopóki nikt go jeszcze nie przeczytał.
+pub fn ready_now() -> Option<bool> {
+    let read = memo().read;
+    read.then(can_read_library)
+}
+
 /// Tokeny sprzed importu mają tylko prawa zapisu, więc pełnej playlisty z linku nie przeczytają.
 pub fn can_read_playlists() -> bool {
     scoped("playlist-read-private")
@@ -130,7 +163,7 @@ pub fn disconnect() {
     store(None);
 }
 
-fn random(len: usize) -> String {
+pub(crate) fn random(len: usize) -> String {
     const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
     let mut bytes = vec![0u8; len];
     // bez losowości PKCE i state nic nie chronią, więc brak źródła to błąd, a nie zera
@@ -141,24 +174,30 @@ fn random(len: usize) -> String {
         .collect()
 }
 
-fn challenge(verifier: &str) -> String {
+pub(crate) fn challenge(verifier: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-fn authorize_url(client: &str, challenge: &str, state: &str) -> String {
+pub(crate) fn authorize_url(
+    client: &str,
+    redirect: &str,
+    scopes: &str,
+    challenge: &str,
+    state: &str,
+) -> String {
     let q = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("client_id", client)
         .append_pair("response_type", "code")
-        .append_pair("redirect_uri", REDIRECT_URI)
+        .append_pair("redirect_uri", redirect)
         .append_pair("code_challenge_method", "S256")
         .append_pair("code_challenge", challenge)
-        .append_pair("scope", SCOPES)
+        .append_pair("scope", scopes)
         .append_pair("state", state)
         .finish();
     format!("https://accounts.spotify.com/authorize?{q}")
 }
 
-/// connectSpotify: przeglądarka z logowaniem Spotify, kod z przekierowania na 127.0.0.1 i token.
+/// Przeglądarka z logowaniem Spotify, kod z przekierowania na 127.0.0.1 i token.
 pub async fn connect(open: impl FnOnce(&str)) -> Result<(), String> {
     let client = client_id();
     if client.is_empty() {
@@ -172,7 +211,14 @@ pub async fn connect(open: impl FnOnce(&str)) -> Result<(), String> {
         state.clone(),
         300,
     ));
-    open(&authorize_url(&client, &challenge(&verifier), &state));
+    let check = challenge(&verifier);
+    open(&authorize_url(
+        &client,
+        REDIRECT_URI,
+        SCOPES,
+        &check,
+        &state,
+    ));
     let code = wait.await.map_err(|e| e.to_string())??;
     token_request(&[
         ("grant_type", "authorization_code"),
@@ -189,26 +235,38 @@ fn http() -> Result<crate::player::Http, String> {
     crate::player::client("", 20, false).ok_or_else(|| "network".into())
 }
 
-async fn token_request(form: &[(&str, &str)]) -> Result<Token, String> {
+/// Odpowiedź serwera logowania i jej status.
+pub(crate) async fn token_answer(form: &[(&str, &str)]) -> Result<(u16, Value), String> {
     let body = url::form_urlencoded::Serializer::new(String::new())
         .extend_pairs(form)
         .finish();
     let res = http()?
-        .post("https://accounts.spotify.com/api/token")
+        .post(fake().map_or_else(|| ACCOUNTS.into(), |f| format!("{f}/api/token")))
         .header("Content-Type", "application/x-www-form-urlencoded")
         .body(body)
         .send()
         .await
         .map_err(|e| e.to_string())?;
-    let status = res.status();
-    let data: Value = res.json().await.unwrap_or(Value::Null);
+    Ok((
+        res.status().as_u16(),
+        res.json().await.unwrap_or(Value::Null),
+    ))
+}
+
+async fn token_request(form: &[(&str, &str)]) -> Result<Token, String> {
+    let (status, data) = token_answer(form).await?;
     let access = data["access_token"].as_str().unwrap_or_default();
-    if !status.is_success() || access.is_empty() {
+    if !(200..300).contains(&status) || access.is_empty() {
         let msg = data["error_description"]
             .as_str()
             .or(data["error"].as_str())
             .map(String::from)
-            .unwrap_or_else(|| format!("token HTTP {}", status.as_u16()));
+            .unwrap_or_else(|| format!("token HTTP {status}"));
+        // odwołany token już nie ożyje, więc okno ma od razu poprosić o połączenie
+        if data["error"] == "invalid_grant" && form.contains(&("grant_type", "refresh_token")) {
+            store(None);
+            return Err(NOT_CONNECTED.into());
+        }
         return Err(msg);
     }
     let prev = token();
@@ -229,13 +287,24 @@ async fn token_request(form: &[(&str, &str)]) -> Result<Token, String> {
     Ok(t)
 }
 
+const NOT_CONNECTED: &str = "not connected";
+
+// token odświeżania bywa jednorazowy, więc dwa równoległe odświeżenia rozłączyłyby konto
+static REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn access_token() -> Result<String, String> {
-    let t = token().ok_or("not connected")?;
-    if now_ms() < t.expires {
+    let live = |t: &Token| now_ms() < t.expires;
+    let t = token().ok_or(NOT_CONNECTED)?;
+    if live(&t) {
+        return Ok(t.access);
+    }
+    let _one = REFRESH.lock().await;
+    let t = token().ok_or(NOT_CONNECTED)?;
+    if live(&t) {
         return Ok(t.access);
     }
     if t.refresh.is_empty() {
-        return Err("not connected".into());
+        return Err(NOT_CONNECTED.into());
     }
     let client = client_id();
     let fresh = token_request(&[
@@ -254,6 +323,19 @@ pub struct ApiError {
     pub message: String,
 }
 
+impl ApiError {
+    /// Powód dla okna: "connect" (brak albo koniec połączenia), "forbidden", "limit" albo "failed".
+    pub fn code(&self) -> &'static str {
+        match self.status {
+            401 => "connect",
+            0 if self.message == NOT_CONNECTED => "connect",
+            403 => "forbidden",
+            429 => "limit",
+            _ => "failed",
+        }
+    }
+}
+
 impl From<String> for ApiError {
     fn from(message: String) -> Self {
         ApiError { status: 0, message }
@@ -266,11 +348,12 @@ impl From<ApiError> for String {
     }
 }
 
-async fn api(path: &str, post: Option<&Value>) -> Result<Value, ApiError> {
-    let url = format!("{API}{path}");
-    let mut attempt = 0;
+pub(crate) async fn api(path: &str, post: Option<&Value>) -> Result<Value, ApiError> {
+    let url = format!("{}{path}", base());
+    let (mut attempt, mut renewed) = (0, false);
     loop {
-        let bearer = format!("Bearer {}", access_token().await?);
+        let access = access_token().await?;
+        let bearer = format!("Bearer {access}");
         let req = match post {
             Some(b) => http()?.post(&url).body(b.to_string()),
             None => http()?.get(&url),
@@ -282,24 +365,23 @@ async fn api(path: &str, post: Option<&Value>) -> Result<Value, ApiError> {
             .await
             .map_err(|e| e.to_string())?;
         let status = res.status().as_u16();
-        if status == 429 && attempt < 4 {
-            let wait = res
-                .headers()
-                .get("retry-after")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse::<u64>().ok())
-                .unwrap_or(2);
-            tokio::time::sleep(Duration::from_secs(wait.min(30))).await;
+        let wait = res
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(2);
+        if status == 429 && attempt < 4 && wait <= MAX_WAIT {
+            tokio::time::sleep(Duration::from_secs(wait)).await;
             attempt += 1;
             continue;
         }
         // token wygasł wcześniej, niż mówił zapis: jedno odświeżenie i druga próba
-        if status == 401 && attempt == 0 {
-            if let Some(mut t) = token() {
+        if status == 401 && !renewed {
+            if let Some(t) = memo().token.as_mut().filter(|t| t.access == access) {
                 t.expires = 0.0;
-                store(Some(t));
             }
-            attempt = 1;
+            renewed = true;
             continue;
         }
         let text = res.text().await.unwrap_or_default();
@@ -319,19 +401,42 @@ async fn api(path: &str, post: Option<&Value>) -> Result<Value, ApiError> {
     }
 }
 
-async fn pages(first: &str, fallback: Option<&str>) -> Result<Vec<Value>, ApiError> {
-    let mut out: Vec<Value> = Vec::new();
+/// Kolejne strony listy; `on` dostaje pozycje każdej i zwraca false, gdy ma już dość.
+pub(crate) async fn each_page(
+    first: &str,
+    mut on: impl FnMut(&[Value]) -> bool,
+) -> Result<(), ApiError> {
     let mut path = Some(first.to_string());
     while let Some(p) = path.take() {
-        let data = match api(&p, None).await {
-            Ok(d) => d,
-            Err(e) if e.status == 404 && out.is_empty() && fallback.is_some() => {
-                api(fallback.unwrap_or_default(), None).await?
-            }
-            Err(e) => return Err(e),
-        };
-        out.extend(data["items"].as_array().cloned().unwrap_or_default());
-        path = data["next"].as_str().map(|n| n.replace(API, ""));
+        let data = api(&p, None).await?;
+        if !on(data["items"].as_array().map_or(&[], Vec::as_slice)) {
+            return Ok(());
+        }
+        path = next_path(&data);
+    }
+    Ok(())
+}
+
+pub(crate) fn next_path(page: &Value) -> Option<String> {
+    page["next"].as_str().map(|n| n.replace(&base(), ""))
+}
+
+async fn pages(first: &str, fallback: Option<&str>) -> Result<Vec<Value>, ApiError> {
+    let mut out: Vec<Value> = Vec::new();
+    let mut take = |items: &[Value]| {
+        out.extend_from_slice(items);
+        true
+    };
+    match (each_page(first, &mut take).await, fallback) {
+        (Err(e), Some(f)) if e.status == 404 => {
+            out.clear();
+            each_page(f, |items| {
+                out.extend_from_slice(items);
+                true
+            })
+            .await?
+        }
+        (got, _) => got?,
     }
     Ok(out)
 }
@@ -415,7 +520,7 @@ pub async fn liked_tracks() -> Result<Vec<Song>, String> {
     Ok(tracks_of(&pages("/me/tracks?limit=50", None).await?))
 }
 
-fn urlencoding(s: &str) -> String {
+pub(crate) fn urlencoding(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
@@ -435,12 +540,17 @@ static SPLIT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\s*(?:,|&|•|\band\b|\bx\b|\bfeat\.?|\bft\.?)\s*").expect("split")
 });
 
-/// normalizeTitle: bez dopisków o gościach, wersji i teledysku, małymi literami, bez akcentów i znaków.
-pub fn normalize_title(s: &str) -> String {
-    use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
+/// Tytuł bez dopisków o gościach, wersji i teledysku.
+pub(crate) fn bare_title(s: &str) -> String {
     let s = FEAT.replace_all(s, "");
     let s = NOISE.replace_all(&s, "");
-    let s = TAIL.replace(&s, "").to_lowercase();
+    TAIL.replace(&s, "").trim().to_string()
+}
+
+/// Bez dopisków o gościach, wersji i teledysku, małymi literami, bez akcentów i znaków.
+pub fn normalize_title(s: &str) -> String {
+    use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
+    let s = bare_title(s).to_lowercase();
     let mut out = String::new();
     for c in s.nfkd().filter(|c| !is_combining_mark(*c)) {
         if c.is_alphanumeric() {
@@ -460,7 +570,7 @@ pub fn split_artists(s: &str) -> Vec<String> {
         .collect()
 }
 
-/// scoreMatch: tytuł 55%, wykonawca 35%, długość 10%.
+/// Tytuł 55%, wykonawca 35%, długość 10%.
 pub fn score_match(song: &Song, name: &str, artists: &[String], duration_ms: f64) -> f64 {
     let title = similarity(&normalize_title(&song.title), &normalize_title(name));
     let ours = split_artists(&song.artist);
@@ -553,7 +663,7 @@ async fn candidates(song: &Song) -> Result<Vec<Candidate>, ApiError> {
     Ok(out)
 }
 
-/// exportToSpotify: nowa prywatna playlista z dopasowanymi utworami; `(adres, dopasowane, indeksy brakujących)`.
+/// Nowa prywatna playlista z dopasowanymi utworami; `(adres, dopasowane, indeksy brakujących)`.
 pub async fn export(
     name: &str,
     description: &str,
@@ -568,23 +678,25 @@ pub async fn export(
                 Some(c) => uris.push(c.uri.clone()),
                 None => missing.push(i),
             },
-            Err(e) if e.status == 401 => return Err(e.message),
+            Err(e) if matches!(e.code(), "connect" | "limit") => return Err(e.message),
             Err(_) => missing.push(i),
         }
         progress(i + 1, songs.len());
     }
-    let me = api("/me", None).await?;
-    let user = me["id"].as_str().unwrap_or_default();
     let body = json!({
         "name": name.chars().take(100).collect::<String>(),
         "description": description.chars().take(300).collect::<String>(),
         "public": false,
     });
-    let pl = api(
-        &format!("/users/{}/playlists", urlencoding(user)),
-        Some(&body),
-    )
-    .await?;
+    // nowe aplikacje mają tylko adres /me, starsze mogą go jeszcze nie znać
+    let pl = match api("/me/playlists", Some(&body)).await {
+        Err(e) if matches!(e.status, 404 | 405) => {
+            let me = api("/me", None).await?;
+            let user = urlencoding(me["id"].as_str().unwrap_or_default());
+            api(&format!("/users/{user}/playlists"), Some(&body)).await?
+        }
+        got => got?,
+    };
     let id = pl["id"].as_str().unwrap_or_default().to_string();
     for chunk in uris.chunks(100) {
         let body = json!({ "uris": chunk });
@@ -614,7 +726,7 @@ static LINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(https?://|spotify:|[\w-]+(\.[\w-]+)+/)\S*$").expect("link")
 });
 
-/// parseTrackList: „Wykonawca – Tytuł” po jednym w linii, bez numeracji i czasu na końcu, najwyżej 5000.
+/// „Wykonawca – Tytuł” po jednym w linii, bez numeracji i czasu na końcu, najwyżej 5000.
 pub fn parse_track_list(text: &str) -> Vec<Song> {
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     // liczba bez kropki to numeracja tylko przy kolejnych 1, 2, 3…; inaczej to „50 Cent” albo „21 Savage”

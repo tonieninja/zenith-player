@@ -98,6 +98,7 @@ pub mod sidebar;
 pub mod skin;
 pub mod smart;
 pub mod sound;
+pub mod spotify;
 pub mod suggest;
 pub mod taste;
 #[cfg(windows)]
