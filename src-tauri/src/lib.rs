@@ -78,7 +78,7 @@ pub use library::{
     lib_collections, lib_query, lib_set_tags, lib_tags, lib_track_tags, local_offset, today_local,
     Query as LibQuery, TrackIn as LibTrackIn,
 };
-pub use link_import::playlist_import_link_native;
+pub use link_import::{playlist_import_link_native, spotify_link_meta_native};
 pub use listenbrainz::{
     listenbrainz_logout, listenbrainz_set_token, listenbrainz_status, ListenbrainzStatus,
 };

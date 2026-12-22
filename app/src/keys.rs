@@ -432,6 +432,9 @@ fn press(w: &AppWindow, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bo
         return escape(w);
     }
     let Some(x) = action_of(&combo) else {
+        if combo == "Ctrl+V" && !typing(w) && !modal(w) {
+            crate::suggest::paste();
+        }
         return false;
     };
     if typing(w) && !(x.typing && while_typing(&combo)) {

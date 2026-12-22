@@ -765,9 +765,27 @@ fn heard(found: &Value) -> Option<(String, String)> {
     (!title.is_empty()).then(|| (join(artist, title, " – "), join(title, artist, " ")))
 }
 
+/// Ctrl+V poza polem: link do muzyki trafia do pola szukania z podświetlonym „Odtwórz / Otwórz” (showLink).
+pub fn paste() {
+    let read = zp::rt::spawn_blocking(|| arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default());
+    let _ = slint::spawn_local(async move {
+        let text: String = read.await.unwrap_or_default().trim().chars().take(MAX_LEN).collect();
+        if parse_link(&text).is_none() {
+            return;
+        }
+        with_window(|w| {
+            set_text(w, &text);
+            let k = w.global::<crate::ui::Keys>();
+            k.set_find_in("search".into());
+            k.set_find_rev(k.get_find_rev() + 1);
+            set_open(w, true);
+            w.global::<Find>().set_active(0);
+        });
+    });
+}
+
 /// openMusicLink: utwór gra jako radio od siebie, lista i album otwierają stronę, kanał stronę wykonawcy.
 pub fn open_link(l: Link) {
-    let failed = || toast::push(&tr("linkFailed"), Tone::Error);
     let bare = |id: &str, kind: &str| json!({ "id": id, "type": kind, "title": "", "artist": "", "cover": "" });
     match l {
         Link::Track(id) => {
@@ -827,9 +845,35 @@ pub fn open_link(l: Link) {
                 });
             });
         }
-        // shortcut: linki Spotify (dopasowanie utworu, przenosiny listy) czekają na przeniesienie link_import bez webview
-        Link::Spotify(_) => failed(),
+        Link::Spotify(url) => spotify(url),
     }
+}
+
+/// Link Spotify: utwór gra z dopasowania na YouTube, wykonawca idzie do wyszukiwarki, a lista do przenosin.
+fn spotify(url: String) {
+    let link = url.clone();
+    let task = zp::rt::spawn(async move {
+        let meta = zp::spotify_link_meta_native(url).await?;
+        let meta = serde_json::to_value(meta).map_err(|e| e.to_string())?;
+        if meta["kind"] != "track" {
+            return Ok((meta, None));
+        }
+        let song = serde_json::from_value(meta.clone()).map_err(|e| e.to_string())?;
+        let (sure, _) = innertube::find_on_youtube_native(song).await?;
+        Ok::<_, String>((meta, sure.and_then(|t| t["id"].as_str().map(str::to_string))))
+    });
+    let _ = slint::spawn_local(async move {
+        let failed = || toast::push(&tr("linkFailed"), Tone::Error);
+        let Some((meta, id)) = task.await.ok().and_then(Result::ok) else {
+            return failed();
+        };
+        match (meta["kind"].as_str().unwrap_or(""), id) {
+            ("track", Some(id)) => open_link(Link::Track(id)),
+            ("track", None) => failed(),
+            ("artist", _) => with_window(|w| submit(w, meta["title"].as_str().unwrap_or(""))),
+            _ => crate::transfer::open_move(Some(link)),
+        }
+    });
 }
 
 /// Tekst pola ustawiony z zewnątrz (powrót do wyników z historii) zamyka listę, jak setText w SearchBox.
