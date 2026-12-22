@@ -5,7 +5,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tauri::command;
 
 struct Conn {
     id: String,
@@ -357,23 +356,6 @@ pub fn discord_update_presence(payload: PresencePayload) -> Result<(), String> {
     update_presence(&mut guard, &payload)
 }
 
-pub mod cmd {
-    use super::*;
-
-    #[command]
-    pub async fn discord_update_presence(payload: PresencePayload) -> Result<(), String> {
-        off_runtime(move || {
-            let mut guard = CLIENT.try_lock().map_err(|e| match e {
-                std::sync::TryLockError::WouldBlock => "busy".to_string(),
-                std::sync::TryLockError::Poisoned(p) => format!("Discord lock error: {p}"),
-            })?;
-            update_presence(&mut guard, &payload)
-        })
-        .await
-    }
-}
-
-#[command]
 pub async fn discord_clear_presence() -> Result<(), String> {
     off_runtime(|| {
         let mut guard = CLIENT
@@ -385,7 +367,6 @@ pub async fn discord_clear_presence() -> Result<(), String> {
     .await
 }
 
-#[command]
 pub async fn discord_disconnect() -> Result<(), String> {
     off_runtime(|| {
         let mut guard = CLIENT
@@ -401,7 +382,6 @@ pub async fn discord_disconnect() -> Result<(), String> {
     .await
 }
 
-#[command]
 pub fn discord_status() -> String {
     STATUS.lock().unwrap_or_else(|p| p.into_inner()).clone()
 }
@@ -431,7 +411,7 @@ mod tests {
         use crate::rt::block_on;
         let mut p = payload(true);
         p.client_id = "1514342633374486709".into();
-        let r = block_on(cmd::discord_update_presence(p));
+        let r = discord_update_presence(p);
         println!("play: {r:?} status={}", discord_status());
         std::thread::sleep(std::time::Duration::from_secs(3));
         let mut p = payload(false);
