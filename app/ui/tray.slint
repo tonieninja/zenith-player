@@ -16,7 +16,7 @@ export component Tray inherits SystemTrayIcon {
     tooltip: root.tip;
     title: "Zenith Player";
     clicked => {
-        root.action("show");
+        root.action("click");
     }
     Menu {
         if root.now-line != "": MenuItem {

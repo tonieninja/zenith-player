@@ -1,3 +1,4 @@
+use crate::aside::Screen;
 use crate::lyricsview::MiniLines;
 use crate::theme::Tokens;
 use crate::ui::{AppWindow, MiniWindow, Now, Playing, Theme};
@@ -7,7 +8,7 @@ use std::time::Duration;
 use zenith_player_lib::{self as zp, prefs};
 
 const POS_KEY: &str = "zenith_mini_pos";
-const GLIDE_MS: u64 = 440;
+const GLIDE_MS: u64 = 320;
 
 thread_local! {
     static MINI: RefCell<Option<MiniWindow>> = const { RefCell::new(None) };
@@ -19,6 +20,36 @@ thread_local! {
     static SAVED: Cell<(i32, i32)> = const { Cell::new((i32::MIN, i32::MIN)) };
     static COVER_KEY: RefCell<(String, bool)> = RefCell::default();
     static LARGE_URL: RefCell<String> = RefCell::default();
+}
+
+#[cfg(windows)]
+thread_local! {
+    static STAGE: crate::sweep::Stage = crate::sweep::Stage::default();
+}
+
+#[cfg(windows)]
+fn lift() {
+    with_mini(|m| m.set_measure(!m.get_measure()));
+}
+
+#[cfg(windows)]
+fn raise(m: &MiniWindow, y: f32, w: f32, row: f32) {
+    let lines = SHOWN.with(|s| s.borrow().clone());
+    let spot = crate::sweep::Spot { x: m.get_line_x(), y, w, row, rows: 1 };
+    if !m.get_hover() && STAGE.with(|s| s.raise("mini", m.window(), &spot, &lines, |on| m.set_lit(on))) {
+        m.set_fill(0.0);
+    }
+}
+
+fn unsettled() {
+    #[cfg(windows)]
+    STAGE.with(|s| s.land());
+    if let Some((t, rate)) = SHOWN.with(|s| crate::lyricsview::clock_of(&s.borrow())).filter(|_| layout().lyrics) {
+        let lines = SHOWN.with(|s| s.borrow().clone());
+        fill_step(&lines, t, rate);
+    }
+    #[cfg(windows)]
+    STAGE.with(|s| s.settle(true, lift));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,6 +126,11 @@ pub fn shown() -> bool {
     MINI.with(|m| m.borrow().is_some())
 }
 
+#[cfg(not(windows))]
+pub fn focused() -> bool {
+    MINI.with(|m| m.borrow().as_ref().is_some_and(|m| crate::notices::has_focus(m.window())))
+}
+
 fn with_mini(f: impl FnOnce(&MiniWindow)) {
     if let Some(m) = MINI.with(|m| m.borrow().as_ref().map(|m| m.clone_strong())) {
         f(&m);
@@ -161,7 +197,7 @@ fn open() {
     let m = match MiniWindow::new() {
         Ok(m) => m,
         Err(e) => {
-            zp::diag::warn(format!("[native] mini window: {e}"));
+            zp::diag::warn(format!("[app] mini window: {e}"));
             return;
         }
     };
@@ -175,7 +211,7 @@ fn open() {
     });
     m.on_set_volume(|v| crate::player::set_volume(v as f64, true));
     m.on_wheel(|dy| {
-        let cur = zp::native_audio::master_volume();
+        let cur = crate::player::shown_volume().0;
         let next = crate::player::wheel_volume(cur, dy as f64, false);
         crate::player::set_volume(next, true);
     });
@@ -183,6 +219,11 @@ fn open() {
     m.window().on_close_requested(|| {
         slint::Timer::single_shot(Duration::ZERO, || act("close"));
         slint::CloseRequestResponse::KeepWindowShown
+    });
+    m.on_line_moved(unsettled);
+    #[cfg(windows)]
+    m.on_placed(|y, w, row| {
+        Timer::single_shot(Duration::ZERO, move || with_mini(|m| raise(m, y, w, row)));
     });
     let weak = m.as_weak();
     m.on_drag(move || {
@@ -193,17 +234,11 @@ fn open() {
             });
         }
     });
-    let (w, h) = size(layout());
-    m.window().set_size(slint::LogicalSize::new(w, h));
-    if let Some((x, y)) = saved_pos() {
-        m.window().set_position(slint::PhysicalPosition::new(x, y));
-    }
     apply_layout(&m);
-    if let Err(e) = m.show() {
-        zp::diag::warn(format!("[native] mini window: {e}"));
-        return;
-    }
-    tune(&m);
+    let size = size(layout());
+    let mut screens = Vec::new();
+    with_main(|w| screens = crate::aside::screens(w.window()));
+    crate::aside::show(&m, size, start(saved_pos(), size, &screens), |_| {}, false);
     MINI.with(|s| *s.borrow_mut() = Some(m));
     SHOWN.with(|s| *s.borrow_mut() = MiniLines::default());
     COVER_KEY.with(|k| *k.borrow_mut() = Default::default());
@@ -212,40 +247,34 @@ fn open() {
     lyrics_tick();
 }
 
-fn tune(m: &MiniWindow) {
-    use i_slint_backend_winit::WinitWindowAccessor;
-    let fresh = saved_pos().is_none();
-    let pos = m.window().with_winit_window(|ww| {
-        #[cfg(windows)]
-        {
-            use winit::platform::windows::WindowExtWindows;
-            ww.set_skip_taskbar(true);
-        }
-        if !fresh && on_screen(ww) {
-            return None;
-        }
-        let mon = ww.current_monitor().or_else(|| ww.primary_monitor())?;
-        let (p, s) = (mon.position(), mon.size());
-        let out = ww.outer_size();
-        let scale = ww.scale_factor();
-        Some((
-            p.x + s.width as i32 - out.width as i32 - (24.0 * scale) as i32,
-            p.y + s.height as i32 - out.height as i32 - (140.0 * scale) as i32,
-        ))
-    });
-    if let Some(Some((x, y))) = pos {
-        m.window().set_position(slint::PhysicalPosition::new(x, y));
+fn start(saved: Option<(i32, i32)>, size: (f32, f32), screens: &[Screen]) -> Option<(i32, i32)> {
+    let Some(s) = screens.first() else { return saved };
+    let on = |p| Some((p, screens.iter().find(|s| peeks(p, s.px(size), s.whole))?));
+    if let Some((p, s)) = saved.and_then(on) {
+        return Some(spot(p, s.px(size), s.px(size), s.whole));
     }
+    let (w, h) = s.px(size);
+    Some((
+        s.whole.x + s.whole.w - w - (24.0 * s.scale) as i32,
+        s.whole.y + s.whole.h - h - (140.0 * s.scale) as i32,
+    ))
+}
+
+pub(crate) fn seen(p: (i32, i32), size: (f32, f32), screens: &[Screen]) -> bool {
+    screens.iter().any(|s| peeks(p, s.px(size), s.whole))
+}
+
+fn peeks(p: (i32, i32), (w, h): (i32, i32), m: Place) -> bool {
+    (p.0 + w).min(m.x + m.w) - p.0.max(m.x) >= 40 && (p.1 + h).min(m.y + m.h) - p.1.max(m.y) >= h / 2
 }
 
 pub(crate) fn on_screen(ww: &winit::window::Window) -> bool {
     let Ok(p) = ww.outer_position() else { return true };
     let s = ww.outer_size();
-    let (w, h) = (s.width as i32, s.height as i32);
     ww.available_monitors().any(|m| {
         let (mp, ms) = (m.position(), m.size());
-        let (mw, mh) = (ms.width as i32, ms.height as i32);
-        (p.x + w).min(mp.x + mw) - p.x.max(mp.x) >= 40 && (p.y + h).min(mp.y + mh) - p.y.max(mp.y) >= h / 2
+        let whole = Place { x: mp.x, y: mp.y, w: ms.width as i32, h: ms.height as i32 };
+        peeks((p.x, p.y), (s.width as i32, s.height as i32), whole)
     })
 }
 
@@ -268,6 +297,8 @@ fn close() {
     GLIDE.with(Timer::stop);
     if let Some(m) = MINI.with(|m| m.borrow_mut().take()) {
         remember_pos(&m);
+        #[cfg(windows)]
+        STAGE.with(|s| s.close("mini", m.window()));
         let _ = m.hide();
     }
     PARKED.set(None);
@@ -335,6 +366,27 @@ fn apply_layout(m: &MiniWindow) {
     m.set_show_like(!flag("zenith_mini_hide_like", false));
 }
 
+pub(crate) fn area_of(mon: &winit::monitor::MonitorHandle) -> Place {
+    #[cfg(windows)]
+    if let Some(work) = work_area(mon) {
+        return work;
+    }
+    let (p, s) = (mon.position(), mon.size());
+    Place { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 }
+}
+
+#[cfg(windows)]
+fn work_area(mon: &winit::monitor::MonitorHandle) -> Option<Place> {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
+    use winit::platform::windows::MonitorHandleExtWindows;
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: uchwyt pochodzi z winita, a bufor ma podany rozmiar
+    unsafe { GetMonitorInfoW(HMONITOR(mon.hmonitor() as _), &mut info) }.as_bool().then(|| {
+        let r = info.rcWork;
+        Place { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }
+    })
+}
+
 fn relayout() {
     with_mini(|m| {
         apply_layout(m);
@@ -349,11 +401,7 @@ fn relayout() {
         }
         m.window().set_size(slint::LogicalSize::new(w, h));
         use i_slint_backend_winit::WinitWindowAccessor;
-        let area = m.window().with_winit_window(|ww| {
-            let mon = ww.current_monitor()?;
-            let (p, s) = (mon.position(), mon.size());
-            Some(Place { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 })
-        });
+        let area = m.window().with_winit_window(|ww| ww.current_monitor().map(|mon| area_of(&mon)));
         let Some(Some(area)) = area else { return };
         let here = Place { x: pos.x, y: pos.y, w: old.width as i32, h: old.height as i32 };
         let from = match PARKED.get() {
@@ -371,6 +419,7 @@ fn relayout() {
 
 pub fn retheme(t: &Tokens) {
     with_mini(|m| crate::appearance::paint_theme(&m.global::<Theme>(), t));
+    unsettled();
 }
 
 pub fn texts_changed() {
@@ -384,7 +433,7 @@ pub fn refresh(w: &AppWindow) {
         if m.get_has_track() != has {
             m.set_has_track(has);
         }
-        if m.get_title_text() != now.get_title() {
+        if m.get_title_text() != now.get_title() || m.get_artist() != now.get_artist() {
             m.set_title_text(now.get_title());
             m.set_artist(now.get_artist());
             let id = now.get_track_id();
@@ -450,6 +499,8 @@ pub fn fill_at(t: &crate::karaoke::Timing, len: usize, now: f64) -> f32 {
 pub fn lyrics_tick() {
     if !shown() || !layout().lyrics {
         FILL.with(Timer::stop);
+        #[cfg(windows)]
+        STAGE.with(|s| s.land());
         return;
     }
     let (lines, t, rate) = crate::lyricsview::mini_lines();
@@ -457,6 +508,8 @@ pub fn lyrics_tick() {
     let same_track = before.id == lines.id;
     let line_moved = same_track && before.idx != lines.idx && before.state == 1 && lines.state == 1;
     if before != lines {
+        #[cfg(windows)]
+        STAGE.with(|s| s.land());
         with_mini(|m| {
             m.set_lyr_state(match lines.state {
                 0 => 0,
@@ -471,7 +524,6 @@ pub fn lyrics_tick() {
             m.set_lyr_sub_2(lines.trans.as_str().into());
             if line_moved {
                 m.set_lyr_gone(before.cur.as_str().into());
-                m.set_lyr_gone_next(lines.cur.as_str().into());
                 m.set_glide(0);
                 m.set_moved(false);
                 GLIDE.with(|g| {
@@ -496,6 +548,12 @@ pub fn lyrics_tick() {
 fn fill_step(lines: &MiniLines, t: f64, rate: f64) {
     let len = lines.cur.encode_utf16().count();
     let f = if lines.idx.is_some() { fill_at(&lines.timing, len, t) } else { 0.0 };
+    #[cfg(windows)]
+    if STAGE.with(|s| s.has("mini")) {
+        STAGE.with(|s| s.follow(t, rate));
+        FILL.with(Timer::stop);
+        return;
+    }
     with_mini(|m| {
         if (m.get_fill() * 300.0).round() != (f * 300.0).round() {
             m.set_fill(f);
@@ -506,15 +564,15 @@ fn fill_step(lines: &MiniLines, t: f64, rate: f64) {
         FILL.with(Timer::stop);
         return;
     }
+    #[cfg(windows)]
+    STAGE.with(|s| s.settle(false, lift));
     let wait = (span / 300.0 / rate).clamp(1.0 / 60.0, 0.5);
     FILL.with(|timer| {
         timer.start(TimerMode::SingleShot, Duration::from_secs_f64(wait), || {
-            let (lines, t, rate) = crate::lyricsview::mini_lines();
-            let same = SHOWN.with(|s| s.borrow().idx == lines.idx && s.borrow().id == lines.id);
-            if same {
-                fill_step(&lines, t, rate);
-            } else {
-                lyrics_tick();
+            let lines = SHOWN.with(|s| s.borrow().clone());
+            match crate::lyricsview::clock_of(&lines) {
+                Some((t, rate)) => fill_step(&lines, t, rate),
+                None => lyrics_tick(),
             }
         })
     });
@@ -532,6 +590,20 @@ mod tests {
         let bare = Layout::default();
         assert_eq!(size(bare), (294.0, 82.0));
         assert_eq!(size(Layout { card: true, lyrics: true, ..bare }), (288.0, 354.0));
+    }
+
+    #[test]
+    fn a_saved_place_wins_unless_its_monitor_is_gone() {
+        let screen = |scale| {
+            let whole = Place { x: 0, y: 0, w: 1920, h: 1080 };
+            Screen { whole, work: whole, scale }
+        };
+        let size = (418.0, 104.0);
+        assert_eq!(start(Some((60, 40)), size, &[screen(1.0)]), Some((60, 40)));
+        assert_eq!(start(Some((2400, 40)), size, &[screen(1.0)]), Some((1478, 836)));
+        assert_eq!(start(Some((1478, 836)), size, &[screen(1.5)]), Some((1920 - 627, 836)));
+        assert_eq!(start(Some((60, 40)), size, &[]), Some((60, 40)));
+        assert_eq!(start(None, size, &[screen(1.5)]), Some((1920 - 627 - 36, 1080 - 156 - 210)));
     }
 
     #[test]
