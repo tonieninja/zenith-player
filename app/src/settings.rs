@@ -1,6 +1,6 @@
 // Ustawienia okna natywnego jak SettingsPage.tsx i registry.ts: działy, wiersze, szukanie we wszystkich językach.
 use crate::ui::{AppWindow, MenuItem, SetGroup, SetItem, SetRow, Settings, Tr};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -762,7 +762,42 @@ pub fn on_scan(payload: &serde_json::Value) {
     SCAN.set((!done).then(|| (n("seen"), n("total"))));
     if ST.with(|st| CATS[st.borrow().cat] == "library") {
         rerender();
+    } else {
+        with_window(refresh_local);
     }
+    if done {
+        crate::library::scanned();
+    }
+}
+
+/// LocalFilesSetting nad „Na tym komputerze”: ten sam wiersz co w Ustawieniach.
+pub fn show_local(w: &AppWindow, on: bool) {
+    let row = if on { row_of("local-files") } else { None };
+    let rows: Vec<SetRow> = row.into_iter().collect();
+    w.global::<Settings>().set_local(ModelRc::new(VecModel::from(rows)));
+}
+
+fn refresh_local(w: &AppWindow) {
+    let m = w.global::<Settings>().get_local();
+    if let (Some(row), 1) = (row_of("local-files"), m.row_count()) {
+        m.set_row_data(0, row);
+    }
+}
+
+/// addLocalFolders: dopisuje foldery (np. upuszczone na okno) i skanuje; false, gdy wszystkie już były.
+pub fn add_folders(paths: Vec<String>) -> bool {
+    let mut list = local_folders();
+    let had = list.len();
+    for p in paths {
+        if !list.contains(&p) {
+            list.push(p);
+        }
+    }
+    if list.len() == had {
+        return false;
+    }
+    save_folders(&list);
+    true
 }
 
 fn pick_folder() {
@@ -772,17 +807,8 @@ fn pick_folder() {
         let picked = zp::pick_folder_blocking();
         let _ = slint::invoke_from_event_loop(move || {
             PICKING.set(false);
-            match picked
-                .map(|p| p.trim().to_string())
-                .filter(|p| !p.is_empty())
-            {
-                Some(p) if !local_folders().contains(&p) => {
-                    let mut list = local_folders();
-                    list.push(p);
-                    save_folders(&list);
-                }
-                _ => {}
-            }
+            let picked = picked.map(|p| p.trim().to_string());
+            add_folders(picked.into_iter().filter(|p| !p.is_empty()).collect());
             rerender();
         });
     });
@@ -1337,36 +1363,32 @@ fn own_row(e: &Entry, r: &mut SetRow) {
         }
         "local-files" => {
             let folders = local_folders();
-            // liczby przychodzą po skanie; przy zmienionej liście indeksy wskazywałyby inne foldery
-            let (status, scan) = (zp::local_status(folders.clone()), SCAN.get());
-            let line = match scan {
-                Some((seen, total)) => tr("localScanning")
-                    .replace("{seen}", &seen.to_string())
-                    .replace("{total}", &total.to_string()),
-                None => tr("localCount").replace("{n}", &status.count.to_string()),
+            // liczby są po skanie, a każdy krok postępu nie liczy wszystkich plików od nowa
+            let (line, counts) = match SCAN.get() {
+                Some((seen, total)) => {
+                    let line = tr("localScanning").replace("{seen}", &seen.to_string());
+                    (line.replace("{total}", &total.to_string()), Vec::new())
+                }
+                None => {
+                    let status = zp::local_status(folders.clone());
+                    let mut line = tr("localCount").replace("{n}", &status.count.to_string());
+                    if status.skipped > 0 {
+                        line += "\n";
+                        line += &tr("localSkipped").replace("{n}", &status.skipped.to_string());
+                    }
+                    (line, status.folders)
+                }
             };
-            let skipped = if scan.is_none() && status.skipped > 0 {
-                format!(
-                    "\n{}",
-                    tr("localSkipped").replace("{n}", &status.skipped.to_string())
-                )
-            } else {
-                String::new()
-            };
-            r.desc = format!("{}\n{line}{skipped}", r.desc).into();
-            let counted = scan.is_none() && status.folders.len() == folders.len();
+            r.desc = format!("{}\n{line}", r.desc).into();
             let remove = tr("localRemove");
             let items: Vec<SetItem> = folders
                 .iter()
                 .enumerate()
                 .map(|(i, f)| SetItem {
                     title: f.as_str().into(),
-                    note: if counted {
-                        tr("localFolderCount")
-                            .replace("{n}", &status.folders[i].to_string())
-                            .into()
-                    } else {
-                        "".into()
+                    note: match counts.get(i) {
+                        Some(n) => tr("localFolderCount").replace("{n}", &n.to_string()).into(),
+                        None => "".into(),
                     },
                     button: remove.as_str().into(),
                 })
@@ -1805,6 +1827,7 @@ fn render(w: &AppWindow) {
 
 fn rerender() {
     with_window(render);
+    with_window(refresh_local);
     crate::onboarding::refresh();
 }
 

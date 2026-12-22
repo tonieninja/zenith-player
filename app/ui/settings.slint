@@ -83,6 +83,8 @@ export global Settings {
     in property <bool> can-restore;
     in property <bool> armed;
     in property <[SetGroup]> groups;
+    // wiersz folderów muzyki pokazywany też w bibliotece
+    in property <[SetRow]> local;
     in property <string> empty;
     in property <string> intro;
     in property <[string]> filters;
@@ -909,7 +911,7 @@ component RowView inherits Rectangle {
 }
 
 // .settings-list: karta z obwódką 7%, wiersze rozdzielone kreską 6%
-component RowsCard inherits Rectangle {
+export component RowsCard inherits Rectangle {
     in property <[SetRow]> rows;
     border-radius: 16px * Theme.round;
     border-width: 1px;

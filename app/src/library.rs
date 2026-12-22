@@ -1424,7 +1424,10 @@ pub fn hide() {
     });
     if was {
         ROWS.with(|m| m.set_vec(Vec::new()));
-        with_window(|w| crate::smart::page(w, None));
+        with_window(|w| {
+            crate::smart::page(w, None);
+            crate::settings::show_local(w, false);
+        });
     }
 }
 
@@ -1452,6 +1455,7 @@ fn load(w: &AppWindow) {
     if cat == "collections" {
         refresh_shelf();
     }
+    crate::settings::show_local(w, cat == "local");
     if is_own(&cat) {
         load_own(&cat, &view, req);
     } else if !authed {

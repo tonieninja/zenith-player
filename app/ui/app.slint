@@ -34,7 +34,7 @@ import { Toasts, ToastRow, ToastHost } from "toast.slint";
 import { Nerd, NerdRow, NerdPanel } from "nerd.slint";
 export { Nerd, NerdRow }
 import { EffectsPanel, Fx } from "effects.slint";
-import { SettingsView, Settings, SetRow, SetGroup, SetItem } from "settings.slint";
+import { SettingsView, Settings, SetRow, SetGroup, SetItem, RowsCard } from "settings.slint";
 import { LibraryView, Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, LibDialogLayer } from "library.slint";
 import { SkinButton, MainColumn, PixelFrame } from "skin.slint";
 export { Browse, Section, BrowseRow, Coll, Song, Settings, SetRow, SetGroup, SetItem }
@@ -434,6 +434,10 @@ export component AppWindow inherits Window {
             height: root.height - Theme.titlebar-h - root.player-h;
             vw: root.width;
             vh: root.height;
+            if Settings.local.length > 0: VerticalLayout {
+                padding-bottom: 20px;
+                RowsCard { rows: Settings.local; }
+            }
         }
         if Nav.tab == "player": PlayerView {
             x: root.sidebar-w;

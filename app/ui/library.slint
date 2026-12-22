@@ -1460,7 +1460,7 @@ export component LibraryView inherits Rectangle {
                     clicked => { Lib.chip(c.id); }
                 }
             }
-            // shortcut: w „Na tym komputerze” brak LocalFilesSetting (foldery muzyki); dojdzie z portem ustawień
+            @children
             if Lib.mode == 0: LibSkeleton { }
             if Lib.mode == 5: Hello {
                 vw: root.vw;
