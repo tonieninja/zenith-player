@@ -1071,6 +1071,56 @@ fn save_as_guest(id: &str, item: Option<&Value>) {
     prefs::put(GUEST_KEY, &Value::Object(rest).to_string());
 }
 
+/// setSaved: kanał to subskrypcja, reszta „Lubię to” playlisty.
+fn save_action(id: &str, on: bool) -> (&'static str, Value) {
+    match (id.starts_with("UC"), on) {
+        (true, true) => ("subscription/subscribe", json!({ "channelIds": [id] })),
+        (true, false) => ("subscription/unsubscribe", json!({ "channelIds": [id] })),
+        (false, true) => ("like/like", json!({ "target": { "playlistId": id } })),
+        (false, false) => ("like/removelike", json!({ "target": { "playlistId": id } })),
+    }
+}
+
+/// useGuestLibrary po zalogowaniu gościa: propozycja przeniesienia tego, co zapisał na tym komputerze.
+pub fn offer_guest_library() {
+    let n = guest().len();
+    if n == 0 {
+        return;
+    }
+    let text = tr("guestToAccount").replace("{n}", &n.to_string());
+    toast::push_action(&text, Tone::Info, 20_000, &tr("guestMove"), |_| {
+        let _ = slint::spawn_local(async {
+            let send = |endpoint: &'static str, body| async move {
+                let task = zp::rt::spawn(innertube::action_native(endpoint.into(), body));
+                matches!(task.await, Ok(Ok(_)))
+            };
+            let ids = guest().into_iter().map(|(id, _)| id).collect();
+            match move_to_account(ids, send, |id| save_as_guest(id, None)).await {
+                true => toast::push(&tr("guestMoved"), Tone::Success),
+                false => toast::push(&tr("pmActionFailed"), Tone::Error),
+            }
+            crate::sidebar::load_user();
+            crate::library::account_changed();
+        });
+    });
+}
+
+/// moveToAccount: po jednym do pierwszego błędu; `gone` dostaje przeniesione, reszta zostaje na tym komputerze.
+async fn move_to_account<F: std::future::Future<Output = bool>>(
+    ids: Vec<String>,
+    send: impl Fn(&'static str, Value) -> F,
+    gone: impl Fn(&str),
+) -> bool {
+    for id in ids {
+        let (endpoint, body) = save_action(&id, true);
+        if !send(endpoint, body).await {
+            return false;
+        }
+        gone(&id);
+    }
+    true
+}
+
 /// saveToLibrary: bez konta zapis na tym komputerze, z kontem subskrypcja kanału albo zapis listy na koncie.
 pub fn save(id: String, on: bool, item: Value, done: impl FnOnce(bool) + 'static) {
     if !innertube::native_signed_in() {
@@ -1081,12 +1131,9 @@ pub fn save(id: String, on: bool, item: Value, done: impl FnOnce(bool) + 'static
         done(true);
         return;
     }
-    let (endpoint, body) = match (id.starts_with("UC"), on) {
-        (true, true) => ("subscription/subscribe", json!({ "channelIds": [id] })),
-        (true, false) => ("subscription/unsubscribe", json!({ "channelIds": [id] })),
-        (false, true) => ("like/like", json!({ "target": { "playlistId": id } })),
-        (false, false) => ("like/removelike", json!({ "target": { "playlistId": id } })),
-    };
+    let (endpoint, body) = save_action(&id, on);
+    // albumy i wykonawcy nie mają miejsca na pasku bocznym, playlista tak
+    let in_sidebar = id.starts_with("PL") || id.starts_with("RD");
     // odpowiedź wraca do wątku okna, a zadanie silnika nie może nieść domknięcia spoza niego
     let key = DONE.with(|d| {
         let mut d = d.borrow_mut();
@@ -1099,13 +1146,14 @@ pub fn save(id: String, on: bool, item: Value, done: impl FnOnce(bool) + 'static
         let res = innertube::action_native(endpoint.to_string(), body).await;
         let _ = slint::invoke_from_event_loop(move || {
             let ok = res.is_ok();
-            if let Err(e) = res {
-                let key = if e.contains("session expired") {
-                    "sessionExpired"
-                } else {
-                    "pmActionFailed"
-                };
-                toast::push(&tr(key), Tone::Error);
+            match res {
+                Ok(_) if in_sidebar => crate::sidebar::load_user(),
+                Ok(_) => {}
+                Err(e) if e.contains("session expired") => {
+                    toast::push(&tr("sessionExpired"), Tone::Error);
+                    crate::library::session_expired();
+                }
+                Err(_) => toast::push(&tr("pmActionFailed"), Tone::Error),
             }
             if let Some(f) = DONE.with(|d| d.borrow_mut().1.remove(&key)) {
                 f(ok);
@@ -1421,6 +1469,10 @@ pub fn install(w: &AppWindow) {
     c.on_queue(|| with_kept(enqueue));
     c.on_download(|| {
         let id = ST.with(|st| st.borrow().id.clone());
+        // przerwanie pobierania nie czeka na całą listę
+        if !crate::downloads::progress(&id).is_empty() {
+            return crate::downloads::toggle(id, Vec::new());
+        }
         with_kept(move |list| crate::downloads::toggle(id, list));
     });
     c.on_save(on_save);
@@ -1469,10 +1521,6 @@ pub fn install(w: &AppWindow) {
                 (st.suggest_next.clone(), st.suggest.clone())
             });
             load_suggestions(w, next.or(token));
-        // przerwanie pobierania nie czeka na całą listę
-        if !crate::downloads::progress(&id).is_empty() {
-            return crate::downloads::toggle(id, Vec::new());
-        }
         })
     });
     c.on_suggest_open(|i, toggle| suggest_open(i.max(0) as usize, toggle));
@@ -1528,6 +1576,35 @@ mod tests {
         assert_eq!(order(&rows, By::Title, false, "", ""), vec![1, 0, 2]);
         assert_eq!(order(&rows, By::Order, true, "", ""), vec![2, 1, 0]);
         assert_eq!(order(&rows, By::Order, false, "beyonce", ""), vec![0]);
+    }
+
+    #[test]
+    fn the_guest_library_moves_one_by_one_and_what_fails_stays() {
+        let (sent, gone) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+        let send = |endpoint: &'static str, body: Value| {
+            let ok = !body.to_string().contains("PLb");
+            sent.borrow_mut().push(format!("{endpoint} {body}"));
+            async move { ok }
+        };
+        let ids = ["UCa", "PLb", "PLc"].map(String::from).to_vec();
+        let all = zp::rt::block_on(move_to_account(ids, send, |id| gone.borrow_mut().push(id.to_string())));
+        assert!(!all);
+        assert_eq!(*gone.borrow(), ["UCa"]);
+        assert_eq!(
+            *sent.borrow(),
+            [
+                r#"subscription/subscribe {"channelIds":["UCa"]}"#,
+                r#"like/like {"target":{"playlistId":"PLb"}}"#
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cut_or_empty_list_is_not_the_whole_list() {
+        let t = json!({ "id": "a" });
+        assert_eq!(all_items(json!({ "items": [t] })), Some(vec![t.clone()]));
+        assert_eq!(all_items(json!({ "items": [t], "cut": true })), None);
+        assert_eq!(all_items(json!({ "items": [] })), None);
     }
 
     #[test]
