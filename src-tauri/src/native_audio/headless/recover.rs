@@ -68,6 +68,8 @@ pub(super) async fn resume_at(i: usize, t: f64, manual: u64) -> bool {
     let Some(id) = h(|h| track_id(&h.plan, i)).filter(|_| engine().is_some_and(|e| e.live)) else {
         return false;
     };
+    // błąd mógł przyjść z uszkodzonej kopii na dysku
+    crate::heard::forget(&id);
     let url = crate::stream::get_stream_url(id, Some(true))
         .await
         .ok()

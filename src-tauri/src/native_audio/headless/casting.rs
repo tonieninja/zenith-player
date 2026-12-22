@@ -64,6 +64,7 @@ pub fn cast_here(t: f64, autoplay: bool) {
     crate::rt::spawn(async move {
         if let Err(e) = crate::cast::load_track_at(&track, t, autoplay).await {
             crate::diag::warn(format!("[zaudio] cast load failed: {e}"));
+            crate::host::emit_to("main", "zenith-cast-failed", e);
         }
     });
 }

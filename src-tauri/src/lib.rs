@@ -28,6 +28,7 @@ mod file_open;
 pub mod filters;
 mod fonts;
 mod fsx;
+pub mod heard;
 pub mod host;
 pub mod i18n;
 pub mod innertube;

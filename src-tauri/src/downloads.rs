@@ -700,7 +700,7 @@ const SLICE_MAX: u64 = 8 * 1024 * 1024;
 pub type Slice = (u16, Vec<u8>, u64, u64, u64, &'static str);
 
 pub fn read_slice(id: &str, range: Option<&str>) -> Option<Slice> {
-    let path = source_for(id)?;
+    let path = source_for(id).or_else(|| crate::heard::file(id, true))?;
     let mut f = std::fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
     let mut head = [0u8; 12];

@@ -437,6 +437,9 @@ fn download(b: &Buf, url: &str) {
                 drop(d);
                 crate::diag::debug("[zaudio] download complete".into());
                 b.cv.notify_all();
+                if let Some(whole) = b.fork() {
+                    crate::heard::keep(url, whole.len().unwrap_or(0), Reader::new(whole));
+                }
                 return;
             }
             if let Some(w) = d.want.take() {

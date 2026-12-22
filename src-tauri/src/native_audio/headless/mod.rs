@@ -157,10 +157,21 @@ async fn resolve(id: &str) -> Option<String> {
     }) {
         crate::player::note_upload(id);
     }
-    crate::stream::get_stream_url(id.to_string(), None)
-        .await
-        .ok()
-        .flatten()
+    if let Some(u) = heard(id, false).await {
+        return Some(u);
+    }
+    let url = crate::stream::get_stream_url(id.to_string(), None).await;
+    match url.ok().flatten() {
+        Some(u) => Some(u),
+        None => heard(id, true).await,
+    }
+}
+
+/// Adres kopii, która została na dysku po poprzednim graniu.
+async fn heard(id: &str, any: bool) -> Option<String> {
+    crate::heard::file(id, any)?;
+    crate::stream_proxy::ensure_ready().await.ok()?;
+    crate::stream_proxy::offline_url(id)
 }
 
 fn mark_started(i: usize, listened: f64) {
@@ -351,6 +362,14 @@ fn preroll_or_retry(url: &str, lead: bool, next: usize) {
 }
 
 // (wersja kolejki, indeks), dla których adresy następnych utworów już są albo właśnie się pobierają
+/// Adres utworu z poprzedniego razu jest gotowy, zanim ktoś naciśnie „graj”.
+fn warm_saved() {
+    let Some(id) = h(|h| track_id(&h.plan, index(&h.plan))) else {
+        return;
+    };
+    crate::rt::spawn(async move { resolve(&id).await });
+}
+
 static WARM: Mutex<(u64, usize)> = Mutex::new((u64::MAX, 0));
 
 /// Adresy następnych utworów z wyprzedzeniem, więc „dalej” gra od razu, zamiast dopiero pytać YouTube.

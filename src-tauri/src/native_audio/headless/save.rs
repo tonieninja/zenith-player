@@ -106,6 +106,7 @@ pub fn resume_saved() -> Option<bool> {
         .as_f64()
         .filter(|t| t.is_finite() && *t > 0.0);
     h(|h| h.resume = t);
+    warm_saved();
     Some(disk["wasPlaying"].as_bool().unwrap_or(false))
 }
 

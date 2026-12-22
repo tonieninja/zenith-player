@@ -53,7 +53,7 @@ fn mark_missing(url: &str) {
 const TOUCH_AFTER: Duration = Duration::from_secs(86_400);
 
 // trim usuwa pliki o najstarszej dacie, więc odczyt ją odświeża; raz na dobę, żeby siatka nie pisała przy każdym widoku
-fn touch(f: &Path) {
+pub(crate) fn touch(f: &Path) {
     let stale = std::fs::metadata(f)
         .and_then(|m| m.modified())
         .is_ok_and(|t| t.elapsed().is_ok_and(|e| e > TOUCH_AFTER));
