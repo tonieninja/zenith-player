@@ -52,6 +52,10 @@ export global Form {
     in property <[FormField]> fields;
     // pola nieaktywne do końca odczytu tagów z pliku
     in property <bool> off;
+    // pole, które dostaje klawiaturę przy otwarciu
+    in property <int> focus;
+    // pole z klawiaturą powstało przy otwartej liście, więc jej zamknięcie nie zabiera mu klawiatury
+    in-out property <bool> focused;
     in property <string> range-label;
     in property <int> range-count;
     in property <int> range-index;
@@ -182,8 +186,9 @@ component FieldView inherits Rectangle {
                 vertical-alignment: center;
                 accessible-label: root.f.label;
                 init => {
-                    if root.i == 0 && !Form.tags {
+                    if root.i == Form.focus && !Form.tags {
                         self.focus();
+                        Form.focused = true;
                     }
                 }
                 edited => {
@@ -280,9 +285,10 @@ export component FormLayer inherits Rectangle {
     // zamknięta lista rozwijana oddaje klawiaturę oknu, żeby Escape je zamykał
     property <bool> menu-open: Menu.open;
     changed menu-open => {
-        if !self.menu-open {
+        if !self.menu-open && !Form.focused {
             fs.focus();
         }
+        Form.focused = false;
     }
     box := Rectangle {
         width: min(Form.width, root.width - 32px);

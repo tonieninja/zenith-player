@@ -18,8 +18,6 @@ struct St {
 }
 
 thread_local! {
-    // przycisk „…” ostatniego menu wiersza: tam otwiera się też wybór folderu
-    static ANCHOR: std::cell::Cell<[f32; 4]> = const { std::cell::Cell::new([0.0; 4]) };
     static ST: RefCell<St> = RefCell::default();
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
 }
@@ -383,27 +381,9 @@ fn menu(w: &AppWindow, kind: &str, id: &str, anchor: [f32; 4]) {
         }
     }
     let (kind, id) = (kind.to_string(), id.to_string());
-    ANCHOR.set(anchor);
     crate::menu::open(w, "sidebar-pl", anchor, items, move |w, key| {
         act(w, &kind, &id, key)
     });
-}
-
-/// FolderDialog „Przenieś do folderu” jako drugie menu w tym samym miejscu: bez folderu, foldery, nowy folder.
-// shortcut: wybór w menu zamiast okna z listą rozwijaną; okno, gdy Form dostanie pole wyboru
-fn folder_menu(w: &AppWindow, id: &str) {
-    let sh = shelf();
-    let now = sh["assign"][id].as_str().unwrap_or("").to_string();
-    let anchor = ANCHOR.get();
-    let mut items = vec![MenuItem { mark: now.is_empty(), ..entry("folder:", tr("noFolder")) }];
-    for f in sh["folders"].as_array().into_iter().flatten() {
-        let fid = text(f, "id");
-        items.push(MenuItem { mark: fid == now, ..entry(&format!("folder:{fid}"), text(f, "name")) });
-    }
-    items.push(entry("folder:new", tr("newFolder")));
-    let (kind, id) = ("list".to_string(), id.to_string());
-    crate::menu::open(w, "sidebar-pl", anchor, items, move |w, key| act(w, &kind, &id, key));
-    crate::menu::header(w, "sidebar-pl", &tr("moveToFolder"), false);
 }
 
 /// Lista, w której stoi wiersz (przypięte, folder, reszta albo ukryte), i jego miejsce w niej.
@@ -481,24 +461,7 @@ fn act(w: &AppWindow, kind: &str, id: &str, key: &str) {
             }
             return;
         }
-        "folder" => return folder_menu(w, id),
-        "folder:new" => {
-            library::dialog_folder(w, format!("new:{id}"), String::new());
-            return;
-        }
-        k if k.starts_with("folder:") => {
-            let to = &k["folder:".len()..];
-            let known = sh["folders"].as_array().is_some_and(|f| f.iter().any(|x| x["id"] == to));
-            match sh["assign"].as_object_mut() {
-                Some(a) if known => {
-                    a.insert(id.to_string(), json!(to));
-                }
-                Some(a) => {
-                    a.remove(id);
-                }
-                None => {}
-            }
-        }
+        "folder" => return crate::listdlg::folder_move(w, id),
         "rename-folder" => {
             let name = sh["folders"]
                 .as_array()
@@ -507,7 +470,7 @@ fn act(w: &AppWindow, kind: &str, id: &str, key: &str) {
                 .find(|f| f["id"] == id)
                 .map(|f| text(f, "name"))
                 .unwrap_or_default();
-            library::dialog_folder(w, id.to_string(), name);
+            crate::listdlg::folder_rename(w, id, name);
             return;
         }
         "delete-folder" => {

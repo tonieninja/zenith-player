@@ -31,6 +31,7 @@ pub(crate) enum Kind {
     FileTags,
     Smart,
     Playlist,
+    Folder,
 }
 
 struct State {
@@ -94,20 +95,31 @@ pub(crate) fn show(w: &AppWindow, kind: Kind, t: &Value, title: String, fields: 
     f.set_range_count(0);
     f.set_ok_off(false);
     f.set_busy(false);
-    let values = fields.iter().map(|x| x.value.to_string()).collect();
-    f.set_fields(ModelRc::new(VecModel::from(fields)));
     ST.with(|s| {
         *s.borrow_mut() = Some(State {
             kind,
             track: t.clone(),
-            fields: values,
+            fields: Vec::new(),
             tags: Vec::new(),
             known: Vec::new(),
             loaded: false,
             db: 0,
         })
     });
+    set_fields(w, fields);
     gen
+}
+
+/// Pola okna od nowa; klawiaturę dostaje pierwsze tekstowe.
+pub(crate) fn set_fields(w: &AppWindow, fields: Vec<FormField>) {
+    let f = w.global::<Form>();
+    ST.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.fields = fields.iter().map(|x| x.value.to_string()).collect();
+        }
+    });
+    f.set_focus(fields.iter().position(|x| !x.select).map_or(-1, |i| i as i32));
+    f.set_fields(ModelRc::new(VecModel::from(fields)));
 }
 
 pub(crate) fn close(w: &AppWindow) {
@@ -149,10 +161,11 @@ pub fn install(w: &AppWindow) {
                 f.clone_from(&fixed);
             }
         });
-        if kind() == Some(Kind::Tweak) {
-            tweak_check(&w);
-        } else if kind() == Some(Kind::Playlist) {
-            crate::listdlg::keep(&w);
+        match kind() {
+            Some(Kind::Tweak) => tweak_check(&w),
+            Some(Kind::Playlist) => crate::listdlg::keep(&w),
+            Some(Kind::Folder) => crate::listdlg::folder_check(&w),
+            _ => {}
         }
         fixed.into()
     });
@@ -177,8 +190,11 @@ pub fn install(w: &AppWindow) {
     let weak = w.as_weak();
     f.on_options(move |i, x, y, aw, h| {
         let Some(w) = weak.upgrade() else { return };
-        if kind() == Some(Kind::Smart) {
-            crate::smart::options(&w, i, [x, y, aw, h]);
+        let anchor = [x, y, aw, h];
+        match kind() {
+            Some(Kind::Smart) => crate::smart::options(&w, i, anchor),
+            Some(Kind::Folder) => crate::listdlg::folder_options(&w, anchor),
+            _ => {}
         }
     });
     let weak = w.as_weak();
@@ -240,6 +256,7 @@ pub fn install(w: &AppWindow) {
             Some(Kind::FileTags) => file_save(&w),
             Some(Kind::Smart) => crate::smart::save(&w),
             Some(Kind::Playlist) => crate::listdlg::create(&w),
+            Some(Kind::Folder) => crate::listdlg::folder_save(&w),
             _ => {}
         }
     });
@@ -252,6 +269,7 @@ fn edited(kind: Option<Kind>, i: usize, text: &str) -> String {
         (Some(Kind::FileTags), 5) => number(text, 999),
         (Some(Kind::Tweak), _) => text.to_string(),
         (Some(Kind::Smart), _) => text.chars().take(120).collect(),
+        (Some(Kind::Folder), _) => text.chars().take(80).collect(),
         (Some(Kind::Playlist), 0) => text.chars().take(150).collect(),
         (Some(Kind::Playlist), _) => text.chars().take(5000).collect(),
         _ => text.chars().take(300).collect(),

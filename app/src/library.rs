@@ -2472,7 +2472,7 @@ fn collection_name(id: i64) -> String {
 }
 
 /// Menu „…” strony listy: przypięcie, czynności kolekcji, eksport.
-// shortcut: bez eksportu CSV/JSON/M3U (exportPlaylist wymaga okna zapisu pliku) i „Przenieś do folderu” (FolderDialog)
+// shortcut: bez eksportu CSV/JSON/M3U (exportPlaylist wymaga okna zapisu pliku)
 fn more_menu(w: &AppWindow, anchor: [f32; 4]) {
     let (page, coll) = ST.with(|s| {
         let s = s.borrow();
@@ -2497,6 +2497,7 @@ fn more_menu(w: &AppWindow, anchor: [f32; 4]) {
     }
     if let Some(c) = &coll {
         items.push(item("edit", tr(if c["rule"].is_null() { "libRenameCollection" } else { "smartEdit" })));
+        items.push(item("folder", tr("moveToFolder")));
         items.push(item("delete", tr("libDeleteCollection")));
     }
     if items.is_empty() {
@@ -2514,6 +2515,7 @@ fn more_menu(w: &AppWindow, anchor: [f32; 4]) {
                 }
             }
         }
+        "folder" => crate::listdlg::folder_move(w, &id),
         "delete" => {
             if let Some(c) = &coll {
                 dialog_delete(w, c.clone());
@@ -2532,7 +2534,6 @@ enum Dialog {
     New(Vec<Value>),
     Rename(Value),
     Delete(Value),
-    Folder(String),
     // PlaylistEditDialog listy z konta: zmiana nazwy albo (true) usunięcie z YouTube Music
     List(Value, bool),
     // uploadsAsk: wgrane utwory do usunięcia z konta
@@ -2596,16 +2597,6 @@ fn dialog_open(w: &AppWindow, d: Dialog) {
             true,
             18.0,
         ),
-        // FOLDER „new:<lista>”: nowy folder od razu z tą listą (FolderDialog, cel „Nowy folder”)
-        Dialog::Folder(name) => (
-            tr(if FOLDER.with(|f| f.borrow().starts_with("new:")) { "newFolder" } else { "renameFolder" }),
-            tr("folderName"),
-            String::new(),
-            name.clone(),
-            tr("saveChanges"),
-            false,
-            18.0,
-        ),
     };
     DIALOG.with(|x| *x.borrow_mut() = Some(d));
     dlg.set_title(title.into());
@@ -2630,11 +2621,6 @@ fn dialog_rename(w: &AppWindow, c: Value) {
 
 fn dialog_delete(w: &AppWindow, c: Value) {
     dialog_open(w, Dialog::Delete(c));
-}
-
-pub fn dialog_folder(w: &AppWindow, id: String, name: String) {
-    FOLDER.with(|f| *f.borrow_mut() = id);
-    dialog_open(w, Dialog::Folder(name));
 }
 
 /// Potwierdzenie usunięcia wgranych utworów z konta (menu utworu i pasek zaznaczenia).
@@ -2687,10 +2673,6 @@ pub fn edit_list(w: &AppWindow, list: Value, delete: bool) {
     dialog_open(w, Dialog::List(list, delete));
 }
 
-thread_local! {
-    static FOLDER: RefCell<String> = RefCell::default();
-}
-
 /// Rename i delete z menu paska bocznego dla kolekcji `lib:<id>`.
 pub fn edit_collection(w: &AppWindow, id: &str, delete: bool) {
     let Some(n) = collection_of(id) else { return };
@@ -2728,28 +2710,6 @@ fn dialog_submit(w: &AppWindow) {
     }
     if dlg.get_busy() || (!matches!(d, Dialog::Delete(_) | Dialog::List(_, true)) && name.is_empty()) {
         DIALOG.with(|x| *x.borrow_mut() = Some(d));
-        return;
-    }
-    if let Dialog::Folder(_) = d {
-        let id = FOLDER.with(|f| f.borrow().clone());
-        let mut sh = shelf();
-        let name: String = name.chars().take(80).collect();
-        if let Some(list) = id.strip_prefix("new:") {
-            let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
-            let made = format!("f{ms:x}");
-            if let Some(fs) = sh["folders"].as_array_mut() {
-                fs.push(json!({ "id": made, "name": name }));
-            }
-            sh["assign"][list] = json!(made);
-        }
-        if let Some(fs) = sh["folders"].as_array_mut() {
-            for f in fs.iter_mut().filter(|f| f["id"] == id.as_str()) {
-                f["name"] = json!(name);
-            }
-        }
-        shelf_save(&sh);
-        dialog_close(w);
-        shelf_changed();
         return;
     }
     dlg.set_busy(true);
@@ -2796,7 +2756,7 @@ fn dialog_submit(w: &AppWindow) {
             let id = c["id"].as_i64().unwrap_or(0);
             Box::new(move || zp::lib_collection_delete(id).map(|_| id))
         }
-        Dialog::Folder(_) | Dialog::List(..) | Dialog::Uploads(_) => return,
+        Dialog::List(..) | Dialog::Uploads(_) => return,
     };
     DIALOG.with(|x| *x.borrow_mut() = Some(d));
     zp::rt::spawn(async move {
@@ -2836,7 +2796,7 @@ fn dialog_submit(w: &AppWindow) {
                             open_library(w, "collections", None);
                         }
                     }
-                    Dialog::Folder(_) | Dialog::List(..) | Dialog::Uploads(_) => {}
+                    Dialog::List(..) | Dialog::Uploads(_) => {}
                 }
             });
         });
