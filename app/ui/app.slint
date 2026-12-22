@@ -284,6 +284,8 @@ export component AppWindow inherits Window {
     init => { Nav.icons = self.icons; }
     changed icons => { Nav.icons = self.icons; Brand.needed(); }
     changed sidebar-w => { Brand.needed(); }
+    property <bool> modal: Pm.open || Form.open || LibDlg.open || Mv.open || Onb.open;
+    changed modal => { Keys.modal(self.modal); }
     in property <length> sidebar-w: Theme.cinema ? 0px : icons ? 80px : clamp(self.width * 18%, 180px, 280px);
     // .player-bar z ramką --panel-gap pod spodem: ukryty panel systemu nie zasłania przycisków
     in property <length> panel-gap;

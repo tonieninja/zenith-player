@@ -145,6 +145,7 @@ pub fn frame() {
 // Szyna tekstu i teledysk leżą nad oknem, więc panel i lista podpowiedzi wracają nad nie jako kopia swoich pikseli.
 #[cfg(windows)]
 pub(crate) mod copy {
+    use crate::layers::motion::{Ease, Step};
     use crate::layers::windows::{existing, shared, Node};
     use crate::ui::AppWindow;
     use slint::ComponentHandle;
@@ -198,6 +199,18 @@ pub(crate) mod copy {
         });
         if let Err(e) = res {
             zenith_player_lib::diag::warn(format!("[native] kopia nad warstwami: {e}"));
+        }
+    }
+
+    /// Pod oknem dialogowym szyna tekstu i teledysk gasną; po zamknięciu wracają, przy otwartej kolejce przyciemnione.
+    pub fn under_modal(w: &AppWindow, on: bool) {
+        let Some(comp) = existing() else { return };
+        let rest = if w.global::<crate::ui::Queue>().get_open() { 0.55 } else { 1.0 };
+        let (from, to) = if on { (rest, 0.0) } else { (0.0, rest) };
+        let step = Step { at: 0.0, secs: 0.2, from, to, ease: Ease::Css(0.25, 0.1, 0.25, 1.0) };
+        let res = comp.motion(&[step]).and_then(|a| comp.fade_content(&a)).and_then(|_| comp.commit());
+        if let Err(e) = res {
+            zenith_player_lib::diag::warn(format!("[native] warstwy pod oknem: {e}"));
         }
     }
 

@@ -23,6 +23,8 @@ export global Nav {
 
 // Skróty w oknie (keys.rs); true z press = klawisz obsłużony.
 export global Keys {
+    // okno dialogowe otwarte albo zamknięte: warstwy kompozytora (tekst, teledysk) leżą nad oknem, więc znikają pod nim
+    callback modal(bool);
     callback press(string, bool, bool, bool, bool, bool) -> bool;
     // zmiana oddaje fokus oknu, żeby po Escape w polu skróty dalej działały
     in-out property <int> home-rev;
