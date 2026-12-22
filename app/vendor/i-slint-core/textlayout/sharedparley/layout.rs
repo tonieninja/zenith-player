@@ -72,14 +72,14 @@ impl LineBreakingInputs {
     fn new(options: &LayoutOptions, max_physical_width: Option<PhysicalLength>) -> Self {
         Self {
             max_physical_width,
-            alignment: match options.horizontal_align {
-                TextHorizontalAlignment::Start | TextHorizontalAlignment::Left => {
+            // Zenith: w odbitym oknie początek wiersza jest po prawej
+            alignment: match (options.horizontal_align, crate::mirrored()) {
+                (TextHorizontalAlignment::Center, _) => parley::Alignment::Center,
+                (TextHorizontalAlignment::Start | TextHorizontalAlignment::Left, false)
+                | (TextHorizontalAlignment::End | TextHorizontalAlignment::Right, true) => {
                     parley::Alignment::Left
                 }
-                TextHorizontalAlignment::Center => parley::Alignment::Center,
-                TextHorizontalAlignment::End | TextHorizontalAlignment::Right => {
-                    parley::Alignment::Right
-                }
+                _ => parley::Alignment::Right,
             },
             max_lines: options.max_lines,
             text_overflow: options.text_overflow,

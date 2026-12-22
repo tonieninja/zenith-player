@@ -836,6 +836,8 @@ impl PremultipliedGradientStop {
 pub struct RadialGradientCommand {
     /// The gradient stops (colors and positions)
     pub stops: i_slint_core::SharedVector<PremultipliedGradientStop>,
+    /// Zenith: `draw_functions::radial_runs`, puste przy stromym gradiencie
+    pub runs: Vec<(f32, PremultipliedRgbaColor)>,
     /// Center in physical pixels, relative to the clipped rect's top-left corner.
     /// Stored as f32 to avoid i16 saturation for off-bbox centers at high scale factors.
     pub center_x: f32,

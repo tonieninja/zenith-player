@@ -349,6 +349,15 @@ fn with_render_text_layout<R>(
     )
 }
 
+/// Zenith: w odbitym oknie punkt elementu liczy się od prawej, a układ tekstu od lewej.
+#[cfg(feature = "std")]
+fn mirror_in(cursor: PhysicalPoint, size: LogicalSize, scale_factor: ScaleFactor) -> PhysicalPoint {
+    match crate::mirrored() {
+        true => PhysicalPoint::new(size.width * scale_factor.get() - cursor.x, cursor.y),
+        false => cursor,
+    }
+}
+
 #[cfg(feature = "std")]
 pub fn link_under_cursor(
     scale_factor: ScaleFactor,
@@ -359,6 +368,7 @@ pub fn link_under_cursor(
     window: &crate::api::Window,
     cache: Option<&TextLayoutCache>,
 ) -> Option<std::string::String> {
+    let cursor = mirror_in(cursor, size, scale_factor);
     with_render_text_layout(scale_factor, text, Some(item_rc), size, window, cache, |layout| {
         link_in_layout(layout, cursor)
     })
@@ -378,6 +388,7 @@ pub fn byte_offset_under_cursor(
     window: &crate::api::Window,
     cache: Option<&TextLayoutCache>,
 ) -> Option<usize> {
+    let cursor = mirror_in(cursor, size, scale_factor);
     with_render_text_layout(scale_factor, text, Some(item_rc), size, window, cache, |layout| {
         layout.byte_offset_from_point(cursor).0
     })

@@ -774,7 +774,30 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
     }
 }
 
+/// Zenith: rysuje element w odbitym miejscu okna; jego wnętrze zostaje nieodbite.
+fn mirrored<T: ItemRenderer, R>(
+    renderer: &mut T,
+    size: LogicalSize,
+    draw: impl FnOnce(&mut T) -> R,
+) -> R {
+    if !crate::mirrored() {
+        return draw(renderer);
+    }
+    renderer.save_state();
+    renderer.mirror(size);
+    let ret = draw(renderer);
+    renderer.restore_state();
+    ret
+}
+
 macro_rules! forward_rendering_call {
+    (draw $fn:ident($Ty:ty)) => {
+        fn $fn(&mut self, obj: Pin<&$Ty>, item_rc: &ItemRc, size: LogicalSize) {
+            Self::do_rendering(&self.cache, &obj.cached_rendering_data, item_rc, || {
+                mirrored(&mut self.actual_renderer, size, |r| r.$fn(obj, item_rc, size));
+            });
+        }
+    };
     (fn $fn:ident($Ty:ty) $(-> $Ret:ty)?) => {
         fn $fn(&mut self, obj: Pin<&$Ty>, item_rc: &ItemRc, size: LogicalSize) $(-> $Ret)? {
             let mut ret = None;
@@ -791,7 +814,7 @@ macro_rules! forward_rendering_call2 {
         fn $fn(&mut self, obj: Pin<&$Ty>, item_rc: &ItemRc, size: LogicalSize, cache: &CachedRenderingData) $(-> $Ret)? {
             let mut ret = None;
             Self::do_rendering(&self.cache, &cache, item_rc, || {
-                ret = Some(self.actual_renderer.$fn(obj, item_rc, size, &cache));
+                ret = Some(mirrored(&mut self.actual_renderer, size, |r| r.$fn(obj, item_rc, size, &cache)));
             });
             ret.unwrap_or_default()
         }
@@ -841,11 +864,11 @@ impl<T: ItemRenderer + ItemRendererFeatures> ItemRenderer for PartialRenderer<'_
     forward_rendering_call2!(fn draw_window_background(dyn RenderRectangle));
     forward_rendering_call2!(fn draw_image(dyn RenderImage));
     forward_rendering_call2!(fn draw_text(dyn RenderText));
-    forward_rendering_call!(fn draw_text_input(TextInput));
+    forward_rendering_call!(draw draw_text_input(TextInput));
     #[cfg(feature = "path")]
-    forward_rendering_call!(fn draw_path(Path));
-    forward_rendering_call!(fn draw_box_shadow(BoxShadow));
-    forward_rendering_call!(fn draw_backdrop_blur(BackdropBlur));
+    forward_rendering_call!(draw draw_path(Path));
+    forward_rendering_call!(draw draw_box_shadow(BoxShadow));
+    forward_rendering_call!(draw draw_backdrop_blur(BackdropBlur));
 
     forward_rendering_call!(fn visit_clip(Clip) -> RenderingResult);
     forward_rendering_call!(fn visit_opacity(Opacity) -> RenderingResult);

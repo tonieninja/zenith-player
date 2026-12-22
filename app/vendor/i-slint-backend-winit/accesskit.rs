@@ -582,7 +582,9 @@ impl NodeCollection {
         let inner_geometry = inner_item_rc.geometry();
         let inner_absolute_origin =
             inner_item_rc.map_to_window(inner_geometry.origin) + window_position.to_vector();
-        let physical_origin = (inner_absolute_origin * scale_factor).cast::<f64>();
+        let mut physical_origin = (inner_absolute_origin * scale_factor).cast::<f64>();
+        let width = (inner_geometry.width() * scale_factor.get()) as f64;
+        physical_origin.x = Self::mirror(&inner_item_rc, physical_origin.x, width);
 
         // Borrows the font context itself, so we must not be holding it here.
         let emitted_runs = state.emit(
@@ -680,6 +682,14 @@ impl NodeCollection {
             tree: Some(self.tree_info(root_id)),
             tree_id: TreeId::ROOT,
             focus: self.focus_node(window_adapter_weak),
+        }
+    }
+
+    /// Zenith: lewa krawędź elementu na ekranie, gdy okno jest odbite.
+    fn mirror(item: &ItemRc, x: f64, width: f64) -> f64 {
+        match item.window_adapter().filter(|_| i_slint_core::mirrored()) {
+            Some(w) => w.size().width as f64 - x - width,
+            None => x,
         }
     }
 
@@ -783,8 +793,9 @@ impl NodeCollection {
 
         let geometry = item.geometry();
         let absolute_origin = item.map_to_window(geometry.origin) + window_position.to_vector();
-        let physical_origin = (absolute_origin * scale_factor).cast::<f64>();
+        let mut physical_origin = (absolute_origin * scale_factor).cast::<f64>();
         let physical_size = (geometry.size * scale_factor).cast::<f64>();
+        physical_origin.x = Self::mirror(item, physical_origin.x, physical_size.width);
         node.set_bounds(accesskit::Rect {
             x0: physical_origin.x,
             y0: physical_origin.y,

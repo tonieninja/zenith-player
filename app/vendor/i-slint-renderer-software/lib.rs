@@ -238,11 +238,14 @@ fn to_physical_region(
 
     let mut physical_region = PhysicalRegion::default();
     for dirty_box in dirty_region.iter() {
-        let Some(rect) =
+        let Some(mut rect) =
             (dirty_box.cast() * factor).to_rect().round_out().cast().intersection(&screen_rect)
         else {
             continue;
         };
+        if i_slint_core::mirrored() {
+            rect.origin.x = size.width - rect.max_x();
+        }
         let mut aligned_box = rect.transformed(rotation).to_box2d();
         if alignment.horizontal > 1 {
             (aligned_box.min.x, aligned_box.max.x) = snap_interval_to_grid(
@@ -982,6 +985,7 @@ impl RendererSealed for SoftwareRenderer {
         let Some(scale_factor) = self.scale_factor() else {
             return Default::default();
         };
+        let pos = mirror_in(pos, item_rc);
         let font_request = text_input.font_request(item_rc);
         #[cfg(feature = "systemfonts")]
         let Some(slint_ctx) = self.slint_context() else {
@@ -1088,7 +1092,7 @@ impl RendererSealed for SoftwareRenderer {
 
         #[cfg(feature = "systemfonts")]
         if uses_parley(&font) {
-            return sharedparley::text_input_cursor_rect_for_byte_offset(
+            let mut rect = sharedparley::text_input_cursor_rect_for_byte_offset(
                 self,
                 text_input,
                 item_rc,
@@ -1096,6 +1100,8 @@ impl RendererSealed for SoftwareRenderer {
                 affinity,
                 Some(&self.text_layout_cache),
             );
+            rect.origin.x = mirror_in(euclid::point2(rect.max_x(), 0.), item_rc).x;
+            return rect;
         }
 
         let visual_representation = text_input.visual_representation();
@@ -1443,6 +1449,22 @@ fn render_window_frame_by_line(
         }
     }
     scene.dirty_region
+}
+
+/// Zenith: punkt pola tekstowego w odbitym oknie, bo sam tekst nie jest odbity.
+#[cfg(feature = "systemfonts")]
+fn mirror_in(pos: LogicalPoint, item: &ItemRc) -> LogicalPoint {
+    match i_slint_core::mirrored() {
+        true => LogicalPoint::new(item.geometry().width() - pos.x, pos.y),
+        false => pos,
+    }
+}
+
+fn mirrored_brush(brush: Brush) -> Brush {
+    match brush {
+        Brush::LinearGradient(g) if i_slint_core::mirrored() => Brush::LinearGradient(g.mirrored()),
+        brush => brush,
+    }
 }
 
 fn gradient_background(background: &Brush) -> Option<&Brush> {
@@ -1864,10 +1886,12 @@ fn gradient_commands(
             let (rx, ry) = g.radii_or_default_scaled(item_w, item_h, scale_factor.get());
             let (radius_x, radius_y) = if rotation.is_transpose() { (ry, rx) } else { (rx, ry) };
 
+            let stops = PremultipliedGradientStop::collect(
+                g.stops().map(|s| (alpha_color(s.color, alpha).into(), s.position)),
+            );
             let radial_grad = RadialGradientCommand {
-                stops: PremultipliedGradientStop::collect(
-                    g.stops().map(|s| (alpha_color(s.color, alpha).into(), s.position)),
-                ),
+                runs: draw_functions::radial_runs(&stops, radius_x as usize / 2),
+                stops,
                 center_x,
                 center_y,
                 radius_x,
@@ -2431,7 +2455,10 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
     fn draw_window_background_gradient(&mut self, gradient: &Brush) {
         let screen = PhysicalRect::from_size(self.rotation.screen_size).transformed(self.rotation);
         let mut args =
-            target_pixel_buffer::DrawRectangleArgs::from_rect(screen.cast(), gradient.clone());
+            target_pixel_buffer::DrawRectangleArgs::from_rect(
+                screen.cast(),
+                mirrored_brush(gradient.clone()),
+            );
         args.rotation = self.rotation.orientation;
         self.processor.process_rectangle(&args, screen, &[]);
     }
@@ -2486,6 +2513,15 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
         size: LogicalSize,
         radius: LogicalBorderRadius,
     ) -> (euclid::Rect<f32, PhysicalPx>, BorderRadius<f32, PhysicalPx>) {
+        let radius = match i_slint_core::mirrored() {
+            true => LogicalBorderRadius::new(
+                radius.top_right,
+                radius.top_left,
+                radius.bottom_left,
+                radius.bottom_right,
+            ),
+            false => radius,
+        };
         let geom =
             (LogicalRect::from(size).translate(self.current_state.offset.to_vector()).cast()
                 * self.scale_factor)
@@ -3028,7 +3064,10 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
                 .transformed(self.rotation);
 
             let mut args =
-                target_pixel_buffer::DrawRectangleArgs::from_rect(geom, rect.background());
+                target_pixel_buffer::DrawRectangleArgs::from_rect(
+                    geom,
+                    mirrored_brush(rect.background()),
+                );
             args.alpha = (self.current_state.alpha * 255.) as u8;
             args.rotation = self.rotation.orientation;
             self.processor.process_rectangle(&args, clipped, &self.rounded_clips);
@@ -3049,7 +3088,7 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
             let border = rect.border_width().cast() * self.scale_factor;
             let border_color =
                 if border.get() > 0.01 { rect.border_color() } else { Default::default() };
-            let background = rect.background();
+            let background = mirrored_brush(rect.background());
             if background.is_transparent() && border_color.is_transparent() {
                 return;
             }
@@ -3470,7 +3509,10 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
         if box_shadow.inset() {
             return;
         }
-        let offset = LogicalVector::from_lengths(box_shadow.offset_x(), box_shadow.offset_y());
+        let mut offset = LogicalVector::from_lengths(box_shadow.offset_x(), box_shadow.offset_y());
+        if i_slint_core::mirrored() {
+            offset.x = -offset.x;
+        }
         if !self.should_draw(&drop_shadow_bounding_rect(
             size.into(),
             offset,
@@ -3510,7 +3552,13 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
         let rounded_clip = if inner_radius.is_zero() {
             None
         } else {
-            self.rounded_clip(size, radius, border_width)
+            let state = self.current_state;
+            if i_slint_core::mirrored() {
+                self.mirror(size);
+            }
+            let clip = self.rounded_clip(size, radius, border_width);
+            self.current_state = state;
+            clip
         };
         // The rounded clip's rect is the border's inner edge in physical pixels;
         // the logical inset rounds differently at a fractional scale factor.
@@ -3574,6 +3622,13 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
 
     fn save_state(&mut self) {
         self.state_stack.push(self.current_state);
+    }
+
+    fn mirror(&mut self, size: LogicalSize) {
+        let window = self.rotation.screen_size.width as f32 / self.scale_factor.get();
+        let state = &mut self.current_state;
+        state.offset.x = window - state.offset.x - size.width;
+        state.clip.origin.x = size.width - state.clip.max_x();
     }
 
     fn restore_state(&mut self) {

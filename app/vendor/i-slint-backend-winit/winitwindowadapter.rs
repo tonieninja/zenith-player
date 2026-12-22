@@ -618,6 +618,16 @@ pub struct WinitWindowAdapter {
 }
 
 impl WinitWindowAdapter {
+    /// Zenith: wskaźnik w px logicznych; w odbitym oknie liczony od prawej krawędzi.
+    fn pointer(&self, position: winit::dpi::PhysicalPosition<f64>, scale: f32) -> LogicalPoint {
+        let at = position.to_logical(scale as f64);
+        if corelib::mirrored() {
+            let last = self.size.get().width as f32 - 1.;
+            return euclid::point2(last / scale - at.x, at.y);
+        }
+        euclid::point2(at.x, at.y)
+    }
+
     /// Creates a new reference-counted instance.
     pub(crate) fn new(
         shared_backend_data: Rc<SharedBackendData>,
@@ -1730,8 +1740,7 @@ impl WinitWindowAdapter {
                         .window_item()
                         .map_or(Default::default(), |w| w.as_pin_ref().resize_border_width()),
                 ));
-                let position = position.to_logical(runtime_window.scale_factor() as f64);
-                let cursor_pos = euclid::point2(position.x, position.y);
+                let cursor_pos = self.pointer(*position, runtime_window.scale_factor());
                 self.cursor_pos.set(cursor_pos);
                 // winit sends this event at a very high frequency, so coalesce the moves.
                 self.shared_backend_data.buffer_mouse_move(&self.self_weak, cursor_pos);
@@ -1754,6 +1763,7 @@ impl WinitWindowAdapter {
                         (d.x, d.y)
                     }
                 };
+                let delta_x = if corelib::mirrored() { -delta_x } else { delta_x };
                 let phase = winit_touch_phase(*phase);
                 self.dispatch_internal_event(BackendMouseEvent::Wheel {
                     position: self.cursor_pos.get(),
@@ -1801,8 +1811,7 @@ impl WinitWindowAdapter {
                 self.dispatch_internal_event(ev);
             }
             WinitWindowEvent::Touch(touch) => {
-                let location = touch.location.to_logical(runtime_window.scale_factor() as f64);
-                let position = euclid::point2(location.x, location.y);
+                let position = self.pointer(touch.location, runtime_window.scale_factor());
                 let finger_id = match touch.phase {
                     winit::event::TouchPhase::Started | winit::event::TouchPhase::Moved => {
                         Some(self.touch_finger_ids.borrow_mut().id_for((touch.device_id, touch.id)))
@@ -2443,8 +2452,13 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                 | corelib::items::InputType::Search
                 | _ => winit::window::ImePurpose::Normal,
             });
+            let mut origin = props.cursor_rect_origin;
+            if corelib::mirrored() {
+                let window = self.size.get().to_logical(self.window().scale_factor()).width;
+                origin.x = window - origin.x - props.cursor_rect_size.width;
+            }
             winit_window.set_ime_cursor_area(
-                position_for_winit(position_to_winit(&props.cursor_rect_origin.into())),
+                position_for_winit(position_to_winit(&origin.into())),
                 size_for_winit(window_size_to_winit(&props.cursor_rect_size.into())),
             );
         }

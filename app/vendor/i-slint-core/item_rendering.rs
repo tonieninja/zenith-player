@@ -821,6 +821,9 @@ pub trait ItemRenderer {
     fn save_state(&mut self);
     fn restore_state(&mut self);
 
+    /// Zenith: odbija początek i przycięcie elementu o tym rozmiarze względem środka okna.
+    fn mirror(&mut self, _size: LogicalSize) {}
+
     /// Returns the scale factor
     fn scale_factor(&self) -> ScaleFactor;
 
