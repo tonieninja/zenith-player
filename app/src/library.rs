@@ -1619,16 +1619,7 @@ fn load_own(cat: &str, view: &str, req: u64) {
                     };
                     let done = (page.len() as u32) < limit;
                     let got = serde_json::to_value(page).unwrap_or_default();
-                    for f in got.as_array().into_iter().flatten() {
-                        let mut t = json!({ "id": f["id"], "type": "track", "title": f["title"], "artist": f["artist"], "cover": "" });
-                        if let Some(a) = f["album"].as_str().filter(|a| !a.is_empty()) {
-                            t["album"] = json!(a);
-                        }
-                        if let Some(d) = f["duration"].as_f64().filter(|d| *d > 0.0) {
-                            t["durationSec"] = json!(d.round());
-                        }
-                        items.push(t);
-                    }
+                    items.extend(got.as_array().into_iter().flatten().map(local_track));
                     let sec =
                         json!({ "id": "local", "title": tr("libLocalSection"), "items": items });
                     let has = !items.is_empty();
@@ -1679,6 +1670,18 @@ fn load_own(cat: &str, view: &str, req: u64) {
             ST.with(|s| s.borrow_mut().loading = false);
         }
     }
+}
+
+/// Plik z dysku jako utwór aplikacji.
+pub(crate) fn local_track(f: &Value) -> Value {
+    let mut t = json!({ "id": f["id"], "type": "track", "title": f["title"], "artist": f["artist"], "cover": "" });
+    if let Some(a) = f["album"].as_str().filter(|a| !a.is_empty()) {
+        t["album"] = json!(a);
+    }
+    if let Some(d) = f["duration"].as_f64().filter(|d| *d > 0.0) {
+        t["durationSec"] = json!(d.round());
+    }
+    t
 }
 
 /// toTrack z api/library.ts: tagi jako dopisek, odsłuchy z tego komputera do sortowania.

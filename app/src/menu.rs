@@ -94,6 +94,7 @@ pub fn install(w: &AppWindow) {
                 close(&w);
                 crate::cinema::resized(&w);
             }
+            WindowEvent::DroppedFile(path) => crate::dropped::file(path),
             WindowEvent::ThemeChanged(t) => {
                 crate::appearance::system_theme(*t == winit::window::Theme::Light)
             }

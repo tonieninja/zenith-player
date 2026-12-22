@@ -50,9 +50,7 @@ pub fn deliver(paths: Vec<String>) {
         };
         drop(pending);
         let json = serde_json::to_string(&paths).unwrap_or_default();
-        if !crate::windows::defer_ui_event("zenith-open-files", &json) {
-            crate::host::emit_to("main", "zenith-open-files", json);
-        }
+        crate::host::deliver("zenith-open-files", &json, false);
         return;
     });
 }

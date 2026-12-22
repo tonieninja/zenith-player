@@ -761,8 +761,8 @@ pub struct LocalTrack {
 
 #[derive(Serialize, Default)]
 pub struct Dropped {
-    tracks: Vec<LocalTrack>,
-    folders: Vec<String>,
+    pub tracks: Vec<LocalTrack>,
+    pub folders: Vec<String>,
 }
 
 /// Ścieżki upuszczone na okno albo otwarte z systemu: pliki audio i listy M3U grają od razu, foldery się dopisują.

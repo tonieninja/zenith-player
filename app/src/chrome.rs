@@ -178,6 +178,7 @@ fn attach(weak: slint::Weak<AppWindow>, tries: u32) {
         let _ = SetWindowSubclass(h, Some(proc), 1, 0);
         ATTACHED.set(true);
     }
+    crate::dropped::target::install(h);
     w.set_is_max(w.window().is_maximized());
     // dopiero teraz okno zna skalę ekranu, a obrazy składane w Ruście zależą od niej
     crate::rescale(&w);

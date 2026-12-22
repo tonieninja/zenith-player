@@ -13,6 +13,7 @@ pub mod colors;
 pub mod comments;
 pub mod covers;
 pub mod downloads;
+pub mod dropped;
 pub mod form;
 
 // shortcut: Odkrywaj i strona wykonawcy filtrują dopiero przy wczytaniu; dojdą, gdy będą trzymać surowe sekcje
