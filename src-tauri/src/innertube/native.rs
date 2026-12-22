@@ -686,18 +686,24 @@ pub async fn playlist_suggestions_native(token: String) -> Result<Value, String>
     to_json(suggested_page(&ctx, &l, token).await?)
 }
 
-/// loadPlaylistDetails: wpisy ze slotami do edycji ze wszystkich stron, najwyżej `max_pages` kontynuacji.
+/// loadPlaylistDetails: wpisy ze slotami do edycji ze wszystkich stron, najwyżej `max_pages` kontynuacji;
+/// `on_page` dostaje każdą stronę długiej listy osobno.
 pub(super) async fn playlist_details(
     ctx: &Ctx,
     id: &str,
     max_pages: usize,
+    on_page: &mut (dyn FnMut(&DetailsPage) + Send),
 ) -> Result<DetailsPage, String> {
     let browse_id = to_playlist_browse_id(to_plain_playlist_id(id));
     let mut all = details_page(ctx, Some(browse_id), None).await?;
     let mut token = all.next.take();
+    if token.is_some() {
+        on_page(&all);
+    }
     for _ in 0..max_pages {
         let Some(tok) = token.take() else { break };
         let page = details_page(ctx, None, Some(tok.clone())).await?;
+        on_page(&page);
         all.entries.extend(page.entries);
         token = page.next.filter(|n| *n != tok);
     }
@@ -705,15 +711,19 @@ pub(super) async fn playlist_details(
 }
 
 /// Wpisy playlisty do edycji (loadPlaylistDetails): `{title, description, privacy, owned, entries, next: null}`.
-pub async fn playlist_details_native(id: String) -> Result<Value, String> {
+pub async fn playlist_details_native(
+    id: String,
+    mut on_page: impl FnMut(Value) + Send,
+) -> Result<Value, String> {
     let (ctx, _) = native()?;
-    to_json(playlist_details(&ctx, &id, 60).await?)
+    let mut shown = |p: &DetailsPage| on_page(to_json(p).unwrap_or_default());
+    to_json(playlist_details(&ctx, &id, 60, &mut shown).await?)
 }
 
 /// Czy zapisana playlista jest na tym koncie (owned z pierwszej strony, bez kontynuacji).
 pub async fn playlist_owned_native(id: String) -> Result<bool, String> {
     let (ctx, _) = native()?;
-    Ok(playlist_details(&ctx, &id, 0).await?.head.owned)
+    Ok(playlist_details(&ctx, &id, 0, &mut quiet).await?.head.owned)
 }
 
 /// Opis odcinka (ytm_episode_about).
