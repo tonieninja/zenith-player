@@ -1,6 +1,6 @@
 use super::*;
 
-// suwak w skali słuchu (połowa to ok. -18 dB); ta sama krzywa co volumeGain w dualAudio.ts
+// suwak w skali słuchu: połowa to ok. -18 dB
 pub(super) fn volume_gain(v: f64) -> f64 {
     v.clamp(0.0, 1.0).powi(3)
 }
@@ -14,6 +14,7 @@ pub(super) fn apply_volume(st: &State, i: usize) {
         (volume_gain(st.master) * st.duck * d.gain * d.norm * d.tweak.gain()).clamp(0.0, 8.0)
     };
     d.out.set_gain(v);
+    crate::discord_voice::level(volume_gain(st.master));
 }
 
 pub(super) fn glide_volume(st: &State) {
@@ -62,7 +63,9 @@ pub(super) fn stop_deck(d: &mut Deck) {
     d.out.starved.store(false, Ordering::SeqCst);
     d.out.drained.store(false, Ordering::SeqCst);
     let _ = d.tx.send(DecCmd::Stop);
-    d.src.clear();
+    if !d.src.is_empty() {
+        d.last = std::mem::take(&mut d.src);
+    }
     d.alt = false;
     d.ready = 0;
     d.dur = None;
@@ -82,10 +85,10 @@ pub(super) fn stop_deck(d: &mut Deck) {
 // powtórka grającego utworu czyta pobrany już plik zamiast ściągać go drugi raz
 pub(super) fn open_src(st: &State, url: &str) -> Src {
     // gotowa wersja bez wokalu zastępuje strumień, a deck dalej nosi adres oryginału
-    if let Some((backing, vocals)) = crate::karaoke::swap(url) {
+    if let Some((main, sides)) = crate::karaoke::swap(url) {
         return Src {
-            buf: source::open(&backing),
-            voice: vocals.map(|v| source::open(&v)),
+            buf: source::open(&main),
+            voice: sides.iter().map(|v| source::open(v)).collect(),
             alt: true,
         };
     }
@@ -97,14 +100,14 @@ pub(super) fn open_src(st: &State, url: &str) -> Src {
         .unwrap_or_else(|| source::open(url));
     Src {
         buf,
-        voice: None,
+        voice: Vec::new(),
         alt: false,
     }
 }
 
 pub(super) struct Src {
     pub(super) buf: Arc<Buf>,
-    pub(super) voice: Option<Arc<Buf>>,
+    pub(super) voice: Vec<Arc<Buf>>,
     pub(super) alt: bool,
 }
 
@@ -132,7 +135,7 @@ impl SongTweak {
         10f64.powf(self.db / 20.0)
     }
 
-    // wartości przychodzą z localStorage, także z cudzej kopii zapasowej
+    // wartości przychodzą z ustawień, także z cudzej kopii zapasowej
     pub(super) fn checked(self) -> Self {
         let real = |v: f64| if v.is_finite() { v } else { 0.0 };
         let from = real(self.from).max(0.0);
@@ -146,7 +149,7 @@ impl SongTweak {
 
 pub(super) static TWEAKS: Mutex<Option<HashMap<String, SongTweak>>> = Mutex::new(None);
 
-/// Zapis okna natywnego (zenith_song_tweaks); okno WebView wysyła swoje przy starcie i to one wygrywają.
+/// Zapis z ustawień (zenith_song_tweaks).
 pub(super) fn tweaks_from_prefs() -> HashMap<String, SongTweak> {
     crate::prefs::value("zenith_song_tweaks")
         .and_then(|v| serde_json::from_str::<HashMap<String, SongTweak>>(&v).ok())
@@ -163,6 +166,25 @@ pub(super) fn tweak_for(url: &str) -> SongTweak {
         .get(id)
         .copied()
         .unwrap_or_default()
+}
+
+pub(super) type Loudness = (f64, f64, u32);
+
+/// Głośność grającego utworu, gdy `url` jest z tego samego albumu: płyta ma swoje proporcje między utworami.
+pub(super) fn album_level(url: &str) -> Option<Loudness> {
+    let (src, level) = with(|st| {
+        let d = &st.decks[st.active];
+        let src = if d.src.is_empty() { &d.last } else { &d.src };
+        (src.clone(), (d.norm, d.loud_sum, d.loud_n))
+    })?;
+    let id = |u: &str| u.rsplit('/').next().unwrap_or_default().to_string();
+    headless::same_album(&id(&src), &id(url)).then_some(level)
+}
+
+pub(super) fn keep_level(d: &mut Deck, level: Option<Loudness>) {
+    if let Some(l) = level {
+        (d.norm, d.loud_sum, d.loud_n) = l;
+    }
 }
 
 pub(super) fn load_deck(d: &mut Deck, url: &str, src: Src, rate: f64, lead: bool) {
@@ -201,15 +223,26 @@ pub(super) fn retune(decks: &mut [Deck], rate: f64) {
     }
 }
 
-/// Głośność wokalu w karaoke, 0–1. Przy zmienionym tempie wokal jest już w próbkach, więc trzeba je zrobić od nowa.
+/// Głośność wokalu w karaoke, 0–1.
 pub fn set_vocals(v: f32) {
-    let was = output::vocals();
-    output::set_vocals(v);
+    remix(|| output::set_vocals(v));
+}
+
+/// Tryb ćwiczeń: reszta, wokal, perkusja i bas, 0–1.
+pub fn set_parts(m: output::Mix) {
+    remix(|| output::set_parts(m));
+}
+
+/// Przy zmienionym tempie osobne ślady są już w próbkach, więc trzeba je zrobić od nowa.
+fn remix(set: impl FnOnce()) {
+    let now = || (output::levels(1), output::levels(output::SIDES));
+    let was = now();
+    set();
     let Some(e) = engine() else { return };
     let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
     let rate = st.rate;
     let plain = (rate - 1.0).abs() < 1e-3 && decode::PITCH_CENTS.load(Ordering::SeqCst) == 0;
-    if plain || (was - output::vocals()).abs() < 1e-3 {
+    if plain || was == now() {
         return;
     }
     for d in st.decks.iter_mut().filter(|d| d.alt) {
@@ -249,6 +282,7 @@ pub(super) fn on_deck_event(i: usize, gen: u64, ev: DeckEv) {
     let norm_on = st.norm_on;
     let mut out: Vec<&'static str> = Vec::new();
     let mut norm_changed = false;
+    let mut broke_playing = false;
     {
         let d = &mut st.decks[i];
         match ev {
@@ -291,9 +325,7 @@ pub(super) fn on_deck_event(i: usize, gen: u64, ev: DeckEv) {
             DeckEv::Error(msg) => {
                 if !d.src.is_empty() && !d.errored {
                     crate::diag::error(format!("[zaudio] deck{i} error: {msg}"));
-                    d.errored = true;
-                    d.want_play = false;
-                    set_playing(d, false);
+                    broke_playing = fail(d);
                     out.push("error");
                 }
             }
@@ -305,16 +337,22 @@ pub(super) fn on_deck_event(i: usize, gen: u64, ev: DeckEv) {
     if out.is_empty() || !is_active {
         return;
     }
-    let errored = out.contains(&"error");
     let snap = snap_of(&st);
     drop(st);
     for k in out {
         emit(k, snap.clone());
     }
-    // bez okna nikt nie słucha zdarzenia error, więc to Rust musi przejść dalej
-    if errored && HEADLESS.load(Ordering::SeqCst) {
+    // zapauzowany utwór naprawi dopiero „Odtwórz”; ratowanie go teraz włączyłoby muzykę samo
+    if broke_playing && HEADLESS.load(Ordering::SeqCst) {
         std::thread::spawn(headless::on_error);
     }
+}
+
+/// Zatrzymuje zepsuty deck; true, gdy miał grać.
+pub(super) fn fail(d: &mut Deck) -> bool {
+    d.errored = true;
+    set_playing(d, false);
+    std::mem::take(&mut d.want_play)
 }
 
 static TWICE: AtomicBool = AtomicBool::new(false);
@@ -364,13 +402,19 @@ pub(super) fn watch_decks(e: &Engine) {
                 (have, Some(total)) => have < total,
                 _ => true,
             });
-            if d.underruns == 2 && !no_dev && !seeked && loading && d.src.contains("/zenith/") {
-                crate::quality::note_stall();
+            if d.underruns == 2
+                && !no_dev
+                && !seeked
+                && loading
+                && ["/zenith/", "/server/"].iter().any(|k| d.src.contains(k))
+            {
+                crate::quality::note_stall(&d.src);
             }
             out.push("waiting");
         } else if d.buffering {
             let q = d.out.queue();
-            let enough = q.eof || q.frames as f64 >= 0.3 * output::sample_rate() as f64;
+            let enough =
+                q.eof || q.frames as f64 >= output::RESTART_SECS * output::sample_rate() as f64;
             drop(q);
             if enough && !no_dev {
                 d.buffering = false;
@@ -379,7 +423,7 @@ pub(super) fn watch_decks(e: &Engine) {
             }
         }
     }
-    // dwa decki z tym samym nagraniem przesuniętym o kilka ms dają filtr grzebieniowy, czyli dźwięk „z mikrofali” (#96)
+    // dwa decki z tym samym nagraniem przesuniętym o kilka ms dają filtr grzebieniowy, czyli dźwięk „z mikrofali”
     let (a, b) = (&st.decks[0], &st.decks[1]);
     let twice = !a.src.is_empty()
         && a.src == b.src

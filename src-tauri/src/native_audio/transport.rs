@@ -76,6 +76,10 @@ pub enum Cmd {
         mono: bool,
         balance: f64,
     },
+    /// Drugi kanał ciszej w każdym uchu, na słuchawki.
+    Crossfeed {
+        on: bool,
+    },
     /// Wygaszanie przy pauzie w ms (0 wyłącza) i płynna zmiana głośności.
     Ramps {
         pause: u32,
@@ -105,6 +109,10 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
     };
     let mut events: Vec<&'static str> = Vec::new();
     {
+        let level = match &cmd {
+            Cmd::SetSrc { url } => album_level(url),
+            _ => None,
+        };
         let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
         let a = st.active;
         let rate = st.rate;
@@ -128,6 +136,7 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
                     silence_other(&mut st);
                     let buf = open_src(&st, &url);
                     load_deck(&mut st.decks[a], &url, buf, rate, false);
+                    keep_level(&mut st.decks[a], level);
                     apply_volume(&st, a);
                 }
             }
@@ -199,6 +208,7 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
                 mono,
                 balance,
             } => output::set_listening(night, mono, balance),
+            Cmd::Crossfeed { on } => output::set_feed(on),
             Cmd::Ramps { pause, volume } => {
                 st.pause_ms = pause.min(2000);
                 st.smooth_volume = volume;
@@ -334,17 +344,8 @@ pub(super) async fn wait_for(gen: u64, playing: bool, timeout: Duration) -> Resu
         if start.elapsed() > timeout {
             return Err("timeout".into());
         }
-        tokio::time::sleep(Duration::from_millis(30)).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
-}
-
-pub async fn wait_ready(timeout_ms: u64) -> bool {
-    let Some(gen) = with(|st| st.decks[st.active].gen) else {
-        return false;
-    };
-    wait_for(gen, false, Duration::from_millis(timeout_ms))
-        .await
-        .is_ok()
 }
 
 pub(super) const MIN_FADE: f64 = 0.18;
@@ -361,6 +362,7 @@ pub async fn crossfade(url: String, seconds: f64) -> Result<Snapshot, String> {
         return play().await;
     }
     let e = engine().ok_or("no engine")?;
+    let level = album_level(&url);
     let (token, gen, from_audible) = {
         let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
         st.ab = None;
@@ -382,6 +384,7 @@ pub async fn crossfade(url: String, seconds: f64) -> Result<Snapshot, String> {
         if !prerolled {
             let buf = open_src(&st, &url);
             load_deck(&mut st.decks[o], &url, buf, rate, seconds >= 0.1);
+            keep_level(&mut st.decks[o], level);
         }
         st.decks[o].gain = 0.0;
         apply_volume(&st, o);
@@ -494,8 +497,111 @@ pub async fn crossfade(url: String, seconds: f64) -> Result<Snapshot, String> {
     Ok(snapshot())
 }
 
+/// To samo nagranie z `url` (wersja bezstratna) przejmuje bieżący utwór w tej samej sekundzie, bez ciszy, także na pauzie.
+/// W bit-perfect karta przełącza się na format nowej wersji, jak przy zmianie utworu.
+pub async fn take_over(url: &str) -> Result<(), String> {
+    // tyle sekund z góry stoi nowa wersja; dekoder ma zdążyć napełnić kolejkę, zanim stara tam dojdzie
+    const AHEAD: f64 = 3.0;
+    let e = engine().ok_or("no engine")?;
+    let lock = || e.st.lock().unwrap_or_else(|p| p.into_inner());
+    let (was, gen, a) = {
+        let mut st = lock();
+        let a = st.active;
+        let d = &st.decks[a];
+        let left = dur_of(d).map_or(0.0, |n| n - pos_of(d));
+        // drugi deck przy końcu utworu należy już do następnego
+        if st.fading || d.alt || left < 45.0 {
+            return Err("not now".into());
+        }
+        if fresh_preroll(&st.decks[1 - a]) {
+            return Err("next song loaded".into());
+        }
+        let (was, rate) = (d.gen, st.rate);
+        silence_other(&mut st);
+        let src = open_src(&st, url);
+        if src.alt {
+            return Err("karaoke".into());
+        }
+        load_deck(&mut st.decks[1 - a], url, src, rate, false);
+        // głośność zostaje ta, do której doszedł grający; pomiar od nowa byłby słyszalnym skokiem
+        let old = &st.decks[a];
+        let level = (old.norm, old.loud_sum, old.loud_n);
+        let new = &mut st.decks[1 - a];
+        keep_level(new, Some(level));
+        new.gain = 0.0;
+        apply_volume(&st, 1 - a);
+        (was, st.decks[1 - a].gen, a)
+    };
+    let drop_new = |why: &str| {
+        let mut st = lock();
+        if st.active == a && st.decks[1 - a].gen == gen {
+            silence_other(&mut st);
+        }
+        Err(why.to_string())
+    };
+    if let Err(m) = wait_for(gen, false, Duration::from_secs(20)).await {
+        return drop_new(&m);
+    }
+    let started = Instant::now();
+    let mut target = -1.0;
+    loop {
+        {
+            let mut st = lock();
+            let old = &st.decks[a];
+            let same = st.active == a && !st.fading && old.gen == was;
+            let on = old.want_play;
+            if !same || st.decks[1 - a].gen != gen || st.decks[1 - a].errored {
+                drop(st);
+                return drop_new("superseded");
+            }
+            let now = pos_of(old);
+            let rate = st.rate;
+            let full = {
+                let q = st.decks[1 - a].out.queue();
+                q.frames as f64 >= 0.5 * output::sample_rate() as f64
+            };
+            let wait = if on {
+                AHEAD + started.elapsed().as_secs_f64()
+            } else {
+                0.0
+            };
+            // pierwsze ustawienie, przewinięcie albo nowa wersja nie zdążyła; każda próba daje jej więcej czasu
+            let off = if on {
+                now > target + 0.2 || now < target - wait - 1.0
+            } else {
+                (now - target).abs() > 0.02
+            };
+            if off {
+                target = now + wait;
+                do_seek(&mut st.decks[1 - a], target, rate);
+            } else if now >= target - 0.02 && full {
+                let new = &mut st.decks[1 - a];
+                // stara zagrała już kawałek za `target`; bez tego utwór cofa się o jeden bufor karty
+                let late = (now - target) / rate * output::sample_rate() as f64;
+                new.out.queue().skip(late.max(0.0) as usize);
+                new.want_play = on;
+                new.gain = 1.0;
+                set_playing(new, on);
+                st.active = 1 - a;
+                apply_volume(&st, 1 - a);
+                // mikser sam wygasza urwaną kolejkę starego decku, więc przejście nie trzaska
+                stop_deck(&mut st.decks[a]);
+                break;
+            }
+        }
+        if started.elapsed() > Duration::from_secs(40) {
+            return drop_new("timeout");
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    kick();
+    emit("durationchange", snapshot());
+    Ok(())
+}
+
 pub fn preroll(url: &str, lead: bool) -> bool {
     let Some(e) = engine() else { return false };
+    let level = album_level(url);
     let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
     if st.fading || url.is_empty() {
         return false;
@@ -507,6 +613,7 @@ pub fn preroll(url: &str, lead: bool) -> bool {
     let rate = st.rate;
     let buf = open_src(&st, url);
     load_deck(&mut st.decks[o], url, buf, rate, lead);
+    keep_level(&mut st.decks[o], level);
     st.decks[o].want_play = false;
     st.decks[o].gain = 0.0;
     apply_volume(&st, o);

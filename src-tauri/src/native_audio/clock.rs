@@ -55,7 +55,7 @@ pub(super) fn tick_loop() {
         }));
         watch_decks(e);
         if let Some(note) = exclusive::take_note() {
-            // okno natywne jest zawsze „headless”, bo kolejkę prowadzi silnik, a komunikat i tak ma gdzie pokazać
+            // kolejkę zawsze prowadzi silnik, a komunikat i tak ma gdzie pokazać
             if !HEADLESS.load(Ordering::SeqCst) || crate::host::main_visible() {
                 crate::host::emit("zaudio-output", note);
             }
