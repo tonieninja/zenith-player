@@ -1,7 +1,7 @@
-// Menu utworu (TrackMenu.tsx) pod prawym przyciskiem: wiersze, karty, kolejka, „Dalej”, „Podobne” i okładka Co gra.
+// Menu utworu pod prawym przyciskiem: wiersze, karty, kolejka, „Dalej”, „Podobne” i okładka Co gra.
 use crate::menu::SEP;
 use crate::toast::{self, Tone};
-use crate::ui::{AppWindow, Lib, MenuItem, Nav, Queue, TrackCtx};
+use crate::ui::{AppWindow, Coll, Lib, MenuItem, Nav, Queue, TrackCtx};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, SharedString};
 use zenith_player_lib::native_audio::{self as na, headless};
@@ -20,7 +20,7 @@ pub fn is_track(t: &Value) -> bool {
     t["type"] == "track" || crate::playerview::video_id(t["id"].as_str().unwrap_or(""))
 }
 
-/// trackLink: link do utworu, z `&t=` od pełnej sekundy; id z YouTube nie ma znaków do kodowania.
+/// Link do utworu, z `&t=` od pełnej sekundy; id z YouTube nie ma znaków do kodowania.
 fn link(id: &str, at: Option<f64>) -> String {
     let url = format!("https://music.youtube.com/watch?v={id}");
     match at.map(f64::floor).filter(|t| *t > 0.0) {
@@ -38,7 +38,7 @@ pub(crate) fn clock(sec: f64) -> String {
 }
 
 /// Pierwszy wykonawca bez dopisków po „ • ” i bez gości po przecinku albo „&”.
-fn first_artist(t: &Value) -> String {
+pub fn first_artist(t: &Value) -> String {
     let a = s(t, "artist");
     let main = a.split(" • ").next().unwrap_or("");
     main.split([',']).next().unwrap_or("").split(" & ").next().unwrap_or("").trim().to_string()
@@ -49,28 +49,45 @@ pub fn install(w: &AppWindow) {
     w.global::<TrackCtx>().on_open(move |src, i, j, x, y| {
         let Some(w) = weak.upgrade() else { return };
         let (i, j) = (i.max(0) as usize, j.max(0) as usize);
+        if let Some(all) = crate::pickmenu::at(&src, i) {
+            return crate::pickmenu::open(&w, &src, all, [x, y, 0.0, 0.0]);
+        }
         let track = match src.as_str() {
             "results" => crate::results::track_at(i),
+            "top" => crate::results::top(),
+            "home-hero" => crate::home::hero(),
+            "explore-hero" => crate::explore::hero(),
             "home" => crate::home::track_at(i, j),
             "explore" => crate::explore::track_at(i, j),
             "browse" => crate::browse::track_at(i, j),
             "browse-top" => crate::browse::top_at(i),
             "collection" => crate::collection::track_at(i),
             "suggested" => crate::collection::suggested_at(i),
-            "library" => crate::library::track_at(i),
+            "library" => crate::library::item_at(i),
             "queue" => headless::with_queue(|q, _| q.get(i).cloned()),
             "up" => crate::playerview::up_at(i),
             "related" => crate::playerview::related_at(i),
             "now" => Some(headless::current_track()),
             _ => None,
         };
-        if let Some(t) = track.filter(|t| !s(t, "id").is_empty() && is_track(t)) {
-            open(&w, t, src.as_str(), i, [x, y, 0.0, 0.0]);
+        let found = track.filter(|t| !s(t, "id").is_empty());
+        let (track, card) = found.map_or((None, None), |t| if is_track(&t) { (Some(t), None) } else { (None, Some(t)) });
+        if crate::preview::probing() {
+            return track.into_iter().for_each(crate::preview::found);
+        }
+        if let Some(c) = card {
+            return crate::cardmenu::open(&w, &src, c, [x, y, 0.0, 0.0]);
+        }
+        if let Some(t) = track {
+            // menu działa na utworze z YouTube Music, więc ten ze Spotify najpierw dostaje odpowiednik
+            crate::spotify::settled(&w, vec![t], move |w, mut found| {
+                open(w, found.remove(0), src.as_str(), i, [x, y, 0.0, 0.0]);
+            });
         }
     });
 }
 
-fn item(key: &str, section: &str, label: String) -> MenuItem {
+pub(crate) fn item(key: &str, section: &str, label: String) -> MenuItem {
     MenuItem {
         key: key.into(),
         section: section.into(),
@@ -93,7 +110,7 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
         "library" => crate::library::list_ref(),
         _ => None,
     };
-    let selectable = src == "queue" || src == "library";
+    let selectable = matches!(src, "queue" | "library" | "collection");
     let downloads = src == "library" && crate::library::on_downloads();
     let (liked, disliked) = crate::favorites::rating(&id);
     let mut items = Vec::new();
@@ -116,6 +133,7 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
         items.push(item("history", "", tr("historyRemove")));
     }
     let removal = match src {
+        "queue" => Some(tr("removeFromQueue")),
         "collection" => crate::collection::remove_label(),
         "library" => crate::library::remove_label(),
         _ => None,
@@ -141,6 +159,10 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
     }
     if current {
         items.push(item("nerd", SEP, tr("nerdStats")));
+        // plik z dysku ma jedną ścieżkę, a telewizor dostaje własny adres
+        if !dub_items(&id).is_empty() && !zp::is_downloaded(&id) && zp::cast_live().is_none() {
+            items.push(item("dub", SEP, tr("ctxDub")));
+        }
     }
     // wgranego pliku nie otworzy nikt poza właścicielem konta
     if yt && !uploaded {
@@ -171,33 +193,36 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
     if any {
         items.push(item("tags", SEP, tr("ctxTags")));
     }
-    if crate::playerview::local_id(&id) {
+    // utwór z płyty z CUE nie ma własnych tagów, a zmiana poszłaby w plik całej płyty
+    let cut = || zp::pcm_file::of(&id).is_some_and(|p| zp::cue::split(&p).is_some());
+    if crate::playerview::local_id(&id) && !cut() {
         items.push(item("file-tags", SEP, tr("fileTags")));
     }
-    // jak w TrackMenu: najpierw kolekcje, pod nimi listy konta z „Zarządzaj playlistami”
-    let (cols, lists): (Vec<MenuItem>, Vec<MenuItem>) = crate::library::add_items(std::slice::from_ref(&t))
-        .into_iter()
-        .partition(|m| m.key.starts_with("collection:"));
-    let sec_cols = tr("ctxCollections").to_uppercase();
-    let sec_lists = tr("ctxAddToPlaylist").to_uppercase();
-    let names: Vec<(String, String)> = lists.iter().map(|m| (m.key.to_string(), m.label.to_string())).collect();
-    items.extend(cols.into_iter().map(|m| MenuItem { section: sec_cols.as_str().into(), ..m }));
-    if lists.is_empty() {
-        items.push(item("", &sec_lists, tr("ctxNoPlaylists")));
+    // stacja radiowa nie jest nagraniem, a w miejscu wykonawcy ma opis albo lecący utwór
+    if zp::live::is_id(&id) {
+        items.retain(|m| matches!(m.key.as_str(), "select" | "next" | "queue" | "like" | "remove-here"));
     }
-    items.extend(lists.into_iter().map(|m| MenuItem { section: sec_lists.as_str().into(), ..m }));
+    let adds = crate::library::add_items(std::slice::from_ref(&t));
+    let names: Vec<(String, String)> = adds
+        .iter()
+        .filter(|m| !m.key.is_empty() && !m.key.starts_with("collection:"))
+        .map(|m| (m.key.to_string(), m.label.to_string()))
+        .collect();
+    items.extend(adds);
     if w.global::<Nav>().get_authed() {
-        items.push(item("pm", &sec_lists, tr("pmOpen")));
+        items.push(item("pm", &tr("ctxAddToPlaylist").to_uppercase(), tr("pmOpen")));
     }
     let from_queue = src == "queue";
+    let from_coll = src == "collection";
     let from_collection = src == "collection";
-    // ctxPick: dodanie do listy zostawia menu otwarte, z ptaszkiem przy niej
+    // dodanie do listy zostawia menu otwarte, z ptaszkiem przy niej
     let keys: Vec<String> = names.iter().map(|n| n.0.clone()).collect();
     let pick = move |k: &str| k.starts_with("collection:") && k != "collection:new" || keys.iter().any(|x| x == k);
     crate::menu::open_keeping(w, "track", anchor, items, pick, move |w, key| {
         match key {
             "" => {}
             "select" if from_queue => w.global::<Queue>().invoke_select(i as i32, true, false),
+            "select" if from_coll => w.global::<Coll>().invoke_select(i as i32, true, false),
             "select" => w.global::<Lib>().invoke_select(i as i32, true, false),
             "next" | "queue" => enqueue(&t, key == "next"),
             "later" => later(w, &t),
@@ -207,14 +232,16 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
             "dislike" => crate::favorites::toggle_dislike_of(Some(&t)),
             "history" => crate::library::remove_history(vec![t.clone()]),
             "upload-delete" => crate::library::ask_uploads(w, vec![t.clone()]),
+            "remove-here" if from_queue => w.global::<Queue>().invoke_remove(i as i32),
             "remove-here" if from_collection => crate::collection::remove_tracks(vec![t.clone()]),
             "remove-here" => crate::library::remove_tracks(w, vec![t.clone()]),
-            "hide-here" => hide(&t, list.clone()),
-            "hide-all" => hide(&t, None),
+            "hide-here" => hide(std::slice::from_ref(&t), list.clone()),
+            "hide-all" => hide(std::slice::from_ref(&t), None),
             "block" => crate::blocklist::block_of(&t),
             "artist" => go_artist(&t),
             "album" => go_album(&t),
             "nerd" => crate::nerd::toggle(w),
+            "dub" => pick_dub(w, id.clone(), anchor),
             "link" => crate::collection::copy_link(&link(&id, None)),
             "link-at" => crate::collection::copy_link(&link(&id, at)),
             "download" => crate::downloads::add(&t),
@@ -223,10 +250,10 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
             "tweak" => crate::form::tweak(w, &t),
             "scrobble" => crate::form::scrobble(w, &t),
             "credits" => crate::form::credits(w, &t),
-            "tags" => crate::form::tags(w, &t),
+            "tags" => crate::form::tags(w, std::slice::from_ref(&t)),
             "file-tags" => crate::form::file_tags(w, &t),
             "pm" => crate::playlists::open(),
-            // shortcut: ptaszek od razu, a nie po udanym zapisie jak w ctxPick; błąd i tak pokazuje toast
+            // ptaszek od razu, a nie po udanym zapisie; błąd i tak pokazuje toast
             _ if key != "collection:new" && !crate::menu::mark(w, key) => {}
             _ => {
                 let name = names.iter().find(|n| n.0 == key).map(|n| n.1.clone()).unwrap_or_default();
@@ -236,8 +263,33 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
     });
 }
 
-/// insertTrack: pusta kolejka nie ma „po bieżącym”, więc utwór po prostu zaczyna grać, bez komunikatu.
-fn enqueue(t: &Value, next: bool) {
+/// Druga lista w miejscu menu; w tej samej turze co zamknięcie pierwszej nie dostałaby fokusu klawiatury.
+fn pick_dub(w: &AppWindow, id: String, anchor: [f32; 4]) {
+    let w = w.as_weak();
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        if let Some(w) = w.upgrade() {
+            crate::menu::open(&w, "dub", anchor, dub_items(&id), |_, dub| headless::switch_dub(dub));
+        }
+    });
+}
+
+/// Języki dźwięku filmu z dubbingiem, oryginał pierwszy; przy zwykłym utworze pusto.
+fn dub_items(id: &str) -> Vec<MenuItem> {
+    let (mut dubs, chosen) = zp::dubs::of(id);
+    dubs.sort_by_key(|d| !d.original);
+    let one = |d: zp::dubs::Dub| {
+        let code = d.id.split(['-', '.']).next().unwrap_or("");
+        let known = zp::i18n::languages().find(|l| l.0 == code).map(|l| l.1.to_string());
+        let name = known.unwrap_or(d.name);
+        let label = if d.original { tr("dubOriginal").replace("{name}", &name) } else { name };
+        let mark = chosen.as_ref().map_or(d.original, |c| *c == d.id);
+        MenuItem { mark, ..item(&d.id, "", label) }
+    };
+    dubs.into_iter().map(one).collect()
+}
+
+/// Pusta kolejka nie ma „po bieżącym”, więc utwór po prostu zaczyna grać, bez komunikatu.
+pub(crate) fn enqueue(t: &Value, next: bool) {
     if zp::together::propose(t) {
         toast::push_for(&tr("togetherSent").replace("{title}", &s(t, "title")), Tone::Success, 2200);
         return;
@@ -251,13 +303,13 @@ fn enqueue(t: &Value, next: bool) {
     }
 }
 
-/// saveForLater: z kontem lista „Zapisz na później” (SE), bez konta kolekcja o tej nazwie.
+/// Z kontem lista „Zapisz na później” (SE), bez konta kolekcja o tej nazwie.
 fn later(w: &AppWindow, t: &Value) {
     let t = t.clone();
     crate::episode::remember(&t, crate::episode::start(&s(&t, "id")), 0.0);
     if !w.global::<Nav>().get_authed() {
         let name = tr("episodesLater");
-        // saveForLater nie zapamiętuje tej kolekcji jako ostatniego celu „Dodaj do”
+        // „Zapisz na później” nie staje się ostatnim celem „Dodaj do”
         if let Some(id) = crate::library::collection_id(&name) {
             return crate::library::add_to_collection(id, name, vec![t], None);
         }
@@ -284,7 +336,7 @@ fn later(w: &AppWindow, t: &Value) {
     });
 }
 
-/// startFromVideo: radio od tego utworu gra od razu, a lista radia staje się kolejką.
+/// Radio od tego utworu gra od razu, a lista radia staje się kolejką.
 fn radio(t: &Value) {
     let id = s(t, "id");
     let task = zp::rt::spawn(innertube::radio_native(id.clone(), true, None));
@@ -303,7 +355,7 @@ fn radio(t: &Value) {
     });
 }
 
-/// startRadio dla grającego: radio zastępuje resztę kolejki, utwór gra dalej.
+/// Radio zastępuje resztę kolejki, utwór gra dalej.
 fn radio_here(t: &Value) {
     let (id, title) = (s(t, "id"), s(t, "title"));
     let task = zp::rt::spawn(innertube::radio_native(id.clone(), false, None));
@@ -326,23 +378,40 @@ fn radio_here(t: &Value) {
     });
 }
 
-/// hideTrack: ukryty wszędzie albo tylko w liście `list` (id bez VL i tytuł).
-fn hide(t: &Value, list: Option<(String, String)>) {
-    let mut all: Vec<Value> = prefs::value(filters::HIDDEN_KEY)
-        .and_then(|v| serde_json::from_str(&v).ok())
-        .unwrap_or_default();
-    let mut e = json!({ "id": s(t, "id"), "title": s(t, "title"), "artist": s(t, "artist") });
-    if let Some((id, title)) = list {
-        e["in"] = id.into();
-        e["inTitle"] = title.into();
-    }
-    all.retain(|h| !(h["id"] == e["id"] && h["in"] == e["in"]));
-    all.push(e);
+/// Ukryte wszędzie albo tylko w liście `list` (id bez VL i tytuł).
+pub(crate) fn hide(tracks: &[Value], list: Option<(String, String)>) {
+    let read = || prefs::value(filters::HIDDEN_KEY).and_then(|v| serde_json::from_str::<Vec<Value>>(&v).ok());
+    let mut all = read().unwrap_or_default();
+    let place = list.as_ref().map_or(Value::Null, |l| l.0.as_str().into());
+    let ids: std::collections::HashSet<String> = tracks.iter().map(|t| s(t, "id")).collect();
+    let ours = move |h: &Value| h["in"] == place && ids.contains(h["id"].as_str().unwrap_or(""));
+    let known: Vec<Value> = all.iter().filter(|h| ours(h)).cloned().collect();
+    all.retain(|h| !ours(h));
+    all.extend(tracks.iter().map(|t| {
+        let mut e = json!({ "id": s(t, "id"), "title": s(t, "title"), "artist": s(t, "artist") });
+        if let Some((id, title)) = &list {
+            e["in"] = id.as_str().into();
+            e["inTitle"] = title.as_str().into();
+        }
+        e
+    }));
     prefs::put(filters::HIDDEN_KEY, &serde_json::to_string(&all).unwrap_or_default());
     crate::filters_changed();
+    let text = match tracks {
+        [t] => tr("trackHidden").replace("{title}", &s(t, "title")),
+        _ => tr("tracksHidden").replace("{count}", &crate::queue::tracks_label(tracks.len())),
+    };
+    toast::push_action(&text, Tone::Success, 6000, &tr("undo"), move |_| {
+        // utwory ukryte w międzyczasie zostają ukryte
+        let mut all = read().unwrap_or_default();
+        all.retain(|h| !ours(h));
+        all.extend(known.iter().cloned());
+        prefs::put(filters::HIDDEN_KEY, &serde_json::to_string(&all).unwrap_or_default());
+        crate::filters_changed();
+    });
 }
 
-/// openTrackArtist: odcinek prowadzi do audycji, utwór do strony pierwszego wykonawcy.
+/// odcinek prowadzi do audycji, utwór do strony pierwszego wykonawcy.
 pub fn go_artist(t: &Value) {
     let show = s(t, "show");
     if !show.is_empty() {
@@ -371,7 +440,7 @@ pub fn go_artist(t: &Value) {
     });
 }
 
-/// openTrackAlbum: wiersze z list i półek często nie niosą albumu, podaje go dopiero odpowiedź next.
+/// Wiersze z list i półek często nie niosą albumu, podaje go dopiero odpowiedź next.
 fn go_album(t: &Value) {
     let base = json!({
         "type": "album",

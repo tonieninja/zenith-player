@@ -1,6 +1,6 @@
-//! Powiadomienia jak Toast.tsx: najwyżej cztery, bez powtórek, czas życia z długości tekstu.
+//! Powiadomienia: najwyżej cztery, bez powtórek, czas życia z długości tekstu.
 use crate::ui::{AppWindow, ToastRow, Toasts};
-use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -30,6 +30,7 @@ thread_local! {
     static TIMER: Timer = Timer::default();
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
     static ROWS: Rc<VecModel<ToastRow>> = Rc::new(VecModel::default());
+    static LIVE: (Timer, Cell<i32>) = (Timer::default(), Cell::new(0));
 }
 
 pub fn install(w: &AppWindow) {
@@ -57,7 +58,7 @@ pub fn install(w: &AppWindow) {
     }
 }
 
-/// toastLifetime: ok. 70 ms na znak; błędy i toasty z akcją co najmniej 6 s.
+/// Ok. 70 ms na znak; błędy i toasty z akcją co najmniej 6 s.
 fn lifetime(text: &str, tone: Tone, ms: u64, action: bool) -> Duration {
     let floor = if tone == Tone::Error || action {
         6000
@@ -86,11 +87,44 @@ pub fn push_action(
     push_with(text, tone, ms, Some((label.to_string(), Rc::new(act))));
 }
 
-fn push_with(text: &str, tone: Tone, ms: u64, action: Option<(String, Act)>) {
-    let dup = ITEMS.with(|i| i.borrow().iter().any(|t| t.text == text && t.tone == tone));
-    if text.is_empty() || dup {
-        return;
+/// Dymek z odliczaniem: co sekundę bierze treść z `next`, a None go zamyka. Naraz jest jeden taki.
+pub fn live(text: &str, tone: Tone, action: Option<(String, Act)>, next: impl Fn() -> Option<String> + 'static) {
+    dismiss(LIVE.with(|l| l.1.get()));
+    let id = push_with(text, tone, 24 * 3_600_000, action);
+    LIVE.with(|l| {
+        l.1.set(id);
+        l.0.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+            if !next().is_some_and(|text| retext(id, text)) {
+                LIVE.with(|l| l.0.stop());
+                dismiss(id);
+            }
+        });
+    });
+}
+
+fn retext(id: i32, text: String) -> bool {
+    let at = ITEMS.with(|i| {
+        let mut i = i.borrow_mut();
+        let at = i.iter().position(|t| t.id == id)?;
+        i[at].text = text.clone();
+        Some(at)
+    });
+    // dymek czekający na koniec przejścia nie ma jeszcze wiersza
+    if let Some((at, mut row)) = ROWS.with(|m| m.iter().enumerate().find(|(_, r)| r.id == id)) {
+        row.text = text.into();
+        ROWS.with(|m| m.set_row_data(at, row));
     }
+    at.is_some()
+}
+
+fn push_with(text: &str, tone: Tone, ms: u64, action: Option<(String, Act)>) -> i32 {
+    let same = |t: &Item| t.text == text && t.tone == tone;
+    let dup = ITEMS.with(|i| i.borrow().iter().any(same));
+    if text.is_empty() || dup && action.is_none() {
+        return 0;
+    }
+    // „Cofnij” z poprzedniego takiego samego dymka cofałoby już nie to, co ostatnie
+    ITEMS.with(|i| i.borrow_mut().retain(|t| !same(t)));
     let id = SEQ.replace(SEQ.get() + 1);
     let life = lifetime(text, tone, ms, action.is_some());
     ITEMS.with(|i| {
@@ -106,7 +140,13 @@ fn push_with(text: &str, tone: Tone, ms: u64, action: Option<(String, Act)>) {
         let over = i.len().saturating_sub(4);
         i.drain(..over);
     });
-    publish();
+    // toast wciągnięty w zdjęcie jadącej strony jechałby razem z nią
+    if crate::veil::running() {
+        slint::Timer::single_shot(Duration::from_secs_f64(crate::veil::time::SLIDE), publish);
+    } else {
+        publish();
+    }
+    id
 }
 
 fn dismiss(id: i32) {
@@ -173,8 +213,25 @@ fn publish() {
     }
     #[cfg(windows)]
     layers::keep(&rows.iter().map(|r| r.id).collect::<Vec<_>>());
-    ROWS.with(|m| m.set_vec(rows));
+    let fresh = ROWS.with(|m| fit(m, rows));
+    #[cfg(windows)]
+    layers::enter(&fresh);
+    #[cfg(not(windows))]
+    let _ = fresh;
     arm();
+}
+
+/// Zmienia tylko to, co przyszło i odeszło: cały model od nowa odtworzyłby też stojące toasty. Oddaje nowe id.
+fn fit(m: &VecModel<ToastRow>, rows: Vec<ToastRow>) -> Vec<i32> {
+    for at in (0..m.row_count()).rev() {
+        if m.row_data(at).is_some_and(|old| rows.iter().all(|r| r.id != old.id)) {
+            m.remove(at);
+        }
+    }
+    // nowe dochodzą zawsze na koniec
+    let fresh = rows.split_at(m.row_count().min(rows.len())).1.to_vec();
+    m.extend(fresh.iter().cloned());
+    fresh.iter().map(|r| r.id).collect()
 }
 
 /// Po klatce, która zmieniła piksele pod toastami.
@@ -191,6 +248,7 @@ mod layers {
     use crate::layers::windows::{existing, Node};
     use crate::menu::{round_corners, shadow_px};
     use crate::ui::{Theme, Toasts};
+    use crate::veil::time;
     use slint::ComponentHandle;
     use std::cell::RefCell;
     use std::collections::HashMap;
@@ -231,15 +289,58 @@ mod layers {
         sync();
     }
 
-    /// Lista toastów po zmianie; kopie zniknętych odchodzą od razu.
+    /// Lista toastów po zmianie; zniknięte gasną: kopia w kompozytorze sama, a rysowany w oknie jako stare piksele.
     pub fn keep(ids: &[i32]) {
-        ST.with(|s| {
+        let (gone, areas) = ST.with(|s| {
             let mut s = s.borrow_mut();
-            s.items.retain(|id, _| ids.contains(id));
-            s.copies.retain(|id, _| ids.contains(id));
+            let (x, y, wd) = s.host;
+            let areas: Vec<[f32; 4]> =
+                s.items.extract_if(|id, _| !ids.contains(id)).map(|(_, (iy, h))| [x, y + iy, wd, h]).collect();
+            let gone: Vec<Copy> = s.copies.extract_if(|id, _| !ids.contains(id)).map(|(_, c)| c).collect();
             s.order = ids.to_vec();
+            (gone, areas)
         });
+        if gone.is_empty() {
+            if let Some(w) = WINDOW.with(|x| x.borrow().upgrade()) {
+                areas.into_iter().for_each(|a| crate::veil::pop(&w, a, SIGMA * 3.0, false));
+            }
+        } else {
+            leave(gone);
+        }
         sync();
+    }
+
+    /// Nowe toasty: rysowany w oknie wchodzi przenikaniem, a pod kopią zostają stare piksele, aż skończy wchodzić.
+    pub fn enter(fresh: &[i32]) {
+        let Some(w) = WINDOW.with(|x| x.borrow().upgrade()).filter(|_| !fresh.is_empty()) else { return };
+        if !crate::veil::allowed(&w) {
+            return;
+        }
+        // miejsce toastu znamy dopiero po ułożeniu stosu, a zdjęcie musi powstać przed klatką
+        crate::settings::lay_out(&w);
+        let areas: Vec<[f32; 4]> = ST.with(|s| {
+            let s = s.borrow();
+            let (x, y, wd) = s.host;
+            fresh.iter().filter_map(|id| s.items.get(id)).map(|(iy, h)| [x, y + iy, wd, *h]).collect()
+        });
+        let copied = w.global::<Toasts>().get_layered();
+        for a in areas {
+            match copied {
+                true => crate::veil::start(&w, a, crate::veil::Kind::Hold),
+                false => crate::veil::pop(&w, a, SIGMA * 3.0, false),
+            }
+        }
+    }
+
+    fn leave(gone: Vec<Copy>) {
+        let Some(comp) = existing() else { return };
+        let step = Step { at: 0.0, secs: time::FADE, from: 1.0, to: 0.0, ease: Ease::Linear };
+        let fade = |c: &Copy| comp.motion(&[step]).and_then(|a| c.group.fade(&a));
+        let _ = gone.iter().try_for_each(fade).and_then(|_| comp.commit());
+        slint::Timer::single_shot(std::time::Duration::from_secs_f64(time::FADE + 0.02), move || {
+            drop(gone);
+            let _ = comp.commit();
+        });
     }
 
     fn layered() -> Option<slint::Weak<crate::ui::AppWindow>> {
@@ -376,17 +477,15 @@ mod layers {
                         at[0] as f32 - pad as f32,
                         at[1] as f32 - pad as f32 + SHADOW_Y * k,
                     )?;
-                    if fresh {
-                        // cień wchodzi razem z toastem (toast-in 0,22 s ease-out); toast rozjaśnia sam Slint
-                        sh.fade(&comp.motion(&[Step {
-                            at: 0.0,
-                            secs: 0.22,
-                            from: 0.0,
-                            to: 1.0,
-                            ease: Ease::Css(0.0, 0.0, 0.58, 1.0),
-                        }])?)?;
-                    }
                     c.shadow = Some(sh);
+                    if fresh && crate::veil::allowed(&w) {
+                        let ride = |from: f32, to: f32| {
+                            let ease = Ease::Css(0.16, 1.0, 0.3, 1.0);
+                            comp.motion(&[Step { at: 0.0, secs: time::POP, from, to, ease }])
+                        };
+                        c.group.fade(&ride(0.0, 1.0)?)?;
+                        c.group.move_y(&ride((time::POP_SHIFT * k).round(), 0.0)?)?;
+                    }
                 }
                 if c.at != at {
                     c.body
@@ -403,12 +502,12 @@ mod layers {
             Ok(())
         });
         if let Err(e) = res.and_then(|_| comp.commit()) {
-            zenith_player_lib::diag::warn(format!("[native] toast nad tekstem: {e}"));
+            zenith_player_lib::diag::warn(format!("[app] toast over lyrics: {e}"));
         }
     }
 }
 
-/// errorText z i18n/index.ts: znany błąd silnika jako zdanie z tłumaczeń, reszta bez zmian.
+/// Znany błąd silnika jako zdanie z tłumaczeń, reszta bez zmian.
 pub fn error_text(raw: &str) -> String {
     let t = |k: &str| zenith_player_lib::i18n::current().get(k).to_string();
     let l = raw.to_lowercase();
@@ -439,11 +538,14 @@ pub fn error_text(raw: &str) -> String {
         t("sessionExpired")
     } else if l.contains("port ") && has(&["10048", "in use", "busy"]) {
         t("errPortBusy")
+    } else if let Some((_, left)) = l.split_once("retry in ") {
+        let left = left.split(' ').next().and_then(|n| n.parse().ok());
+        t("errRateLimited").replace("{time}", &crate::trackmenu::clock(left.unwrap_or(0.0)))
     } else if let Some(code) = http {
         t("errHttp").replace("{code}", code)
     } else if has(&["timed out", "timeout", "time out"]) {
         t("errTimeout")
-    } else if has(&["error sending request", "dns", "connection refused", "network", "offline"]) {
+    } else if has(&["error sending request", "dns", "connection refused", "network", "offline", "response body", "cut short"]) {
         t("errNetwork")
     } else {
         raw.to_string()
@@ -453,6 +555,21 @@ pub fn error_text(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standing_toasts_keep_their_rows() {
+        let rows = |ids: &[i32]| ids.iter().map(|&id| ToastRow { id, ..Default::default() }).collect::<Vec<_>>();
+        let m = VecModel::default();
+        let now = |ids: &[i32]| {
+            let fresh = fit(&m, rows(ids));
+            assert_eq!(m.iter().map(|r| r.id).collect::<Vec<_>>(), ids);
+            fresh
+        };
+        assert_eq!(now(&[1, 2]), [1, 2]);
+        assert_eq!(now(&[2, 3]), [3]);
+        assert!(now(&[3]).is_empty());
+        assert!(now(&[]).is_empty());
+    }
 
     #[test]
     fn lifetime_like_the_web() {
@@ -473,5 +590,11 @@ mod tests {
             lifetime(&long, Tone::Info, 3200, false),
             Duration::from_millis(7000)
         );
+    }
+
+    #[test]
+    fn a_pause_after_429_says_how_long_it_lasts() {
+        assert!(error_text("HTTP 429, retry in 75 s").contains("1:15"));
+        assert!(error_text("HTTP 429").contains("429"));
     }
 }

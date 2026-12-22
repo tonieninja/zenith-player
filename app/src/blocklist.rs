@@ -1,4 +1,4 @@
-// Panel „Blokuj wykonawców” jak BlockArtistsSettings.tsx: podpowiedź, bieżący wykonawca, pole z „Dodaj” i lista.
+// Panel „Blokuj wykonawców”: podpowiedź, bieżący wykonawca, pole z „Dodaj” i lista.
 use crate::ui::{SetItem, SetRow};
 use slint::{ModelRc, VecModel};
 use std::cell::RefCell;
@@ -44,6 +44,7 @@ fn add(name: &str) -> bool {
     }
     list.push(n.to_string());
     save(&list);
+    crate::filters_changed();
     true
 }
 
@@ -124,7 +125,7 @@ pub fn press(id: &str) -> bool {
     }
 }
 
-/// blockTrackArtist z menu utworu: pierwszy wykonawca; „A, B” i „A & B” rozstrzyga nazwa z jego strony.
+/// Pierwszy wykonawca; „A, B” i „A & B” rozstrzyga nazwa z jego strony.
 pub fn block_of(t: &serde_json::Value) {
     let first = t["artist"].as_str().unwrap_or("").split(" • ").next().unwrap_or("").trim().to_string();
     if !first.contains(',') && !first.contains(" & ") {
@@ -155,7 +156,8 @@ fn block(name: String) {
     }
     let before = (filters::blocked(), crate::settings::plugin_on("block-artists"));
     let mut list = before.0.clone();
-    if !filters::is_blocked(&name, &list) {
+    let added = !filters::is_blocked(&name, &list);
+    if added {
         list.push(name.clone());
     }
     save(&list);
@@ -167,8 +169,13 @@ fn block(name: String) {
     crate::filters_changed();
     let text = tr("artistBlocked").replace("{artist}", &name);
     crate::toast::push_action(&text, crate::toast::Tone::Success, 6000, &tr("undo"), move |_| {
-        save(&before.0);
-        crate::settings::set_plugin_on("block-artists", before.1);
+        // od blokady lista mogła się zmienić, więc schodzi z niej tylko ten wykonawca
+        let mut list = filters::blocked();
+        list.retain(|x| !added || *x != name);
+        save(&list);
+        if list == before.0 {
+            crate::settings::set_plugin_on("block-artists", before.1);
+        }
         crate::filters_changed();
     });
 }
@@ -178,5 +185,6 @@ pub fn remove(i: usize) {
     if i < list.len() {
         list.remove(i);
         save(&list);
+        crate::filters_changed();
     }
 }

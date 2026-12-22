@@ -77,6 +77,7 @@ pub mod mono;
 pub mod net;
 pub mod nerd;
 pub mod trackmenu;
+pub mod cardmenu;
 pub mod overlay;
 pub mod transfer;
 pub mod user_plugins;

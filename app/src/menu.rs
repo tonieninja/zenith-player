@@ -1,5 +1,6 @@
-//! PopoverMenu: jedno otwarte menu, położenie jak popoverMenuCoords; nad szyną tekstu pokazuje je kopia okna.
+//! Jedno otwarte menu, położenie; nad szyną tekstu pokazuje je kopia okna.
 use crate::ui::{AppWindow, Menu, MenuItem};
+use i_slint_core::{input::FocusReason, item_tree::ItemWeak, window::WindowInner};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -9,10 +10,12 @@ type Keep = Rc<dyn Fn(&str) -> bool>;
 
 struct Open {
     id: &'static str,
-    // pozycje, po których menu zostaje otwarte (ctxPick)
+    // pozycje, po których menu zostaje otwarte
     keep: Keep,
     // przycisk menu w px logicznych: klik w niego przełącza menu, więc nie zamyka go jako klik obok
     anchor: [f32; 4],
+    // co miało fokus przed otwarciem
+    back: ItemWeak,
     on_select: OnSelect,
     #[cfg(windows)]
     layers: Option<mirror::Layers>,
@@ -24,17 +27,17 @@ thread_local! {
     static CURSOR: Cell<(f64, f64)> = const { Cell::new((-1.0, -1.0)) };
 }
 
-/// Lista ma najwyżej 320×260 px (max-width, max-height z menus.css), chyba że jej pole jest szersze.
+/// Lista ma najwyżej 320×300 px (minutnik ma osiem pozycji), chyba że jej pole jest szersze.
 const MAX_W: f32 = 320.0;
-const MAX_H: f32 = 260.0;
+const MAX_H: f32 = 300.0;
 
-/// .zen-popover ma 260 px, a menu utworu (.ctx-menu) do 560 px nad paskiem odtwarzacza.
+/// Menu przycisku ma 300 px, a menu utworu do 720 px nad paskiem odtwarzacza.
 fn max_h(w: &AppWindow, id: &str) -> f32 {
     if id != "track" {
         return MAX_H;
     }
     let view = w.window().size().to_logical(w.window().scale_factor());
-    560f32.min(view.height - w.get_player_h() - 16.0).max(MAX_H)
+    720f32.min(view.height - w.get_player_h() - 16.0).max(MAX_H)
 }
 
 pub fn install(w: &AppWindow) {
@@ -42,7 +45,7 @@ pub fn install(w: &AppWindow) {
     let m = w.global::<Menu>();
     let weak = w.as_weak();
     m.on_select(move |key| {
-        // .ctx-menu-empty to napis, nie pozycja: ani nie zamyka menu, ani nic nie robi
+        // pusta lista to napis, nie pozycja: ani nie zamyka menu, ani nic nie robi
         let Some(w) = weak.upgrade().filter(|_| !key.is_empty()) else { return };
         let Some((f, keep)) = OPEN.with(|o| o.borrow().as_ref().map(|o| (o.on_select.clone(), (o.keep)(&key)))) else {
             return;
@@ -53,13 +56,15 @@ pub fn install(w: &AppWindow) {
         f(&w, &key);
     });
     let weak = w.as_weak();
+    m.on_typed(move |t| weak.upgrade().is_some_and(|w| typed(&w, &t)));
+    let weak = w.as_weak();
     m.on_close(move || {
         if let Some(w) = weak.upgrade() {
             close(&w);
         }
     });
     use i_slint_backend_winit::{EventResult, WinitWindowAccessor};
-    use winit::event::{ElementState, WindowEvent};
+    use winit::event::{ElementState, MouseButton, WindowEvent};
     let weak = w.as_weak();
     w.window().on_winit_window_event(move |win, ev| {
         let Some(w) = weak.upgrade() else {
@@ -68,32 +73,55 @@ pub fn install(w: &AppWindow) {
         if crate::hotkeys::key(ev) {
             return EventResult::PreventDefault;
         }
+        crate::preview::event(&w, ev);
+        #[cfg(not(windows))]
+        frame(&w, ev);
         match ev {
             WindowEvent::CursorMoved { position, .. } => {
                 let x = crate::layers::flip_x(w.window(), position.x as f32, 1.0);
                 CURSOR.set((x.into(), position.y));
                 crate::cinema::moved(&w, (position.y / f64::from(win.scale_factor())) as f32);
             }
-            WindowEvent::KeyboardInput { .. } => crate::cinema::wake(&w),
-            // jak mousedown w fazie przechwytywania: klik obok zamyka menu i dalej trafia w swój cel
+            WindowEvent::CursorLeft { .. } => crate::cinema::left(),
+            WindowEvent::KeyboardInput { event, .. } => {
+                crate::keys::placed(event.physical_key);
+                // puszczenie Taba zgasiłoby dymek właśnie zaznaczonej kontrolki
+                if event.state == ElementState::Pressed {
+                    hide_tip(&w);
+                }
+                crate::cinema::wake(&w)
+            }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 ..
-            } => {
-                let k = f64::from(win.scale_factor());
-                let (x, y) = CURSOR.get();
-                let (x, y) = ((x / k) as f32, (y / k) as f32);
-                let inside =
-                    |r: [f32; 4]| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
-                let anchor = OPEN.with(|o| o.borrow().as_ref().map(|o| o.anchor));
-                if anchor.is_some_and(|a| !inside(a) && !inside(panel(&w))) {
+            } => pressed(&w),
+            // palec i pióro nie wysyłają MouseInput ani CursorMoved
+            WindowEvent::Touch(t) => {
+                let (x, k) = (crate::layers::flip_x(w.window(), t.location.x as f32, 1.0), win.scale_factor());
+                if t.phase == winit::event::TouchPhase::Started {
+                    CURSOR.set((x.into(), t.location.y));
+                    pressed(&w);
+                }
+                if crate::longpress::touch(&w, t.phase, t.id, (x / k, t.location.y as f32 / k)) {
+                    return EventResult::PreventDefault;
+                }
+            }
+            // strona odjeżdżałaby spod dymku i menu, które stoją przy swoim miejscu
+            WindowEvent::MouseWheel { .. } => {
+                hide_tip(&w);
+                if OPEN.with(|o| o.borrow().is_some()) && !inside(panel(&w), at(win)) {
                     close(&w);
                 }
-                crate::suggest::press(&w, x, y);
-                crate::effects::press(&w, x, y);
-                crate::cinema::wake(&w);
             }
-            // shortcut: zmiana rozmiaru zamyka menu zamiast przesuwać je za przyciskiem; przesuwać, gdy będzie potrzeba
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: button @ (MouseButton::Back | MouseButton::Forward),
+                ..
+            } if !crate::keys::modal(&w) => {
+                let to = if *button == MouseButton::Back { "back" } else { "forward" };
+                w.global::<crate::ui::Nav>().invoke_go(to.into());
+            }
+            // zmiana rozmiaru zamyka menu zamiast przesuwać je za przyciskiem; przesuwać, gdy będzie potrzeba
             WindowEvent::Resized(_) => {
                 close(&w);
                 crate::cinema::resized(&w);
@@ -116,6 +144,70 @@ pub fn install(w: &AppWindow) {
     });
 }
 
+/// Stan okna dla silnika, ikony maksymalizacji i obrazów składanych w Ruście; na Windows podaje go chrome.rs.
+#[cfg(not(windows))]
+fn frame(w: &AppWindow, ev: &winit::event::WindowEvent) {
+    use winit::event::WindowEvent;
+    thread_local!(static SCALE: Cell<f32> = const { Cell::new(1.0) });
+    let k = w.window().scale_factor();
+    if SCALE.replace(k) != k {
+        let weak = w.as_weak();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Some(w) = weak.upgrade() {
+                crate::rescale(&w);
+            }
+        });
+    }
+    match ev {
+        WindowEvent::Focused(on) => crate::engine::set_focused(*on),
+        WindowEvent::Occluded(hidden) => crate::engine::set_visible(!hidden && !w.window().is_minimized()),
+        WindowEvent::Resized(_) => {
+            w.set_is_max(w.window().is_maximized());
+            crate::engine::set_visible(w.window().is_visible() && !w.window().is_minimized());
+        }
+        _ => {}
+    }
+}
+
+/// Jak mousedown w fazie przechwytywania: klik obok zamyka menu i dalej trafia w swój cel.
+fn pressed(w: &AppWindow) {
+    hide_tip(w);
+    // przy szybkim ruchu i kliknięciu przycisk zauważa kursor dopiero po wciśnięciu i wstawiłby dymek pod otwarte menu
+    let weak = w.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(60), move || {
+        if let Some(w) = weak.upgrade() {
+            hide_tip(&w);
+        }
+    });
+    let heard = [crate::keys::stop_listening(), crate::hotkeys::stop_listening()];
+    if heard.contains(&true) {
+        crate::settings::refresh();
+    }
+    let (x, y) = at(w.window());
+    let anchor = OPEN.with(|o| o.borrow().as_ref().map(|o| o.anchor));
+    if anchor.is_some_and(|a| !inside(a, (x, y)) && !inside(panel(w), (x, y))) {
+        close(w);
+    }
+    crate::suggest::press(w, x, y);
+    crate::effects::press(w, x, y);
+    crate::cinema::wake(w);
+}
+
+/// Wskaźnik w px logicznych.
+fn at(win: &slint::Window) -> (f32, f32) {
+    let (k, (x, y)) = (f64::from(win.scale_factor()), CURSOR.get());
+    ((x / k) as f32, (y / k) as f32)
+}
+
+fn inside([l, t, w, h]: [f32; 4], (x, y): (f32, f32)) -> bool {
+    x >= l && x < l + w && y >= t && y < t + h
+}
+
+/// Wskaźnik w px fizycznych okna, po odbiciu jak w Slincie; (-1, -1) przed pierwszym ruchem.
+pub fn cursor() -> (f64, f64) {
+    CURSOR.get()
+}
+
 pub fn any_open() -> bool {
     OPEN.with(|o| o.borrow().is_some())
 }
@@ -136,7 +228,6 @@ fn panel(w: &AppWindow) -> [f32; 4] {
     [m.get_x(), y, pw, ph]
 }
 
-/// Wysokość listy bez zawijania podpowiedzi: wiersz 33 px, z podpowiedzią 50, nagłówek sekcji 25 (pierwszy) albo 29.
 /// panel-w z menu.slint, policzone sondą tekstu, bo wiersze listy powstają dopiero przy rozmieszczeniu.
 fn panel_w(w: &AppWindow, min_w: f32) -> f32 {
     let m = w.global::<Menu>();
@@ -152,9 +243,28 @@ fn panel_w(w: &AppWindow, min_w: f32) -> f32 {
     (rows + 14.0 + if m.get_scrolls() { 8.0 } else { 0.0 }).clamp(min_w, MAX_W.max(min_w))
 }
 
-/// Sekcja pozycji, nad którą stoi sama kreska (.ctx-menu-sep) zamiast nagłówka.
+/// Sekcja pozycji, nad którą stoi sama kreska zamiast nagłówka.
 pub const SEP: &str = "-";
 
+/// Litera przeskakuje do następnej pozycji na nią i nigdy nie odpala skrótu odtwarzacza.
+fn typed(w: &AppWindow, text: &str) -> bool {
+    // klawisze specjalne Slint podaje jako znaki prywatne Unicode
+    let letter = |c: char| !c.is_control() && !('\u{e000}'..='\u{f8ff}').contains(&c);
+    if text.is_empty() || !text.chars().all(letter) {
+        return false;
+    }
+    let m = w.global::<Menu>();
+    let (items, key) = (m.get_items(), text.to_lowercase());
+    let (n, at) = (items.row_count(), m.get_cur().max(0) as usize);
+    let hit = |i: &usize| items.row_data(*i).is_some_and(|r| r.label.to_lowercase().starts_with(&key));
+    if let Some(i) = (1..=n).map(|d| (at + d) % n).find(hit) {
+        m.set_cur(i as i32);
+        m.set_keys(true);
+    }
+    true
+}
+
+/// Wysokość listy bez zawijania podpowiedzi: wiersz 33 px, z podpowiedzią 50, nagłówek sekcji 25 (pierwszy) albo 29.
 fn natural_height(items: &[MenuItem]) -> f32 {
     let mut h = 14.0;
     for (i, it) in items.iter().enumerate() {
@@ -195,7 +305,7 @@ pub fn open_keeping(
     place(w, id, anchor, items, Rc::new(keep), Rc::new(on_select));
 }
 
-/// ctxPick: ptaszek przy pozycji `key` otwartego menu; false, gdy już go ma (drugi klik nic nie dodaje).
+/// Ptaszek przy pozycji `key` otwartego menu; false, gdy już go ma (drugi klik nic nie dodaje).
 pub fn mark(w: &AppWindow, key: &str) -> bool {
     let items = w.global::<Menu>().get_items();
     let Some((i, mut it)) = items.iter().enumerate().find(|(_, it)| it.key == key) else { return true };
@@ -216,7 +326,7 @@ pub fn header(w: &AppWindow, id: &str, text: &str, busy: bool) {
     }
 }
 
-/// Nowe pozycje otwartego menu `id`; inna liczba pozycji liczy położenie od nowa, jak `place` w PopoverMenu.
+/// Nowe pozycje otwartego menu `id`; inna liczba pozycji liczy położenie od nowa.
 pub fn update(w: &AppWindow, id: &str, items: Vec<MenuItem>) {
     let Some((id, anchor, keep, f)) = OPEN.with(|o| {
         o.borrow()
@@ -228,7 +338,15 @@ pub fn update(w: &AppWindow, id: &str, items: Vec<MenuItem>) {
     };
     let m = w.global::<Menu>();
     if m.get_items().row_count() != items.len() {
-        return place(w, id, anchor, items, keep, f);
+        // pozycja wskazana strzałkami zostaje wskazana, choć lista zmieniła długość
+        let lit = m.get_items().row_data(m.get_cur().max(0) as usize).filter(|_| m.get_keys());
+        let at = lit.and_then(|l| items.iter().position(|i| i.key == l.key));
+        place(w, id, anchor, items, keep, f);
+        if let Some(at) = at {
+            m.set_cur(at as i32);
+            m.set_keys(true);
+        }
+        return;
     }
     m.set_scrolls(natural_height(&items) > m.get_max_h());
     m.set_items(ModelRc::new(VecModel::from(items)));
@@ -242,30 +360,44 @@ fn place(
     keep: Keep,
     on_select: OnSelect,
 ) {
+    if crate::preview::probing() {
+        return;
+    }
     close(w);
     let m = w.global::<Menu>();
     m.set_owner(id.into());
-    let n = items.len();
-    // popoverMenuCoords: miejsce pod spodem ocenia z liczby pozycji, lewa krawędź z minimalnej szerokości
+    let tall = natural_height(&items);
     let view = w.window().size().to_logical(w.window().scale_factor());
-    let est = (n.max(1) as f32 * 36.0 + 16.0).min(max_h(w, id));
+    let est = tall.min(max_h(w, id));
     let bottom = anchor[1] + anchor[3];
-    // .ctx-menu kończy się nad paskiem odtwarzacza (100vh - player-total), menu przycisków paska nie
+    // menu utworu kończy się nad paskiem odtwarzacza, menu przycisków paska nie
     let bar = if id == "track" { w.get_player_h() } else { 0.0 };
     let (below, above) = (view.height - bar - bottom - 14.0, anchor[1] - 14.0);
     // gdy nie mieści się w żadną stronę, idzie tam, gdzie miejsca więcej, i przewija się w nim
     let drop_up = below < est - 6.0 && (above >= est - 6.0 || above > below);
-    let limit = max_h(w, id).min(if drop_up { above } else { below }).max(72.0);
+    // menu spod kursora, które nie mieści się w żadnej ze stron, podjeżdża w górę, zamiast się w niej przewijać
+    let slide = anchor[3] == 0.0 && below.max(above) < est - 6.0;
+    let drop_up = drop_up && !slide;
+    let limit = max_h(w, id).min(if slide { est } else if drop_up { above } else { below }).max(72.0);
     m.set_max_h(limit);
-    m.set_scrolls(natural_height(&items) > limit);
+    m.set_scrolls(tall > limit);
+    // lista wyboru zaczyna od wybranej pozycji, przewinięta tak, żeby było ją widać
+    let cur = items.iter().position(|i| i.mark).unwrap_or(0);
+    m.set_start((natural_height(&items[..cur]) - limit / 2.0).clamp(0.0, (tall - limit).max(0.0)));
     m.set_items(ModelRc::new(VecModel::from(items)));
     let min_w = anchor[2].max(200.0);
     m.set_min_w(min_w);
-    m.set_cur(0);
+    m.set_cur(cur as i32);
     m.set_keys(false);
     // długie pozycje (np. nazwy urządzeń) poszerzają menu ponad min_w, więc liczy się jego prawdziwa szerokość
-    let left = anchor[0].min(view.width - panel_w(w, min_w) - 8.0).max(8.0);
-    let edge = if drop_up {
+    let own = panel_w(w, min_w);
+    // lista w ustawieniach otwiera się przy brzegu karty, więc szersza od przycisku rośnie do jej środka
+    let inward = id == "settings" && anchor[0] + anchor[2] / 2.0 > view.width / 2.0;
+    let from = if inward { anchor[0] + anchor[2] - own } else { anchor[0] };
+    let left = from.min(view.width - own - 8.0).max(8.0);
+    let edge = if slide {
+        (view.height - bar - 8.0 - est).max(8.0)
+    } else if drop_up {
         anchor[1] - 6.0
     } else {
         bottom + 6.0
@@ -277,10 +409,18 @@ fn place(
     let layers = mirror::show(w, left, edge, drop_up);
     #[cfg(windows)]
     m.set_layered(layers.is_some());
+    let back = WindowInner::from_pub(w.window()).focus_item.borrow().clone();
     m.set_open(true);
+    m.set_turn(m.get_turn().wrapping_add(1));
+    if m.get_layered() {
+        // prawdziwy rozmiar listy powstaje z klatką, a pod większą zasłoną nic się nie zmienia
+        let top = if drop_up { edge - limit } else { edge };
+        crate::veil::start(w, [left, top, MAX_W.max(min_w), limit], crate::veil::Kind::Hold);
+    }
     OPEN.with(|o| {
         *o.borrow_mut() = Some(Open {
             id,
+            back,
             keep,
             anchor,
             on_select,
@@ -290,20 +430,32 @@ fn place(
     });
 }
 
+/// Dymek znika po kliknięciu, a zniszczona kontrolka sama go nie schowa.
+pub fn hide_tip(w: &AppWindow) {
+    let tips = w.global::<crate::ui::Tips>();
+    if !tips.get_text().is_empty() {
+        tips.set_text("".into());
+        tips.set_shown(false);
+    }
+}
+
 pub fn close(w: &AppWindow) {
-    let Some(_was) = OPEN.with(|o| o.borrow_mut().take()) else {
+    let Some(was) = OPEN.with(|o| o.borrow_mut().take()) else {
         return;
     };
     #[cfg(windows)]
-    if let Some(l) = _was.layers {
+    if let Some(l) = was.layers {
         mirror::hide(l);
+    }
+    // fokus wraca do przycisku menu; pole szukania zostaje bez niego, bo rozwinęłoby podpowiedzi
+    if let Some(item) = was.back.upgrade().filter(|i| i.downcast::<i_slint_core::items::TextInput>().is_none()) {
+        WindowInner::from_pub(w.window()).set_focus_item(&item, true, FocusReason::Programmatic);
     }
     w.global::<Menu>().set_open(false);
     w.global::<Menu>().set_header("".into());
 }
 
 /// Piksele poza zaokrąglonym rogiem (promień `r` w px) gasną, krawędź łuku dostaje częściowe krycie.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn round_corners(px: &mut [u32], w: usize, h: usize, r: f32) {
     let n = (r.ceil() as usize).min(w / 2).min(h / 2);
     for y in 0..n {
@@ -355,6 +507,7 @@ mod mirror {
     use crate::layers::motion::{Ease, Step};
     use crate::layers::windows::{existing, shared, Node};
     use crate::ui::{AppWindow, Theme};
+    use crate::veil::time;
     use slint::ComponentHandle;
 
     const ID: u32 = 1;
@@ -368,6 +521,8 @@ mod mirror {
         // kopiowany prostokąt okna w px: największa lista, jaka zmieści się przy przycisku
         rect: [usize; 4],
         drop_up: bool,
+        // bez zasłony oryginał w oknie widać od razu, a jadąca kopia by go dwoiła
+        moves: bool,
         // lista i jej cień; nowy rozmiar listy rysuje cień od nowa
         size: (usize, usize),
         shadow: Option<Node>,
@@ -405,13 +560,14 @@ mod mirror {
             group,
             rect,
             drop_up,
+            moves: crate::veil::allowed(w),
             size: (0, 0),
             shadow: None,
             body: None,
         })
     }
 
-    /// Po klatce, która zmieniła piksele pod menu: kopia samej listy w kompozytorze, za pierwszym razem z fadeIn.
+    /// Po klatce, która zmieniła piksele pod menu: kopia samej listy w kompozytorze, za pierwszym razem z przenikaniem.
     pub fn frame() {
         let Some((px, rw, rh)) = i_slint_backend_winit::mirror_take(ID) else {
             return;
@@ -462,7 +618,7 @@ mod mirror {
                 l.body = Some(b);
                 l.size = (pw, ph);
                 if first {
-                    // fadeIn 0,12 s ease
+                    // przenikanie 0,12 s
                     let fade = comp.motion(&[Step {
                         at: 0.0,
                         secs: 0.12,
@@ -471,21 +627,32 @@ mod mirror {
                         ease: Ease::Css(0.25, 0.1, 0.25, 1.0),
                     }])?;
                     l.group.fade(&fade)?;
+                    if l.moves {
+                        let from = time::POP_SHIFT * k * if l.drop_up { 1.0 } else { -1.0 };
+                        let ease = Ease::Css(0.16, 1.0, 0.3, 1.0);
+                        let step = Step { at: 0.0, secs: time::POP, from: from.round(), to: 0.0, ease };
+                        l.group.move_y(&comp.motion(&[step])?)?;
+                    }
                 }
                 Ok(())
             })();
             if let Err(e) = res.and_then(|_| comp.commit()) {
-                zenith_player_lib::diag::warn(format!("[native] menu nad tekstem: {e}"));
+                zenith_player_lib::diag::warn(format!("[app] menu over lyrics: {e}"));
             }
         });
     }
 
+    /// Zamykana lista gaśnie jako sama kopia w kompozytorze; w oknie już jej nie ma.
     pub fn hide(l: Layers) {
         i_slint_backend_winit::mirror(ID, l.owner.0 as isize, None);
-        drop(l);
-        if let Some(c) = existing() {
+        let Some(c) = existing() else { return };
+        let secs = time::MENU;
+        let step = Step { at: 0.0, secs, from: 1.0, to: 0.0, ease: Ease::Linear };
+        let _ = c.motion(&[step]).and_then(|a| l.group.fade(&a)).and_then(|_| c.commit());
+        slint::Timer::single_shot(std::time::Duration::from_secs_f64(secs + 0.02), move || {
+            drop(l);
             let _ = c.commit();
-        }
+        });
     }
 }
 

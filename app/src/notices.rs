@@ -9,7 +9,7 @@ fn tr(key: &str) -> String {
     zp::i18n::current().get(key).to_string()
 }
 
-/// streamStuckMessage: powód i to, czy warto podsunąć logowanie.
+/// Powód i to, czy warto podsunąć logowanie.
 fn reason(kind: &str, signed_in: bool) -> (&'static str, bool) {
     match (kind, signed_in) {
         ("network", _) => ("streamBlockedNetwork", false),
@@ -30,24 +30,80 @@ fn reason(kind: &str, signed_in: bool) -> (&'static str, bool) {
 /// Utwór nie zagrał; gdy silnik poszedł dalej, a powód nie jest pewny, wystarczy krótkie „pomijam”.
 pub fn stream_failed(w: &AppWindow, p: &Value) {
     let kind = p["kind"].as_str().unwrap_or("");
+    if kind == "nomatch" {
+        let title = headless::with_queue(|q, _| q.iter().find(|t| t["id"] == p["id"]).map(|t| t["title"].clone()));
+        let title = title.and_then(|t| t.as_str().map(String::from)).unwrap_or_default();
+        return toast::push(&crate::spotify::not_found(&[title]), Tone::Error);
+    }
+    if kind == "notsaved" {
+        let off = |_: &AppWindow| crate::topbar::only_saved(false);
+        return toast::push_action(&tr("dlOnlySkip"), Tone::Info, 6000, &tr("dlOnlyOff"), off);
+    }
     let sure = matches!(kind, "age" | "gone" | "region" | "restricted" | "ratelimit");
     if !sure && p["stuck"] != true {
         return toast::push(&tr("streamUnavailable"), Tone::Error);
     }
-    let (key, ask) = reason(kind, w.global::<Nav>().get_authed());
-    if ask {
-        let sign_in = |_: &AppWindow| crate::account::open(false);
+    let (key, ask) = match (kind, p["id"].as_str().unwrap_or("")) {
+        // litera na końcu id: plik z dysku albo własny serwer, więc YouTube nie ma tu nic do rzeczy
+        ("gone", id) if id.ends_with('L') => ("streamFileGone", false),
+        ("gone", id) if id.ends_with(['S', 'R']) => ("streamUnavailable", false),
+        _ => reason(kind, w.global::<Nav>().get_authed()),
+    };
+    let sign_in = |_: &AppWindow| crate::account::open(false);
+    if let Some(wait) = p["wait"].as_u64() {
+        let line = move |left: u64| {
+            let time = crate::trackmenu::clock(left as f64);
+            format!("{} {}", tr(key), tr("streamRetryIn").replace("{time}", &time))
+        };
+        let action = ask.then(|| (tr("signIn"), std::rc::Rc::new(sign_in) as _));
+        let next = move || headless::retry_left().map(|left| line(left.as_secs()));
+        toast::live(&line(wait), Tone::Error, action, next);
+    } else if ask {
         toast::push_action(&tr(key), Tone::Error, 6000, &tr("signIn"), sign_in);
     } else {
         toast::push(&tr(key), Tone::Error);
     }
 }
 
-/// useDbHealth: uszkodzona albo zablokowana baza wyłącza historię i bibliotekę, więc okno mówi o tym od razu.
+/// Po odmowie strony i wyszukiwarka stoją, a dymek odlicza, kiedy znów odpowiedzą.
+pub fn youtube_paused() {
+    // zatrzymany utwór ma już własne odliczanie
+    if headless::retry_left().is_some() {
+        return;
+    }
+    let line = || {
+        let time = crate::trackmenu::clock(zp::pace::left()?.as_secs_f64());
+        Some(tr("errRateLimited").replace("{time}", &time))
+    };
+    if let Some(text) = line() {
+        toast::live(&text, Tone::Error, None, line);
+    }
+}
+
+/// Pierwszy start po 4.x: co się zmieniło i pytanie o raporty; bez odpowiedzi nic nie wychodzi i pytanie wróci.
+pub fn after_upgrade() {
+    if !zp::from4::asks_about_reports() {
+        return;
+    }
+    let ask = crate::library::Ask {
+        title: tr("upgradeTitle"),
+        text: format!("{}\n\n{}", tr("upgradeDesc"), tr("crashReportsDesc")),
+        ok: tr("crashReports"),
+        cancel: tr("upgradeNo"),
+        ..Default::default()
+    };
+    crate::library::ask_free(ask, |_, which| {
+        zp::prefs::put("zenith_crash_reports", if which == 1 { "1" } else { "0" });
+        crate::settings::refresh();
+    });
+}
+
+/// uszkodzona albo zablokowana baza wyłącza historię i bibliotekę, więc okno mówi o tym od razu.
 pub fn database(health: Option<DbHealth>) {
     match health {
         Some(DbHealth::Restored) => toast::push_for(&tr("dbRestored"), Tone::Info, 12_000),
         Some(DbHealth::Fresh) => toast::push_for(&tr("dbFresh"), Tone::Error, 15_000),
+        Some(DbHealth::NotSaved) => toast::push_for(&tr("dbNotSaved"), Tone::Error, 20_000),
         Some(DbHealth::Unavailable) => {
             toast::push_action(&tr("dbUnavailable"), Tone::Error, 20_000, &tr("retry"), |_| {
                 zp::rt::spawn_blocking(|| {
@@ -93,7 +149,7 @@ pub fn register_links() {
     let on = crate::settings::plugin_on("zenith-links");
     zp::rt::spawn_blocking(move || {
         if let Err(e) = zp::deeplink_register(on) {
-            zp::diag::warn(format!("[native] zenith:// links: {e}"));
+            zp::diag::warn(format!("[app] zenith:// links: {e}"));
         }
     });
 }
@@ -140,10 +196,16 @@ fn ours_in_front() -> bool {
     pid == std::process::id()
 }
 
-// shortcut: poza Windowsem mini i nakładka liczą się jak inny program; poprawić, gdy ktoś to zgłosi
 #[cfg(not(windows))]
 fn ours_in_front() -> bool {
-    false
+    crate::mini::focused() || crate::overlay::focused()
+}
+
+/// Winit wie tylko o własnych oknach, więc pytanie idzie do każdego z osobna.
+#[cfg(not(windows))]
+pub fn has_focus(w: &slint::Window) -> bool {
+    use i_slint_backend_winit::WinitWindowAccessor;
+    w.with_winit_window(|ww| ww.has_focus()).unwrap_or(false)
 }
 
 #[cfg(test)]
