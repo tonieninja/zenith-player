@@ -25,15 +25,6 @@ pub fn safe_name(name: &str) -> String {
     out.trim_end_matches([' ', '.']).to_string()
 }
 
-#[tauri::command(async)]
-pub fn save_playlist_export(name: String, ext: String, contents: String) -> Result<String, String> {
-    let ext = match ext.as_str() {
-        "csv" | "json" | "m3u8" => ext,
-        _ => return Err("bad extension".into()),
-    };
-    save(&name, &ext, contents.as_bytes())
-}
-
 pub(crate) fn downloads() -> Result<std::path::PathBuf, String> {
     ::dirs::download_dir()
         .or_else(::dirs::document_dir)
@@ -75,7 +66,7 @@ fn text(e: &serde_json::Value, k: &str) -> String {
     e[k].as_str().unwrap_or_default().to_string()
 }
 
-/// toCsv z playlistManager.ts: nagłówek z nazwą listy i jeden wiersz na utwór.
+/// Nagłówek z nazwą listy i jeden wiersz na utwór.
 pub fn playlist_csv(title: &str, entries: &[serde_json::Value]) -> String {
     let mut out = format!("# {}\n", title.replace(['\r', '\n'], " "));
     out.push_str("title,artist,album,duration_sec,youtube_url\n");
@@ -103,7 +94,7 @@ pub fn playlist_csv(title: &str, entries: &[serde_json::Value]) -> String {
     out
 }
 
-/// toJson z playlistManager.ts; czas jak Date.toISOString.
+/// Czas jak Date.toISOString.
 pub fn playlist_json(title: &str, entries: &[serde_json::Value]) -> String {
     let t = time::OffsetDateTime::now_utc();
     let at = format!(
@@ -159,7 +150,7 @@ fn playlist_text(
     }
 }
 
-/// exportPlaylist okna natywnego: plik w miejscu wybranym przez użytkownika; None, gdy zamknął okno.
+/// Plik w miejscu wybranym przez użytkownika; None, gdy zamknął okno.
 /// Czeka na użytkownika, więc woła się poza wątkiem okna.
 pub fn playlist_file(
     ext: &str,
@@ -167,6 +158,20 @@ pub fn playlist_file(
     entries: &[serde_json::Value],
 ) -> Result<Option<String>, String> {
     let (ext, text) = playlist_text(ext, name, entries)?;
+    ask(ext, name, text.as_bytes())
+}
+
+/// Tekst w miejscu wybranym przez użytkownika; None, gdy zamknął okno. Czeka, więc poza wątkiem okna.
+pub fn save_text_as(ext: &str, name: &str, text: &str) -> Result<Option<String>, String> {
+    ask(ext, name, text.as_bytes())
+}
+
+/// PNG w miejscu wybranym przez użytkownika; None, gdy zamknął okno. Woła się poza wątkiem okna.
+pub fn image_file(name: &str, png: &[u8]) -> Result<Option<String>, String> {
+    ask("png", name, png)
+}
+
+fn ask(ext: &str, name: &str, body: &[u8]) -> Result<Option<String>, String> {
     let mut dialog = rfd::FileDialog::new()
         .add_filter(ext.to_uppercase(), &[ext])
         .set_file_name(format!("{}.{ext}", safe_name(name)));
@@ -176,7 +181,7 @@ pub fn playlist_file(
     let Some(path) = dialog.save_file() else {
         return Ok(None);
     };
-    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    std::fs::write(&path, body).map_err(|e| e.to_string())?;
     Ok(Some(path.display().to_string()))
 }
 
