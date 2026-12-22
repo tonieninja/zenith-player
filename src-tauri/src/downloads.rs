@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -97,13 +96,12 @@ fn scan(dir: &std::path::Path) -> BTreeMap<String, DownloadMeta> {
 }
 
 fn write_index(dir: &std::path::Path, body: &[u8]) {
-    let tmp = dir.join("index.json.tmp");
-    if std::fs::write(&tmp, body).is_ok() {
-        let _ = std::fs::rename(&tmp, dir.join("index.json"));
+    if let Err(e) = crate::fsx::write_atomic(&dir.join("index.json"), body) {
+        crate::diag::warn(format!("[downloads] index not saved: {e}"));
     }
 }
 
-const AUDIO_EXTS: [&str; 6] = ["webm", "m4a", "ogg", "opus", "mp3", "audio"];
+const AUDIO_EXTS: [&str; 7] = ["webm", "m4a", "ogg", "opus", "mp3", "mka", "audio"];
 
 fn ext_for(head: &[u8]) -> &'static str {
     match sniff_mime(head) {
@@ -251,6 +249,16 @@ pub fn meta_for(id: &str) -> Option<DownloadMeta> {
     index().lock().ok()?.get(id).cloned()
 }
 
+pub const ONLY: &str = "zenith_only_saved";
+
+pub fn only_saved() -> bool {
+    crate::prefs::value(ONLY).as_deref() == Some("1")
+}
+
+pub fn off_limits(id: &str) -> bool {
+    only_saved() && !has_file(id)
+}
+
 pub fn has_file(id: &str) -> bool {
     source_for(id).is_some()
 }
@@ -259,21 +267,11 @@ pub fn is_downloaded(id: &str) -> bool {
     index().lock().map(|m| m.contains_key(id)).unwrap_or(false) && file_for(id).is_some()
 }
 
-#[tauri::command(async)]
-pub fn downloads_open_folder(app: AppHandle) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    let dir = DIR.get().ok_or("no downloads folder")?;
-    app.opener()
-        .open_path(dir.to_string_lossy(), None::<&str>)
-        .map_err(|e| e.to_string())
-}
-
 pub fn downloads_open_native() -> Result<(), String> {
     let dir = DIR.get().ok_or("no downloads folder")?;
-    tauri_plugin_opener::open_path(dir, None::<&str>).map_err(|e| e.to_string())
+    open::that_detached(dir).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub fn downloads_list() -> Vec<DownloadMeta> {
     let mut v: Vec<DownloadMeta> = index()
         .lock()
@@ -283,7 +281,6 @@ pub fn downloads_list() -> Vec<DownloadMeta> {
     v
 }
 
-#[tauri::command(async)]
 pub fn downloads_delete(id: String) -> Result<(), String> {
     if !valid_id(&id) {
         return Err("bad id".into());
@@ -303,7 +300,6 @@ pub fn downloads_delete(id: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command(async)]
 pub fn downloads_clear() -> Result<usize, String> {
     if let (Ok(a), Ok(mut d)) = (active().lock(), dropped().lock()) {
         d.extend(a.iter().cloned());
@@ -321,7 +317,6 @@ pub fn downloads_clear() -> Result<usize, String> {
     first_err.map_or(Ok(ids.len()), Err)
 }
 
-#[tauri::command]
 pub async fn downloads_add(
     meta: DownloadMeta,
     tags: Option<bool>,
@@ -392,21 +387,30 @@ pub(crate) async fn fetch_part(
             .build()
     })
     .ok_or("no http client")?;
-    fetch_part_with(client, url, part, on_progress).await
+    fetch_part_with(client, url, part, 0, on_progress).await
 }
 
 pub(crate) async fn fetch_part_with(
     client: &reqwest::Client,
     url: &str,
     part: &std::path::Path,
+    from: u64,
     mut on_progress: impl FnMut(u64, u64),
 ) -> Result<u64, String> {
     use reqwest::header::{CONTENT_RANGE, RANGE};
     use tokio::io::{AsyncSeekExt, AsyncWriteExt};
-    let mut file = tokio::fs::File::create(part)
+    let mut file = tokio::fs::File::options()
+        .create(true)
+        .write(true)
+        .truncate(from == 0)
+        .open(part)
         .await
         .map_err(|e| e.to_string())?;
-    let (mut done, mut total, mut fails) = (0u64, 0u64, 0u32);
+    file.seek(std::io::SeekFrom::Start(from))
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut file = tokio::io::BufWriter::with_capacity(1 << 20, file);
+    let (mut done, mut total, mut fails) = (from, 0u64, 0u32);
     let mut why = String::from("download failed");
     while total == 0 || done < total {
         if fails > MAX_FAILS {
@@ -444,10 +448,11 @@ pub(crate) async fn fetch_part_with(
             _ => (0, res.content_length().unwrap_or(0)),
         };
         if start != done || (total > 0 && size != total) {
-            file.set_len(0).await.map_err(|e| e.to_string())?;
             file.seek(std::io::SeekFrom::Start(0))
                 .await
                 .map_err(|e| e.to_string())?;
+            let whole = file.get_mut();
+            whole.set_len(0).await.map_err(|e| e.to_string())?;
             done = 0;
             if start != 0 {
                 why = "server returned the wrong range".into();
@@ -532,6 +537,9 @@ async fn fetch_to_disk(
         .and_then(|mut f| f.read(&mut head))
         .unwrap_or(0);
     let mut ext = ext_for(&head[..n]);
+    if ext == "webm" && holds_aac(&part) {
+        ext = "mka";
+    }
     let mut done = done;
     if tags && (ext == "webm" || ext == "m4a") {
         if let Some(size) = tag_file(&part, &meta, ext, lyrics).await {
@@ -560,6 +568,12 @@ async fn fetch_to_disk(
         serde_json::json!({ "id": meta.id, "done": done, "total": done, "finished": true }),
     );
     Ok(meta)
+}
+
+fn holds_aac(path: &std::path::Path) -> bool {
+    let mut head = Vec::new();
+    let read = std::fs::File::open(path).and_then(|f| f.take(1024).read_to_end(&mut head));
+    read.is_ok() && head.windows(5).any(|w| w == b"A_AAC")
 }
 
 async fn tag_file(
@@ -676,18 +690,31 @@ const SLICE_MAX: u64 = 8 * 1024 * 1024;
 pub type Slice = (u16, Vec<u8>, u64, u64, u64, &'static str);
 
 pub fn read_slice(id: &str, range: Option<&str>) -> Option<Slice> {
-    let path = source_for(id).or_else(|| crate::heard::file(id, true))?;
+    slice_of(
+        &source_for(id).or_else(|| crate::heard::file(id, true))?,
+        range,
+    )
+}
+
+pub(crate) fn window(range: Option<&str>, len: u64) -> (u16, u64, u64) {
+    let cap = |s: u64, e: u64| e.min(s + SLICE_MAX - 1);
+    match parse_range(range, len) {
+        Some((s, e)) => (206, s, cap(s, e)),
+        None if len > SLICE_MAX => (206, 0, cap(0, len - 1)),
+        None => (200, 0, len.saturating_sub(1)),
+    }
+}
+
+pub fn slice_of(path: &Path, range: Option<&str>) -> Option<Slice> {
+    if crate::pcm_file::wanted(path) {
+        return crate::pcm_file::slice(path, range);
+    }
     let mut f = std::fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
     let mut head = [0u8; 12];
     let n = f.read(&mut head).ok()?;
     let mime = sniff_mime(&head[..n]);
-    let cap = |s: u64, e: u64| e.min(s + SLICE_MAX - 1);
-    let (status, start, end) = match parse_range(range, len) {
-        Some((s, e)) => (206u16, s, cap(s, e)),
-        None if len > SLICE_MAX => (206u16, 0, cap(0, len - 1)),
-        None => (200u16, 0, len.saturating_sub(1)),
-    };
+    let (status, start, end) = window(range, len);
     f.seek(SeekFrom::Start(start)).ok()?;
     let want = if len == 0 { 0 } else { end - start + 1 };
     let mut buf = vec![0u8; want as usize];
@@ -696,6 +723,9 @@ pub fn read_slice(id: &str, range: Option<&str>) -> Option<Slice> {
 }
 
 pub(crate) fn duration_from_url(url: &str) -> Option<f64> {
+    if crate::hls::is(url) {
+        return crate::hls::secs(url);
+    }
     let q = url.split_once('?')?.1;
     q.split('&')
         .find_map(|kv| kv.strip_prefix("dur="))
@@ -756,6 +786,23 @@ mod tests {
             .unwrap();
         assert_eq!(n, body.len() as u64);
         assert_eq!(seen, n);
+        assert_eq!(std::fs::read(&part).unwrap(), body);
+        let _ = std::fs::remove_file(&part);
+    }
+
+    #[tokio::test]
+    async fn a_download_goes_on_from_what_an_earlier_run_left() {
+        let body: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        let url = flaky_server(vec![body.clone()], vec![]);
+        let part = tmp_part("again");
+        std::fs::write(&part, &body[..200_000]).unwrap();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let mut first = 0;
+        let n = super::fetch_part_with(&client, &url, &part, 200_000, |d, _| {
+            first = if first == 0 { d } else { first };
+        });
+        assert_eq!(n.await.unwrap(), 300_000);
+        assert!(first > 200_000, "started over: {first}");
         assert_eq!(std::fs::read(&part).unwrap(), body);
         let _ = std::fs::remove_file(&part);
     }

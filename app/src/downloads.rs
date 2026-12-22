@@ -7,7 +7,7 @@ use zenith_player_lib::{self as zp, prefs};
 
 const GB: u64 = 1024 * 1024 * 1024;
 const LIMITS_GB: [u64; 7] = [0, 1, 2, 5, 10, 20, 50];
-const GIVE_UP: u32 = 5;
+pub const GIVE_UP: u32 = 5;
 
 struct Bulk {
     lists: Vec<String>,
@@ -82,20 +82,10 @@ fn failed(e: &str) {
 }
 
 fn keep(ids: &[String]) {
-    let mut marks: Value = prefs::value("zenith_dl_auto")
-        .and_then(|v| serde_json::from_str(&v).ok())
-        .unwrap_or_else(|| json!({}));
-    let Some(m) = marks.as_object_mut() else { return };
-    let before = m.len();
-    for id in ids {
-        m.remove(id);
-    }
-    if m.len() != before {
-        prefs::put("zenith_dl_auto", &marks.to_string());
-    }
+    crate::autodl::change(|m| m.retain(|id, _| !ids.contains(id)));
 }
 
-fn request(t: &Value) -> Option<impl Future<Output = Result<zp::DownloadMeta, String>> + Send + 'static> {
+pub fn request(t: &Value) -> Option<impl Future<Output = Result<zp::DownloadMeta, String>> + Send + 'static> {
     let id = s(t, "id");
     let cover = [s(t, "coverLarge"), s(t, "cover")].into_iter().find(|c| !c.is_empty()).unwrap_or_default();
     let meta = json!({
@@ -113,7 +103,7 @@ fn request(t: &Value) -> Option<impl Future<Output = Result<zp::DownloadMeta, St
         json!({
             "lang": zp::innertube::native_lang(),
             "prefs": prefs::value("zenith_lyrics_sources").and_then(|v| serde_json::from_str::<Value>(&v).ok()),
-            "smart": prefs::value("zenith_smart_lyrics").as_deref() != Some("0"),
+            "smart": crate::settings::plugin_on("smart-lyrics"),
         })
     });
     let gb = prefs::value("zenith_download_limit_gb")
@@ -127,11 +117,15 @@ fn request(t: &Value) -> Option<impl Future<Output = Result<zp::DownloadMeta, St
 pub fn add(t: &Value) {
     toast::push(&tr("dlStarted").replace("{title}", &s(t, "title")), Tone::Info);
     keep(&[s(t, "id")]);
+    let title = s(t, "title");
     let Some(job) = request(t) else { return };
     let task = zp::rt::spawn(job);
     let _ = slint::spawn_local(async move {
         match task.await.map_err(|e| e.to_string()).and_then(|r| r) {
-            Ok(_) => toast::push(&tr("dlSaved"), Tone::Success),
+            Ok(_) => {
+                crate::bell::note(crate::bell::Kind::Download, &title, &tr("dlSaved"));
+                toast::push(&tr("dlSaved"), Tone::Success)
+            }
             Err(e) => failed(&e),
         }
     });
@@ -191,6 +185,10 @@ fn changed() {
     crate::library::bulk_changed();
 }
 
+pub fn running() -> bool {
+    BULK.with(|b| b.borrow().is_some())
+}
+
 pub fn stop() {
     WAITING.with(|w| w.borrow_mut().clear());
     BULK.with(|b| {
@@ -209,7 +207,7 @@ pub fn toggle(list: String, tracks: Vec<Value>) {
     }
 }
 
-fn all(list: String, tracks: Vec<Value>) {
+pub fn all(list: String, tracks: Vec<Value>) {
     crate::settings::set_plugin_on("offline-downloads", true);
     let ids: Vec<String> = tracks.iter().map(|t| s(t, "id")).collect();
     let task = zp::rt::spawn_blocking(move || {
@@ -245,6 +243,7 @@ fn queue(list: String, tracks: Vec<Value>, mut have: HashSet<String>) {
     BULK.with(|b| *b.borrow_mut() = Some(Bulk { lists: vec![list], done: 0, total: add.len() }));
     changed();
     let _ = slint::spawn_local(async {
+        let mut lost: Vec<Value> = Vec::new();
         let (mut saved, mut failed, mut in_row, mut error) = (0, 0, 0, String::new());
         while let Some(t) = WAITING.with(|w| w.borrow_mut().pop_front()) {
             let got = match request(&t) {
@@ -260,8 +259,9 @@ fn queue(list: String, tracks: Vec<Value>, mut have: HashSet<String>) {
                 Err(e) => {
                     failed += 1;
                     in_row += 1;
+                    lost.push(t);
                     if in_row >= GIVE_UP || e.contains("downloads limit") {
-                        WAITING.with(|w| w.borrow_mut().clear());
+                        WAITING.with(|w| lost.extend(w.borrow_mut().drain(..)));
                     }
                     error = e;
                 }
@@ -273,16 +273,20 @@ fn queue(list: String, tracks: Vec<Value>, mut have: HashSet<String>) {
             });
             changed();
         }
-        BULK.with(|b| *b.borrow_mut() = None);
+        let list = BULK.with(|b| b.borrow_mut().take()).and_then(|b| b.lists.into_iter().next());
         changed();
         if saved == 0 && failed == 0 {
             return toast::push(&tr("dlAllNothing"), Tone::Info);
         }
         let done = tr("dlAllSaved").replace("{n}", &saved.to_string());
         if failed == 0 {
+            crate::bell::note(crate::bell::Kind::Download, &done, "");
             return toast::push(&done, Tone::Success);
         }
         let why = tr("dlAllFailed").replace("{n}", &failed.to_string()).replace("{err}", &toast::error_text(&error));
-        toast::push_for(&format!("{done} {why}"), Tone::Error, 8000);
+        crate::bell::note(crate::bell::Kind::Download, &done, &why);
+        toast::push_action(&format!("{done} {why}"), Tone::Error, 12_000, &tr("retry"), move |_| {
+            all(list.clone().unwrap_or_default(), lost.clone());
+        });
     });
 }
