@@ -140,6 +140,7 @@ pub use takeout::{import_file as takeout_import_file, Imported as TakeoutImporte
 pub use transfer::{file_lists_native, transfer_load, transfer_save};
 mod link_import;
 mod listenbrainz;
+pub mod live;
 mod local_api;
 mod local_files;
 mod local_tags;
