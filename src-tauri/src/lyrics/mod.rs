@@ -7,19 +7,28 @@ use serde_json::Value;
 macro_rules! re {
     ($s:expr) => {{
         static R: std::sync::LazyLock<regex::Regex> =
-            std::sync::LazyLock::new(|| regex::Regex::new($s).unwrap());
+            std::sync::LazyLock::new(|| crate::lyrics::rx($s));
         &*R
     }};
+}
+
+/// Bez leniwego automatu: pamięć na jego stany (do 40 KB na wzorzec) zostawała na zawsze, a teksty są tu krótkie.
+pub(crate) fn rx(pattern: &str) -> regex::Regex {
+    regex::RegexBuilder::new(pattern)
+        .dfa_size_limit(0)
+        .build()
+        .expect("stały wzorzec")
 }
 
 mod auto;
 pub(crate) mod http;
 pub(crate) mod matching;
 mod musixmatch;
-mod own_file;
-mod parse;
+pub(crate) mod own_file;
+pub(crate) mod parse;
 mod reasons;
 mod sources;
+pub mod studio;
 mod youtube;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -35,6 +44,9 @@ pub struct Line {
     /// Czasy słów: (sekunda od początku linii, ile znaków już zaśpiewano), znaki liczone jak w JS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<Vec<(f64, usize)>>,
+    /// Czasy słów chórków, też od początku linii.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg_words: Option<Vec<(f64, usize)>>,
 }
 
 pub(crate) fn line(time: f64, text: &str) -> Line {
@@ -237,7 +249,7 @@ impl Lang {
     }
 }
 
-// długości liczymy jak String.length w JS, bo na nich stoją progi przeniesione z frontendu
+// długości w UTF-16 jak String.length w 4.x, bo na nich stoją progi dopasowania
 pub(crate) fn js_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
@@ -439,7 +451,7 @@ pub struct Prefs {
     off: Vec<String>,
 }
 
-/// DEFAULT_SOURCE_ORDER z lyrics/prefs.ts.
+/// Kolejność źródeł, dopóki użytkownik jej nie zmieni.
 const DEFAULT_ORDER: [&str; 11] = [
     "Musixmatch",
     "LRCLib",
@@ -455,7 +467,7 @@ const DEFAULT_ORDER: [&str; 11] = [
 ];
 
 impl Prefs {
-    /// normalizeLyricsPrefs: znane źródła bez powtórzeń, brakujące wchodzą na swoje domyślne miejsce.
+    /// Znane źródła bez powtórzeń, brakujące wchodzą na swoje domyślne miejsce.
     pub fn normalized(raw: Option<&str>) -> Prefs {
         let data: Prefs = raw
             .and_then(|r| serde_json::from_str(r).ok())
@@ -535,47 +547,20 @@ fn cache_put(key: String, data: LyricsResult) {
 
 static MXM: OnceLock<Arc<musixmatch::Mxm>> = OnceLock::new();
 
-/// Tekst piosenki z kolejnych źródeł; lepszy wynik, który dotrze później, idzie przez `on_update`.
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-pub async fn lyrics_get(
-    webview: tauri::Webview,
-    track: TrackIn,
-    lang: String,
-    preferred: Option<String>,
-    prefs: Prefs,
-    smart: bool,
-    upgrade: bool,
-    listen: bool,
-    on_update: tauri::ipc::Channel<LyricsResult>,
-) -> Result<LyricsResult, String> {
-    let cookie = if crate::innertube::signs_for(webview.label()) {
-        crate::ytm_api::resolve_cookies_public()
-    } else {
-        String::new()
-    };
-    let notify = listen.then(|| -> auto::Notify {
-        Arc::new(move |r| {
-            let _ = on_update.send(r);
-        })
-    });
-    let opts = Opts {
-        lang,
-        preferred,
-        prefs,
-        smart,
-        upgrade,
-    };
-    fetch(track, opts, cookie, notify).await
-}
-
-/// Tekst dla okna natywnego z tymi samymi źródłami i ustawieniami co okno główne (getLyrics z lyrics/fetch.ts).
+/// Tekst utworu ze źródłami i ustawieniami użytkownika.
 pub use reasons::reason_text;
 
 /// Wczesny wynik (zweryfikowany zwykły tekst) i lepsze źródło, zanim przyjdzie odpowiedź końcowa.
 pub type OnUpdate = Arc<dyn Fn(LyricsResult) + Send + Sync>;
 
-/// Poprawiony tytuł i wykonawca utworu z `zenith_lyrics_fixes` (saveLyricsFix w src/lyrics/fixes.ts).
+/// Bez „słowo po słowie” wiersz wypełnia się równo, ale dalej tylko od wejścia do końca śpiewu.
+fn even(words: &mut Vec<(f64, usize)>) {
+    if words.len() > 2 {
+        words.drain(1..words.len() - 1);
+    }
+}
+
+/// Poprawiony tytuł i wykonawca utworu z `zenith_lyrics_fixes`.
 pub fn fixed_names(id: &str) -> (Option<String>, Option<String>) {
     let all: Vec<Value> = crate::prefs::value("zenith_lyrics_fixes")
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -588,7 +573,7 @@ pub fn fixed_names(id: &str) -> (Option<String>, Option<String>) {
     (get("title"), get("artist"))
 }
 
-/// Kolejność źródeł z ustawień (pierwsze to „główne źródło”, też wyłączone) i same włączone (enabledSources).
+/// Kolejność źródeł z ustawień (pierwsze to „główne źródło”, też wyłączone) i same włączone.
 pub fn source_order() -> (Vec<String>, Vec<String>) {
     let p = Prefs::normalized(crate::prefs::value("zenith_lyrics_sources").as_deref());
     let on = p
@@ -618,20 +603,21 @@ pub async fn lyrics_native(
         id: text("id"),
         title: title.unwrap_or_else(|| text("title")),
         artist: artist.unwrap_or_else(|| text("artist")),
-        // jak durationRef w useLyricsLoader: długość z odtwarzacza, gdy kolejka jej nie zna
+        // długość z odtwarzacza, gdy kolejka jej nie zna
         duration_sec: track["durationSec"]
             .as_f64()
             .or(track["duration"].as_f64())
             .or_else(|| crate::native_audio::snapshot().d.filter(|d| *d > 0.0)),
     };
-    // storedFlag: brak wpisu to wartość domyślna, inaczej „1” znaczy włączone
+    // brak wpisu to wartość domyślna, inaczej „1” znaczy włączone
     let flag = |k: &str, fallback: bool| crate::prefs::value(k).map_or(fallback, |v| v == "1");
     let opts = Opts {
         lang: crate::innertube::native_lang(),
         preferred,
         prefs: Prefs::normalized(crate::prefs::value("zenith_lyrics_sources").as_deref()),
-        smart: crate::prefs::value("zenith_smart_lyrics").as_deref() != Some("0"),
+        smart: crate::prefs::plugin_flag("smart-lyrics").unwrap_or(true),
         upgrade: flag("zenith_lyrics_upgrade", true),
+        words: flag(WORDS, false),
     };
     let cookie = if crate::innertube::native_signed_in() {
         crate::ytm_api::resolve_cookies_public()
@@ -650,12 +636,16 @@ pub(crate) fn embeddable(r: &LyricsResult) -> Option<String> {
     Some(text).filter(|t| !t.trim().is_empty())
 }
 
+/// Przełącznik „Słowo po słowie”; bez niego każda linia wypełnia się równo.
+pub const WORDS: &str = "zenith_lyrics_words";
+
 pub(crate) struct Opts {
     lang: String,
     preferred: Option<String>,
     prefs: Prefs,
     smart: bool,
     upgrade: bool,
+    words: bool,
 }
 
 /// Tekst pobierany przez Rust jako gość (pilot bez okna, plik do pobrania) ze źródłami, które podało okno.
@@ -671,6 +661,7 @@ pub(crate) async fn as_guest(track: TrackIn, cfg: &serde_json::Value) -> Option<
         prefs: Prefs::normalized(Some(&cfg["prefs"].to_string())),
         smart: cfg["smart"].as_bool().unwrap_or(true),
         upgrade: false,
+        words: false,
     };
     fetch(track, opts, String::new(), None).await.ok()
 }
@@ -687,18 +678,31 @@ async fn fetch(
         prefs,
         smart,
         upgrade,
+        words,
     } = o;
     let own = own_file::find(track.id.clone()).await;
     let has_own = own.is_some();
-    let marked = move |r: LyricsResult| LyricsResult {
-        own_file: has_own,
-        ..r
+    let marked = move |mut r: LyricsResult| {
+        r.own_file = has_own;
+        if !words {
+            for l in r.synced.iter_mut().flatten() {
+                [&mut l.words, &mut l.bg_words]
+                    .into_iter()
+                    .flatten()
+                    .for_each(even);
+            }
+        }
+        r
     };
     let preferred = preferred
         .filter(|p| !p.is_empty() && p != own_file::FILE || has_own)
         .unwrap_or_else(|| "Auto".into());
     let auto = preferred == "Auto";
     match &own {
+        // własny tekst wygrywa także bez czasów, bo ktoś napisał go do tego utworu
+        Some(o) if auto && o.lyrics.provider == studio::MINE => {
+            return Ok(marked(o.lyrics.clone()));
+        }
         Some(o) if preferred == own_file::FILE || auto && o.mine && o.lyrics.has_synced() => {
             return Ok(marked(o.lyrics.clone()));
         }
@@ -717,11 +721,12 @@ async fn fetch(
     let names: Vec<&str> = enabled.iter().map(|p| p.name()).collect();
     // zmiana źródeł albo podmian musi pobrać tekst od nowa
     let key = format!(
-        "{}:{preferred}:{lang}:{}:{}:{}",
+        "{}:{preferred}:{lang}:{}:{}:{}{}",
         track.id,
         u8::from(smart),
         names.join(","),
-        u8::from(upgrade)
+        u8::from(upgrade),
+        u8::from(words)
     );
     if let Some(hit) = cache_get(&key) {
         return Ok(pick(hit));
@@ -748,6 +753,9 @@ async fn fetch(
         mxm,
     });
     let track = Arc::new(track);
+    let native = [&track.title, &track.artist]
+        .into_iter()
+        .any(|t| matching::other_script(t));
     let fetch: auto::Fetch = Arc::new(move |p| {
         let (ctx, track) = (ctx.clone(), track.clone());
         async move { provider_lyrics(&ctx, &track, p).await }.boxed()
@@ -757,6 +765,8 @@ async fn fetch(
         enabled,
         order,
         upgrade,
+        words,
+        native,
     };
     let notify = notify.map(|n| -> auto::Notify { Arc::new(move |r| n(marked(r))) });
     let result = auto::get_lyrics(fetch, notify, req).await;
@@ -766,7 +776,6 @@ async fn fetch(
     Ok(pick(result))
 }
 
-#[tauri::command]
 pub fn lyrics_clear_cache() {
     cache().clear();
 }
@@ -784,6 +793,15 @@ mod tests {
         assert_eq!(&p.order[..3], ["Musixmatch", "Kugou", "LyricsPlus"]);
         assert_eq!(p.order.len(), DEFAULT_ORDER.len());
         assert_eq!(p.off, ["Boidu"]);
+    }
+
+    #[test]
+    fn even_fill_keeps_when_singing_starts_and_ends() {
+        let mut words = vec![(0.0, 0), (0.6, 5), (0.6, 6), (1.4, 11)];
+        even(&mut words);
+        assert_eq!(words, [(0.0, 0), (1.4, 11)]);
+        even(&mut words);
+        assert_eq!(words.len(), 2);
     }
 
     #[test]

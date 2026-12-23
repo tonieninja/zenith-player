@@ -22,6 +22,18 @@ pub(crate) fn song<'a>(title: &'a str, artist: &'a str, duration: Option<f64>) -
 }
 
 pub(crate) fn normalize(input: &str) -> String {
+    // większość tytułów; szukanie we własnych utworach robi to dziesiątki tysięcy razy na literę
+    if input.is_ascii() && !input.contains(['(', '[']) {
+        let mut out = String::with_capacity(input.len());
+        for w in input
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+        {
+            out.push_str(if out.is_empty() { "" } else { " " });
+            out.extend(w.chars().map(|c| c.to_ascii_lowercase()));
+        }
+        return out;
+    }
     let s: String = input
         .to_lowercase()
         .nfd()
@@ -201,7 +213,7 @@ fn version_tags(title: &str) -> Vec<&'static str> {
     static TAGS: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
         VERSION_TAGS
             .iter()
-            .map(|t| (*t, Regex::new(&format!(r"(?-u:\b){t}(?-u:\b)")).unwrap()))
+            .map(|t| (*t, super::rx(&format!(r"(?-u:\b){t}(?-u:\b)"))))
             .collect()
     });
     let t: String = title
@@ -380,8 +392,28 @@ fn lines_of(h: &LyricsResult) -> &[Line] {
     h.synced.as_deref().unwrap_or(&[])
 }
 
+/// Litery spoza alfabetu łacińskiego: kana, kanji, hangul, cyrylica, arabski i reszta.
+pub(crate) fn other_script(text: &str) -> bool {
+    let latin = |c: char| {
+        c <= '\u{24f}'
+            || ('\u{1e00}'..='\u{1eff}').contains(&c)
+            || ('\u{ff21}'..='\u{ff5a}').contains(&c)
+    };
+    text.chars().any(|c| c.is_alphabetic() && !latin(c))
+}
+
+/// Tekst oryginalny, a nie jego łacińska transkrypcja ani angielska wersja; pojedyncza wstawka to za mało.
+pub(crate) fn in_other_script(h: &LyricsResult) -> bool {
+    let lines = lines_of(h);
+    lines.iter().filter(|l| other_script(&l.text)).count() * 10 > lines.len()
+}
+
 /// Indeks zwycięzcy wśród tekstów z czasami.
-pub(crate) fn pick_best_synced(hits: &[LyricsResult], rank: impl Fn(&str) -> i32) -> Option<usize> {
+pub(crate) fn pick_best_synced(
+    hits: &[LyricsResult],
+    words: bool,
+    rank: impl Fn(&str) -> i32,
+) -> Option<usize> {
     if hits.is_empty() {
         return None;
     }
@@ -400,7 +432,7 @@ pub(crate) fn pick_best_synced(hits: &[LyricsResult], rank: impl Fn(&str) -> i32
         pool.retain(|&i| hits[i].match_score.is_none_or(|s| s > best - 4));
     }
     let lines = |i: usize| lines_of(&hits[i]).len().min(90);
-    let no_words = |i: usize| lines_of(&hits[i]).iter().all(|l| l.words.is_none());
+    let no_words = |i: usize| words && lines_of(&hits[i]).iter().all(|l| l.words.is_none());
     pool.sort_by(|&a, &b| {
         no_words(a)
             .cmp(&no_words(b))
@@ -705,11 +737,11 @@ mod tests {
             hit("Musixmatch", Some(13), timed(0.1, &WORDS)),
         ];
         assert_eq!(
-            pick_best_synced(&hits, rank_of(&["Musixmatch", "LRCLib"])),
+            pick_best_synced(&hits, true, rank_of(&["Musixmatch", "LRCLib"])),
             Some(1)
         );
         assert_eq!(
-            pick_best_synced(&hits, |p| -rank_of(&["Musixmatch", "LRCLib"])(p)),
+            pick_best_synced(&hits, true, |p| -rank_of(&["Musixmatch", "LRCLib"])(p)),
             Some(0)
         );
     }
@@ -724,9 +756,10 @@ mod tests {
             lrclib.clone(),
             hit("LyricsPlus", Some(13), timed_words.clone()),
         ];
-        assert_eq!(pick_best_synced(&hits, &rank), Some(1));
+        assert_eq!(pick_best_synced(&hits, true, &rank), Some(1));
+        assert_eq!(pick_best_synced(&hits, false, &rank), Some(0));
         let hits = [lrclib, hit("LyricsPlus", Some(11), timed_words)];
-        assert_eq!(pick_best_synced(&hits, &rank), Some(0));
+        assert_eq!(pick_best_synced(&hits, true, &rank), Some(0));
     }
 
     #[test]
@@ -736,14 +769,14 @@ mod tests {
         let wrong_cut = hit("Musixmatch", Some(11), timed(0.1, &WORDS));
         let hits = [wrong_cut, lrclib.clone()];
         assert_eq!(
-            hits[pick_best_synced(&hits, &rank).unwrap()].provider,
+            hits[pick_best_synced(&hits, true, &rank).unwrap()].provider,
             "LRCLib"
         );
         let lonely = hit("Musixmatch", Some(15), timed(0.0, &["a b", "c d", "e f"]));
         let boidu = hit("Boidu", None, timed(0.2, &WORDS));
         let hits = [lonely, lrclib, boidu];
         assert_eq!(
-            hits[pick_best_synced(&hits, &rank).unwrap()].provider,
+            hits[pick_best_synced(&hits, true, &rank).unwrap()].provider,
             "LRCLib"
         );
     }
@@ -764,12 +797,12 @@ mod tests {
         let none = |_: &str| 0;
         let hits = [late, mxm.clone(), boidu.clone()];
         assert_eq!(
-            hits[pick_best_synced(&hits, none).unwrap()].provider,
+            hits[pick_best_synced(&hits, true, none).unwrap()].provider,
             "Musixmatch"
         );
         let hits = [other, mxm, boidu];
         assert_eq!(
-            hits[pick_best_synced(&hits, none).unwrap()].provider,
+            hits[pick_best_synced(&hits, true, none).unwrap()].provider,
             "Musixmatch"
         );
     }

@@ -76,6 +76,12 @@ impl Http {
                 }
                 let offline = |e: reqwest::Error| format!("{NO_CONNECTION}: {e}");
                 let mut res = rb.send().await.map_err(offline)?;
+                let account = headers.iter().find(|(k, _)| *k == "Cookie");
+                if let Some((_, sent)) =
+                    account.filter(|_| crate::ytm_api::takes_cookies(res.url()))
+                {
+                    crate::auth_store::take_in(sent, res.headers());
+                }
                 let status = res.status().as_u16();
                 if paced {
                     crate::pace::seen(status);

@@ -59,7 +59,7 @@ const CLIENTS: [Client; 3] = [
 const WEB_HOST: &str = "www.musixmatch.com";
 const WEB_APP_ID: &str = "web-desktop-app-v1.0";
 const WEB_COOKIE: &str = "mxm_bab=AB";
-// paczki JS strony wolno brać tylko z tych hostów, jak wcześniej w zakresie wtyczki http
+// paczki JS strony wolno brać tylko z tych hostów
 const BUNDLE_HOSTS: [&str; 2] = [WEB_HOST, "s.mxmcdn.net"];
 
 const DECOY_TRACK_IDS: [f64; 2] = [115_264_642.0, 226_291_677.0];
@@ -122,7 +122,7 @@ struct SecretEntry {
     at: u64,
 }
 
-/// To, co JS trzymał w localStorage; teraz zaszyfrowany plik w danych aplikacji.
+/// Token i sekret w zaszyfrowanym pliku w danych aplikacji.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 struct Saved {

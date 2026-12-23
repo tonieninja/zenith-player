@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep_until, timeout, Instant};
 
-use super::matching::{pick_best_synced, should_show_early_plain, sync_agrees};
+use super::matching::{in_other_script, pick_best_synced, should_show_early_plain, sync_agrees};
 use super::{Failure, LyricsResult, Provider};
 
 pub(crate) const ALL_OFF: &str = "All lyrics sources are turned off";
@@ -23,6 +23,10 @@ pub(crate) struct Request {
     pub enabled: Vec<Provider>,
     pub order: Vec<Provider>,
     pub upgrade: bool,
+    // źródło z czasami słów wygrywa z kolejnością użytkownika tylko wtedy, gdy słowa będą widoczne
+    pub words: bool,
+    // tytuł albo wykonawca nie jest zapisany łacinką, więc oryginał wygrywa z angielską wersją i transkrypcją
+    pub native: bool,
 }
 
 fn timeout_ms(p: Provider) -> u64 {
@@ -127,6 +131,8 @@ struct Auto {
     notify: Option<Notify>,
     explicit: bool,
     live: bool,
+    words: bool,
+    native: bool,
     order: Arc<Vec<Provider>>,
     run: Arc<Mutex<Run>>,
 }
@@ -151,7 +157,15 @@ impl Auto {
     }
 
     fn pick(&self, run: &Run) -> usize {
-        pick_best_synced(&run.hits, |n| self.rank(n)).unwrap_or(0)
+        let all = 0..run.hits.len();
+        let own: Vec<usize> = all
+            .filter(|&i| self.native && in_other_script(&run.hits[i]))
+            .collect();
+        if own.is_empty() || own.len() == run.hits.len() {
+            return pick_best_synced(&run.hits, self.words, |n| self.rank(n)).unwrap_or(0);
+        }
+        let hits: Vec<LyricsResult> = own.iter().map(|&i| run.hits[i].clone()).collect();
+        pick_best_synced(&hits, self.words, |n| self.rank(n)).map_or(own[0], |i| own[i])
     }
 
     // zweryfikowany zwykły tekst od razu na ekran, także w Auto; wynik z czasami podmienia go później
@@ -308,7 +322,7 @@ impl Auto {
         let mut first = self.wave(head);
         settle(&mut first, FIRST_GRACE, None).await;
 
-        let (count, agreeing) = {
+        let (count, agreeing, original) = {
             let run = self.lock();
             let h = &run.hits;
             let agree = (0..h.len()).any(|i| {
@@ -319,10 +333,14 @@ impl Auto {
                     )
                 })
             });
-            (h.len(), agree)
+            (
+                h.len(),
+                agree,
+                !self.native || h.iter().any(in_other_script),
+            )
         };
         if count > 0 {
-            if count == 1 || agreeing {
+            if original && (count == 1 || agreeing) {
                 self.show();
                 if self.live {
                     first.tasks.join().await;
@@ -385,6 +403,8 @@ pub(crate) async fn get_lyrics(fetch: Fetch, notify: Option<Notify>, req: Reques
     let explicit = !req.preferred.is_empty() && req.preferred != "Auto";
     let auto = Auto {
         live: notify.is_some() && req.upgrade,
+        words: req.words,
+        native: req.native,
         fetch,
         notify,
         explicit,
@@ -480,6 +500,28 @@ mod tests {
             enabled: order.to_vec(),
             order: order.to_vec(),
             upgrade,
+            words: true,
+            native: false,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_song_in_its_own_script_keeps_its_own_words() {
+        let ja = ["夜の歌", "朝の歌", "昼の歌", "la la la"];
+        let plan = || {
+            vec![
+                (Provider::Lrclib, 10, synced(Provider::Lrclib, &ja)),
+                (Provider::Boidu, 20, synced(Provider::Boidu, &A)),
+                (Provider::LyricsPlus, 20, synced(Provider::LyricsPlus, &A)),
+            ]
+        };
+        for (native, winner) in [(true, "LRCLib"), (false, "Boidu")] {
+            let req = Request {
+                native,
+                ..req(&boidu_first(), true)
+            };
+            let res = get_lyrics(fake(plan()).0, Some(listener().0), req).await;
+            assert_eq!(res.provider, winner);
         }
     }
 

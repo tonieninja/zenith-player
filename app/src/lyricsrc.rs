@@ -1,4 +1,4 @@
-// Panel „Źródła tekstu” jak LyricsSourcesSettings.tsx: kolejność, główne źródło, wyłączanie i podmiana na lepsze.
+// Panel „Źródła tekstu”: kolejność, główne źródło, wyłączanie i podmiana na lepsze.
 use crate::ui::SetRow;
 use zenith_player_lib::{self as zp, prefs};
 
@@ -59,14 +59,14 @@ pub fn rows() -> Vec<SetRow> {
         id: "lyrics-sources:reset".into(),
         sub: 1,
         kind: 3,
-        button: tr("lyricsSourcesReset").into(),
+        button: tr("hkReset").into(),
         last: true,
         ..SetRow::default()
     });
     rows
 }
 
-/// Gwiazdka (1) robi źródło głównym, strzałki (2, 3) przesuwają o jedno miejsce; moveSource.
+/// Gwiazdka (1) robi źródło głównym, strzałki (2, 3) przesuwają o jedno miejsce.
 pub fn press(id: &str, which: i32) -> bool {
     if id == "lyrics-sources:reset" {
         prefs::clear(KEY);

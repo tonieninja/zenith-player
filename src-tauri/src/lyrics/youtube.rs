@@ -282,16 +282,18 @@ async fn youtube_timedtext(ctx: &Ctx, video_id: &str) -> Option<Vec<Line>> {
         }
     }
     // bez napisów ASR: rozpoznana mowa to nie tekst piosenki
-    for lang in langs {
+    let asked = langs.into_iter().map(|lang| async move {
         let url = format!(
             "https://www.youtube.com/api/timedtext?v={}&fmt=vtt&lang={lang}",
             enc(video_id)
         );
-        if let Some(synced) = fetch_timedtext_vtt(ctx, &url, video_id).await {
-            return Some(synced);
-        }
-    }
-    None
+        fetch_timedtext_vtt(ctx, &url, video_id).await
+    });
+    futures_util::future::join_all(asked)
+        .await
+        .into_iter()
+        .flatten()
+        .next()
 }
 
 async fn ytm_post(ctx: &Ctx, action: &str, key: &str, value: &str) -> Result<Reply, String> {

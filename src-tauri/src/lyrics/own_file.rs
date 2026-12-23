@@ -14,6 +14,9 @@ pub(crate) struct Own {
 pub(crate) async fn find(id: String) -> Option<Own> {
     // symphonia panikuje na uszkodzonym pliku; w osobnym zadaniu kończy się to brakiem tekstu
     crate::rt::spawn_blocking(move || {
+        if let Some(lyrics) = super::studio::found(&id) {
+            return Some(Own { lyrics, mine: true });
+        }
         if let Some(lyrics) = crate::local_files::bound(&id).and_then(|p| beside(&p)) {
             return Some(Own { lyrics, mine: true });
         }
@@ -48,7 +51,7 @@ fn result(text: &str) -> Option<LyricsResult> {
 }
 
 // starsze pliki .lrc są w kodowaniu systemu (cp1250, GBK), a Notatnik zapisywał UTF-16
-fn decode(raw: &[u8]) -> String {
+pub(crate) fn decode(raw: &[u8]) -> String {
     let wide = |b: &[u8], read: fn([u8; 2]) -> u16| {
         let units: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| read(*c)).collect();
         String::from_utf16_lossy(&units)
