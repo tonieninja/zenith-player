@@ -1,4 +1,5 @@
-// Nakładka z tekstem (lyricsOverlay.ts) i tekst na drugim ekranie (secondScreenLyrics.ts): jeden widok, dwa okna.
+// Nakładka z tekstem i tekst na drugim ekranie: jeden widok, dwa okna.
+use crate::aside::Screen;
 use crate::lyricsview::MiniLines;
 use crate::theme::Tokens;
 use crate::ui::{AppWindow, LyricsWindow, Now, Theme};
@@ -7,7 +8,7 @@ use std::cell::RefCell;
 use std::time::Duration;
 use zenith_player_lib::{self as zp, prefs};
 
-const GLIDE_MS: i32 = 520;
+const GLIDE_MS: i32 = 380;
 const KINDS: [&str; 2] = ["lyrics-overlay", "second-screen-lyrics"];
 
 thread_local! {
@@ -17,6 +18,38 @@ thread_local! {
     static FILL: Timer = Timer::default();
     static GLIDE: Timer = Timer::default();
     static COVER_KEY: RefCell<(String, bool)> = RefCell::default();
+}
+
+#[cfg(windows)]
+thread_local! {
+    static STAGE: crate::sweep::Stage = crate::sweep::Stage::default();
+}
+
+/// Linia stoi: okna podają jej miejsce, a odpowiedź unosi ją na warstwę.
+#[cfg(windows)]
+fn lift() {
+    each(|_, w| w.set_measure(!w.get_measure()));
+}
+
+#[cfg(windows)]
+fn raise(kind: &'static str, w: &LyricsWindow, y: f32, rows: i32) {
+    let lines = SHOWN.with(|s| s.borrow().clone());
+    let spot = crate::sweep::Spot { x: w.get_line_x(), y, w: w.get_line_w(), row: w.get_line_h(), rows };
+    if !w.get_pointed() && STAGE.with(|s| s.raise(kind, w.window(), &spot, &lines, |on| w.set_lit(on))) {
+        w.set_fill(0.0);
+    }
+}
+
+/// Wiersz się rusza, zmienił rozmiar albo kolor: do bezruchu wypełnia go znowu okno.
+fn unsettled() {
+    #[cfg(windows)]
+    STAGE.with(|s| s.land());
+    if let Some((t, rate)) = SHOWN.with(|s| crate::lyricsview::clock_of(&s.borrow())) {
+        let lines = SHOWN.with(|s| s.borrow().clone());
+        fill_step(&lines, t, rate);
+    }
+    #[cfg(windows)]
+    STAGE.with(|s| s.settle(true, lift));
 }
 
 fn tr(key: &str) -> String {
@@ -29,6 +62,11 @@ fn second(kind: &str) -> bool {
 
 pub fn shown() -> bool {
     OPEN.with(|o| !o.borrow().is_empty())
+}
+
+#[cfg(not(windows))]
+pub fn focused() -> bool {
+    OPEN.with(|o| o.borrow().iter().any(|(_, w)| crate::notices::has_focus(w.window())))
 }
 
 fn each(f: impl Fn(&'static str, &LyricsWindow)) {
@@ -44,7 +82,7 @@ fn with_main(f: impl FnOnce(&AppWindow)) {
     }
 }
 
-/// lineScale: długa linia dostaje mniejszą czcionkę, zanim zacznie się zawijać.
+/// Długa linia dostaje mniejszą czcionkę, zanim zacznie się zawijać.
 pub fn line_scale(text: &str) -> f32 {
     match text.encode_utf16().count() {
         n if n > 90 => 0.72,
@@ -55,7 +93,7 @@ pub fn line_scale(text: &str) -> f32 {
 }
 
 fn labels() -> ModelRc<SharedString> {
-    // .overlay-idle ma text-transform: uppercase, podpis pod nim nie
+    // napis bez muzyki jest wielkimi literami, podpis pod nim nie
     let v: Vec<SharedString> = vec![
         tr("auxLyricsIdle").to_uppercase().into(),
         tr("auxLyricsNone").to_uppercase().into(),
@@ -92,6 +130,7 @@ pub fn sync() {
         }
     }
     each(settings);
+    unsettled();
     crate::lyricsview::tools_changed();
 }
 
@@ -122,21 +161,37 @@ fn shift(align: Option<&str>, grown: i32) -> i32 {
     }
 }
 
-fn hold_edge(w: &slint::Window, grown: i32) {
-    let up = shift(prefs::value("zenith_overlay_align").as_deref(), grown);
-    if up != 0 {
-        let p = w.position();
-        w.set_position(slint::PhysicalPosition::new(p.x, p.y - up));
-    }
+/// Góra okna po przesunięciu o `up` i ile zostało winne, bo wyżej jest już brzeg ekranu.
+fn raised(y: i32, owed: i32, up: i32, top: i32) -> (i32, i32) {
+    let want = y - owed - up;
+    let to = want.max(top);
+    (to, to - want)
 }
 
-/// Dłuższy wiersz podwyższa nakładkę; bez tego zawsze rosłaby w dół, pod pasek zadań.
-fn keep_edge(w: &LyricsWindow, saved: Option<i32>) {
+fn hold_edge(w: &slint::Window, grown: i32) {
+    use i_slint_backend_winit::WinitWindowAccessor;
+    thread_local! {
+        // (miejsce po ostatnim przesunięciu, dług): okno ruszone w międzyczasie myszą zaczyna bez długu
+        static LAST: std::cell::Cell<(i32, i32)> = const { std::cell::Cell::new((0, 0)) };
+    }
+    let up = shift(prefs::value("zenith_overlay_align").as_deref(), grown);
+    if up == 0 {
+        return;
+    }
+    let p = w.position();
+    let top = w.with_winit_window(|ww| ww.current_monitor().map(|m| m.position().y)).flatten();
+    let owed = if LAST.get().0 == p.y { LAST.get().1 } else { 0 };
+    let (y, owed) = raised(p.y, owed, up, top.unwrap_or(i32::MIN / 2).min(p.y));
+    LAST.set((y, owed));
+    w.set_position(slint::PhysicalPosition::new(p.x, y));
+}
+
+/// Dłuższy wiersz podwyższa nakładkę; bez tego zawsze rosłaby w dół, pod pasek zadań. `from` to wysokość,
+/// dla której policzono miejsce.
+fn keep_edge(w: &LyricsWindow, from: i32) {
     use i_slint_backend_winit::{EventResult, WinitWindowAccessor};
     let height = std::cell::Cell::new(w.window().size().height as i32);
-    if let Some(h) = saved {
-        hold_edge(w.window(), height.get() - h);
-    }
+    hold_edge(w.window(), height.get() - from);
     w.window().on_winit_window_event(move |win, ev| {
         if let winit::event::WindowEvent::Resized(s) = ev {
             hold_edge(win, s.height as i32 - height.replace(s.height as i32));
@@ -149,7 +204,7 @@ fn open(kind: &'static str) {
     let w = match LyricsWindow::new() {
         Ok(w) => w,
         Err(e) => {
-            zp::diag::warn(format!("[native] lyrics window: {e}"));
+            zp::diag::warn(format!("[app] lyrics window: {e}"));
             return;
         }
     };
@@ -168,8 +223,22 @@ fn open(kind: &'static str) {
             });
         }
     });
+    w.on_line_moved(unsettled);
+    #[cfg(windows)]
+    {
+        let weak = w.as_weak();
+        w.on_placed(move |y, rows| {
+            // zdjęcie okna spoza obsługi zmian, które to wywołały
+            let weak = weak.clone();
+            Timer::single_shot(Duration::ZERO, move || {
+                if let Some(w) = weak.upgrade().filter(|_| shown()) {
+                    raise(kind, &w, y, rows);
+                }
+            });
+        });
+    }
     let shut = move || {
-        // krzyżyk wyłącza wtyczkę jak markWindowClosed
+        // krzyżyk wyłącza wtyczkę
         crate::settings::set_plugin_on(kind, false);
         close(kind);
         crate::settings::refresh();
@@ -180,22 +249,21 @@ fn open(kind: &'static str) {
         slint::Timer::single_shot(std::time::Duration::ZERO, shut);
         slint::CloseRequestResponse::KeepWindowShown
     });
-    let (dw, dh) = if second(kind) { (960.0, 360.0) } else { (640.0, 160.0) };
-    w.window().set_size(slint::LogicalSize::new(dw, dh));
+    let mut screens = Vec::new();
+    with_main(|m| screens = crate::aside::screens(m.window()));
     let saved = saved_pos(kind);
-    if let Some((x, y, _)) = saved {
-        w.window().set_position(slint::PhysicalPosition::new(x, y));
-    }
-    if let Err(e) = w.show() {
-        zp::diag::warn(format!("[native] lyrics window: {e}"));
-        return;
-    }
-    place(kind, &w);
-    if !second(kind) {
-        keep_edge(&w, saved.and_then(|s| s.2));
-    }
-    #[cfg(windows)]
-    see_through(&w);
+    let (size, at) = start(second(kind), saved.map(|s| (s.0, s.1)), &screens);
+    let (from, many) = (saved.and_then(|s| s.2), screens.len() > 1);
+    let tune = move |w: &LyricsWindow| {
+        #[cfg(windows)]
+        see_through(w);
+        if !second(kind) {
+            keep_edge(w, from.unwrap_or((size.1 * w.window().scale_factor()).round() as i32));
+        } else if many && zp::native_wayland() {
+            fill_other(w);
+        }
+    };
+    crate::aside::show(&w, size, at, tune, false);
     OPEN.with(|o| o.borrow_mut().push((kind, w)));
     SHOWN.with(|s| *s.borrow_mut() = MiniLines::default());
     COVER_KEY.with(|k| *k.borrow_mut() = Default::default());
@@ -203,64 +271,43 @@ fn open(kind: &'static str) {
     lyrics_tick();
 }
 
-/// Pierwsze otwarcie: nakładka nad dołem ekranu, drugi ekran na monitorze bez okna głównego (open_lyrics_second_screen).
-fn place(kind: &str, w: &LyricsWindow) {
+type Spot = ((f32, f32), Option<(i32, i32)>);
+
+/// Rozmiar i miejsce: nakładka nad dołem ekranu, drugi ekran na monitorze bez okna głównego
+/// (open_lyrics_second_screen). Zapis zmienia tylko miejsce, jak reveal_aux_window.
+fn start(second: bool, saved: Option<(i32, i32)>, screens: &[Screen]) -> Spot {
+    let size = if second { (960.0, 360.0) } else { (640.0, 160.0) };
+    let one = screens.len() < 2;
+    let Some(s) = screens.get(if second && !one { 1 } else { 0 }) else { return (size, saved) };
+    let (m, k) = (s.whole, s.scale);
+    let (size, fresh) = if second {
+        let (mw, mh) = (m.w as f64, m.h as f64);
+        let (w, h) = if one {
+            ((mw * 0.7).max(640.0 * k), 340.0 * k)
+        } else {
+            (mw, (mh * 0.55).max(360.0 * k))
+        };
+        let x = if one { m.x + ((mw - w) / 2.0) as i32 } else { m.x };
+        let y = if one { m.y + (48.0 * k) as i32 } else { m.y + (mh - h).round() as i32 };
+        let k = k * i_slint_backend_winit::zoom() as f64;
+        (((w / k) as f32, (h / k) as f32), (x, y))
+    } else {
+        let (w, h) = s.px(size);
+        (size, (m.x + (m.w - w) / 2, m.y + (m.h - h - (120.0 * k) as i32).max(0)))
+    };
+    (size, Some(saved.filter(|&p| crate::mini::seen(p, size, screens)).unwrap_or(fresh)))
+}
+
+/// Wayland ignoruje pozycję okna; drugi monitor da się wskazać tylko pełnym ekranem na jego wyjściu.
+fn fill_other(w: &LyricsWindow) {
     use i_slint_backend_winit::WinitWindowAccessor;
-    let fresh = saved_pos(kind).is_none();
-    let main_mon = MAIN.with(|m| m.borrow().upgrade()).and_then(|m| {
-        m.window()
-            .with_winit_window(|ww| ww.current_monitor().map(|c| c.position()))
-            .flatten()
-    });
-    let spot = w.window().with_winit_window(|ww| {
-        #[cfg(windows)]
-        {
-            use winit::platform::windows::WindowExtWindows;
-            ww.set_skip_taskbar(true);
+    let mut home = None;
+    with_main(|m| home = m.window().with_winit_window(|ww| ww.current_monitor()).flatten());
+    w.window().with_winit_window(|ww| {
+        if let Some(other) = ww.available_monitors().find(|m| Some(m) != home.as_ref()) {
+            ww.set_fullscreen(Some(winit::window::Fullscreen::Borderless(Some(other))));
         }
-        let fresh = fresh || !crate::mini::on_screen(ww);
-        let scale = ww.scale_factor();
-        if second(kind) {
-            let all: Vec<_> = ww.available_monitors().collect();
-            let target = all
-                .iter()
-                .find(|m| main_mon.is_some_and(|p| m.position() != p))
-                .or(all.first())?;
-            let (p, s) = (target.position(), target.size());
-            let one = all.len() < 2;
-            // Wayland ignoruje pozycję okna; drugi monitor da się wskazać tylko pełnym ekranem na jego wyjściu
-            if zp::native_wayland() && !one {
-                ww.set_fullscreen(Some(winit::window::Fullscreen::Borderless(Some(target.clone()))));
-                return None;
-            }
-            let (mw, mh) = (s.width as f64, s.height as f64);
-            let (ww_, wh) = if one {
-                ((mw * 0.7).max(640.0 * scale), 340.0 * scale)
-            } else {
-                (mw, (mh * 0.55).max(360.0 * scale))
-            };
-            let (x, y) = if one {
-                (p.x as f64 + (mw - ww_) / 2.0, p.y as f64 + 48.0 * scale)
-            } else {
-                (p.x as f64, p.y as f64 + mh - wh)
-            };
-            return Some((x as i32, y as i32, Some((ww_ / scale, wh / scale)), fresh));
-        }
-        let mon = ww.current_monitor().or_else(|| ww.primary_monitor())?;
-        let (p, s) = (mon.position(), mon.size());
-        let out = ww.outer_size();
-        let x = p.x + (s.width as i32 - out.width as i32) / 2;
-        let y = p.y + (s.height as i32 - out.height as i32 - (120.0 * scale) as i32).max(0);
-        Some((x, y, None, fresh))
     });
-    let Some(Some((x, y, size, fresh))) = spot else { return };
-    // pas monitora zawsze, a z zapisu tylko miejsce, jak reveal_aux_window
-    if let Some((sw, sh)) = size {
-        w.window().set_size(slint::LogicalSize::new(sw as f32, sh as f32));
-    }
-    if fresh {
-        w.window().set_position(slint::PhysicalPosition::new(x, y));
-    }
 }
 
 /// Pusty obszar rozmycia: DWM bierze alfę pikseli okna, więc panel z kryciem z ustawień prześwituje.
@@ -306,6 +353,8 @@ fn close(kind: &str) {
     if let Some(w) = gone {
         remember_pos(kind, &w);
         #[cfg(windows)]
+        STAGE.with(|s| s.close(kind, w.window()));
+        #[cfg(windows)]
         {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             let win = w.window().window_handle();
@@ -325,6 +374,7 @@ fn close(kind: &str) {
 
 pub fn retheme(t: &Tokens) {
     each(|_, w| crate::appearance::paint_theme(&w.global::<Theme>(), t));
+    unsettled();
 }
 
 pub fn texts_changed() {
@@ -343,7 +393,7 @@ pub fn refresh(main: &AppWindow) {
         if w.get_has_track() != now.get_has_track() {
             w.set_has_track(now.get_has_track());
         }
-        if w.get_title_text() != now.get_title() {
+        if w.get_title_text() != now.get_title() || w.get_artist() != now.get_artist() {
             w.set_title_text(now.get_title());
             w.set_artist(now.get_artist());
         }
@@ -363,6 +413,8 @@ pub fn lyrics_tick() {
     let before = SHOWN.with(|s| s.borrow().clone());
     let moved = before.id == lines.id && before.idx != lines.idx && lines.state == 1;
     if before != lines {
+        #[cfg(windows)]
+        STAGE.with(|s| s.land());
         let state = match lines.state {
             0..=2 => lines.state,
             _ => 3,
@@ -377,7 +429,7 @@ pub fn lyrics_tick() {
             w.set_plain(lines.plain.as_str().into());
             w.set_scale(line_scale(&lines.cur));
             w.set_fill(0.0);
-            // ovStackUp i ovActiveIn: najpierw stan wyjściowy bez animacji, w następnej klatce przejście
+            // najpierw stan wyjściowy bez animacji, w następnej klatce przejście
             w.set_glide(0);
             w.set_moved(!moved);
         });
@@ -400,25 +452,38 @@ pub fn lyrics_tick() {
 fn fill_step(lines: &MiniLines, t: f64, rate: f64) {
     let len = lines.cur.encode_utf16().count();
     let f = if lines.idx.is_some() { crate::mini::fill_at(&lines.timing, len, t) } else { 0.0 };
-    each(|_, w| {
+    #[cfg(windows)]
+    STAGE.with(|s| s.follow(t, rate));
+    let up = |_kind: &str| {
+        #[cfg(windows)]
+        return STAGE.with(|s| s.has(_kind));
+        #[cfg(not(windows))]
+        false
+    };
+    let left = std::cell::Cell::new(false);
+    each(|kind, w| {
+        if up(kind) {
+            return;
+        }
+        left.set(true);
         if (w.get_fill() * 600.0).round() != (f * 600.0).round() {
             w.set_fill(f);
         }
     });
     let span = (lines.timing.end - lines.timing.start).max(0.0);
-    if rate <= 0.0 || f >= 1.0 || lines.idx.is_none() || span <= 0.0 {
+    if rate <= 0.0 || f >= 1.0 || lines.idx.is_none() || span <= 0.0 || !left.get() {
         FILL.with(Timer::stop);
         return;
     }
+    #[cfg(windows)]
+    STAGE.with(|s| s.settle(false, lift));
     let wait = (span / 600.0 / rate).clamp(1.0 / 60.0, 0.5);
     FILL.with(|timer| {
         timer.start(TimerMode::SingleShot, Duration::from_secs_f64(wait), || {
-            let (lines, t, rate) = crate::lyricsview::mini_lines();
-            let same = SHOWN.with(|s| s.borrow().idx == lines.idx && s.borrow().id == lines.id);
-            if same {
-                fill_step(&lines, t, rate);
-            } else {
-                lyrics_tick();
+            let lines = SHOWN.with(|s| s.borrow().clone());
+            match crate::lyricsview::clock_of(&lines) {
+                Some((t, rate)) => fill_step(&lines, t, rate),
+                None => lyrics_tick(),
             }
         })
     });
@@ -427,10 +492,39 @@ fn fill_step(lines: &MiniLines, t: f64, rate: f64) {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_second_screen_gets_the_other_monitor_and_the_overlay_the_main_one() {
+        use super::start;
+        use crate::aside::Screen;
+        use crate::mini::Place;
+        let at = |x, w, h, scale| {
+            let whole = Place { x, y: 0, w, h };
+            Screen { whole, work: whole, scale }
+        };
+        let two = [at(0, 1920, 1080, 1.0), at(1920, 2560, 1440, 1.0)];
+        assert_eq!(start(true, None, &two), ((2560.0, 792.0), Some((1920, 648))));
+        assert_eq!(start(false, None, &two), ((640.0, 160.0), Some((640, 800))));
+        // jeden monitor w skali 150%: piksele inne, rozmiar logiczny 2880 * 0.7 / 1.5
+        let one = [at(0, 2880, 1620, 1.5)];
+        assert_eq!(start(true, None, &one), ((1344.0, 340.0), Some((432, 72))));
+        assert_eq!(start(false, None, &one), ((640.0, 160.0), Some((960, 1200))));
+        // zapis ma pierwszeństwo, dopóki leży na którymś ekranie
+        assert_eq!(start(false, Some((2000, 40)), &two).1, Some((2000, 40)));
+        assert_eq!(start(false, Some((2000, 40)), &two[..1]).1, Some((640, 800)));
+    }
+
+    #[test]
     fn a_growing_overlay_keeps_the_chosen_edge() {
         use super::shift;
         assert_eq!((shift(Some("top"), 40), shift(Some("center"), 40)), (0, 20));
         assert_eq!((shift(Some("bottom"), 40), shift(None, -40)), (40, -40));
+    }
+
+    #[test]
+    fn a_growing_overlay_stops_at_the_screen_top_and_comes_back() {
+        let (y, owed) = super::raised(10, 0, 58, 0);
+        assert_eq!((y, owed), (0, 48));
+        assert_eq!(super::raised(y, owed, -58, 0), (10, 0));
+        assert_eq!(super::raised(300, 0, 40, 0), (260, 0));
     }
 
     #[test]

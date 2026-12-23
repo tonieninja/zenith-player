@@ -1,14 +1,16 @@
-// Nakładka z tekstem i tekst na drugim ekranie 1:1 z src/overlay/OverlayApp.tsx i overlay.css.
+// Nakładka z tekstem na pulpicie i tekst na drugim ekranie.
 import { Theme } from "theme.slint";
+import { KeyArea } from "press.slint";
+import { WithTip, TipLayer } from "tip.slint";
 
-// .ov-line--active z wypełnieniem karaoke: jasna kopia przycięta rzędami do postępu
+// aktywny wiersz z wypełnieniem karaoke: jasna kopia przycięta rzędami do postępu
 component ActiveLine inherits Rectangle {
     in property <string> text;
     in property <length> size;
     in property <float> fill;
     property <length> line-h: size * 1.22;
     // rzędy po zawinięciu: wypełnienie idzie rząd po rzędzie na całą szerokość
-    property <int> rows: max(1, Math.ceil(dim.preferred-height / max(1px, line-h) - 0.01));
+    out property <int> rows: max(1, Math.ceil(dim.preferred-height / max(1px, line-h) - 0.01));
     height: dim.preferred-height;
     dim := Text {
         width: parent.width;
@@ -21,14 +23,18 @@ component ActiveLine inherits Rectangle {
         horizontal-alignment: center;
         line-height-factor: Theme.lhf(1.22);
     }
-    for i in root.rows: Rectangle {
-        x: 0;
+    // co klatkę maluje się tylko ostatnia 1/16 rzędu, a nie cały wypełniony tekst
+    for n in root.rows * 2: Rectangle {
+        property <int> i: Math.floor(n / 2);
+        property <float> now: max(0, min(1, root.fill * root.rows - i));
+        property <length> done: root.width * Math.floor(now * 16) / 16;
+        x: Math.mod(n, 2) == 0 ? 0 : done;
         y: i * root.line-h;
         height: i == root.rows - 1 ? root.height - i * root.line-h : root.line-h;
-        width: root.width * max(0, min(1, root.fill * root.rows - i));
+        width: Math.mod(n, 2) == 0 ? done : root.width * now - done;
         clip: true;
         Text {
-            x: 0;
+            x: -parent.x;
             y: -i * root.line-h;
             width: root.width;
             text: root.text;
@@ -47,7 +53,7 @@ export component LyricsWindow inherits Window {
     title: "Zenith Lyrics";
     no-frame: true;
     always-on-top: true;
-    // DWM bierze alfę pikseli tylko na Windows; gdzie indziej tło jak .opaque-window
+    // DWM bierze alfę pikseli tylko na Windows; gdzie indziej tło
     in property <bool> alpha;
     background: alpha ? transparent : #0a0b10;
     in property <bool> second;
@@ -68,7 +74,7 @@ export component LyricsWindow inherits Window {
     in property <string> sub;
     in property <string> sub-2;
     in property <string> plain;
-    // lineScale z długości linii
+    // skala z długości linii
     in property <float> scale: 1;
     in property <bool> moved: true;
     in property <int> glide;
@@ -77,9 +83,21 @@ export component LyricsWindow inherits Window {
     in property <[string]> labels;
     callback drag();
     callback close-clicked();
+    // miejsce aktywnego wiersza i sam jego jasny tekst: na Windows wypełnia go warstwa kompozytora (sweep.rs)
+    in property <bool> measure;
+    in property <bool> lit;
+    out property <length> line-x: pad-x;
+    out property <length> line-w: root.width - 2 * pad-x;
+    out property <length> line-h: fs * scale * 1.22;
+    out property <bool> pointed: close-ta.has-hover || close-ta.focused;
+    property <length> line-y;
+    callback placed(length, int);
+    callback line-moved();
+    changed pointed => { root.line-moved(); }
+    changed line-w => { root.line-moved(); }
     property <length> vw: self.width / 100;
     property <length> vh: self.height / 100;
-    // --fs z .size-* i .second-screen
+    // rozmiar czcionki z ustawień i dla drugiego ekranu
     property <length> fs: second
         ? (size == "sm" ? max(20px, min(60px, min(4.2 * vw, 7 * vh))) : size == "lg" ? max(30px, min(96px, min(6.4 * vw, 10.5 * vh)))
             : size == "xl" ? max(34px, min(112px, min(7.2 * vw, 12 * vh))) : max(26px, min(84px, min(5.6 * vw, 9 * vh))))
@@ -96,13 +114,14 @@ export component LyricsWindow inherits Window {
     resize-border-width: 6px;
     default-font-family: Theme.lyrics-font;
 
-    // .overlay-panel: gradient 155° z kryciem z ustawień, ramka biała 22%
+    // gradient 155° z kryciem z ustawień, ramka biała 22%
     // x i y wyjmują panel z układu okna: rozmiar czcionki zależy od szerokości okna, a okno nie od panelu
     panel := Rectangle {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
+        visible: !root.lit;
         border-radius: root.alpha ? 20px * Theme.round : 0;
         border-width: 1px;
         border-color: root.contrast ? #ffffff4d : #ffffff38;
@@ -122,7 +141,7 @@ export component LyricsWindow inherits Window {
             padding-bottom: root.idle ? root.pad-y : root.second ? root.pad-y : 18px;
             padding-left: root.pad-x;
             padding-right: root.pad-x;
-            spacing: root.second ? max(8px, min(22px, 2 * root.vh)) : 10px;
+            spacing: root.second ? max(8px, min(36px, 5 * root.vh)) : 10px;
             alignment: root.second ? center : start;
             if root.idle: VerticalLayout {
                 padding-top: 18px;
@@ -148,7 +167,7 @@ export component LyricsWindow inherits Window {
                     overflow: elide;
                 }
             }
-            // .overlay-meta: okładka 40 px i tytuł, kreska pod spodem
+            // okładka 40 px i tytuł, kreska pod spodem
             if !root.idle && !root.hide-meta: Rectangle {
                 height: meta.preferred-height + 8px + 1px;
                 meta := HorizontalLayout {
@@ -192,18 +211,19 @@ export component LyricsWindow inherits Window {
                         }
                     }
                 }
-                Rectangle {
+                // na całym monitorze kreska od brzegu do brzegu dzieliła obraz na pół
+                if !root.second: Rectangle {
                     y: parent.height - 1px;
                     height: 1px;
                     background: #ffffff14;
                 }
             }
-            // .ov-lines: poprzednia, aktywna z podpisami, następna; całość podjeżdża o 0,85 em
+            // poprzednia, aktywna z podpisami, następna; całość podjeżdża o 0,85 em
             if !root.idle && root.state == 1: Rectangle {
                 height: lines.preferred-height;
                 lines := VerticalLayout {
                     y: root.moved ? 0 : root.fs * 0.85;
-                    animate y { duration: root.glide * 1ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    animate y { duration: root.glide * 1ms; easing: Theme.ease-glide; }
                     spacing: root.fs * 0.35;
                     Text {
                         text: root.prev == "" ? " " : root.prev;
@@ -218,7 +238,7 @@ export component LyricsWindow inherits Window {
                     }
                     VerticalLayout {
                         opacity: root.moved ? 1 : 0.6;
-                        animate opacity { duration: root.glide * 1ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                        animate opacity { duration: root.glide * 1ms; easing: Theme.ease-glide; }
                         if root.cur == "": Text {
                             text: "♪";
                             font-size: root.fs;
@@ -230,6 +250,14 @@ export component LyricsWindow inherits Window {
                             text: root.cur;
                             size: root.fs * root.scale;
                             fill: root.fill;
+                            property <bool> measure: root.measure;
+                            property <length> top: self.absolute-position.y;
+                            changed measure => {
+                                root.line-y = self.top;
+                                root.placed(self.top, self.rows);
+                            }
+                            changed top => { root.line-moved(); }
+                            changed rows => { root.line-moved(); }
                         }
                         if root.sub != "": Text {
                             text: root.sub;
@@ -261,7 +289,7 @@ export component LyricsWindow inherits Window {
                     }
                 }
             }
-            // .overlay-plain: pięć wierszy z przewijaniem
+            // pięć wierszy z przewijaniem
             if !root.idle && root.state == 2: Flickable {
                 property <length> line: root.fs * 0.72 * 1.55;
                 height: root.second ? max(self.line, root.height - 200px) : min(plain-text.preferred-height, self.line * 5);
@@ -278,16 +306,17 @@ export component LyricsWindow inherits Window {
                 }
             }
         }
-        // .overlay-chrome: zamknięcie w prawym górnym rogu przy najechaniu
+        // zamknięcie w prawym górnym rogu przy najechaniu
         Rectangle {
             x: parent.width - 8px - 26px;
             y: 8px;
             width: 26px;
             height: 26px;
-            border-radius: 13px;
+            border-radius: min(Theme.pill, 13px);
             border-width: 1px;
             border-color: #ffffff2e;
             background: close-ta.has-hover ? #ff5050d9 : #0a0c14cc;
+            animate background { duration: 150ms; easing: Theme.ease-out; }
             opacity: drag-ta.has-hover || close-ta.has-hover ? 1 : 0;
             animate opacity { duration: 180ms; }
             accessible-role: button;
@@ -298,11 +327,32 @@ export component LyricsWindow inherits Window {
                 height: 14px;
                 source: @image-url("icons/mini-x.svg");
                 colorize: close-ta.has-hover ? #ffffff : #ffffffd9;
+                animate colorize { duration: 150ms; easing: Theme.ease-out; }
             }
-            close-ta := TouchArea {
+            close-ta := KeyArea {
+                radius: parent.border-radius;
                 mouse-cursor: pointer;
                 clicked => { root.close-clicked(); }
             }
+            WithTip {
+                text: root.labels[3];
+                over: close-ta.has-hover || close-ta.focused;
+            }
         }
     }
+    Text {
+        visible: root.lit;
+        x: root.line-x;
+        y: root.line-y;
+        width: root.line-w;
+        text: root.cur;
+        font-family: Theme.lyrics-font;
+        font-size: root.fs * root.scale;
+        font-weight: 760;
+        color: #ffffff;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        line-height-factor: Theme.lhf(1.22);
+    }
+    TipLayer { }
 }

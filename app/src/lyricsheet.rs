@@ -1,5 +1,5 @@
 // Tekst zsynchronizowany niezależnie od tego, kto go pokazuje: stany, układ i kafelki wierszy rysowane przez Slinta.
-// Wartości z SyncedLyricsRail.css. Ruszają nimi `lyrics` (kompozytor Windows) i `softrail` (Linux i macOS).
+// Ruch wierszy tekstu. Ruszają nimi `lyrics` (kompozytor Windows) i `softrail` (Linux i macOS).
 use crate::blur;
 use crate::karaoke::{self, Timing};
 use crate::layers::motion::Anim;
@@ -12,12 +12,14 @@ use std::time::Instant;
 pub const SLIDE_SECS: f64 = 0.9;
 /// Przewijanie kółkiem: krótki dojazd, nie tempo przejścia wierszy.
 pub const WHEEL_SECS: f64 = 0.32;
+// tyle lista stoi tam, dokąd dojechało kółko, zanim wróci do bieżącego wiersza
+const AWAY_SECS: f64 = 3.0;
 /// Wiersz pod mijanym rusza o tyle później niż poprzedni, najdalej `WAVE_ROWS` razy.
 const WAVE_SECS: f64 = 0.035;
 const WAVE_ROWS: usize = 8;
 /// Poświata jest miękka, więc wystarcza jej ćwiartka rozdzielczości powiększana przez kompozytor.
 pub const GLOW_SHRINK: usize = 4;
-/// Rozjazd zegara piosenki i animacji, od którego wypełnienie rusza od nowa (driveWipe: 60 ms).
+/// Rozjazd zegara piosenki i animacji, od którego wypełnienie rusza od nowa (60 ms).
 const DRIFT_SECS: f64 = 0.06;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -29,7 +31,7 @@ pub enum State {
 }
 
 impl State {
-    /// Jak w SyncedLyricsRail.tsx: przed pierwszym wierszem (idx None) wszystkie czekają i żaden nie jest „następny”.
+    /// Przed pierwszym wierszem (idx None) wszystkie czekają i żaden nie jest „następny”.
     pub fn of(i: usize, idx: Option<usize>) -> Self {
         match idx {
             Some(a) if i == a => State::Active,
@@ -39,28 +41,29 @@ impl State {
         }
     }
 
+    /// Jedna grubość we wszystkich stanach: inna zmienia szerokość i łamanie, więc przenikanie pokazywałoby dwa teksty.
     pub fn look(self, boost: f32) -> Look {
         match self {
             State::Past => Look {
-                opacity: 0.0836 + boost * 0.4,
+                opacity: 0.15 + boost * 0.4,
                 dy: -3.0,
                 scale: 0.94,
-                weight: 560,
+                weight: 720,
                 size: 0.9,
             },
             State::Upcoming => Look {
-                opacity: 0.072 + boost * 0.4,
+                opacity: 0.14 + boost * 0.4,
                 dy: 5.0,
                 scale: 0.95,
                 weight: 720,
                 size: 1.0,
             },
-            // 3 px wiersza i −1 px samego tekstu (.is-next .lyric-row-text)
+            // następny wiersz: 3 px wiersza i −1 px samego tekstu
             State::Next => Look {
                 opacity: 0.46,
                 dy: 2.0,
                 scale: 0.985,
-                weight: 620,
+                weight: 720,
                 size: 1.0,
             },
             State::Active => Look {
@@ -74,7 +77,7 @@ impl State {
     }
 }
 
-/// Część .lyric-row-stack: tekst wiersza, latynizacja, tłumaczenie, chórki.
+/// Część wiersza: tekst, latynizacja, tłumaczenie, chórki.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Part {
     Main,
@@ -94,7 +97,7 @@ impl Part {
         }
     }
 
-    /// Latynizacja wypełnia się jak tekst (karaoke(roman) w SyncedLyricsRail.tsx), tłumaczenie i chórki stoją.
+    /// Latynizacja wypełnia się jak tekst, tłumaczenie stoi, a chórki mają własne czasy.
     fn sings(self) -> bool {
         matches!(self, Part::Main | Part::Roman)
     }
@@ -119,8 +122,10 @@ pub struct Look {
     pub size: f32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Style {
+    /// krój z ustawień, skórki albo pisma piosenki
+    pub family: slint::SharedString,
     /// --font-size w px logicznych
     pub font: f32,
     /// --text-boost
@@ -135,6 +140,8 @@ pub struct Style {
     pub shade: f32,
     /// wypełnianie aktywnego wiersza (wyłączone w lekkim trybie tekstu)
     pub karaoke: bool,
+    /// wiersze rozmyte tym mocniej, im dalej od aktywnego
+    pub haze: bool,
     /// poświaty ::before i ::after (skórka pixel je chowa)
     pub glows: bool,
     /// stałe krycie nieaktywnych wierszy (skórka contrast: .75), None to krycie szyny
@@ -164,6 +171,8 @@ pub struct Fill {
     pub y: f32,
     probe: ZenithProbe,
     refs: Vec<Option<usize>>,
+    /// czasy słów tej części, chórki śpiewają obok głównego głosu
+    words: Vec<(f64, usize)>,
 }
 
 pub struct Drawn {
@@ -179,6 +188,27 @@ impl Drawn {
     pub fn lit(&self) -> &Tile {
         self.lit.as_ref().unwrap_or(&self.face)
     }
+}
+
+/// Kafelek rozmyty gaussem `sigma` px, z marginesem na rozmycie z każdej strony.
+pub fn hazy(t: &Tile, sigma: f32) -> (Tile, f32) {
+    let pad = (3.0 * sigma).ceil() as usize;
+    let (tw, w, h) = (t.w as usize, t.w as usize + 2 * pad, t.h as usize + 2 * pad);
+    let mut px = vec![0u32; w * h];
+    // białe litery mają wszystkie kanały równe, więc liczy się tylko jeden
+    let white = t.px.iter().all(|p| p.rotate_left(8) == *p);
+    for shift in if white { &[0][..] } else { &[0, 8, 16, 24] } {
+        let mut ch = vec![0f32; w * h];
+        for (i, p) in t.px.iter().enumerate() {
+            ch[(i / tw + pad) * w + i % tw + pad] = (p >> shift & 255) as f32;
+        }
+        let soft = crate::blur::gauss(&ch, w, h, sigma);
+        px.iter_mut().zip(&soft).for_each(|(o, v)| *o |= (v.round().clamp(0.0, 255.0) as u32) << shift);
+    }
+    if white {
+        px.iter_mut().for_each(|p| *p *= 0x0101_0101);
+    }
+    (Tile { px, w: w as i32, h: h as i32 }, pad as f32)
 }
 
 /// Fala idzie w stronę ruchu: aktywny i to, co już minęło, rusza od razu, a reszta jedzie za nimi.
@@ -213,6 +243,8 @@ pub struct Sheet<S> {
     pub w: f32,
     pub h: f32,
     pub scroll: Anim,
+    /// ostatni ruch kółkiem
+    pub away: Option<Instant>,
     pub rows: Vec<Row<S>>,
     pub idx: Option<usize>,
     pub hover: Option<usize>,
@@ -222,14 +254,17 @@ pub struct Sheet<S> {
 impl<S> Sheet<S> {
     /// Szyna `w`×`h` px fizycznych; `scale` to skala ekranu.
     pub fn new(w: f32, h: f32, scale: f32, style: Style, baked: bool) -> Result<Self, String> {
+        let paint = Painter::new(scale)?;
+        paint.tile.set_family(style.family.clone());
         Ok(Sheet {
-            paint: Painter::new(scale)?,
+            paint,
             scale,
             style,
             baked,
             w,
             h,
             scroll: Anim::still(0.0),
+            away: None,
             rows: Vec::new(),
             idx: None,
             hover: None,
@@ -272,7 +307,8 @@ impl<S> Sheet<S> {
             }
         }
         self.layout();
-        let to = self.target();
+        let away = self.away.is_some_and(|t| t.elapsed().as_secs_f64() < AWAY_SECS);
+        let to = if away { self.wheel_to(0.0) } else { self.target() };
         // daleki skok pokazuje tylko ostatni ekran drogi, bez rysowania setek mijanych wierszy
         let shift = (to + self.scroll.now()).clamp(-self.h, self.h);
         self.scroll = Anim::still(-to);
@@ -281,8 +317,7 @@ impl<S> Sheet<S> {
 
     /// Cel przewinięcia o `dy` px w granicach listy.
     pub fn wheel_to(&self, dy: f32) -> f32 {
-        let total = self.rows.last().map_or(0.0, |l| l.y + l.h);
-        (-self.scroll.to() + dy).clamp(0.0, (total - self.h).max(0.0))
+        (-self.scroll.to() + dy).clamp(0.0, self.end())
     }
 
     /// Wiersze w zasięgu przewijania od `from` (± pół ekranu); reszta zwalnia to, co miała na ekranie.
@@ -316,20 +351,44 @@ impl<S> Sheet<S> {
         }
     }
 
-    /// Miękka krawędź wypełnienia 0,9 em w px fizycznych, najmniej 8 px jak w runTransformWipe.
+    /// Miękka krawędź wypełnienia 0,9 em w px fizycznych, najmniej 8 px.
     pub fn feather(&self) -> f32 {
         (self.style.font * 0.9).round().max(8.0) * self.scale
     }
 
-    /// Wypełnianie części `f` wiersza `i`: wiersze ekranu z klatkami i czas trwania w s.
-    pub fn sweep(&self, timing: &Timing, f: &Fill) -> (Vec<Sweep>, f64) {
-        // pad 0,6 em jak w measureRows, najmniej 8 px
+    /// Czas wypełniania całego wiersza w s, wspólny dla głównego głosu i chórków.
+    pub fn span(&self, timing: &Timing, fills: &[Fill]) -> f64 {
+        let each = fills.iter().map(|f| karaoke::span(timing.start, timing.end, &f.words));
+        each.fold(0.0, f64::max)
+    }
+
+    /// Wypełnianie części `f`: wiersze ekranu z klatkami na odcinku `span` s.
+    pub fn sweep(&self, timing: &Timing, f: &Fill, span: f64) -> Vec<Sweep> {
+        let (rows, mut marks) = self.marks(timing, f);
+        // część krótsza niż cały wiersz stoi wypełniona do końca
+        if let Some(&(_, end)) = marks.last().filter(|m| m.0 < span) {
+            marks.push((span, end));
+        }
+        let frames = |r: karaoke::Row| (r, karaoke::row_frames(&marks, span, r.at, r.w));
+        rows.into_iter().map(frames).collect()
+    }
+
+    /// Długie sylaby wiersza ekranu `row`; jeden odcinek (dwa znaczniki) to cały wiersz, a nie sylaba.
+    pub fn swells(&self, timing: &Timing, f: &Fill, row: &karaoke::Row) -> Vec<karaoke::Swell> {
+        if f.words.len() < 3 {
+            return Vec::new();
+        }
+        karaoke::swells(&self.marks(timing, f).1, row, self.style.font * 5.0 * self.scale)
+    }
+
+    fn marks(&self, timing: &Timing, f: &Fill) -> (Vec<karaoke::Row>, Vec<karaoke::Mark>) {
+        // pad 0,6 em, najmniej 8 px
         let pad = (self.style.font * 0.6).round().max(8.0) * self.scale;
-        let span = karaoke::span(timing.start, timing.end, &timing.words);
+        let span = karaoke::span(timing.start, timing.end, &f.words);
         let rows = karaoke::rows(&f.probe.lines, f.tile.w as f32, f.tile.h as f32, pad);
         let end = karaoke::rows_end(&rows);
         let mut marks = vec![(0.0, 0.0)];
-        for (&(t, chars), r) in timing.words.iter().zip(&f.refs) {
+        for (&(t, chars), r) in f.words.iter().zip(&f.refs) {
             let px = match r.and_then(|k| f.probe.carets.get(k)) {
                 _ if chars < 1 => 0.0,
                 Some(&(line, x)) => karaoke::axis_px(&rows, line, x),
@@ -338,8 +397,7 @@ impl<S> Sheet<S> {
             marks.push((t.min(span), px));
         }
         marks.push((span, end));
-        let frames = |r: karaoke::Row| (r, karaoke::row_frames(&marks, span, r.at, r.w));
-        (rows.into_iter().map(frames).collect(), span)
+        (rows, marks)
     }
 
     /// Powiększenie wpisane w litery.
@@ -355,10 +413,14 @@ impl<S> Sheet<S> {
     /// Wiersz dosunięty do prawej: drugi głos, a w oknie od prawej pierwszy.
     pub fn right(&self, i: usize) -> bool {
         // w oknie od prawej Slint odbija to, co rysuje sam, a warstwy Windows trzeba odbić tutaj
-        self.rows[i].text.right != (!self.baked && i_slint_core::mirrored())
+        self.flips(&self.rows[i].text)
     }
 
-    /// Lewa krawędź tekstu w px fizycznych: drugi głos w duecie ma padding 6% z lewej i 4 px z prawej (.is-right).
+    fn flips(&self, v: &Verse) -> bool {
+        v.right != (!self.baked && i_slint_core::mirrored())
+    }
+
+    /// Lewa krawędź tekstu w px fizycznych: drugi głos w duecie ma padding 6% z lewej i 4 px z prawej.
     pub fn text_x(&self, i: usize) -> f32 {
         match self.right(i) {
             true => self.w * 0.06,
@@ -385,7 +447,9 @@ impl<S> Sheet<S> {
             false => 1.38,
         };
         t.set_lhf(lh / OUTFIT_LH);
-        t.set_wrap_width(self.text_width() * self.zoom(look));
+        // mniejszy wiersz łamie się tam, gdzie pełny; dosunięty do prawej zostaje szeroki, bo trzyma go prawa krawędź
+        let fit = if self.flips(v) { 1.0 } else { look.size };
+        t.set_wrap_width(self.text_width() * self.zoom(look) * fit);
         let [r, g, b] = self.style.text;
         let a = (alpha * 255.0).round() as u8;
         t.set_ink(slint::Color::from_argb_u8(a, r, g, b));
@@ -450,7 +514,7 @@ impl<S> Sheet<S> {
             .snapshot(self.text_width() * self.zoom(&look), self.paint.tile.get_text_height())
     }
 
-    /// Tekst wiersza z kaną nad kanji; interlinia 1.7 jak .lyric-row:has(rt).
+    /// Tekst wiersza z kaną nad kanji; interlinia 1.7.
     fn render_ruby(
         &self,
         v: &Verse,
@@ -471,7 +535,7 @@ impl<S> Sheet<S> {
     }
 
     /// Cały stos wiersza. Przy wypełnianiu tekst i latynizacja mają kolor nieśpiewanej części
-    /// (.lyric-karaoke-base: ink z kryciem 0,62), a ich litery w --text-strong i geometria idą do `fills`.
+    /// (niewypełnione słowa mają krycie 0,62), a ich litery w pełnym kolorze i geometria idą do `fills`.
     pub fn draw(&self, i: usize, state: State, wipe: bool) -> Drawn {
         let v = &self.rows[i].text;
         let look = state.look(self.style.boost);
@@ -481,7 +545,7 @@ impl<S> Sheet<S> {
             .map_or(&[][..], |t| &t.words[..]);
         let sung = v.text.encode_utf16().count().max(1) as f64;
         let [r, g, b] = self.style.ink;
-        let base_ink = [r, g, b, (0.62 + self.style.boost).min(1.0)];
+        let base_ink = [r, g, b, unsung(self.style.boost, self.style.haze)];
         let mut faces: Vec<(Part, Tile, i32, Option<usize>)> = Vec::new();
         let mut fills = Vec::new();
         let (mut y, mut top) = (0, 0);
@@ -489,10 +553,14 @@ impl<S> Sheet<S> {
             if !faces.is_empty() {
                 y += self.gap(&look);
             }
-            let filled = wipe && part.sings() && !karaoke::rtl_first(text);
+            let backing = part == Part::Bg && !v.bg_words.is_empty();
+            let filled = wipe && (part.sings() || backing) && !karaoke::rtl_first(text);
             let face = if filled {
-                // wordsOf: zapis łaciński jest dłuższy od oryginału, a czas słów ten sam
-                let ratio = text.encode_utf16().count() as f64 / sung;
+                // zapis łaciński jest dłuższy od oryginału, a czas słów ten sam
+                let (ratio, words) = match backing {
+                    true => (1.0, &v.bg_words[..]),
+                    false => (text.encode_utf16().count() as f64 / sung, words),
+                };
                 let marks: Vec<(f64, usize)> = words
                     .iter()
                     .map(|&(t, c)| (t, (c as f64 * ratio).round() as usize))
@@ -506,6 +574,7 @@ impl<S> Sheet<S> {
                     y: y as f32,
                     probe: probe.unwrap_or_default(),
                     refs,
+                    words: marks,
                 });
                 face
             } else {
@@ -521,7 +590,7 @@ impl<S> Sheet<S> {
             f.y -= top as f32;
         }
         let w = faces.iter().map(|f| f.1.w).max().unwrap_or(1);
-        // z kaną RubyText nie daje data-text, więc wiersz nie ma poświaty (latynizacja nadal ma)
+        // wiersz z kaną nie ma poświaty (latynizacja nadal ma)
         let glows = |p: Part| p.sings() && !(p == Part::Main && v.ruby.is_some());
         let lit = (faces.len() > 1 || !fills.is_empty() || v.ruby.is_some()).then(|| {
             let strong: Vec<(&Tile, i32)> = faces
@@ -546,12 +615,16 @@ impl<S> Sheet<S> {
         }
     }
 
-    /// Poświata z maski liter: warstwy text-shadow od dołu do góry, każda (σ w px logicznych, kolor RGBA).
+    /// O ile px poświata wystaje poza litery.
+    pub fn glow_pad(&self, layers: &[(f32, [f32; 4])]) -> f32 {
+        let sigma = layers.iter().map(|l| l.0).fold(0.0, f32::max) * self.scale / GLOW_SHRINK as f32;
+        (sigma * 3.0).ceil() * GLOW_SHRINK as f32
+    }
+
+    /// Poświata z maski liter: warstwy od dołu do góry, każda (σ w px logicznych, kolor RGBA).
     pub fn glow(&self, tile: &Tile, layers: &[(f32, [f32; 4])]) -> (Tile, f32) {
         let alpha: Vec<u8> = tile.px.iter().map(|p| (p >> 24) as u8).collect();
-        let sigma_max =
-            layers.iter().map(|l| l.0).fold(0.0, f32::max) * self.scale / GLOW_SHRINK as f32;
-        let pad = (sigma_max * 3.0).ceil() as usize;
+        let pad = self.glow_pad(layers) as usize / GLOW_SHRINK;
         let (mask, w, h) =
             blur::shrink_alpha(&alpha, tile.w as usize, tile.h as usize, GLOW_SHRINK, pad);
         let mut acc = vec![[0.0f32; 4]; w * h];
@@ -591,9 +664,9 @@ impl<S> Sheet<S> {
         }
     }
 
-    /// Wysokość całej listy i docelowe przewinięcie w px fizycznych, dla paska przewijania.
+    /// Wysokość listy z miejscem pod ostatnim wierszem i docelowe przewinięcie w px fizycznych, dla paska przewijania.
     pub fn extent(&self) -> (f32, f32) {
-        (self.rows.last().map_or(0.0, |l| l.y + l.h), -self.scroll.to())
+        (self.h + self.end(), -self.scroll.to())
     }
 
     /// Wiersz pod punktem `y` (px fizyczne od górnej krawędzi szyny) przy docelowym przewinięciu.
@@ -602,27 +675,41 @@ impl<S> Sheet<S> {
         self.rows.iter().position(|r| y >= r.y && y < r.y + r.h)
     }
 
-    /// Pozycja przewinięcia, przy której wiersz stoi na środku, w granicach listy (smoothScrollToCenter).
+    /// Pozycja przewinięcia, przy której wiersz stoi na środku, w granicach listy.
     fn target(&self) -> f32 {
         let Some(r) = self.idx.and_then(|i| self.rows.get(i)) else {
             return 0.0;
         };
-        let total = self.rows.last().map_or(0.0, |l| l.y + l.h);
-        let max = (total - self.h).max(0.0);
-        (r.y - (self.h - r.h) / 2.0).clamp(0.0, max)
+        (r.y - (self.h - r.h) / 2.0).clamp(0.0, self.end())
     }
 
-    /// Krycie wiersza: pod myszą jaśniejszy jak button.lyric-row:hover, aktywny bez zmian.
+    /// Najdalsze przewinięcie: ostatni wiersz też staje na środku, a lista mieszcząca się w całości stoi.
+    fn end(&self) -> f32 {
+        self.rows.last().map_or(0.0, |l| last_stop(l.y, l.h, self.h))
+    }
+
+    /// Krycie wiersza: pod myszą jaśniejszy, aktywny bez zmian.
     pub fn opacity(&self, i: usize, state: State) -> f32 {
-        if let Some(d) = self.style.dim.filter(|_| state != State::Active) {
-            return d;
-        }
-        match (self.hover == Some(i), state) {
-            (true, State::Past) => 0.2964,
-            (true, State::Upcoming) => 0.312,
-            (true, State::Next) => 0.5,
+        let base = match (self.style.dim.filter(|_| state != State::Active), self.hover == Some(i), state) {
+            (Some(d), ..) => d,
+            (_, true, State::Past | State::Upcoming) => 0.36,
+            (_, true, State::Next) => 0.5,
             _ => state.look(self.style.boost).opacity,
+        };
+        match state {
+            State::Past | State::Upcoming => {
+                let r = &self.rows[i];
+                base * edge(r.y + self.scroll.to(), r.h, self.h, 11.0 * self.scale, 0.45 * self.style.font * self.scale)
+            }
+            _ => base,
         }
+    }
+
+    /// Rozmycie wiersza (σ w px fizycznych); pod myszą cały tekst jest ostry, bo ktoś go czyta albo klika.
+    pub fn haze(&self, i: usize) -> f32 {
+        let Some(a) = self.idx.filter(|_| self.style.haze && self.hover.is_none()) else { return 0.0 };
+        // em: przy literach 45 px to 0,7, 1,9, 3 i 4 px
+        [0.0, 0.016, 0.042, 0.066, 0.088][i.abs_diff(a).min(4)] * self.style.font * self.scale
     }
 
     /// Wiersz wypełnia się, gdy są czasy, tryb tekstu nie jest lekki i któraś śpiewana część idzie od lewej.
@@ -660,6 +747,22 @@ impl<S> Sheet<S> {
     }
 }
 
+/// Wiersz wystający poza szynę gaśnie, zanim jej brzeg utnie `most` px liter; `pad` to odstęp nad nimi i pod nimi.
+fn edge(y: f32, h: f32, view: f32, pad: f32, most: f32) -> f32 {
+    let cut = h.min(view) - ((y + h).min(view) - y.max(0.0));
+    (1.0 - (cut - pad) / most).clamp(0.0, 1.0)
+}
+
+fn last_stop(y: f32, h: f32, view: f32) -> f32 {
+    if y + h > view { y + (h - view) / 2.0 } else { 0.0 }
+}
+
+/// Krycie słów, których jeszcze nie zaśpiewano; przy pełnym nie byłoby widać wypełniania.
+fn unsung(boost: f32, stage: bool) -> f32 {
+    // na scenie boost rozjaśnia tylko czekające wiersze
+    0.62 + if stage { 0.0 } else { boost.min(0.2) }
+}
+
 /// Grubość i rozmiar liter: ich zmiana to nowy kafelek.
 pub fn face_look(s: State, boost: f32) -> (i32, f32) {
     let l = s.look(boost);
@@ -668,7 +771,16 @@ pub fn face_look(s: State, boost: f32) -> (i32, f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{wave_wait, State, WAVE_ROWS, WAVE_SECS};
+    use super::*;
+
+    #[test]
+    fn a_blurred_tile_keeps_its_ink_and_grows_by_the_margin() {
+        let dot = Tile { px: vec![0xffff_ffff; 400], w: 20, h: 20 };
+        let (t, pad) = hazy(&dot, 2.0);
+        assert_eq!((t.w, t.h, pad), (32, 32, 6.0));
+        let ink: u32 = t.px.iter().map(|p| p >> 24).sum();
+        assert!((ink as f32 / (400.0 * 255.0) - 1.0).abs() < 0.03, "{ink}");
+    }
 
     #[test]
     fn rows_leave_one_by_one_behind_the_active_one() {
@@ -676,6 +788,32 @@ mod tests {
         assert_eq!([3, 5, 6, 8].map(|i| wait(i, true)), [0, 0, 1, 3]);
         assert_eq!([7, 5, 4, 2].map(|i| wait(i, false)), [0, 0, 1, 3]);
         assert_eq!(wait(500, true), WAVE_ROWS);
+    }
+
+    #[test]
+    fn the_last_line_reaches_the_middle_and_a_short_lyric_stays() {
+        assert_eq!(super::last_stop(360.0, 40.0, 400.0), 0.0);
+        let stop = super::last_stop(1000.0, 40.0, 400.0);
+        assert_eq!(1000.0 - stop + 20.0, 200.0);
+    }
+
+    #[test]
+    fn rows_fade_out_at_the_edges() {
+        let edge = |y, h| super::edge(y, h, 400.0, 10.0, 10.0);
+        assert_eq!(edge(100.0, 40.0), 1.0);
+        assert_eq!(edge(-10.0, 40.0), 1.0, "ucięty tylko odstęp nad literami");
+        assert_eq!(edge(375.0, 40.0), 0.5);
+        assert_eq!((edge(-20.0, 40.0), edge(395.0, 40.0)), (0.0, 0.0));
+        // wiersz wyższy od szyny wypełnia ją całą
+        assert_eq!(edge(-50.0, 600.0), 1.0);
+    }
+
+    #[test]
+    fn the_word_being_sung_stands_out_in_every_theme() {
+        // zwykły ciemny, jasny, kontrast i scena z okładki
+        for (boost, stage) in [(0.0, false), (0.2, false), (0.8, false), (0.5, true), (0.8, true)] {
+            assert!(unsung(boost, stage) < 0.85, "boost {boost}, scena {stage}");
+        }
     }
 
     #[test]

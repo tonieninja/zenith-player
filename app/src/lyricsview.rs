@@ -1,16 +1,18 @@
 // Tekst w widoku „Co gra”: pobranie przez silnik, aktywny wiersz z pozycji odtwarzania i szyna na warstwach (Windows).
+use crate::toast;
 use crate::ui::{AppWindow, Lyrics, Nav, PlainLine, Theme};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::Duration;
 use zenith_player_lib as zp;
 use zenith_player_lib::native_audio::{self as na, headless};
+use zenith_player_lib::lyrics::studio;
 use zenith_player_lib::prefs;
 
-/// Wiersz wchodzi ~120 ms przed znacznikiem LRC (LEAD_S z lyrics/active.ts).
+/// Wiersz wchodzi ~120 ms przed znacznikiem LRC.
 const LEAD_S: f64 = 0.12;
-/// Przesunięcie jednego utworu jak w LyricsTools.tsx: krok 0,5 s, najwyżej ±30 s.
+/// Przesunięcie jednego utworu: krok 0,5 s, najwyżej ±30 s.
 const STEP_MS: i64 = 500;
 const LIMIT_MS: i64 = 30_000;
 const SCALE_MIN: i32 = 80;
@@ -19,29 +21,31 @@ const SCALE_KEY: &str = "zenith_lyrics_scale";
 const FIXES_KEY: &str = "zenith_lyrics_fixes";
 /// Wspólne przesunięcie z ustawień nakładki, ±3 s (LYRICS_SYNC_OFFSET_*).
 const OFFSET_KEY: &str = "zenith_lyrics_sync_offset_ms";
-/// retryUnreachable: co 15 s przez 10 minut.
+/// Co 15 s przez 10 minut.
 const RETRY_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
 const RETRY_TRIES: u32 = 40;
-/// useLyricsExtras: nieudane latynizacja albo tłumaczenie wracają 3 razy co 5 s.
+/// Nieudane latynizacja albo tłumaczenie wracają 3 razy co 5 s.
 const EXTRA_RETRY: Duration = Duration::from_secs(5);
 const EXTRA_TRIES: u32 = 3;
 
-/// Wiersz z czasami jak w SyncedLyricsRail: pod nim latynizacja, tłumaczenie i chórki, drugi głos po prawej.
+/// Wiersz z czasami: pod nim latynizacja, tłumaczenie i chórki, drugi głos po prawej.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Verse {
     pub text: String,
     pub roman: Option<String>,
     pub trans: Option<String>,
     pub bg: Option<String>,
+    /// czasy słów chórków: (s od początku wiersza, znaki już zaśpiewane)
+    pub bg_words: Vec<(f64, usize)>,
     pub right: bool,
     /// kawałki tekstu z czytaniem nad kanji; wtedy `text` to ich złączenie
     pub ruby: Option<Ruby>,
 }
 
-/// RubyText: (tekst, czytanie) — czytanie mają tylko kawałki z kanji.
+/// (tekst, czytanie) — czytanie mają tylko kawałki z kanji.
 pub type Ruby = Vec<(String, Option<String>)>;
 
-/// wantsFurigana: kana nad kanji ma sens tylko w japońskim tekście, a samo kanji bez kany to zwykle chiński.
+/// Kana nad kanji ma sens tylko w japońskim tekście, a samo kanji bez kany to zwykle chiński.
 fn wants_furigana(lines: &[String]) -> bool {
     let has = |f: fn(char) -> bool| lines.iter().any(|l| l.chars().any(f));
     let kana = |c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{31f0}'..='\u{31ff}' | '\u{ff66}'..='\u{ff9f}');
@@ -49,7 +53,10 @@ fn wants_furigana(lines: &[String]) -> bool {
     has(kana) && has(han)
 }
 
-#[derive(Clone, Copy, Debug)]
+/// Tekst zapisany alfabetem łacińskim zamiast oryginału, nie pod nim.
+pub const ROMAN_ONLY: &str = "zenith_lyrics_roman_only";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Extra {
     Roman,
     Trans,
@@ -75,7 +82,7 @@ impl Extra {
     }
 }
 
-/// getActiveLyricIndex: ostatni wiersz, którego czas minął; przy równych czasach pierwszy z nich.
+/// Ostatni wiersz, którego czas minął; przy równych czasach pierwszy z nich.
 pub fn active_index(times: &[f64], t: f64) -> Option<usize> {
     let t = t + LEAD_S;
     let mut idx = times.iter().rposition(|&x| t >= x)?;
@@ -85,7 +92,7 @@ pub fn active_index(times: &[f64], t: f64) -> Option<usize> {
     Some(idx)
 }
 
-/// secondsUntilLyricChange: ile sekund do wejścia kolejnego wiersza.
+/// Ile sekund do wejścia kolejnego wiersza.
 pub fn until_change(times: &[f64], t: f64, idx: Option<usize>) -> Option<f64> {
     let t = t + LEAD_S;
     let mut j = idx.map_or(0, |i| i + 1);
@@ -95,7 +102,7 @@ pub fn until_change(times: &[f64], t: f64, idx: Option<usize>) -> Option<f64> {
     times.get(j).map(|x| (x - t).max(0.0))
 }
 
-/// Liczba jak Intl.NumberFormat z signDisplay: 'exceptZero' i jednym miejscem po przecinku.
+/// Liczba ze znakiem, jeśli nie jest zerem, i jednym miejscem po przecinku.
 pub fn offset_text(ms: i64, lang: &str) -> String {
     let v = format!("{:.1}", ms.abs() as f64 / 1000.0);
     let v = if ["en", "ja", "ko", "zh", "th", "he", "hi"]
@@ -130,11 +137,11 @@ struct St {
     timing: Vec<crate::karaoke::Timing>,
     idx: Option<usize>,
     track: Value,
-    // źródło wybrane w menu („Auto” albo nazwa); nowy utwór wraca do „Auto” jak w usePlayback
+    // źródło wybrane w menu („Auto” albo nazwa), pamiętane przy utworze
     provider: String,
     // ostatni wynik do menu źródeł: źródło, powody porażek, własny plik, podmiana
     last: Option<zenith_player_lib::lyrics::LyricsResult>,
-    // LyricsSearch otwarty na żądanie nad istniejącym tekstem
+    // szukanie tekstu otwarte na żądanie nad istniejącym
     asking: bool,
     // prostokąt szyny w px logicznych okna; szerokość 0 to brak szyny
     area: [f32; 4],
@@ -145,11 +152,15 @@ struct St {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::new(St::default());
+    static ST: Box<RefCell<St>> = Box::default();
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
     static NEXT: Timer = Timer::default();
+    // przełącznik kliknięty przy tekście: brak zmiany na ekranie wymaga wtedy wyjaśnienia
+    static ASKED: Cell<Option<Extra>> = const { Cell::new(None) };
     static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static AGAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    // okno zmienia rozmiar: szyna powstanie raz, po klatce w nowym układzie
+    static HOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl St {
@@ -160,6 +171,23 @@ impl St {
             2 => self.plain.clone(),
             _ => Vec::new(),
         }
+    }
+
+    /// „Tylko latynizacja”: litery łacińskie zamiast wiersza `i`; None, gdy zostaje oryginał.
+    fn latin(&self, i: usize) -> Option<String> {
+        if !crate::plugin_opts::flag(ROMAN_ONLY, false) {
+            return None;
+        }
+        self.extra(Extra::Roman, i)
+    }
+
+    /// Czasy słów liczą się w znakach oryginału, więc przy samej latynizacji zapala się cały wiersz.
+    fn timing_of(&self, i: usize) -> crate::karaoke::Timing {
+        let mut t = self.timing.get(i).cloned().unwrap_or_default();
+        if !t.words.is_empty() && self.latin(i).is_some() {
+            t.words.clear();
+        }
+        t
     }
 
     /// Wynik dla wiersza `i`, jeśli przełącznik jest włączony.
@@ -180,8 +208,12 @@ impl St {
     fn verses(&self) -> Vec<Verse> {
         let mut out = self.lines.clone();
         for (i, v) in out.iter_mut().enumerate() {
-            v.roman = self.extra(Extra::Roman, i);
             v.trans = self.extra(Extra::Trans, i);
+            if let Some(latin) = self.latin(i) {
+                v.text = latin;
+                continue;
+            }
+            v.roman = self.extra(Extra::Roman, i);
             if let Some(r) = self.ruby(i) {
                 v.text = r.iter().map(|p| p.0.as_str()).collect();
                 v.ruby = Some(r);
@@ -198,9 +230,19 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
 }
 
 /// --font-size w px razy --lyrics-scale; tryb kinowy ma clamp(24px, 2.9vw, 64px) zamiast zwykłego.
-fn font(vw: f32, k: f32, min: f32, max: f32) -> f32 {
-    let base = if crate::cinema::on() { (vw * 0.029).clamp(24.0, 64.0) } else { (vw * k).clamp(min, max) };
+/// `page` to kolumna układu „Sam tekst”: litery rosną z nią, a nie z oknem.
+fn font(vw: f32, k: f32, min: f32, max: f32, page: Option<[f32; 2]>) -> f32 {
+    let base = match page {
+        Some([w, h]) => (w * 0.037).min(h * 0.09).clamp(18.0, 44.0) * k / 0.02,
+        None if crate::cinema::stage() => (vw * 0.029).clamp(24.0, 64.0),
+        None => (vw * k).clamp(min, max),
+    };
     base * scale_pct() as f32 / 100.0
+}
+
+/// Kolumna „Samego tekstu” w px logicznych; None w pozostałych układach.
+fn page(w: &AppWindow, area: [f32; 4]) -> Option<[f32; 2]> {
+    w.global::<Lyrics>().get_page().then_some([area[2], area[3]])
 }
 
 fn scale_pct() -> i32 {
@@ -227,12 +269,19 @@ fn song_offset(id: &str) -> i64 {
         .map_or(0, |v| v as i64)
 }
 
-/// saveLyricsFix: najnowsza poprawka z przodu, najwyżej 300, pusta znika.
+/// Źródło wybrane w menu dla tego utworu; bez wyboru „Auto”.
+fn song_source(id: &str) -> String {
+    let all = fixes();
+    let fix = all.iter().find(|e| e[0].as_str() == Some(id));
+    fix.and_then(|e| e[1]["source"].as_str()).unwrap_or("Auto").to_string()
+}
+
+/// Najnowsza poprawka z przodu, najwyżej 300, pusta znika.
 fn save_song_offset(id: &str, ms: i64) {
     save_fix(id, "offsetMs", (ms != 0).then(|| json!(ms)));
 }
 
-/// saveLyricsFix: None usuwa pole; wpis bez żadnej wartości znika, najnowszy idzie na początek.
+/// None usuwa pole; wpis bez żadnej wartości znika, najnowszy idzie na początek.
 fn save_fix(id: &str, key: &str, value: Option<Value>) {
     let mut all = fixes();
     let mut fix = all
@@ -269,14 +318,19 @@ pub fn install(w: &AppWindow) {
     show_scale(&l);
     show_extras(&l);
     l.on_area(|x, y, width, height| {
-        let plain = ST.with(|s| {
+        let (plain, opening) = ST.with(|s| {
             let mut s = s.borrow_mut();
             let wider = s.area[2] != width;
+            let opening = s.area[2] <= 0.0 && s.rail.is_none();
             s.area = [x, y, width, height];
-            wider && s.state == 2 && s.ruby.is_some()
+            (wider && s.state == 2 && s.ruby.is_some(), opening)
         });
         // kana zwykłego tekstu to obrazy w szerokości kolumny
-        with_window(if plain { show_lines } else { rebuild });
+        with_window(match (plain, opening) {
+            (true, _) => show_lines,
+            (_, true) => rebuild_after_frame,
+            _ => rebuild,
+        });
     });
     l.on_tool(|name| with_window(|w| tool(w, &name)));
     l.on_sources(|x, y, width, height| with_window(|w| sources(w, [x, y, width, height])));
@@ -319,7 +373,23 @@ pub fn tools_changed() {
     with_window(|w| show_extras(&w.global::<Lyrics>()));
 }
 
-/// useLyricsExtras: brakujący wynik dla pokazanego tekstu, jeśli przełącznik jest włączony.
+/// Tłumaczenie, latynizacja albo furigana przełączone w ustawieniach działają od razu dla grającego utworu.
+pub fn extras_changed() {
+    tools_changed();
+    for kind in [Extra::Roman, Extra::Trans, Extra::Ruby] {
+        want(kind, 0);
+    }
+    with_window(show_lines);
+}
+
+/// Zmieniona lista znanych języków: tłumaczenie grającego utworu od nowa.
+pub fn known_changed() {
+    ST.with(|s| s.borrow_mut().trans = None);
+    want(Extra::Trans, 0);
+    with_window(show_lines);
+}
+
+/// Brakujący wynik dla pokazanego tekstu, jeśli przełącznik jest włączony.
 fn want(kind: Extra, tries: u32) {
     let lang = zenith_player_lib::innertube::native_lang();
     let (gen, lines) = ST.with(|s| {
@@ -335,8 +405,10 @@ fn want(kind: Extra, tries: u32) {
         Extra::Ruby => wants_furigana(l),
         _ => l.iter().any(|t| !t.trim().is_empty()),
     }) else {
-        return;
+        return explain(kind);
     };
+    // lepsze źródło podmienia wiersze bez zmiany gen, a podpisy starych nie pasują do nowych
+    let asked = lines.clone();
     zp::rt::spawn(async move {
         let res = match kind {
             Extra::Roman => zp::romanize_lyrics(lines).await.map(Got::Lines),
@@ -346,7 +418,7 @@ fn want(kind: Extra, tries: u32) {
             Extra::Ruby => zp::furigana_lyrics(lines).await.map(Got::Ruby),
         };
         let _ = slint::invoke_from_event_loop(move || {
-            if ST.with(|s| s.borrow().gen) != gen {
+            if ST.with(|s| s.borrow().gen != gen || s.borrow().texts() != asked) {
                 return;
             }
             match res {
@@ -357,21 +429,61 @@ fn want(kind: Extra, tries: u32) {
                         (_, Got::Lines(v)) => s.borrow_mut().roman = Some(v),
                         (_, Got::Ruby(_)) => {}
                     });
+                    explain(kind);
                     with_window(show_lines);
                 }
                 Err(e) => {
-                    zp::diag::warn(format!("[native] lyrics {kind:?}: {e}"));
+                    zp::diag::warn(format!("[app] lyrics {kind:?}: {e}"));
                     if tries < EXTRA_TRIES {
                         Timer::single_shot(EXTRA_RETRY, move || {
                             if ST.with(|s| s.borrow().gen) == gen {
                                 want(kind, tries + 1);
                             }
                         });
+                    } else if ASKED.take() == Some(kind) {
+                        toast::push(&tr("studioFailed"), toast::Tone::Error);
                     }
                 }
             }
         });
     });
+}
+
+fn tr(key: &str) -> String {
+    zp::i18n::current().get(key).to_string()
+}
+
+/// Włączony przełącznik, który przy tym tekście nic nie dodał, mówi dlaczego.
+fn explain(kind: Extra) {
+    let key = match kind {
+        Extra::Trans => "lyricsNoTrans",
+        Extra::Roman => "lyricsNoRoman",
+        Extra::Ruby => return,
+    };
+    let empty = ST.with(|s| {
+        let s = s.borrow();
+        let ready = if kind == Extra::Roman { s.roman.is_some() } else { s.trans.is_some() };
+        ready && (0..s.texts().len()).all(|i| s.extra(kind, i).is_none())
+    });
+    if ASKED.get() == Some(kind) && kind.on() {
+        ASKED.set(None);
+        if empty {
+            toast::push(&tr(key), toast::Tone::Info);
+        }
+    }
+}
+
+/// Po 3 s bez ruchu myszy na scenie wiersz pod kursorem gaśnie, a dalsze znów się rozmywają.
+pub fn rested(w: &AppWindow) {
+    with_rail(w, |_, _| Ok(()));
+}
+
+/// Na czas zmiany rozmiaru okna szyny nie ma: rysowana dla każdego układu pośredniego zatrzymywała okno na 0,3 s.
+#[cfg(windows)]
+pub fn hold(w: &AppWindow, on: bool) {
+    if HOLD.replace(on) != on {
+        rebuild(w);
+    }
 }
 
 /// Zwykły tekst z podpisami i szyna od nowa, gdy zmieniły się wiersze albo ich podpisy.
@@ -389,10 +501,12 @@ fn show_lines(w: &AppWindow) {
             .iter()
             .enumerate()
             .map(|(i, t)| {
-                let (ruby, pad) = ruby.next().flatten().unzip();
+                let latin = s.latin(i);
+                let (ruby, pad) = ruby.next().flatten().filter(|_| latin.is_none()).unzip();
+                let roman = s.extra(Extra::Roman, i).filter(|_| latin.is_none());
                 PlainLine {
-                    text: t.into(),
-                    roman: s.extra(Extra::Roman, i).unwrap_or_default().into(),
+                    text: latin.as_deref().unwrap_or(t).into(),
+                    roman: roman.unwrap_or_default().into(),
                     trans: s.extra(Extra::Trans, i).unwrap_or_default().into(),
                     ruby: ruby.unwrap_or_default(),
                     ruby_pad: pad.unwrap_or_default(),
@@ -411,7 +525,7 @@ fn show_lines(w: &AppWindow) {
     rebuild(w);
 }
 
-/// Zwykły tekst z kaną (PlainLyrics → RubyText): wiersze z czytaniami jako obrazy z zapasem u góry w px
+/// Zwykły tekst z kaną: wiersze z czytaniami jako obrazy z zapasem u góry w px
 /// logicznych, bo Slint nie ma ruby; styl jak lista zwykłego tekstu w playerview.slint.
 fn plain_ruby(w: &AppWindow, s: &St) -> Vec<Option<(slint::Image, f32)>> {
     let width = s.area[2];
@@ -422,13 +536,13 @@ fn plain_ruby(w: &AppWindow, s: &St) -> Vec<Option<(slint::Image, f32)>> {
     let p = match crate::paint::Painter::new(k) {
         Ok(p) => p,
         Err(e) => {
-            zp::diag::warn(format!("[native] kana: {e}"));
+            zp::diag::warn(format!("[app] kana: {e}"));
             return Vec::new();
         }
     };
     let theme = w.global::<Theme>();
     let vw = w.window().size().to_logical(k).width;
-    let fs = font(vw, 0.02, 17.0, 24.0);
+    let fs = font(vw, 0.02, 17.0, 24.0, page(w, s.area));
     let ink = theme.get_text_primary();
     let t = &p.tile;
     t.set_family(theme.get_lyrics_font());
@@ -493,6 +607,7 @@ fn tool(w: &AppWindow, name: &str) {
             };
             prefs::put(kind.key(), if kind.on() { "0" } else { "1" });
             show_extras(&w.global::<Lyrics>());
+            ASKED.set(kind.on().then_some(kind));
             want(kind, 0);
             show_lines(w);
         }
@@ -504,12 +619,13 @@ fn tool(w: &AppWindow, name: &str) {
     }
 }
 
-/// Klik w wiersz przewija utwór na jego początek (onLyricLineClick: czas minus przesunięcie).
+/// Klik w wiersz przewija utwór na jego początek (czas minus przesunięcie).
 fn pick(w: &AppWindow, y: f32) {
     let k = w.window().scale_factor();
     let hit = ST.with(|s| {
-        let s = s.borrow();
+        let mut s = s.borrow_mut();
         let i = s.rail.as_ref()?.row_at(y * k)?;
+        s.rail.as_mut()?.follow();
         Some(s.times[i] - (s.offset_ms + global_offset()) as f64 / 1000.0)
     });
     if let Some(t) = hit {
@@ -522,7 +638,7 @@ fn pick(w: &AppWindow, y: f32) {
 pub fn on_tick(w: &AppWindow, track: &Value) {
     let id = track["id"].as_str().unwrap_or("").to_string();
     if ST.with(|s| s.borrow().id != id) {
-        ST.with(|s| s.borrow_mut().provider = "Auto".into());
+        ST.with(|s| s.borrow_mut().provider = song_source(&id));
         load(w, track, id);
     }
     sync(w);
@@ -551,6 +667,7 @@ pub fn sources_changed() {
 }
 
 fn load(w: &AppWindow, track: &Value, id: String) {
+    ASKED.set(None);
     let gen = ST.with(|s| {
         let mut s = s.borrow_mut();
         s.id = id.clone();
@@ -574,7 +691,7 @@ fn load(w: &AppWindow, track: &Value, id: String) {
     let l = w.global::<Lyrics>();
     l.set_state(if id.is_empty() { 3 } else { 0 });
     l.set_asking(false);
-    // pola LyricsSearch startują z tego, czego szukano ostatnio
+    // pola szukania startują z tego, czego szukano ostatnio
     let (title, artist) = zenith_player_lib::lyrics::fixed_names(&id);
     let pick = |fix: Option<String>, k: &str| {
         fix.filter(|v| !v.is_empty())
@@ -585,12 +702,17 @@ fn load(w: &AppWindow, track: &Value, id: String) {
     l.set_hint("".into());
     show_title(w);
     rebuild(w);
-    if !id.is_empty() {
+    // nazwa stacji to nie piosenka, więc źródła tekstów nic o niej nie wiedzą
+    if zp::live::is_id(&id) {
+        apply(gen, Ok(Default::default()));
+        // sam napis bez pól: nazwy stacji nie ma na co poprawić
+        l.set_state(4);
+    } else if !id.is_empty() {
         fetch(track.clone(), gen, 0);
     }
 }
 
-/// Tytuł przycisku źródeł jak LyricsSourceBar: pokazane źródło, w trakcie pobierania „Tekst” albo wybrane.
+/// Tytuł przycisku źródeł: pokazane źródło, w trakcie pobierania „Tekst” albo wybrane.
 fn show_title(w: &AppWindow) {
     let t = zp::i18n::current();
     let (selected, shown, from) = ST.with(|s| {
@@ -606,6 +728,7 @@ fn show_title(w: &AppWindow) {
     });
     let name = |p: &str| match p {
         "File" => t.get("lyricsFromFile").to_string(),
+        studio::MINE => t.get("studioMine").to_string(),
         _ => p.to_string(),
     };
     let title = match &shown {
@@ -650,6 +773,8 @@ fn source_items() -> Vec<crate::ui::MenuItem> {
         .map(|r| r.provider.clone())
         .filter(|p| !p.is_empty() && p != "Auto");
     let own = last.as_ref().is_some_and(|r| r.own_file);
+    let mine = shown.as_deref() == Some(studio::MINE);
+    let shown = shown.map(|p| if mine { "File".into() } else { p });
     let failures = last.and_then(|r| r.failures).unwrap_or_default();
     let mut providers = vec!["Auto".to_string()];
     if own {
@@ -673,10 +798,10 @@ fn source_items() -> Vec<crate::ui::MenuItem> {
             crate::ui::MenuItem {
                 key: p.into(),
                 section: section.clone().into(),
-                label: if p == "File" {
-                    t.get("lyricsFromFile")
-                } else {
-                    p
+                label: match p.as_str() {
+                    "File" if mine => t.get("studioMine"),
+                    "File" => t.get("lyricsFromFile"),
+                    _ => p,
                 }
                 .into(),
                 hint: hint.join(" • ").into(),
@@ -693,10 +818,27 @@ fn source_items() -> Vec<crate::ui::MenuItem> {
         mark: false,
         danger: false,
     });
+    items.push(crate::ui::MenuItem {
+        key: "edit".into(),
+        section: t.get("lyricsWrong").to_uppercase().into(),
+        label: t.get("studioTitle").into(),
+        ..Default::default()
+    });
     items
 }
 
-/// Klik w przycisk źródeł przełącza menu, jak przycisk PopoverMenu.
+/// Tekst z edytora zastąpiony albo usunięty: widok wczytuje go od nowa.
+pub fn rewritten(w: &AppWindow, track: &Value) {
+    let id = track["id"].as_str().unwrap_or("").to_string();
+    save_fix(&id, "source", None);
+    zenith_player_lib::lyrics::lyrics_clear_cache();
+    if ST.with(|s| s.borrow().id == id) {
+        ST.with(|s| s.borrow_mut().provider = "Auto".into());
+        load(w, track, id);
+    }
+}
+
+/// Klik w przycisk źródeł otwiera albo zamyka menu.
 fn sources(w: &AppWindow, anchor: [f32; 4]) {
     if crate::menu::is_open("lyrics") {
         return crate::menu::close(w);
@@ -708,23 +850,29 @@ fn sources(w: &AppWindow, anchor: [f32; 4]) {
             rebuild(w);
             return;
         }
+        if key == "edit" {
+            let (track, last) = ST.with(|s| (s.borrow().track.clone(), s.borrow().last.clone()));
+            let shown = last.map(|r| studio::from_shown(&r)).unwrap_or_default();
+            return crate::studio::open(w, track, shown);
+        }
         let (track, id) = ST.with(|s| {
             let mut s = s.borrow_mut();
             s.provider = key.to_string();
             (s.track.clone(), s.id.clone())
         });
+        save_fix(&id, "source", (key != "Auto").then(|| json!(key)));
         load(w, &track, id);
     });
 }
 
-/// Pierwsze pytanie pokazuje też wczesne i lepsze wyniki; kolejne (retryUnreachable) czekają co 15 s na sieć.
+/// Pierwsze pytanie pokazuje też wczesne i lepsze wyniki; kolejne czekają co 15 s na sieć.
 fn fetch(track: Value, gen: u64, tries: u32) {
     let provider = ST.with(|s| s.borrow().provider.clone());
     let provider = Some(provider).filter(|p| !p.is_empty());
     zp::rt::spawn(async move {
         let notify = (tries == 0).then(|| -> zenith_player_lib::lyrics::OnUpdate {
             std::sync::Arc::new(move |r| {
-                let _ = slint::invoke_from_event_loop(move || apply(gen, Ok(r)));
+                let _ = slint::invoke_from_event_loop(move || early(gen, r));
             })
         });
         let res = zenith_player_lib::lyrics::lyrics_native(track.clone(), provider, notify).await;
@@ -748,6 +896,18 @@ fn fetch(track: Value, gen: u64, tries: u32) {
     });
 }
 
+/// Wczesny wynik bez czasów czeka chwilę, bo zsynchronizowany przychodzi zaraz po nim i podmieniałby cały tekst.
+fn early(gen: u64, r: zenith_player_lib::lyrics::LyricsResult) {
+    if r.synced.as_ref().is_some_and(|l| !l.is_empty()) || ST.with(|s| s.borrow().state) != 0 {
+        return apply(gen, Ok(r));
+    }
+    slint::Timer::single_shot(Duration::from_millis(600), move || {
+        if ST.with(|s| s.borrow().gen == gen && s.borrow().state == 0) {
+            apply(gen, Ok(r));
+        }
+    });
+}
+
 /// Wynik na ekran, jeśli dalej dotyczy tego samego utworu.
 fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>) {
     if ST.with(|s| s.borrow().gen) != gen {
@@ -755,22 +915,25 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
     }
     let (state, hint) = match &res {
         Ok(r) => {
-            let synced: Vec<crate::karaoke::Line> = r
-                .synced
-                .iter()
-                .flatten()
-                .map(|l| (l.time, l.text.clone(), l.words.clone().unwrap_or_default()))
-                .collect();
+            let from: Vec<_> = r.synced.iter().flatten().collect();
+            let synced = crate::karaoke::with_breaks(
+                from.iter().map(|l| (l.time, l.text.clone(), l.words.clone().unwrap_or_default())).collect(),
+            );
             let timing = crate::karaoke::timings(&synced);
-            let lines: Vec<Verse> = r
-                .synced
+            // kropki wstępu stoją przed pierwszą linią z silnika
+            let intro = synced.len() - from.len();
+            let lines: Vec<Verse> = synced
                 .iter()
-                .flatten()
-                .map(|l| Verse {
-                    text: l.text.clone(),
-                    bg: l.bg.clone().filter(|b| !b.is_empty()),
-                    right: l.right,
-                    ..Verse::default()
+                .enumerate()
+                .map(|(i, (_, text, _))| {
+                    let l = i.checked_sub(intro).map(|i| from[i]);
+                    Verse {
+                        text: text.clone(),
+                        bg: l.and_then(|l| l.bg.clone()).filter(|b| !b.is_empty()),
+                        bg_words: l.and_then(|l| l.bg_words.clone()).unwrap_or_default(),
+                        right: l.is_some_and(|l| l.right),
+                        ..Verse::default()
+                    }
                 })
                 .collect();
             let plain: Vec<String> = r
@@ -816,13 +979,22 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
             (state, hint)
         }
         Err(e) => {
-            zp::diag::warn(format!("[native] lyrics: {e}"));
+            zp::diag::warn(format!("[app] lyrics: {e}"));
             ST.with(|s| s.borrow_mut().state = 3);
             (3, String::new())
         }
     };
     with_window(|w| {
         let l = w.global::<Lyrics>();
+        // szyna rozjaśnia się sama; zwykły tekst i formularz szukania wyłaniają się spod poprzednich pikseli,
+        // a na pełnym ekranie okładka bez tekstu staje na środku
+        let area = ST.with(|s| s.borrow().area);
+        let still = l.get_state() == state || crate::veil::running();
+        if !still && crate::cinema::on() {
+            crate::veil::all(w);
+        } else if !still && state > 1 && area[2] > 0.0 {
+            crate::veil::start(w, area, crate::veil::Kind::Fade);
+        }
         show_title(w);
         l.set_state(state);
         l.set_hint(hint.into());
@@ -831,9 +1003,9 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
     });
 }
 
-/// LyricsSearch: poprawka zostaje przy utworze, a pamięć podręczna liczy się po id, więc idzie do kosza.
+/// Poprawka zostaje przy utworze, a pamięć podręczna liczy się po id, więc idzie do kosza.
 fn search(w: &AppWindow, title: &str, artist: &str) {
-    // maxLength 200 z pól formularza
+    // najwyżej 200 znaków w polu
     let cut = |v: &str| v.trim().chars().take(200).collect::<String>();
     let (title, artist) = (cut(title), cut(artist));
     let (title, artist) = (title.as_str(), artist.as_str());
@@ -851,17 +1023,16 @@ fn search(w: &AppWindow, title: &str, artist: &str) {
     load(w, &track, id);
 }
 
-/// Pozycja tekstu (odtwarzanie plus przesunięcie, getLyricProgress) i tempo, 0 w pauzie.
+/// Pozycja tekstu (odtwarzanie plus przesunięcie) i tempo, 0 w pauzie.
 fn clock(snap: &na::Snapshot) -> (f64, f64) {
     let offset = ST.with(|s| s.borrow().offset_ms) + global_offset();
-    let t = headless::shown_position(snap) + offset as f64 / 1000.0;
-    let rate = if !snap.paused && snap.has_source {
-        // telewizor gra bez efektów tempa
-        if zp::cast_live().is_some() { 1.0 } else { na::playback_rate() }
-    } else {
-        0.0
+    // telewizor gra bez efektów tempa i ma własne opóźnienie, którego nie podaje
+    let (rate, late) = match zp::cast_live() {
+        Some(_) => (1.0, 0.0),
+        None => (na::playback_rate(), na::output_latency()),
     };
-    (t, rate)
+    let t = headless::shown_position(snap) + offset as f64 / 1000.0 - late * rate;
+    (t, if !snap.paused && snap.has_source { rate } else { 0.0 })
 }
 
 /// Linie dla mini okna: stan tekstu jak `Lyrics.state`, linia bieżąca z podpisami, następna i czasy wypełniania.
@@ -885,8 +1056,8 @@ pub fn mini_lines() -> (MiniLines, f64, f64) {
     let lines = ST.with(|s| {
         let s = s.borrow();
         let idx = (s.state == 1).then(|| active_index(&s.times, t)).flatten();
-        let line = |i: usize| s.lines.get(i).map(|v| v.text.clone()).unwrap_or_default();
-        let at = |i: Option<usize>| i.and_then(|i| s.extra(Extra::Roman, i));
+        let line = |i: usize| s.latin(i).or_else(|| s.lines.get(i).map(|v| v.text.clone())).unwrap_or_default();
+        let at = |i: Option<usize>| i.filter(|&i| s.latin(i).is_none()).and_then(|i| s.extra(Extra::Roman, i));
         MiniLines {
             id: s.id.clone(),
             state: s.state,
@@ -897,10 +1068,19 @@ pub fn mini_lines() -> (MiniLines, f64, f64) {
             plain: if s.state == 2 { s.plain.join("\n") } else { String::new() },
             roman: at(idx).unwrap_or_default(),
             trans: idx.and_then(|i| s.extra(Extra::Trans, i)).unwrap_or_default(),
-            timing: idx.and_then(|i| s.timing.get(i).cloned()).unwrap_or_default(),
+            timing: idx.map(|i| s.timing_of(i)).unwrap_or_default(),
         }
     });
     (lines, t, rate)
+}
+
+/// Zegar dla linii z `mini_lines`, dopóki jest aktualna: wypełnianie pyta 60 razy na sekundę, więc bez jej składania.
+pub fn clock_of(lines: &MiniLines) -> Option<(f64, f64)> {
+    let now = clock(&headless::shown_snapshot());
+    ST.with(|s| {
+        let s = s.borrow();
+        (s.id == lines.id && s.state == lines.state && active_index(&s.times, now.0) == lines.idx).then_some(now)
+    })
 }
 
 /// Aktywny wiersz z pozycji; zegar budzi okno dokładnie na wejście następnego.
@@ -953,6 +1133,18 @@ fn guarded(w: &AppWindow, f: impl FnOnce()) {
     BUSY.with(|b| b.set(false));
 }
 
+/// Otwierany widok pokazuje się bez czekania na szynę, której wiersze rysują się do 40 ms.
+fn rebuild_after_frame(w: &AppWindow) {
+    #[cfg(windows)]
+    if let Some(h) = crate::chrome::hwnd_of(w) {
+        i_slint_backend_winit::after_frame(h.0 as isize, || {
+            slint::Timer::single_shot(Duration::ZERO, || with_window(rebuild));
+        });
+        return w.window().request_redraw();
+    }
+    rebuild(w);
+}
+
 fn rebuild(w: &AppWindow) {
     guarded(w, || build(w));
 }
@@ -967,9 +1159,9 @@ fn with_rail(
         let Some(mut r) = ST.with(|s| s.borrow_mut().rail.take()) else {
             return;
         };
-        let hover = ST.with(|s| s.borrow().hover_y).map(|y| y * k);
+        let hover = ST.with(|s| s.borrow().hover_y).filter(|_| !crate::cinema::resting()).map(|y| y * k);
         if let Err(e) = f(&mut r, k).and_then(|_| r.hover(hover)) {
-            zp::diag::warn(format!("[native] szyna tekstu: {e}"));
+            zp::diag::warn(format!("[app] lyric rail: {e}"));
         }
         ST.with(|s| s.borrow_mut().rail = Some(r));
     });
@@ -985,12 +1177,15 @@ fn build(w: &AppWindow) {
     // odpięcie starej szyny wchodzi razem z nową w jej pierwszym commit, bez pustej klatki pomiędzy
     let old = ST.with(|s| s.borrow_mut().rail.take());
     w.global::<Lyrics>().set_thumb_h(0.0);
-    if area[2] <= 0.0 || area[3] <= 0.0 || state != 1 || asking {
-        if old.is_some() {
+    if area[2] <= 0.0 || area[3] <= 0.0 || state != 1 || asking || HOLD.get() {
+        let Some(old) = old else { return };
+        // zmiana utworu: kolumna tekstu zostaje na miejscu
+        if state == 0 && area[2] > 0.0 && !HOLD.get() && crate::veil::allowed(w) {
+            let _ = old.leave();
+        } else {
             drop(old);
-            crate::lyrics::flush();
         }
-        return;
+        return crate::lyrics::flush();
     }
     let fresh = old.is_none();
     drop(old);
@@ -1005,30 +1200,37 @@ fn build(w: &AppWindow) {
             c.blue() as f32 / 255.0,
         ]
     };
-    let accent = unit(theme.get_accent_2());
+    let stage = crate::cinema::stage();
+    let karaoke = prefs::value("zenith_light_lyrics").as_deref() != Some("1");
+    // na tle z okładki akcent aplikacji byłby obcą barwą, więc wiersz świeci na biało
+    let light = if stage { theme.get_ink() } else { theme.get_accent_2() };
+    let accent = unit(light);
     let style = crate::lyricsheet::Style {
-        // --font-size z SyncedLyricsRail.css razy --lyrics-scale
-        font: font(vw, 0.0215, 18.0, 26.0),
-        boost: theme.get_text_boost(),
+        family: theme.get_lyrics_font(),
+        // rozmiar z szerokości okna razy suwak „Rozmiar tekstu”
+        font: font(vw, 0.0215, 18.0, 26.0, page(w, area)),
+        // kolorowe tło jest jaśniejsze od zwykłego i gasiłoby czekające wiersze
+        boost: theme.get_text_boost().max(if stage { 0.5 } else { 0.0 }),
         text: rgb(theme.get_text_strong()),
         ink: unit(theme.get_ink()),
-        glow: [accent[0], accent[1], accent[2], 0.28],
+        glow: [accent[0], accent[1], accent[2], if stage { 0.16 } else { 0.28 }],
         shade: theme.get_shade(),
-        karaoke: prefs::value("zenith_light_lyrics").as_deref() != Some("1"),
+        karaoke,
+        haze: stage && karaoke,
         glows: theme.get_skin() != "pixel",
         dim: (theme.get_skin() == "contrast").then_some(0.75),
     };
-    // 6 px z prawej zajmuje pasek przewijania listy
-    let width = (area[2] - 6.0).max(1.0) * k;
+    // 6 px z prawej zajmuje pasek przewijania listy, a z lewej litery mają 4 px wcięcia, którego nie ma nic nad nimi
+    let width = (area[2] - 2.0).max(1.0) * k;
     let rect = [
-        crate::layers::flip_x(w.window(), area[0] * k, width),
+        crate::layers::flip_x(w.window(), (area[0] - 4.0) * k, width),
         area[1] * k,
         width,
         area[3] * k,
     ];
     let (lines, timing, idx) = ST.with(|s| {
         let s = s.borrow();
-        (s.verses(), s.timing.clone(), s.idx)
+        (s.verses(), (0..s.timing.len()).map(|i| s.timing_of(i)).collect(), s.idx)
     });
     let (t, rate) = clock(&headless::shown_snapshot());
     let rail = crate::lyrics::Rail::open(w, rect, k, style).and_then(|mut r| {
@@ -1043,13 +1245,13 @@ fn build(w: &AppWindow) {
         Ok(r) => ST.with(|s| s.borrow_mut().rail = Some(r)),
         Err(e) => {
             crate::lyrics::flush();
-            zp::diag::warn(format!("[native] szyna tekstu: {e}"));
+            zp::diag::warn(format!("[app] lyric rail: {e}"));
         }
     }
     thumb(w);
 }
 
-/// Pasek przewijania listy (6 px, ink .18): scrollTop skacze od razu na cel, treść dojeżdża w kompozytorze.
+/// Pasek przewijania listy (6 px, ink .18) skacze od razu na cel, treść dojeżdża w kompozytorze.
 fn thumb(w: &AppWindow) {
     let k = w.window().scale_factor();
     let (total, top, h) = ST.with(|s| {

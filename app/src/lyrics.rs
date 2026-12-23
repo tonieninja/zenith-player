@@ -13,14 +13,14 @@ use windows::Win32::Foundation::HWND;
 
 /// Stary krój liter znika pod nowym, zanim wiersz dojedzie na miejsce.
 const SWAP_SECS: f64 = 0.24;
-/// Miękka krawędź wypełnienia (maska 0,9 em w .lyric-karaoke-clip) z pasków o malejącym kryciu: przy 26 px po ~3 px.
+/// Miękka krawędź wypełnienia (0,9 em) z pasków o malejącym kryciu: przy 26 px po ~3 px.
 const FEATHER_SLICES: usize = 8;
 
 /// Wypełnienie jednego wiersza ekranu: suwak jedzie z krawędzią, a treść pasków cofa się o tyle samo, więc stoi.
 struct WipeRow {
     slider: Node,
-    /// (pasek z przycięciem i kryciem, treść przesuwana wstecz, poświata, litery)
-    slices: Vec<(Node, Node, Node, Node)>,
+    /// (pasek z przycięciem i kryciem, treść przesuwana wstecz, poświata i litery)
+    slices: Vec<(Node, Node, Vec<Node>)>,
     frames: Vec<(f64, f32)>,
     x: f32,
     /// lewy górny róg części w wierszu, px fizyczne
@@ -30,9 +30,19 @@ struct WipeRow {
     feather: f32,
 }
 
+/// Długa sylaba w ruchu: grupa rosnąca wokół środka i poświata pod literami.
+struct Lift {
+    group: Node,
+    halo: Node,
+    center: (f32, f32),
+    swell: karaoke::Swell,
+    grow: f32,
+}
+
 /// Wypełnienie aktywnego wiersza; źródła są niewidoczne, a ich piksele pokazują aliasy w paskach.
 struct Wipe {
     rows: Vec<WipeRow>,
+    lifts: Vec<Lift>,
     _sources: Vec<Node>,
     start: f64,
     span: f64,
@@ -62,6 +72,9 @@ struct Shown {
     /// wysokość wiersza, dla której liczą się `y` i `scale`
     h: f32,
     scale: Anim,
+    /// rozmycie kroju (σ, px) i ostry rysunek, z którego powstaje następne bez rysowania liter od nowa
+    haze: f32,
+    sharp: Option<Rc<Drawn>>,
     drawn: State,
 }
 
@@ -71,6 +84,7 @@ struct Fresh {
     group: Option<Node>,
     face: Option<Face>,
     glow: Option<Node>,
+    sharp: Option<Rc<Drawn>>,
 }
 
 pub struct Rail {
@@ -102,9 +116,11 @@ impl Rail {
         style: Style,
     ) -> Result<Self> {
         let [x, y, w, h] = rect;
-        let view = comp.group(None)?;
+        let view = comp.front()?;
         view.place(x, y)?;
-        comp.clip(&view, 0.0, 0.0, w, h)?;
+        // poświata pierwszej i ostatniej litery wychodzi poza kolumnę tekstu
+        let side = 32.0 * scale;
+        comp.clip(&view, -side, 0.0, w + 2.0 * side, h)?;
         let track = comp.group(Some(&view))?;
         let sheet = Sheet::new(w, h, scale, style, false)
             .map_err(|e| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e))?;
@@ -136,6 +152,18 @@ impl Rail {
         self.comp.commit()
     }
 
+    /// Tekst poprzedniego utworu gaśnie, a warstwy znikają, gdy już go nie widać.
+    pub fn leave(self) -> Result<()> {
+        const OUT: f64 = 0.18;
+        self.view.fade(&self.comp.motion(&[Step { at: 0.0, secs: OUT, from: 1.0, to: 0.0, ease: Ease::Linear }])?)?;
+        self.comp.commit()?;
+        slint::Timer::single_shot(Duration::from_secs_f64(OUT + 0.02), move || {
+            drop(self);
+            flush();
+        });
+        Ok(())
+    }
+
     /// Wiersz pod myszą (`y` w px fizycznych od górnej krawędzi szyny, None poza nią).
     pub fn hover(&mut self, y: Option<f32>) -> Result<()> {
         let row = y.and_then(|y| self.sheet.row_at(y));
@@ -143,6 +171,10 @@ impl Rail {
             return Ok(());
         }
         let old = std::mem::replace(&mut self.sheet.hover, row);
+        // pod myszą cały tekst jest ostry
+        if self.sheet.style.haze && old.is_some() != row.is_some() {
+            self.sync(-self.sheet.scroll.now(), 0.0)?;
+        }
         for i in [old, row].into_iter().flatten() {
             let to = self.sheet.opacity(i, self.sheet.rows[i].state);
             let comp = Rc::clone(&self.comp);
@@ -155,9 +187,10 @@ impl Rail {
         self.comp.commit()
     }
 
-    /// Kółko przesuwa listę o `dy` px fizycznych (dodatnie w dół) w granicach jak overflow-y: auto;
-    /// następna zmiana wiersza wraca do środka jak smoothScrollToCenter.
+    /// Kółko przesuwa listę o `dy` px fizycznych (dodatnie w dół) w granicach: auto;
+    /// po chwili spokoju następna zmiana wiersza wraca do środka.
     pub fn scroll_by(&mut self, dy: f32) -> Result<()> {
+        self.sheet.away = Some(Instant::now());
         let to = self.sheet.wheel_to(dy);
         let from = -self.sheet.scroll.now();
         if let Some(step) = self.sheet.scroll.go(-to, 0.0, WHEEL_SECS) {
@@ -165,6 +198,11 @@ impl Rail {
         }
         self.sync(from, 0.0)?;
         self.comp.commit()
+    }
+
+    /// Kliknięty wiersz staje na środku od razu, nawet zaraz po przewinięciu kółkiem.
+    pub fn follow(&mut self) {
+        self.sheet.away = None;
     }
 
     pub fn set_active(&mut self, idx: Option<usize>) -> Result<()> {
@@ -200,11 +238,14 @@ impl Rail {
         if !self.sheet.retime(pos, rate) {
             return Ok(());
         }
-        let active = self.sheet.idx.and_then(|i| self.sheet.rows.get(i));
-        let Some(wipe) = active.and_then(|r| r.shown.as_ref()?.face.wipe.as_ref()) else {
-            return Ok(());
-        };
-        self.issue(wipe)?;
+        let Some(i) = self.sheet.idx else { return Ok(()) };
+        let face = |r: &mut Self| r.sheet.rows.get_mut(i)?.shown.as_mut().map(|s| s.face.wipe.take());
+        let Some(mut wipe) = face(self).flatten() else { return Ok(()) };
+        let done = self.issue(&mut wipe);
+        if let Some(sh) = self.sheet.rows[i].shown.as_mut() {
+            sh.face.wipe = Some(wipe);
+        }
+        done?;
         self.comp.commit()
     }
 
@@ -215,86 +256,157 @@ impl Rail {
         i: usize,
         group: &Node,
         over: &Node,
-        fills: &[Fill],
+        d: &Drawn,
     ) -> Result<Option<Wipe>> {
         let row = &self.sheet.rows[i];
+        let fills = &d.fills;
         let Some(timing) = row.timing.as_ref().filter(|_| !fills.is_empty()) else {
             return Ok(None);
         };
         let s = self.sheet.scale;
         let x0 = self.sheet.text_x(i);
         let feather = self.sheet.feather();
-        let mut span = 0.0;
+        let span = self.sheet.span(timing, fills);
         let [ir, ig, ib] = self.sheet.style.ink;
         let n = FEATHER_SLICES as f32;
         let mut out = Vec::new();
+        let mut lifts = Vec::new();
+        let mut cuts = Vec::new();
         let mut sources = Vec::with_capacity(fills.len() * 2);
         for f in fills {
-            let (rows, secs) = self.sheet.sweep(timing, f);
-            span = secs;
+            let rows = self.sheet.sweep(timing, f, span);
             let fill = self.sheet.shadowed(&f.tile);
-            let (glow, gpad) = self.sheet.glow(&f.tile, &[(11.0, [ir, ig, ib, 0.28])]);
-            let src_text = self
-                .comp
-                .layer(self.owner, Some(group), &fill.px, fill.w, fill.h)?;
-            src_text.set_opacity(0.0)?;
-            let src_glow = self
-                .comp
-                .layer(self.owner, Some(group), &glow.px, glow.w, glow.h)?;
-            src_glow.set_opacity(0.0)?;
+            // skórka bez poświat (pixel) ma ją przezroczystą
+            let dim = if self.sheet.style.glows { 1.0 } else { 0.0 };
             for (r, frames) in rows {
-                let lead = r.x.min(24.0 * s);
-                let full = r.w + lead + feather;
-                let slider = self.comp.group_over(group, over)?;
-                slider.place(x0 + r.x, 11.0 * s + f.y)?;
-                let mut slices = Vec::with_capacity(FEATHER_SLICES + 1);
-                for k in 0..=FEATHER_SLICES {
-                    // pasek 0 to pełne wypełnienie do początku krawędzi, kolejne coraz słabiej do jej końca
-                    let (x0, x1, o) = match k {
-                        0 => (-full, -feather, 1.0),
-                        _ => {
-                            let j = (k - 1) as f32;
-                            let at = |q: f32| -feather + feather * q / n;
-                            (at(j), at(j + 1.0), 1.0 - (j + 0.5) / n)
+                // każdy wiersz ekranu świeci z własnego wycinka: wspólna poświata byłaby ucięta równo w połowie odstępu
+                let band = [0.0, r.y0, fill.w as f32, r.y1];
+                let above = r.y0.clamp(0.0, fill.h as f32);
+                let letters = fill.crop(band);
+                let (glow, gpad) = self.sheet.glow(&f.tile.crop(band), &[(11.0, [ir, ig, ib, 0.28 * dim])]);
+                let src_text = self
+                    .comp
+                    .layer(self.owner, Some(group), &letters.px, letters.w, letters.h)?;
+                src_text.set_opacity(0.0)?;
+                let src_glow = self
+                    .comp
+                    .layer(self.owner, Some(group), &glow.px, glow.w, glow.h)?;
+                src_glow.set_opacity(0.0)?;
+                // do końca blasku przed pierwszą literą, inaczej zaśpiewany wiersz miałby z lewej równą krawędź
+                let full = r.w + gpad + feather;
+                let (left, top) = (x0, 11.0 * s + f.y);
+                let sweep = |slider: Node, left: f32, top: f32, glow: bool, text: bool| -> Result<WipeRow> {
+                    slider.place(left + r.x, top)?;
+                    let mut slices = Vec::with_capacity(FEATHER_SLICES + 1);
+                    for k in 0..=FEATHER_SLICES {
+                        // pasek 0 to pełne wypełnienie do początku krawędzi, kolejne coraz słabiej do jej końca
+                        let (x0, x1, o) = match k {
+                            0 => (-full, -feather, 1.0),
+                            _ => {
+                                let j = (k - 1) as f32;
+                                let at = |q: f32| -feather + feather * q / n;
+                                (at(j), at(j + 1.0), 1.0 - (j + 0.5) / n)
+                            }
+                        };
+                        let slice = self.comp.group(Some(&slider))?;
+                        self.comp.clip(&slice, x0, r.y0 - gpad, x1 - x0, r.y1 - r.y0 + 2.0 * gpad)?;
+                        if o < 1.0 {
+                            slice.set_opacity(o)?;
                         }
-                    };
-                    let slice = self.comp.group(Some(&slider))?;
-                    self.comp.clip(&slice, x0, r.y0, x1 - x0, r.y1 - r.y0)?;
-                    if o < 1.0 {
-                        slice.set_opacity(o)?;
+                        let content = self.comp.group(Some(&slice))?;
+                        let mut shown = Vec::with_capacity(2);
+                        // bez `over` nowy węzeł leży pod rodzeństwem, więc litery idą przed poświatą
+                        if text {
+                            let t = self.comp.alias(&content, &src_text, None)?;
+                            t.place(0.0, above)?;
+                            shown.push(t);
+                        }
+                        if glow {
+                            let mut g = self.comp.alias(&content, &src_glow, None)?;
+                            self.comp.scale_fixed(&mut g, GLOW_SHRINK as f32)?;
+                            g.place(-gpad, above - gpad)?;
+                            shown.push(g);
+                        }
+                        slices.push((slice, content, shown));
                     }
-                    let content = self.comp.group(Some(&slice))?;
-                    let mut g = self.comp.alias(&content, &src_glow, None)?;
-                    self.comp.scale_fixed(&mut g, GLOW_SHRINK as f32)?;
-                    g.place(-gpad, -gpad)?;
-                    let t = self.comp.alias(&content, &src_text, Some(&g))?;
-                    slices.push((slice, content, g, t));
+                    Ok(WipeRow { slider, slices, frames: frames.clone(), x: r.x, left, top, w: r.w, feather })
+                };
+                let swells = self.sheet.swells(timing, f, &r);
+                if swells.is_empty() {
+                    out.push(sweep(self.comp.group_over(group, over)?, left, top, true, true)?);
+                    sources.extend([src_text, src_glow]);
+                    continue;
                 }
-                out.push(WipeRow {
-                    slider,
-                    slices,
-                    frames,
-                    x: r.x,
-                    left: x0,
-                    top: 11.0 * s + f.y,
-                    w: r.w,
-                    feather,
-                });
+                // wiersz dzieli się na okna przy długich sylabach: w każdym jedzie ta sama krawędź, a rosną tylko one
+                let mut windows = Vec::new();
+                let mut from = -full;
+                for sw in swells {
+                    windows.push((from, sw.x0, None));
+                    from = sw.x1;
+                    windows.push((sw.x0, sw.x1, Some(sw)));
+                }
+                windows.push((from, r.x + r.w + full, None));
+                windows.retain(|w| w.1 > w.0);
+                for (wx0, wx1, swell) in windows {
+                    let pivot = self.comp.group_over(group, over)?;
+                    pivot.place(left, top)?;
+                    let window = self.comp.group(Some(&pivot))?;
+                    self.comp.clip(&window, wx0, r.y0, wx1 - wx0, r.y1 - r.y0)?;
+                    out.push(sweep(self.comp.group(Some(&window))?, 0.0, 0.0, false, true)?);
+                    if let Some(swell) = swell {
+                        let (y0, y1) = (r.y0.clamp(0.0, f.tile.h as f32), r.y1.clamp(0.0, f.tile.h as f32));
+                        let dy = f.y + d.top as f32;
+                        cuts.push([wx0, y0 + dy, wx1, y1 + dy]);
+                        // litery bazowe tej sylaby rosną razem z wypełnieniem, więc znikają ze wspólnego kafelka
+                        let base = self.comp.group(Some(&pivot))?;
+                        self.comp.clip(&base, wx0, y0, wx1 - wx0, y1 - y0)?;
+                        let letters = self.comp.alias(&base, over, None)?;
+                        letters.place(0.0, -dy)?;
+                        let syllable = f.tile.crop([wx0, y0, wx1, y1]);
+                        let light = [(18.0, [ir, ig, ib, 0.3 * dim]), (8.0, [ir, ig, ib, 0.35 * dim])];
+                        let (halo, pad) = self.sheet.glow(&syllable, &light);
+                        let mut halo = self.comp.layer(self.owner, Some(&pivot), &halo.px, halo.w, halo.h)?;
+                        self.comp.scale_fixed(&mut halo, GLOW_SHRINK as f32)?;
+                        halo.place(wx0 - pad, y0 - pad)?;
+                        halo.set_opacity(0.0)?;
+                        sources.extend([base, letters]);
+                        let center = ((wx0 + wx1) / 2.0, (y0 + y1) / 2.0);
+                        let grow = karaoke::lift(wx1 - wx0, self.sheet.style.font * s);
+                        lifts.push(Lift { group: pivot, halo, center, swell, grow });
+                    } else {
+                        sources.push(pivot);
+                    }
+                    sources.push(window);
+                }
+                // poświata jedzie w całości pod oknami, bo przycięta do nich miałaby widoczne pionowe krawędzie
+                out.push(sweep(self.comp.group_over(group, over)?, left, top, true, false)?);
+                sources.extend([src_text, src_glow]);
             }
-            sources.extend([src_text, src_glow]);
         }
-        let wipe = Wipe {
+        if !cuts.is_empty() {
+            over.set_opacity(0.0)?;
+            let at = 11.0 * s - d.top as f32;
+            for [ax, ay, bx, by] in karaoke::outside(&cuts, d.face.w as f32, d.face.h as f32) {
+                let part = self.comp.group_over(group, over)?;
+                part.place(x0, at)?;
+                self.comp.clip(&part, ax, ay, bx - ax, by - ay)?;
+                sources.push(self.comp.alias(&part, over, None)?);
+                sources.push(part);
+            }
+        }
+        let mut wipe = Wipe {
             rows: out,
+            lifts,
             _sources: sources,
             start: timing.start,
             span,
         };
-        self.issue(&wipe)?;
+        self.issue(&mut wipe)?;
         Ok(Some(wipe))
     }
 
     /// Krawędź wypełnienia R = x + (w + krawędź)·część; suwak jedzie z nią, treść pasków o tyle samo wstecz.
-    fn issue(&self, wipe: &Wipe) -> Result<()> {
+    fn issue(&self, wipe: &mut Wipe) -> Result<()> {
         let pos = self.sheet.clock.now() - wipe.start;
         let rate = self.sheet.clock.rate;
         for r in &wipe.rows {
@@ -309,10 +421,24 @@ impl Rail {
                 Some((parts, at, end)) => Some(self.comp.curve(&parts, at, end)?),
                 None => None,
             };
-            for (_, content, _, _) in &r.slices {
+            for (_, content, _) in &r.slices {
                 match &b {
                     Some(anim) => content.move_x(anim)?,
                     None => content.place(b_now, 0.0)?,
+                }
+            }
+        }
+        for l in &mut wipe.lifts {
+            for grow in [true, false] {
+                let value = |p: f32| if grow { 1.0 + l.grow * p } else { p };
+                let (now, moving) = karaoke::curve(&l.swell.frames, l.swell.span, pos, rate, value);
+                let anim = match moving {
+                    Some((parts, at, end)) => self.comp.curve(&parts, at, end)?,
+                    None => self.comp.motion(&[Step { at: 0.0, secs: 0.0, from: now, to: now, ease: Ease::Linear }])?,
+                };
+                match grow {
+                    true => self.comp.scale(&mut l.group, l.center.0, l.center.1, &anim)?,
+                    false => l.halo.fade(&anim)?,
                 }
             }
         }
@@ -321,16 +447,18 @@ impl Rail {
 
     /// Kafelek kroju w grupie wiersza, nad `under`, razem z wypełnieniem.
     fn make_face(&self, i: usize, group: &Node, under: Option<&Face>, d: &Drawn) -> Result<Face> {
+        let haze = self.sheet.haze(i);
         let body = match under {
             Some(f) => self.comp.group_over(group, &f.body)?,
             None => self.comp.group(Some(group))?,
         };
         let at = (self.sheet.text_x(i), 11.0 * self.sheet.scale - d.top as f32);
-        let t = &d.face;
+        let soft = (haze > 0.0).then(|| hazy(&d.face, haze));
+        let (t, pad) = soft.as_ref().map_or((&d.face, 0.0), |(t, pad)| (t, *pad));
         let text = self.comp.layer(self.owner, Some(&body), &t.px, t.w, t.h)?;
-        text.place(at.0, at.1)?;
-        let wipe = self.make_wipe(i, &body, &text, &d.fills)?;
-        Ok(Face { body, _text: text, wipe, at, w: t.w as f32 })
+        text.place(at.0 - pad, at.1 - pad)?;
+        let wipe = self.make_wipe(i, &body, &text, d)?;
+        Ok(Face { body, _text: text, wipe, at, w: d.face.w as f32 })
     }
 
     /// Rysuje to, czego brakuje wierszowi w jego nowym stanie; bez ruchu i bez pokazywania.
@@ -338,20 +466,23 @@ impl Rail {
         let state = self.sheet.rows[i].state;
         let karaoke = state == State::Active && self.sheet.wipes(i);
         let sh = self.sheet.rows[i].shown.as_ref();
-        if sh.is_some_and(|sh| sh.drawn == state) {
+        let hazed = sh.is_some_and(|sh| sh.haze != self.sheet.haze(i));
+        if !hazed && sh.is_some_and(|sh| sh.drawn == state) {
             return Ok(Fresh::default());
         }
         let boost = self.sheet.style.boost;
+        let look = face_look(state, boost);
         // nieśpiewana część aktywnego wiersza ma inny kolor niż reszta, więc wejście i wyjście z niej to nowy kafelek
-        let new_face = karaoke
-            || sh.is_none_or(|sh| sh.face.wipe.is_some() || face_look(sh.drawn, boost) != face_look(state, boost));
+        let new_face =
+            karaoke || hazed || sh.is_none_or(|sh| sh.face.wipe.is_some() || face_look(sh.drawn, boost) != look);
         let (soft, full) = (state == State::Next, state == State::Active);
         // aktywny dostaje świeżą poświatę z kafelka w swoim kroju, a miękka z poprzedniego razu się nadaje
         let glows = full || soft && sh.is_none_or(|sh| sh.soft.is_none());
         if !new_face && !glows {
             return Ok(Fresh::default());
         }
-        let d = self.sheet.draw(i, state, karaoke);
+        let kept = sh.filter(|sh| !karaoke && face_look(sh.drawn, boost) == look).and_then(|sh| sh.sharp.clone());
+        let d = kept.unwrap_or_else(|| Rc::new(self.sheet.draw(i, state, karaoke)));
         let made = match sh {
             None => Some(self.comp.group(Some(&self.track))?),
             Some(_) => None,
@@ -366,7 +497,8 @@ impl Rail {
             true => Some(self.glow_layer(group, d.lit(), soft, x, top)?),
             false => None,
         };
-        Ok(Fresh { group: made, face, glow })
+        let sharp = (self.sheet.style.haze && !karaoke).then_some(d);
+        Ok(Fresh { group: made, face, glow, sharp })
     }
 
     /// Ustawia wiersz i puszcza jego ruch: nowy pojawia się od razu w swoim stanie, pokazany do niego przechodzi.
@@ -379,7 +511,8 @@ impl Rail {
         let origin = if right { self.sheet.w } else { 0.0 };
         let opacity = self.sheet.opacity(i, state);
         let comp = Rc::clone(&self.comp);
-        if let Fresh { group: Some(mut group), face: Some(face), glow } = new {
+        let haze = self.sheet.haze(i);
+        if let Fresh { group: Some(mut group), face: Some(face), glow, sharp } = new {
             let mut at = Anim::still(y);
             group.place(0.0, y)?;
             if shift != 0.0 {
@@ -406,11 +539,14 @@ impl Rail {
                 y: at,
                 h,
                 scale: Anim::still(look.scale),
+                haze,
+                sharp,
                 drawn: state,
             });
             return Ok(());
         }
         let old_look = self.sheet.rows[i].shown.as_ref().map(|sh| sh.drawn.look(self.sheet.style.boost));
+        let pads = [true, false].map(|soft| self.sheet.glow_pad(&self.sheet.halo(soft)));
         let sh = self.sheet.rows[i].shown.as_mut().expect("nowy obsłużony wyżej");
         let (mut from_y, mut from_scale) = (sh.y.now() + shift, sh.scale.now());
         let swapped = new.face.is_some();
@@ -424,12 +560,22 @@ impl Rail {
             comp.scale_fixed(&mut old.body, k)?;
             let x = if right { old.at.0 + old.w } else { old.at.0 };
             old.body.place(x * (1.0 - k), old.at.1 * (1.0 - k))?;
+            // poświaty leżą w grupie obok kroju, a rysuje się je w rozmiarze 1: bez tego przeskakiwały w bok
+            let size = look.size;
+            let home = if size < 1.0 { old.at } else { sh.face.at };
+            for (slot, pad) in [&mut sh.soft, &mut sh.full].into_iter().zip(pads) {
+                if let Some((node, _)) = slot {
+                    comp.scale_fixed(node, GLOW_SHRINK as f32 * size)?;
+                    node.place(x + (home.0 - pad - x) * size, home.1 - pad * size)?;
+                }
+            }
             let swap = |at, from, to| [Step { at, secs: SWAP_SECS, from, to, ease: Ease::Linear }];
             sh.face.body.fade(&comp.motion(&swap(wait, 0.0, 1.0))?)?;
             // stary schodzi dopiero pod gotowym nowym, bo dwa półprzezroczyste razem przygasłyby w połowie
             old.body.fade(&comp.motion(&swap(wait + SWAP_SECS * 0.6, 1.0, 0.0))?)?;
             let gone = Duration::from_secs_f64(wait + SWAP_SECS * 1.6 + 0.1);
             sh.old = Some((old, Instant::now() + gone));
+            (sh.haze, sh.sharp) = (haze, new.sharp);
         }
         sh.h = h;
         if let Some(n) = new.glow {
