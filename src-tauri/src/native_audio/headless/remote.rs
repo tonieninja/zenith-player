@@ -153,7 +153,23 @@ pub fn api_command(c: &Value) -> bool {
 
 // pasek i tekst w mini liczą czas od ostatniego wpisu, więc po skoku muszą go dostać od razu
 pub(super) fn seek_to(t: f64) {
+    if on_air() {
+        return;
+    }
+    // w decku siedzi jeszcze poprzedni utwór, a wybrany ruszy od tej sekundy, gdy przyjdzie jego strumień
+    if starting().is_some() {
+        set_starting(Some(t));
+        return announce(true);
+    }
     plugins::on_seek(t);
+    // po starcie nie ma jeszcze źródła do przewinięcia, a granie rusza od resume
+    if !snapshot().has_source {
+        h(|h| {
+            if !h.busy {
+                h.resume = Some(t);
+            }
+        });
+    }
     run_cmd(Cmd::Seek { t });
     save_state();
     announce(!snapshot().paused);

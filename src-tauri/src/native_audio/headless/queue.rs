@@ -18,9 +18,55 @@ pub struct QueueEdit {
     pub index: Option<usize>,
 }
 
+/// Utwór kolejki bez pustych pól i odsłuchów strony listy: przy 10 000 utworów to ok. 15 MB mniej.
+pub fn slim(t: Value) -> Value {
+    // tytuł i wykonawca zostają nawet puste, bo pilot w przeglądarce czyta je bez sprawdzania
+    let keep = |k: &str, v: &Value| {
+        matches!(k, "title" | "artist") || k != "own" && !v.is_null() && v.as_str() != Some("")
+    };
+    match t {
+        Value::Object(o) => {
+            // mapa o dokładnym rozmiarze, bo rosnąca trzyma do dwóch razy więcej miejsca
+            let mut m =
+                serde_json::Map::with_capacity(o.iter().filter(|(k, v)| keep(k, v)).count());
+            m.extend(o.into_iter().filter(|(k, v)| keep(k, v)));
+            Value::Object(m)
+        }
+        t => t,
+    }
+}
+
+pub(super) fn slim_all(queue: Vec<Value>) -> Vec<Value> {
+    queue.into_iter().map(slim).collect()
+}
+
+/// Kolejność zmieniana bez drugiej kopii kolejki; `f` oddaje też miejsce utworu, który gra, i nie może wołać silnika.
+pub fn reorder(f: impl FnOnce(Vec<Value>, usize) -> (Vec<Value>, usize)) {
+    h(|h| {
+        let i = index(&h.plan);
+        let Value::Array(q) = h.plan["queue"].take() else {
+            return;
+        };
+        let (q, i) = f(q, i);
+        h.plan["queue"] = Value::from(q);
+        h.plan["index"] = Value::from(i as u64);
+        h.queue_rev += 1;
+        h.fade_started_for = None;
+        h.prefetched_for = None;
+    });
+    save_state();
+}
+
+/// Nowa zawartość kolejki; utwór na `i` to ten, który już gra.
+pub fn reorder_queue(queue: Vec<Value>, i: usize) {
+    let (queue, i) = around(queue, i);
+    let queue = slim_all(queue);
+    reorder(|_, _| (queue, i));
+}
+
 /// Indeks przychodzi tylko, gdy zmieniło go okno: przejście zrobione właśnie przez Rust nie może się cofnąć.
 pub fn edit_queue(e: QueueEdit) -> Result<u64, u64> {
-    h(|h| {
+    let rev = h(|h| -> Result<u64, u64> {
         let (rev, reset) = apply_edit(&mut h.plan, &mut h.queue_rev, e)?;
         if reset {
             h.fade_started_for = None;
@@ -28,7 +74,31 @@ pub fn edit_queue(e: QueueEdit) -> Result<u64, u64> {
             h.tail = None;
         }
         Ok(rev)
-    })
+    })?;
+    // zabity proces oddałby po starcie utwory, które ktoś właśnie usunął
+    if is_headless() {
+        save_state();
+    }
+    Ok(rev)
+}
+
+/// Najwyżej MAX_QUEUE utworów z `i` w środku i jego nowy numer; obcięty koniec zgubiłby utwór, który gra.
+pub(super) fn around(mut q: Vec<Value>, i: usize) -> (Vec<Value>, usize) {
+    if q.len() <= MAX_QUEUE {
+        return (q, i);
+    }
+    crate::host::emit("zenith-queue-cut", MAX_QUEUE);
+    let from = i.saturating_sub(MAX_QUEUE / 2).min(q.len() - MAX_QUEUE);
+    q.drain(..from);
+    q.truncate(MAX_QUEUE);
+    (q, i - from)
+}
+
+/// Obecne miejsce utworu, który stał na `i`; ten sam utwór bywa w kolejce dwa razy, więc bliższe wygrywa.
+pub(super) fn place_of(p: &Value, id: &str, i: usize) -> Option<usize> {
+    let q = p["queue"].as_array()?;
+    let same = |j: &usize| q[*j]["id"] == id;
+    (0..q.len()).filter(same).min_by_key(|j| j.abs_diff(i))
 }
 
 /// Zwraca nową wersję i to, czy przygotowane przejście dotyczy już innego utworu.
@@ -46,20 +116,22 @@ pub fn apply_edit(plan: &mut Value, rev: &mut u64, e: QueueEdit) -> Result<(u64,
     let q = plan["queue"].as_array_mut().expect("ustawione wyżej");
     let touched = e.full || e.delete > 0 || !e.insert.is_empty();
     let mut i = cur;
+    let insert = slim_all(e.insert);
     if e.full {
-        *q = e.insert;
+        *q = insert;
     } else if touched {
         let start = e.start.min(q.len());
         let end = start.saturating_add(e.delete).min(q.len());
-        let added = e.insert.len();
-        q.splice(start..end, e.insert);
+        let added = insert.len();
+        q.splice(start..end, insert);
         // wstawka przed bieżącym utworem przesuwa go, nawet gdy okno nie podało nowego indeksu
         if cur >= end {
             i = cur + added - (end - start);
         }
     }
-    q.truncate(MAX_QUEUE);
     let i = e.index.unwrap_or(i).min(q.len().saturating_sub(1));
+    let (kept, i) = around(std::mem::take(q), i);
+    *q = kept;
     plan["index"] = Value::from(i as u64);
     plan["offset"] = Value::from(0u64);
     if touched {
@@ -91,34 +163,74 @@ pub(super) fn next_index(p: &Value) -> Option<usize> {
 
 pub(super) fn next_after(p: &Value, i: usize) -> Option<usize> {
     let n = queue_len(p);
-    if i + 1 < n {
-        Some(i + 1)
-    } else if loop_mode(p) == "all" && n > 0 {
-        Some(0)
-    } else {
-        None
-    }
+    let from_start = if loop_mode(p) == "all" { 0..n } else { 0..0 };
+    (i + 1..n).chain(from_start).find(|j| playable(p, *j))
+}
+
+/// W trybie „tylko pobrane” kolejka omija utwory, których nie ma na dysku.
+fn playable(p: &Value, i: usize) -> bool {
+    !p["queue"][i]["id"]
+        .as_str()
+        .is_some_and(crate::downloads::off_limits)
 }
 
 pub(super) fn prev_index(p: &Value) -> Option<usize> {
     let n = queue_len(p);
     let i = index(p);
-    if i > 0 {
-        Some(i - 1)
-    } else if loop_mode(p) == "all" && n > 0 {
-        Some(n - 1)
-    } else {
-        None
+    let from_end = if loop_mode(p) == "all" { 0..n } else { 0..0 };
+    (0..i.min(n))
+        .rev()
+        .chain(from_end.rev())
+        .find(|j| playable(p, *j))
+}
+
+/// Grający utwór trafia do historii dopiero, gdy ruszy następny.
+pub(super) fn remember(played: &mut Vec<String>, last: &mut Option<String>, id: Option<String>) {
+    if *last == id {
+        return;
+    }
+    played.extend(std::mem::replace(last, id));
+    // tyle wystarcza na długie cofanie, a historia nie rośnie przez całą sesję
+    if played.len() > 100 {
+        played.remove(0);
     }
 }
 
-/// Id najwyżej `n` utworów po bieżącym, bez bieżącego, gdy krótka kolejka się zapętla.
-pub(super) fn ahead(p: &Value, n: usize) -> Vec<String> {
+/// Usuwa z kolejki utwory po bieżącym o podanych id; true, gdy coś ubyło.
+pub(super) fn remove_ahead(plan: &mut Value, rev: &mut u64, ids: &[String]) -> bool {
+    let cur = index(plan);
+    let Some(q) = plan["queue"].as_array_mut() else {
+        return false;
+    };
+    let (before, mut at) = (q.len(), 0);
+    q.retain(|t| {
+        at += 1;
+        at <= cur + 1 || !ids.iter().any(|id| t["id"] == id.as_str())
+    });
+    let gone = q.len() < before;
+    *rev += u64::from(gone);
+    gone
+}
+
+/// Ostatnio grany utwór, który dalej jest w kolejce, a bez historii sąsiad.
+pub(super) fn go_back(played: &mut Vec<String>, p: &Value) -> Option<usize> {
+    let q = p["queue"].as_array()?;
+    while let Some(id) = played.pop() {
+        let at = q.iter().position(|t| t["id"] == id.as_str());
+        if at.is_some_and(|i| i != index(p)) {
+            return at;
+        }
+    }
+    prev_index(p)
+}
+
+/// Najwyżej `n` utworów po bieżącym, bez bieżącego, gdy krótka kolejka się zapętla.
+pub(super) fn ahead(p: &Value, n: usize) -> Vec<Value> {
     let cur = index(p);
     let next = std::iter::successors(next_after(p, cur), |i| next_after(p, *i));
     next.take(n)
         .take_while(|i| *i != cur)
-        .filter_map(|i| track_id(p, i))
+        .map(|i| p["queue"][i].clone())
         .collect()
 }
 
@@ -126,18 +238,38 @@ pub(super) fn track_id(p: &Value, i: usize) -> Option<String> {
     p["queue"][i]["id"].as_str().map(String::from)
 }
 
+/// Czy to jedno wydanie; None, gdy któryś utwór nie ma danych o albumie.
+fn one_album(a: &Value, b: &Value) -> Option<bool> {
+    let both = |k: &str| {
+        let key = |t: &Value| t[k].as_str().filter(|s| !s.is_empty()).map(String::from);
+        Some(key(a)? == key(b)?)
+    };
+    both("albumId").or_else(|| both("album"))
+}
+
 /// Utwory na pewno z różnych wydań; bez danych o albumie zostaje gapless, jak przed tym sprawdzeniem.
 pub fn other_album(a: &Value, b: &Value) -> bool {
-    let key = |t: &Value, k: &str| t[k].as_str().filter(|s| !s.is_empty()).map(String::from);
-    match (key(a, "albumId"), key(b, "albumId")) {
-        (Some(x), Some(y)) => x != y,
-        _ => matches!((key(a, "album"), key(b, "album")), (Some(x), Some(y)) if x != y),
-    }
+    one_album(a, b) == Some(false)
+}
+
+/// Dwa utwory z kolejki na pewno z jednego wydania.
+pub fn same_album(a: &str, b: &str) -> bool {
+    h(|h| {
+        let find = |id: &str| h.plan["queue"].as_array()?.iter().find(|t| t["id"] == id);
+        find(a).zip(find(b)).and_then(|(a, b)| one_album(a, b)) == Some(true)
+    })
 }
 
 /// Bieżący utwór bez kopiowania całej kolejki.
 pub fn current_track() -> Value {
     h(|h| h.plan["queue"][index(&h.plan)].clone())
+}
+
+/// Stacja na żywo: nie ma czego przewijać ani skąd wznawiać.
+pub(super) fn on_air() -> bool {
+    current_track()["id"]
+        .as_str()
+        .is_some_and(crate::live::is_id)
 }
 
 pub fn plan_value(key: &str) -> Value {
@@ -152,9 +284,17 @@ pub fn with_queue<R>(f: impl FnOnce(&[Value], usize) -> R) -> R {
     })
 }
 
-/// Jedno ustawienie planu bez ruszania kolejki; okno natywne nie wysyła całego planu jak webowe.
+/// Jedno ustawienie planu bez ruszania kolejki.
 pub fn set_plan_value(key: &str, v: Value) {
+    if key == "plugins" {
+        plugins::settings(&v);
+    }
     h(|h| h.plan[key] = v);
+    // przed wczytaniem zapisanej kolejki zapis nadpisałby ją pustą
+    let kept = matches!(key, "radio" | "loopMode" | "shuffle" | "unshuffled");
+    if kept && is_headless() && h(|h| queue_len(&h.plan)) > 0 {
+        save_state();
+    }
 }
 
 /// Numer bieżącego utworu i najwyżej `n` następnych, bez kopiowania całej kolejki.
@@ -215,7 +355,7 @@ pub fn insert_track(t: &Value, next: bool) {
         }
         o.insert("type".into(), "track".into());
         o.insert("added".into(), true.into());
-        // insertAdded: dodany ręcznie to już nie propozycja autoodtwarzania, którą unshuffle by wyrzucił
+        // dodany ręcznie to już nie propozycja autoodtwarzania, którą unshuffle by wyrzucił
         o.remove("similar");
         o.remove("suggested");
     }
@@ -242,10 +382,109 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn one_album_needs_album_data_on_both_sides() {
+        let a = json!({ "album": "X", "albumId": "1" });
+        assert_eq!(
+            one_album(&a, &json!({ "album": "Y", "albumId": "1" })),
+            Some(true)
+        );
+        assert_eq!(one_album(&a, &json!({ "album": "X" })), Some(true));
+        assert_eq!(one_album(&a, &json!({ "album": "Y" })), Some(false));
+        assert_eq!(one_album(&a, &json!({ "albumId": "" })), None);
+    }
+
+    #[test]
+    fn the_track_after_any_place_follows_the_loop_mode() {
+        let plan = |mode: &str| json!({ "queue": [{ "id": "a" }, { "id": "b" }, { "id": "c" }], "index": 0, "loopMode": mode });
+        assert_eq!(next_after(&plan("off"), 1), Some(2));
+        assert_eq!(next_after(&plan("off"), 2), None);
+        assert_eq!(next_after(&plan("all"), 2), Some(0));
+        assert_eq!(next_after(&json!({ "queue": [] }), 0), None);
+    }
+
+    #[test]
+    fn queue_tracks_lose_only_empty_fields() {
+        let t = json!({ "id": "a", "artist": "", "cover": "", "note": null, "own": { "plays": 1 }, "explicit": false, "durationSec": 0.0 });
+        assert_eq!(
+            slim_all(vec![t]),
+            [json!({ "id": "a", "artist": "", "explicit": false, "durationSec": 0.0 })]
+        );
+    }
+
+    #[test]
+    fn a_long_queue_keeps_the_song_that_plays() {
+        let q: Vec<Value> = (0..12_000)
+            .map(|i| json!({ "id": i.to_string() }))
+            .collect();
+        for (at, first) in [(3usize, 0usize), (11_000, 2_000), (6_000, 1_000)] {
+            let (kept, i) = around(q.clone(), at);
+            assert_eq!(
+                (kept.len(), &kept[i]["id"]),
+                (MAX_QUEUE, &json!(at.to_string()))
+            );
+            assert_eq!(kept[0]["id"], first.to_string());
+        }
+    }
+
+    #[test]
+    fn a_moved_song_is_found_at_its_nearest_place() {
+        let p = json!({ "queue": [{ "id": "a" }, { "id": "b" }, { "id": "a" }, { "id": "c" }] });
+        assert_eq!(place_of(&p, "a", 3), Some(2));
+        assert_eq!(place_of(&p, "a", 0), Some(0));
+        assert_eq!(place_of(&p, "x", 1), None);
+    }
+
+    #[test]
+    fn explicit_tracks_leave_the_queue_only_ahead() {
+        let q: Vec<Value> = ["a", "b", "a", "c"]
+            .iter()
+            .map(|i| serde_json::json!({ "id": i }))
+            .collect();
+        let mut p = serde_json::json!({ "queue": q, "index": 1 });
+        let mut rev = 4;
+        assert!(super::remove_ahead(
+            &mut p,
+            &mut rev,
+            &["a".into(), "b".into()]
+        ));
+        let left: Vec<&str> = p["queue"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["id"].as_str().unwrap())
+            .collect();
+        assert_eq!((left, rev), (vec!["a", "b", "c"], 5));
+        assert!(!super::remove_ahead(&mut p, &mut rev, &["a".into()]));
+        assert_eq!(rev, 5);
+    }
+
+    #[test]
+    fn previous_goes_back_to_what_played_last() {
+        let ids: Vec<Value> = ["a", "b", "c", "d"]
+            .iter()
+            .map(|i| serde_json::json!({ "id": i }))
+            .collect();
+        let mut p = serde_json::json!({ "queue": ids, "index": 0 });
+        let (mut played, mut last) = (Vec::new(), None);
+        super::remember(&mut played, &mut last, Some("a".into()));
+        super::remember(&mut played, &mut last, Some("d".into()));
+        super::remember(&mut played, &mut last, Some("d".into()));
+        assert_eq!(played, ["a"]);
+        p["index"] = 3.into();
+        assert_eq!(super::go_back(&mut played, &p), Some(0));
+        // historia zjedzona: zostaje sąsiad w kolejce
+        assert_eq!(super::go_back(&mut played, &p), Some(2));
+    }
+
+    #[test]
     fn songs_ahead_stop_at_the_end_or_wrap_once() {
         let plan = |mode: &str, index: usize| json!({ "queue": [{ "id": "a" }, { "id": "b" }, { "id": "c" }], "index": index, "loopMode": mode });
-        assert_eq!(ahead(&plan("off", 0), 2), ["b", "c"]);
-        assert_eq!(ahead(&plan("off", 2), 2), Vec::<String>::new());
-        assert_eq!(ahead(&plan("all", 2), 3), ["a", "b"]);
+        let ids = |p: Value, n| -> Vec<Value> {
+            let next = ahead(&p, n).into_iter();
+            next.map(|t| t["id"].clone()).collect()
+        };
+        assert_eq!(ids(plan("off", 0), 2), ["b", "c"]);
+        assert_eq!(ids(plan("off", 2), 2), Vec::<Value>::new());
+        assert_eq!(ids(plan("all", 2), 3), ["a", "b"]);
     }
 }

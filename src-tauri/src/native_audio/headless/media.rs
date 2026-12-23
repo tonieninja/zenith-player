@@ -41,21 +41,6 @@ pub fn now_playing(force: bool) {
     }
     LAST_NOW_MS.store(now, Ordering::SeqCst);
     let s = snapshot();
-    #[cfg(windows)]
-    {
-        crate::thumbbar::headless_playing(!s.paused);
-        let art = match track["id"].as_str() {
-            Some(id) if crate::local_files::is_local_id(id) => {
-                format!("{}{id}", crate::cover_cache::LOCAL)
-            }
-            _ => track["coverLarge"]
-                .as_str()
-                .or_else(|| track["cover"].as_str())
-                .unwrap_or("")
-                .to_string(),
-        };
-        crate::thumbbar::headless_cover(&art);
-    }
     let rate = with(|st| st.rate).unwrap_or(1.0);
     crate::host::emit(
         "zenith-headless-now",
@@ -64,18 +49,6 @@ pub fn now_playing(force: bool) {
             "volume": shown_volume(),
         }),
     );
-}
-
-/// Przyciski mini odtwarzacza; polubienie mini okno zapisuje samo.
-pub fn mini_action(name: &str) {
-    match name
-        .strip_prefix("seek:")
-        .and_then(|v| v.parse::<f64>().ok())
-    {
-        Some(t) if t.is_finite() => seek_to(t.max(0.0)),
-        Some(_) => {}
-        None => action(name),
-    }
 }
 
 /// Bieżący utwór dla menu zasobnika; plan zna kolejkę także przy otwartym oknie.
@@ -109,7 +82,6 @@ pub(super) fn announce(playing: bool) {
         return;
     }
     crate::remote::publish_headless();
-    crate::room::broadcast_headless(&api_state());
     crate::together::changed();
     plugins::play_state(playing);
     discord_presence(playing);
@@ -117,11 +89,27 @@ pub(super) fn announce(playing: bool) {
     now_playing(true);
 }
 
+/// Stacja podała nazwę lecącego utworu; staje tam, gdzie zwykle wykonawca.
+pub fn live_title(id: &str, title: &str) {
+    let changed = h(|h| {
+        let mut any = false;
+        let queue = h.plan["queue"].as_array_mut().into_iter().flatten();
+        for t in queue.filter(|t| t["id"] == id && t["artist"] != title) {
+            t["artist"] = title.into();
+            any = true;
+        }
+        any
+    });
+    if changed && current_track()["id"] == id {
+        announce(!snapshot().paused);
+    }
+}
+
 // bez okna nikt inny nie powie panelowi multimediów systemu, że gra już następny utwór
 pub(super) fn media_meta(playing: bool) {
     let (on, track, mode, shuffle) = h(|h| {
         (
-            h.plan["mediaSession"].as_bool().unwrap_or(false),
+            h.plan["mediaSession"].as_bool().unwrap_or(true),
             h.plan["queue"][index(&h.plan)].clone(),
             loop_mode(&h.plan),
             h.plan["shuffle"].as_bool(),
@@ -165,13 +153,13 @@ pub(super) fn media_meta(playing: bool) {
     );
 }
 
-/// Okno natywne zmieniło ustawienia Discorda: status od razu, a po wyłączeniu wtyczki znika z profilu.
+/// Okno zmieniło ustawienia Discorda: status od razu, a po wyłączeniu wtyczki znika z profilu.
 pub fn discord_refresh() {
     if h(|h| h.plan["discordClientId"].is_string()) {
         discord_presence(!snapshot().paused);
     } else {
         crate::rt::spawn(async {
-            let _ = crate::discord::discord_clear_presence().await;
+            let _ = crate::discord::discord_disconnect().await;
         });
     }
 }

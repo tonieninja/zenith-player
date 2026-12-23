@@ -4,7 +4,6 @@ pub(super) static RADIO_BUSY: AtomicBool = AtomicBool::new(false);
 pub(super) static RADIO_RETRY: AtomicU64 = AtomicU64::new(0);
 
 /// Bez okna nikt inny nie dociągnie radia: 2 utwory przed końcem Rust dokleja do 25 nowych z radia bieżącego.
-// shortcut: bez zapasowego szukania podobnych, gdy radio jest puste; dodać, jeśli kolejka bez okna będzie stawać
 pub(super) fn extend_radio() {
     if !engine().is_some_and(|e| e.live) || crate::together::guest() {
         return;
@@ -23,10 +22,10 @@ pub(super) fn extend_radio() {
         return;
     }
     crate::rt::spawn(async move {
-        let found = match radio_after(&id, &seed, &cfg).await {
-            Ok(found) => {
+        let picked = match radio_after(&id, &seed, &cfg).await {
+            Ok(picked) => {
                 RADIO_RETRY.store(0, Ordering::SeqCst);
-                found
+                picked
             }
             // bez ponowienia odmowa YouTube lub brak sieci zatrzymałyby granie na końcu kolejki na dobre
             Err(e) => {
@@ -34,7 +33,13 @@ pub(super) fn extend_radio() {
                 crate::diag::warn(format!(
                     "[zaudio] headless: radio failed ({e}), retry in {wait}s"
                 ));
-                tokio::time::sleep(Duration::from_secs(wait)).await;
+                // nowo wybrany utwór pyta od razu, a nie dopiero po czekaniu za poprzedni
+                for _ in 0..wait {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    if h(|h| track_id(&h.plan, index(&h.plan))).as_ref() != Some(&id) {
+                        break;
+                    }
+                }
                 RADIO_BUSY.store(false, Ordering::SeqCst);
                 if is_headless() {
                     extend_radio();
@@ -42,7 +47,6 @@ pub(super) fn extend_radio() {
                 return;
             }
         };
-        let picked = filtered(&seed, found, &cfg).await;
         RADIO_BUSY.store(false, Ordering::SeqCst);
         let added = h(|h| {
             let (at, was_last) = append_radio(&mut h.plan, &mut h.queue_rev, &id, picked)?;
@@ -60,27 +64,53 @@ pub(super) fn extend_radio() {
                 spawn_once(start_index(at, 0.0, None));
             }
         }
+        // utwór wybrany w trakcie pytania o poprzedni trafił na zajęte radio
+        if is_headless() && h(|h| track_id(&h.plan, index(&h.plan))).as_ref() != Some(&id) {
+            extend_radio();
+        }
     });
 }
 
-/// Plik z dysku nie ma radia, więc gra radio tej samej piosenki z YouTube Music; bez pewnego trafienia nic.
+/// Kolejka skrócona albo radio włączone w ostatnim utworze: pytanie pod jego koniec, raz na taki stan kolejki.
+pub(super) fn late_radio() {
+    static ASKED: Mutex<(u64, usize)> = Mutex::new((u64::MAX, 0));
+    let here = h(|h| (h.queue_rev, index(&h.plan)));
+    let was = std::mem::replace(&mut *ASKED.lock().unwrap_or_else(|p| p.into_inner()), here);
+    if is_headless() && was != here {
+        extend_radio();
+    }
+}
+
+/// Do 25 następnych utworów. Plik z dysku nie ma radia, więc gra radio tej samej piosenki z YouTube Music;
+/// bez pewnego trafienia nic.
 async fn radio_after(id: &str, seed: &Value, cfg: &Value) -> Result<Vec<Value>, String> {
-    if !crate::local_files::is_local_id(id) {
-        return crate::innertube::radio_for(id, cfg).await;
-    }
-    let Ok(song) = serde_json::from_value::<crate::spotify_api::Song>(seed.clone()) else {
+    // stacja na żywo się nie kończy, więc nie ma czego dokładać
+    if crate::live::is_id(id) {
         return Ok(Vec::new());
-    };
-    let (sure, _) = crate::innertube::find_on_youtube_native(song).await?;
-    match sure.as_ref().and_then(|t| t["id"].as_str()) {
-        Some(twin) => crate::innertube::radio_for(twin, cfg).await,
-        None => Ok(Vec::new()),
     }
+    let mut id = id.to_string();
+    if crate::local_files::is_local_id(&id) || crate::spotify_catalog::is_id(&id) {
+        let Ok(song) = serde_json::from_value::<crate::spotify_api::Song>(seed.clone()) else {
+            return Ok(Vec::new());
+        };
+        let (sure, _) = crate::innertube::find_on_youtube_native(song).await?;
+        match sure.as_ref().and_then(|t| t["id"].as_str()) {
+            Some(twin) => id = twin.into(),
+            None => return Ok(Vec::new()),
+        }
+    }
+    let picked = filtered(seed, crate::innertube::radio_for(&id, cfg).await?, cfg).await;
+    // radio puste albo złożone z tego, co już grało, zatrzymałoby kolejkę
+    if picked.is_empty() {
+        let more = crate::innertube::songs_like(&id, cfg).await?;
+        return Ok(filtered(seed, more, cfg).await);
+    }
+    Ok(picked)
 }
 
 async fn filtered(seed: &Value, found: Vec<Value>, cfg: &Value) -> Vec<Value> {
     let picked = smart_pick(seed, found, cfg);
-    // okno natywne nie wpisuje filtrów do planu, więc silnik czyta je z ustawień
+    // filtrów nie ma w planie, więc silnik czyta je z ustawień
     let native = crate::native_audio::is_headless();
     if cfg["hideExplicit"] == true || (native && crate::filters::hide_explicit()) {
         return crate::innertube::without_explicit(picked).await;
@@ -88,12 +118,11 @@ async fn filtered(seed: &Value, found: Vec<Value>, cfg: &Value) -> Vec<Value> {
     picked
 }
 
-/// similarTo z useAutoplayRadio.ts: do 25 utworów podobnych do `seed`, których nie ma w kolejce.
+/// Do 25 utworów podobnych do `seed`, których nie ma w kolejce.
 pub async fn similar_to(seed: Value, lang: String) -> Result<Vec<Value>, String> {
     let cfg = serde_json::json!({ "lang": lang });
     let id = seed["id"].as_str().unwrap_or_default();
-    let found = radio_after(id, &seed, &cfg).await?;
-    Ok(filtered(&seed, found, &cfg).await)
+    radio_after(id, &seed, &cfg).await
 }
 
 // ten sam ranking co w oknie: bez remiksów tej samej piosenki, świeżo granych i blokowanych wykonawców
