@@ -38,6 +38,21 @@ pub fn write_atomic(path: &Path, data: impl AsRef<[u8]>) -> std::io::Result<()> 
     write_with(path, |f| f.write_all(data.as_ref()))
 }
 
+/// SHA-256 pliku czytanego po 64 KB, bez wczytywania go w całości.
+pub fn sha256(path: &Path) -> std::io::Result<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        match f.read(&mut buf)? {
+            0 => return Ok(h.finalize().into()),
+            n => h.update(&buf[..n]),
+        }
+    }
+}
+
 /// `write_atomic` dla treści pisanej po kawałku.
 pub fn write_with(
     path: &Path,

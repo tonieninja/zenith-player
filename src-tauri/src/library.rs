@@ -1,7 +1,8 @@
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
-use crate::db::{artist_key, now_ms, title_key, with, with_read};
+use crate::db::{artist_key, now_ms, title_key, with, with_idle, with_read};
 use crate::smart::{rule_of, Rule};
 
 const SCHEMA: &str = "
@@ -40,17 +41,65 @@ CREATE INDEX IF NOT EXISTS lib_items_video ON lib_collection_items(video_id);
 pub fn migrate(c: &Connection) {
     let _ = c.execute_batch(SCHEMA);
     let _ = c.execute_batch("ALTER TABLE lib_collections ADD COLUMN rule TEXT");
-    let _ = forget_unsaved(c);
 }
 
-// „Wszystkie zapisane” to utwory z kolekcji albo z tagami; inaczej usunięty z kolekcji zostawał tam na zawsze
-fn forget_unsaved(c: &Connection) -> rusqlite::Result<usize> {
+// „Wszystkie zapisane” to utwory z kolekcji albo z tagami; inaczej usunięty z kolekcji zostawał tam na zawsze.
+// Tylko utwór, którego dotyczy zmiana: starsze wersje zostawiały inne bez kolekcji i te mają przetrwać aktualizację.
+pub(crate) fn forget_unsaved(c: &Connection, id: &str) -> rusqlite::Result<usize> {
     c.execute(
-        "DELETE FROM lib_tracks WHERE
-           NOT EXISTS (SELECT 1 FROM lib_collection_items i WHERE i.video_id=lib_tracks.video_id)
-           AND NOT EXISTS (SELECT 1 FROM lib_tags g WHERE g.video_id=lib_tracks.video_id)",
-        [],
+        "DELETE FROM lib_tracks WHERE video_id=?1
+           AND NOT EXISTS (SELECT 1 FROM lib_collection_items i WHERE i.video_id=?1)
+           AND NOT EXISTS (SELECT 1 FROM lib_tags g WHERE g.video_id=?1)",
+        [id],
     )
+}
+
+const SHELF: &str = "zenith.playlistFolders";
+
+/// Kolekcje z 4.x miały foldery z samej nazwy; trafiają do folderów paska bocznego, także ze starej kopii.
+pub fn adopt_folders(c: &Connection) -> rusqlite::Result<()> {
+    let filed: Vec<(i64, String)> = c
+        .prepare("SELECT id, trim(folder) FROM lib_collections WHERE trim(folder)<>'' ORDER BY id")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    if filed.is_empty() {
+        return Ok(());
+    }
+    let raw: Option<String> = c
+        .query_row("SELECT value FROM prefs WHERE key=?1", [SHELF], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    let mut shelf = raw
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .filter(|s| s["folders"].is_array() && s["assign"].is_object())
+        .unwrap_or_else(|| json!({ "folders": [], "assign": {} }));
+    for (id, name) in filed {
+        let (key, name) = (format!("lib:{id}"), clean(&name, 80));
+        if shelf["assign"][&key].is_string() {
+            continue;
+        }
+        let known = shelf["folders"].as_array().into_iter().flatten();
+        let known = known
+            .filter(|f| f["name"] == name.as_str())
+            .find_map(|f| f["id"].as_str());
+        let folder = known
+            .map(String::from)
+            .unwrap_or_else(|| format!("f4x{id}"));
+        if known.is_none() {
+            if let Some(all) = shelf["folders"].as_array_mut() {
+                all.push(json!({ "id": folder, "name": name }));
+            }
+        }
+        shelf["assign"][key] = folder.into();
+    }
+    let tx = c.unchecked_transaction()?;
+    tx.execute(
+        "INSERT OR REPLACE INTO prefs(key, value) VALUES(?1, ?2)",
+        params![SHELF, shelf.to_string()],
+    )?;
+    tx.execute("UPDATE lib_collections SET folder=''", [])?;
+    tx.commit()
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -68,7 +117,7 @@ fn clean(s: &str, max: usize) -> String {
     s.trim().chars().take(max).collect()
 }
 
-fn save_track(c: &Connection, t: &TrackIn) -> rusqlite::Result<()> {
+pub(crate) fn save_track(c: &Connection, t: &TrackIn) -> rusqlite::Result<()> {
     if t.id.is_empty() || t.id.len() > 64 {
         return Err(rusqlite::Error::InvalidQuery);
     }
@@ -127,9 +176,9 @@ pub struct Collection {
     rule: Option<Rule>,
 }
 
-#[tauri::command(async)]
 pub fn lib_collections() -> Result<Vec<Collection>, String> {
-    with_read(|c| {
+    // panel boczny czeka na to przy starcie, gdy to drugie połączenie liczy statystyki
+    with_idle(|c| {
         let mut q = c.prepare(
             "SELECT c.id, c.name, c.folder, (SELECT COUNT(*) FROM lib_collection_items i WHERE i.collection_id=c.id), c.rule
              FROM lib_collections c ORDER BY c.name COLLATE NOCASE",
@@ -149,42 +198,38 @@ pub fn lib_collections() -> Result<Vec<Collection>, String> {
     })
 }
 
-/// Dzisiejsza data w strefie systemu (rok, miesiąc, dzień); SQLite zna strefę, więc bez biblioteki stref czasowych.
-pub fn today_local() -> Result<(i32, u32, u32), String> {
-    with_read(|c| {
-        c.query_row(
-            "SELECT CAST(strftime('%Y','now','localtime') AS INTEGER),
-                    CAST(strftime('%m','now','localtime') AS INTEGER),
-                    CAST(strftime('%d','now','localtime') AS INTEGER)",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-    })
+/// SQLite zna strefę, więc bez biblioteki stref czasowych. Osobna baza, bo pyta wątek okna, a wspólna bywa zajęta.
+fn clock<R>(
+    sql: &str,
+    args: impl rusqlite::Params,
+    f: impl FnOnce(&rusqlite::Row) -> rusqlite::Result<R>,
+) -> Result<R, String> {
+    Connection::open_in_memory()
+        .and_then(|c| c.query_row(sql, args, f))
+        .map_err(|e| e.to_string())
 }
 
-/// Przesunięcie strefy systemu w sekundach (czas lokalny minus UTC), też z SQLite.
+/// Dzisiejsza data w strefie systemu (rok, miesiąc, dzień).
+pub fn today_local() -> Result<(i32, u32, u32), String> {
+    let sql = "SELECT CAST(strftime('%Y','now','localtime') AS INTEGER),
+                      CAST(strftime('%m','now','localtime') AS INTEGER),
+                      CAST(strftime('%d','now','localtime') AS INTEGER)";
+    clock(sql, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+}
+
+/// Przesunięcie strefy systemu w sekundach (czas lokalny minus UTC).
 pub fn local_offset() -> Result<i64, String> {
-    with_read(|c| {
-        c.query_row(
-            "SELECT CAST(strftime('%s','now','localtime') AS INTEGER) - CAST(strftime('%s','now') AS INTEGER)",
-            [],
-            |r| r.get(0),
-        )
-    })
+    let sql = "SELECT CAST(strftime('%s','now','localtime') AS INTEGER) - CAST(strftime('%s','now') AS INTEGER)";
+    clock(sql, [], |r| r.get(0))
 }
 
 /// Początek dnia czasu lokalnego w milisekundach; SQLite zna czas letni z tamtej daty.
 pub fn local_midnight(y: i32, m: u32, d: u32) -> Result<i64, String> {
-    with_read(|c| {
-        c.query_row(
-            "SELECT CAST(strftime('%s', ?1, 'utc') AS INTEGER) * 1000",
-            [format!("{y:04}-{m:02}-{d:02}")],
-            |r| r.get(0),
-        )
-    })
+    let sql = "SELECT CAST(strftime('%s', ?1, 'utc') AS INTEGER) * 1000";
+    let day = format!("{y:04}-{m:02}-{d:02}");
+    clock(sql, [day], |r| r.get(0))
 }
 
-#[tauri::command(async)]
 pub fn lib_collection_save(
     id: Option<i64>,
     name: String,
@@ -213,20 +258,26 @@ pub fn lib_collection_save(
     })
 }
 
-#[tauri::command(async)]
 pub fn lib_collection_delete(id: i64) -> Result<(), String> {
     with(|c| {
-        c.execute(
-            "DELETE FROM lib_collection_items WHERE collection_id=?1",
-            params![id],
-        )?;
-        c.execute("DELETE FROM lib_collections WHERE id=?1", params![id])?;
-        forget_unsaved(c)?;
-        Ok(())
+        let tx = c.unchecked_transaction()?;
+        drop_collection(&tx, id)?;
+        tx.commit()
     })
 }
 
-#[tauri::command(async)]
+pub(crate) fn drop_collection(c: &Connection, id: i64) -> rusqlite::Result<()> {
+    let ids: Vec<String> = c
+        .prepare("DELETE FROM lib_collection_items WHERE collection_id=?1 RETURNING video_id")?
+        .query_map([id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    c.execute("DELETE FROM lib_collections WHERE id=?1", params![id])?;
+    for id in ids {
+        forget_unsaved(c, &id)?;
+    }
+    Ok(())
+}
+
 pub fn lib_collection_add(id: i64, track: TrackIn) -> Result<(), String> {
     with(|c| {
         save_track(c, &track)?;
@@ -243,14 +294,28 @@ pub fn lib_collection_add(id: i64, track: TrackIn) -> Result<(), String> {
     })
 }
 
-#[tauri::command(async)]
-pub fn lib_collection_remove(id: i64, video_id: String) -> Result<(), String> {
+/// Miejsce zdjętego utworu, żeby „Cofnij” oddało go tam, gdzie był.
+pub fn lib_collection_remove(id: i64, video_id: String) -> Result<Option<i64>, String> {
     with(|c| {
+        let pos = c
+            .query_row(
+                "DELETE FROM lib_collection_items WHERE collection_id=?1 AND video_id=?2 RETURNING pos",
+                params![id, video_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        forget_unsaved(c, &video_id)?;
+        Ok(pos)
+    })
+}
+
+pub fn lib_collection_restore(id: i64, track: TrackIn, pos: i64) -> Result<(), String> {
+    with(|c| {
+        save_track(c, &track)?;
         c.execute(
-            "DELETE FROM lib_collection_items WHERE collection_id=?1 AND video_id=?2",
-            params![id, video_id],
+            "INSERT OR IGNORE INTO lib_collection_items(collection_id,video_id,pos) VALUES(?1,?2,?3)",
+            params![id, track.id, pos],
         )?;
-        forget_unsaved(c)?;
         Ok(())
     })
 }
@@ -261,9 +326,8 @@ pub struct TagCount {
     count: i64,
 }
 
-#[tauri::command(async)]
 pub fn lib_tags() -> Result<Vec<TagCount>, String> {
-    with_read(|c| {
+    with_idle(|c| {
         let mut q = c.prepare(
             "SELECT tag, COUNT(*) FROM lib_tags GROUP BY tag ORDER BY COUNT(*) DESC, tag COLLATE NOCASE",
         )?;
@@ -277,7 +341,6 @@ pub fn lib_tags() -> Result<Vec<TagCount>, String> {
     })
 }
 
-#[tauri::command(async)]
 pub fn lib_track_tags(video_id: String) -> Result<Vec<String>, String> {
     with_read(|c| {
         let mut q = c.prepare("SELECT tag FROM lib_tags WHERE video_id=?1 ORDER BY tag")?;
@@ -286,7 +349,6 @@ pub fn lib_track_tags(video_id: String) -> Result<Vec<String>, String> {
     })
 }
 
-#[tauri::command(async)]
 pub fn lib_set_tags(track: TrackIn, tags: Vec<String>) -> Result<(), String> {
     with(|c| {
         let tx = c.unchecked_transaction()?;
@@ -303,7 +365,7 @@ pub fn lib_set_tags(track: TrackIn, tags: Vec<String>) -> Result<(), String> {
                 params![track.id, t],
             )?;
         }
-        forget_unsaved(&tx)?;
+        forget_unsaved(&tx, &track.id)?;
         tx.commit()
     })
 }
@@ -392,7 +454,6 @@ pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
     Ok(rows.flatten().collect())
 }
 
-#[tauri::command(async)]
 pub fn lib_query(query: Query) -> Result<Vec<LibTrack>, String> {
     let (mut rows, smart) = with_read(|c| {
         let rule = query.collection.map_or(Ok(None), |id| rule_of(c, id))?;
@@ -402,6 +463,7 @@ pub fn lib_query(query: Query) -> Result<Vec<LibTrack>, String> {
     rows.retain(|t| {
         !smart
             || !crate::local_files::is_local_id(&t.id)
+            || crate::media_server::is_server_id(&t.id)
             || crate::local_files::path_of(&t.id).is_some()
     });
     Ok(rows)
@@ -478,11 +540,41 @@ mod tests {
              DELETE FROM lib_collection_items WHERE video_id='gone';",
         )
         .unwrap();
-        assert_eq!(forget_unsaved(&c).unwrap(), 1);
+        let gone = |id| forget_unsaved(&c, id).unwrap();
+        assert_eq!((gone("gone"), gone("kept"), gone("tagged")), (1, 0, 0));
         let all = query(&c, &Query::default()).unwrap();
         let mut ids: Vec<_> = all.iter().map(|t| t.id.as_str()).collect();
         ids.sort();
         assert_eq!(ids, ["kept", "tagged"]);
+    }
+
+    #[test]
+    fn old_collection_folders_join_the_sidebar_ones() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(crate::db::SCHEMA).unwrap();
+        migrate(&c);
+        c.execute_batch(
+            r#"INSERT INTO prefs VALUES('zenith.playlistFolders',
+                 '{"folders":[{"id":"f1","name":"Rock"}],"assign":{"VL1":"f1"}}');
+               INSERT INTO lib_collections(id,name,folder,created_at)
+                 VALUES(1,'Gym','Rock',0),(2,'Run','New ',0),(3,'Walk','New',0),(4,'Free','',0);"#,
+        )
+        .unwrap();
+        adopt_folders(&c).unwrap();
+        let shelf = || -> Value {
+            let s: String = c
+                .query_row("SELECT value FROM prefs", [], |r| r.get(0))
+                .unwrap();
+            serde_json::from_str(&s).unwrap()
+        };
+        let s = shelf();
+        assert_eq!(s["folders"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            s["assign"],
+            json!({ "VL1": "f1", "lib:1": "f1", "lib:2": "f4x2", "lib:3": "f4x2" })
+        );
+        adopt_folders(&c).unwrap();
+        assert_eq!(shelf(), s);
     }
 
     #[test]

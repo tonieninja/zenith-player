@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
@@ -11,6 +12,10 @@ static READ: OnceLock<Mutex<Connection>> = OnceLock::new();
 static PATH: OnceLock<PathBuf> = OnceLock::new();
 static NOTICE: Mutex<Option<Health>> = Mutex::new(None);
 const COPY_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+const OLD: &str = ".4x";
+const KEEP_OLD: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// Baza wymieniona w trakcie pracy: okno czyta od nowa i mówi, co się stało.
+pub const CHANGED: &str = "db-changed";
 
 /// Co okno ma powiedzieć o bazie po starcie; bez tego historia i biblioteka znikały po cichu.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
@@ -19,6 +24,7 @@ pub enum Health {
     Restored,
     Fresh,
     Unavailable,
+    NotSaved,
 }
 
 #[cfg(test)]
@@ -60,8 +66,10 @@ CREATE TABLE IF NOT EXISTS feel(
   bpm REAL,
   beat REAL,
   genre TEXT,
-  at INTEGER NOT NULL
+  at INTEGER NOT NULL,
+  year INTEGER
 );
+CREATE TABLE IF NOT EXISTS liked(video_id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS followed(
   artist_id TEXT PRIMARY KEY,
   checked INTEGER NOT NULL DEFAULT 0
@@ -73,6 +81,15 @@ CREATE TABLE IF NOT EXISTS releases(
   kind TEXT NOT NULL,
   released INTEGER NOT NULL,
   told INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS own_lyrics(
+  id TEXT PRIMARY KEY,
+  lrc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS spotify_matches(
+  spotify_id TEXT PRIMARY KEY,
+  track TEXT NOT NULL,
+  at INTEGER NOT NULL
 );
 ";
 
@@ -97,6 +114,9 @@ fn install(c: Connection, path: &Path) {
     }
     let path = path.to_path_buf();
     std::thread::spawn(move || {
+        if damaged_inside(&path) {
+            repair_live(&path);
+        }
         if let Err(e) = with(upgrade) {
             crate::diag::error(format!("[db] upgrade failed: {e}"));
         }
@@ -105,13 +125,27 @@ fn install(c: Connection, path: &Path) {
 }
 
 fn open_or_repair(path: &Path) -> (Option<Connection>, Option<Health>) {
+    // po zaniku prądu plik bywa pusty, a pusty jest dla SQLite dobrą, świeżą bazą i zastąpiłby też kopię
+    let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
+    if size(path) == 0 && size(&sibling(path, ".bak")) > 0 {
+        crate::diag::error("[db] zenith.db is empty".into());
+        return recover(path);
+    }
     // plik chwilowo trzymany przez antywirus SQLite na Windows sam próbuje otworzyć jeszcze przez ok. 1,4 s
     let e = match open(path) {
         Ok(c) => return (Some(c), None),
         Err(e) => e,
     };
     crate::diag::error(format!("[db] cannot open zenith.db: {e}"));
-    if !is_corrupt(&e) || !set_aside(path) {
+    if !is_corrupt(&e) {
+        return (None, Some(Health::Unavailable));
+    }
+    recover(path)
+}
+
+/// Uszkodzony plik na bok i praca dalej na kopii dziennej albo od zera.
+fn recover(path: &Path) -> (Option<Connection>, Option<Health>) {
+    if !set_aside(path) {
         return (None, Some(Health::Unavailable));
     }
     if std::fs::copy(sibling(path, ".bak"), path).is_ok() {
@@ -130,6 +164,53 @@ fn open_or_repair(path: &Path) -> (Option<Connection>, Option<Health>) {
             (None, Some(Health::Unavailable))
         }
     }
+}
+
+/// Zepsuta strona w środku pliku nie przeszkadza w otwarciu, a kolekcje znikałyby bez słowa.
+fn damaged_inside(path: &Path) -> bool {
+    // osobne połączenie, bo sprawdzenie dużej bazy trwa, a okno właśnie czyta z niej ustawienia
+    let first = open_read(path)
+        .and_then(|c| c.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0)));
+    match first {
+        Ok(s) if s == "ok" => false,
+        Ok(s) => {
+            crate::diag::error(format!("[db] zenith.db is damaged: {s}"));
+            true
+        }
+        Err(e) => {
+            crate::diag::error(format!("[db] zenith.db check failed: {e}"));
+            is_corrupt(&e)
+        }
+    }
+}
+
+/// Zamiana bazy w trakcie pracy: oba połączenia puszczają plik, bo otwartego Windows nie przeniesie.
+fn repair_live(path: &Path) {
+    let blank = || Connection::open_in_memory();
+    let (Some(db), Ok(a), Ok(b)) = (DB.get(), blank(), blank()) else {
+        return;
+    };
+    // blokada trwa do końca naprawy, bo z pustej bazy odczyt wziąłby brak ustawień za prawdę
+    let mut read = READ
+        .get()
+        .map(|r| r.lock().unwrap_or_else(|p| p.into_inner()));
+    if let Some(r) = &mut read {
+        **r = a;
+    }
+    let mut c = db.lock().unwrap_or_else(|p| p.into_inner());
+    *c = b;
+    let (new, health) = recover(path);
+    // pliku nie dało się odłożyć: dalej na uszkodzonym, bo część danych jeszcze działa
+    if let Some(new) = new.or_else(|| Connection::open(path).ok()) {
+        *c = new;
+    }
+    drop(c);
+    if let (Some(r), Ok(new)) = (&mut read, open_read(path)) {
+        **r = new;
+    }
+    drop(read);
+    *NOTICE.lock().unwrap_or_else(|p| p.into_inner()) = health;
+    crate::host::emit(CHANGED, ());
 }
 
 fn is_corrupt(e: &rusqlite::Error) -> bool {
@@ -164,11 +245,12 @@ fn set_aside(path: &Path) -> bool {
 /// Raz na dobę spójna kopia obok bazy, z której Zenith sam wraca po uszkodzeniu pliku.
 fn keep_copy(path: &Path) {
     let bak = sibling(path, ".bak");
-    let age = std::fs::metadata(&bak).and_then(|m| m.modified()).ok();
-    if age
-        .and_then(|t| t.elapsed().ok())
-        .is_some_and(|a| a < COPY_EVERY)
-    {
+    let age = |p: &Path| std::fs::metadata(p).ok()?.modified().ok()?.elapsed().ok();
+    let old = sibling(path, OLD);
+    if age(&old).is_some_and(|a| a > KEEP_OLD) {
+        let _ = std::fs::remove_file(&old);
+    }
+    if age(&bak).is_some_and(|a| a < COPY_EVERY) {
         return;
     }
     let tmp = sibling(path, ".bak-new");
@@ -187,18 +269,41 @@ fn keep_copy(path: &Path) {
     }
 }
 
+/// Kopia bazy z 4.x sprzed pierwszej zmiany, do powrotu na starszą wersję; po miesiącu znika.
+fn keep_old(c: &Connection, path: &Path) {
+    let has = |t: &str| {
+        let sql = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name=?1)";
+        c.query_row(sql, [t], |r| r.get(0)).unwrap_or(false)
+    };
+    let to = sibling(path, OLD);
+    if !has("plays") || has("followed") || to.exists() {
+        return;
+    }
+    if let Err(e) = copy_into(c, &to) {
+        let _ = std::fs::remove_file(&to);
+        crate::diag::warn(format!("[db] copy of the 4.x database not made: {e}"));
+    }
+}
+
 fn copy_into(c: &Connection, to: &Path) -> rusqlite::Result<()> {
     c.execute("VACUUM INTO ?1", [to.to_string_lossy()])
         .map(|_| ())
 }
 
-#[tauri::command]
+/// Ustawienie z kopii dziennej, której 4.x nie zna i nie nadpisuje.
+pub(crate) fn pref_in_copy(key: &str) -> Option<String> {
+    let c = open_read(&sibling(PATH.get()?, ".bak")).ok()?;
+    c.query_row("SELECT value FROM prefs WHERE key = ?1", [key], |r| {
+        r.get(0)
+    })
+    .ok()
+}
+
 pub fn db_notice() -> Option<Health> {
     NOTICE.lock().unwrap_or_else(|p| p.into_inner()).take()
 }
 
 /// Ponowne otwarcie bazy, którą przy starcie trzymał inny program; None znaczy, że wszystko działa.
-#[tauri::command(async)]
 pub fn db_retry() -> Option<Health> {
     if DB.get().is_some() {
         return None;
@@ -217,6 +322,7 @@ pub fn upgrade(c: &Connection) -> rusqlite::Result<()> {
         "CREATE INDEX IF NOT EXISTS plays_track ON plays(artist_key, title_key, at);
          DROP INDEX IF EXISTS plays_artist;",
     )?;
+    crate::spotify_catalog::drop_old(c)?;
     if c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? < 1 {
         drop_import_dupes(c)?;
         c.execute_batch("PRAGMA user_version=1")?;
@@ -238,25 +344,51 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
     let c = Connection::open(path)?;
     // WAL: zapis odtworzenia nie blokuje odczytu statystyk z drugiego wątku
     let _ = c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
+    small_cache(&c);
+    keep_old(&c, path);
     c.execute_batch(SCHEMA)?;
     // bazy sprzed 4.11: klucz wykonawcy ma tylko małe litery, a lista pokazuje jego nazwę
     let _ = c.execute_batch("ALTER TABLE ratings ADD COLUMN artist TEXT");
+    let _ = c.execute_batch("ALTER TABLE feel ADD COLUMN year INTEGER");
     crate::library::migrate(&c);
     crate::local_files::migrate(&c);
+    crate::media_server::migrate(&c);
     Ok(c)
 }
 
 fn open_read(path: &Path) -> rusqlite::Result<Connection> {
-    Connection::open_with_flags(
+    let c = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
+    )?;
+    small_cache(&c);
+    Ok(c)
+}
+
+/// Domyślnie każde połączenie trzyma do 2 MB stron, które system i tak ma w swojej pamięci plików.
+fn small_cache(c: &Connection) {
+    let _ = c.execute_batch("PRAGMA cache_size=-512");
 }
 
 pub fn with<R>(f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> Result<R, String> {
     let m = DB.get().ok_or("database unavailable")?;
     let c = m.lock().unwrap_or_else(|p| p.into_inner());
-    f(&c).map_err(|e| e.to_string())
+    let out = f(&c);
+    drop(c);
+    out.map_err(|e| {
+        static SAID: AtomicBool = AtomicBool::new(false);
+        if refused(&e) && !SAID.swap(true, Ordering::Relaxed) {
+            *NOTICE.lock().unwrap_or_else(|p| p.into_inner()) = Some(Health::NotSaved);
+            crate::host::emit(CHANGED, ());
+        }
+        e.to_string()
+    })
+}
+
+/// Plik tylko do odczytu albo pełny dysk: przepadłby każdy następny zapis, nie tylko ten.
+fn refused(e: &rusqlite::Error) -> bool {
+    use rusqlite::ErrorCode::{DiskFull, ReadOnly};
+    matches!(e.sqlite_error_code(), Some(DiskFull | ReadOnly))
 }
 
 /// Statystyki i kopia czytają osobnym połączeniem, więc zapis odtworzenia i start utworu na nie nie czekają.
@@ -266,18 +398,41 @@ pub fn with_read<R>(f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> Resul
     f(&c).map_err(|e| e.to_string())
 }
 
-/// Tempo i gatunek z poprzednich analiz; `analyzed` bez `bpm` to utwór bez wyraźnego pulsu, `genre` "" to brak w Deezerze.
+/// Schowany program oddaje strony trzymane przez oba połączenia; następny odczyt weźmie je z pamięci plików systemu.
+pub fn shrink() {
+    for m in [&DB, &READ].into_iter().filter_map(OnceLock::get) {
+        let _ = m
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .execute_batch("PRAGMA shrink_memory");
+    }
+}
+
+/// Ustawienia czyta wątek okna, więc bierze to z dwóch połączeń, którego nikt teraz nie używa.
+pub fn with_idle<R>(f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> Result<R, String> {
+    let m = DB.get().ok_or("database unavailable")?;
+    f(&idle(m, READ.get())).map_err(|e| e.to_string())
+}
+
+fn idle<'a, T>(first: &'a Mutex<T>, other: Option<&'a Mutex<T>>) -> MutexGuard<'a, T> {
+    let free = first.try_lock().ok().or_else(|| other?.try_lock().ok());
+    free.unwrap_or_else(|| first.lock().unwrap_or_else(|p| p.into_inner()))
+}
+
+/// Tempo i gatunek z poprzednich analiz; `analyzed` bez `bpm` to utwór bez wyraźnego pulsu.
+/// `genre` "" i `year` 0 to brak w Deezerze.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct Feel {
     pub analyzed: bool,
     pub bpm: Option<f64>,
     pub beat: Option<f64>,
     pub genre: Option<String>,
+    pub year: Option<u32>,
 }
 
 pub fn feel_get(c: &Connection, id: &str) -> rusqlite::Result<Feel> {
     let r = c.query_row(
-        "SELECT analyzed, bpm, beat, genre FROM feel WHERE video_id=?1",
+        "SELECT analyzed, bpm, beat, genre, year FROM feel WHERE video_id=?1",
         params![id],
         |r| {
             Ok(Feel {
@@ -285,6 +440,7 @@ pub fn feel_get(c: &Connection, id: &str) -> rusqlite::Result<Feel> {
                 bpm: r.get(1)?,
                 beat: r.get(2)?,
                 genre: r.get(3)?,
+                year: r.get(4)?,
             })
         },
     );
@@ -308,11 +464,11 @@ pub fn feel_put_tempo(
     .map(|_| ())
 }
 
-pub fn feel_put_genre(c: &Connection, id: &str, genre: &str) -> rusqlite::Result<()> {
+pub fn feel_put_genre(c: &Connection, id: &str, genre: &str, year: u32) -> rusqlite::Result<()> {
     c.execute(
-        "INSERT INTO feel(video_id, genre, at) VALUES(?1, ?2, ?3)
-         ON CONFLICT(video_id) DO UPDATE SET genre=?2, at=?3",
-        params![id, genre, now_ms()],
+        "INSERT INTO feel(video_id, genre, at, year) VALUES(?1, ?2, ?3, ?4)
+         ON CONFLICT(video_id) DO UPDATE SET genre=?2, at=?3, year=?4",
+        params![id, genre, now_ms(), year],
     )
     .map(|_| ())
 }
@@ -432,6 +588,8 @@ pub fn log_play(p: &PlayIn) -> Result<(), String> {
         return Ok(());
     }
     let at = p.at.unwrap_or_else(now_ms);
+    // wiersz z wyszukiwarki ma w podpisie też album, a historia i podsumowanie liczą po wykonawcy
+    let artist = crate::scrobble_clean::credited_artist(&p.artist);
     with(|c| {
         c.execute(
             "INSERT INTO plays(video_id,title,artist,album,duration,listened,at,skipped,artist_key,title_key)
@@ -439,7 +597,7 @@ pub fn log_play(p: &PlayIn) -> Result<(), String> {
             params![
                 p.video_id,
                 p.title,
-                p.artist,
+                artist,
                 p.album,
                 p.duration,
                 p.listened,
@@ -451,21 +609,58 @@ pub fn log_play(p: &PlayIn) -> Result<(), String> {
         )
     })
     .map(|_| ())
+    .inspect_err(|e| crate::diag::warn(format!("[db] play not saved: {e}")))
 }
 
-#[tauri::command(async)]
-pub fn db_log_play(play: PlayIn) -> Result<(), String> {
-    log_play(&play)
+/// Id utworów, które grały w ostatniej dobie.
+pub fn played_today() -> HashSet<String> {
+    with(|c| {
+        let mut q = c.prepare_cached("SELECT DISTINCT video_id FROM plays WHERE at > ?1")?;
+        let rows = q.query_map([now_ms() - 24 * 3600 * 1000], |r| r.get(0))?;
+        rows.collect()
+    })
+    .unwrap_or_default()
+}
+
+/// Odtworzenie, z którego da się odgadnąć album albo wykonawcę.
+#[derive(Debug, PartialEq)]
+pub struct RecentPlay {
+    pub id: String,
+    pub artist: String,
+    pub album: String,
+}
+
+fn sources_in(c: &Connection, before: i64, n: usize) -> rusqlite::Result<Vec<RecentPlay>> {
+    // 500 ostatnich wystarcza na rząd kafelków, a cała historia potrafi mieć setki tysięcy wierszy
+    let mut q = c.prepare_cached(
+        "SELECT video_id, artist, COALESCE(album, ''), MAX(at) FROM
+           (SELECT * FROM plays WHERE skipped = 0 AND video_id <> '' AND at < ?1 ORDER BY at DESC LIMIT 500)
+         GROUP BY artist_key, COALESCE(album, '') ORDER BY MAX(at) DESC LIMIT ?2",
+    )?;
+    let rows = q.query_map(params![before, n as i64], |r| {
+        Ok(RecentPlay {
+            id: r.get(0)?,
+            artist: r.get(1)?,
+            album: r.get(2)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// Ostatnie albumy i wykonawcy z odtworzeń sprzed `before`, od najnowszych.
+pub fn recent_plays(before: i64, n: usize) -> Vec<RecentPlay> {
+    with_read(|c| sources_in(c, before, n)).unwrap_or_default()
 }
 
 /// Kasuje całą historię słuchania, także przywiezioną z Last.fm; oceny i ulubione zostają.
-#[tauri::command(async)]
 pub fn db_clear_plays() -> Result<usize, String> {
+    if let Some(p) = PATH.get() {
+        let _ = std::fs::remove_file(sibling(p, OLD));
+    }
     with(|c| c.execute("DELETE FROM plays", []))
 }
 
 /// Ocena utworu: 1 lubię, -1 nie lubię, 0 zdejmuje ocenę.
-#[tauri::command(async)]
 pub fn db_rate(video_id: String, rating: i32, title: String, artist: String) -> Result<(), String> {
     let was = rate(&video_id, rating, &title, &artist)?;
     if (was > 0) != (rating > 0) {
@@ -495,6 +690,9 @@ fn rate(video_id: &str, rating: i32, title: &str, artist: &str) -> Result<i32, S
             )
             .optional()?
             .unwrap_or(0);
+        if rating <= 0 {
+            c.execute("DELETE FROM liked WHERE video_id=?1", params![video_id])?;
+        }
         if rating == 0 {
             c.execute("DELETE FROM ratings WHERE video_id=?1", params![video_id])
         } else {
@@ -516,7 +714,6 @@ fn rate(video_id: &str, rating: i32, title: &str, artist: &str) -> Result<i32, S
 }
 
 /// Utwory z kciukiem w dół dla wtyczki, która pomija je w każdej kolejce.
-#[tauri::command(async)]
 pub fn db_disliked() -> Result<Vec<String>, String> {
     with(|c| {
         let mut q = c.prepare("SELECT video_id FROM ratings WHERE rating < 0")?;
@@ -561,7 +758,6 @@ fn own_plays_in(c: &Connection, songs: &[Cand]) -> rusqlite::Result<Vec<OwnPlays
 const OWN_PLAYS: &str = "SELECT COUNT(*), MAX(at) FROM plays
      WHERE skipped=0 AND (video_id=?1 OR (artist_key=?2 AND title_key=?3 AND title_key<>''))";
 
-#[tauri::command(async)]
 pub fn db_own_plays(songs: Vec<Cand>) -> Result<Vec<OwnPlays>, String> {
     with_read(|c| own_plays_in(c, &songs))
 }
@@ -575,6 +771,9 @@ pub struct Recent {
     pub artist: String,
     pub album: Option<String>,
     pub cover: &'static str,
+    /// Ostatnie odtworzenie (ms); brak poza historią.
+    #[serde(rename = "heardAt", skip_serializing_if = "Option::is_none")]
+    pub heard_at: Option<i64>,
 }
 
 const RECENT_MAX: u32 = 200;
@@ -592,13 +791,13 @@ fn recent_in(c: &Connection) -> rusqlite::Result<Vec<Recent>> {
             artist: r.get(2)?,
             album: r.get(3)?,
             cover: "",
+            heard_at: r.get(4)?,
         })
     })?
     .collect()
 }
 
 /// Ostatnio słuchane z tego komputera, każdy utwór raz, od najnowszego.
-#[tauri::command(async)]
 pub fn db_recent() -> Result<Vec<Recent>, String> {
     with_read(recent_in)
 }
@@ -724,7 +923,7 @@ fn profile_in(c: &Connection, now: i64) -> rusqlite::Result<TasteProfile> {
             )
             .ok();
         if let Some(n) = name.filter(|n| !n.trim().is_empty()) {
-            artists.push(n);
+            artists.push(crate::scrobble_clean::credited_artist(&n).to_string());
         }
     }
     Ok(TasteProfile {
@@ -734,9 +933,9 @@ fn profile_in(c: &Connection, now: i64) -> rusqlite::Result<TasteProfile> {
     })
 }
 
-#[tauri::command(async)]
 pub fn taste_profile() -> TasteProfile {
-    with(|c| profile_in(c, now_ms())).unwrap_or_default()
+    // przy starcie liczy się obok miksów, a jeden z tych odczytów musi zostawić połączenie wątkowi okna
+    with_read(|c| profile_in(c, now_ms())).unwrap_or_default()
 }
 
 // id utworów i pary (wykonawca, tytuł), bo ta sama piosenka bywa pod kilkoma id
@@ -761,14 +960,14 @@ fn heard_in(c: &Connection, now: i64) -> rusqlite::Result<Heard> {
     Ok((ids, songs))
 }
 
-#[tauri::command(async)]
 pub fn taste_discover(
     candidates: Vec<Cand>,
     blocked_artists: Vec<String>,
     limit: usize,
 ) -> Vec<String> {
     let now = now_ms();
-    let Ok((taste, (heard, songs))) = with(|c| Ok((taste_in(c, now)?, heard_in(c, now)?))) else {
+    let Ok((taste, (heard, songs))) = with_read(|c| Ok((taste_in(c, now)?, heard_in(c, now)?)))
+    else {
         return Vec::new();
     };
     let fresh: Vec<Cand> = candidates
@@ -861,7 +1060,6 @@ pub fn rank(
     out
 }
 
-#[tauri::command(async)]
 pub fn smart_queue(
     seed: Cand,
     candidates: Vec<Cand>,
@@ -906,6 +1104,26 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_connection_is_passed_over() {
+        let (a, b) = (Mutex::new('a'), Mutex::new('b'));
+        assert_eq!(*idle(&a, Some(&b)), 'a');
+        let _busy = a.lock().unwrap();
+        assert_eq!(*idle(&a, Some(&b)), 'b');
+    }
+
+    #[test]
+    fn a_full_disk_or_a_read_only_file_is_worth_a_word() {
+        let c = mem();
+        c.execute_batch("CREATE TABLE t(a TEXT); PRAGMA max_page_count=1;")
+            .unwrap();
+        let full = c.execute("INSERT INTO t VALUES(zeroblob(9000000))", []);
+        assert!(refused(&full.unwrap_err()));
+        c.execute_batch("PRAGMA query_only=1").unwrap();
+        assert!(refused(&c.execute("DELETE FROM t", []).unwrap_err()));
+        assert!(!refused(&c.execute("DELETE FROM nope", []).unwrap_err()));
+    }
+
+    #[test]
     fn own_plays_count_every_release_of_a_song_but_not_skips() {
         let c = mem();
         play(&c, "a", "Song", "Band", 10, false);
@@ -939,7 +1157,7 @@ mod tests {
     fn feel_keeps_tempo_and_genre_apart() {
         let c = mem();
         assert_eq!(feel_get(&c, "x").unwrap(), Feel::default());
-        feel_put_genre(&c, "x", "Pop").unwrap();
+        feel_put_genre(&c, "x", "Pop", 1999).unwrap();
         feel_put_tempo(&c, "x", Some(128.0), Some(0.3)).unwrap();
         let f = feel_get(&c, "x").unwrap();
         assert_eq!(
@@ -957,6 +1175,21 @@ mod tests {
             params![id, title, artist, at, skipped, artist_key(artist), title_key(title)],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn recent_plays_give_one_row_per_album_or_artist_from_the_newest() {
+        let c = mem();
+        play(&c, "a", "One", "Band", 10, false);
+        play(&c, "b", "Two", "Band", 20, false);
+        play(&c, "c", "Three", "Other", 30, false);
+        play(&c, "d", "Skipped", "Third", 40, true);
+        play(&c, "e", "Late", "Fourth", 50, false);
+        c.execute("UPDATE plays SET album = 'LP' WHERE video_id = 'a'", [])
+            .unwrap();
+        let got = sources_in(&c, 50, 8).unwrap();
+        let ids: Vec<&str> = got.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!((ids, got[2].album.as_str()), (vec!["c", "b", "a"], "LP"));
     }
 
     #[test]
@@ -1090,11 +1323,52 @@ mod tests {
         assert_eq!(plays(&c.unwrap()), 1);
         assert_eq!(std::fs::read(sibling(&p, ".corrupt")).unwrap().len(), 4096);
 
+        // plik wyzerowany przez zanik prądu to dla SQLite dobra, pusta baza
+        remove_db(&p);
+        std::fs::write(&p, b"").unwrap();
+        let (c, notice) = open_or_repair(&p);
+        assert_eq!(notice, Some(Health::Restored));
+        assert_eq!(plays(&c.unwrap()), 1);
+
         damage(&p);
         std::fs::remove_file(sibling(&p, ".bak")).unwrap();
         let (c, notice) = open_or_repair(&p);
         assert_eq!(notice, Some(Health::Fresh));
         assert_eq!(plays(&c.unwrap()), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_4x_database_is_copied_once_before_the_first_change() {
+        let dir = std::env::temp_dir().join(format!("zenith-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("zenith.db");
+        Connection::open(&p)
+            .unwrap()
+            .execute_batch("CREATE TABLE plays(id INTEGER PRIMARY KEY, video_id TEXT, title TEXT, artist TEXT, at INTEGER, source TEXT, artist_key TEXT, title_key TEXT)")
+            .unwrap();
+        let old = sibling(&p, OLD);
+        drop(open(&p).unwrap());
+        assert!(old.exists());
+        std::fs::remove_file(&old).unwrap();
+        drop(open(&p).unwrap());
+        assert!(!old.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_page_damaged_inside_the_file_is_noticed() {
+        let dir = std::env::temp_dir().join(format!("zenith-inside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("zenith.db");
+        drop(open(&p).unwrap());
+        assert!(!damaged_inside(&p));
+        let mut bytes = std::fs::read(&p).unwrap();
+        bytes[4096..8192].fill(b'x');
+        std::fs::write(&p, bytes).unwrap();
+        assert!(damaged_inside(&p));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1129,6 +1403,10 @@ mod tests {
         {
             let w = open(&p).unwrap();
             let r = open_read(&p).unwrap();
+            let kept = |c: &Connection| -> i64 {
+                c.query_row("PRAGMA cache_size", [], |x| x.get(0)).unwrap()
+            };
+            assert_eq!((kept(&w), kept(&r)), (-512, -512));
             let tx = w.unchecked_transaction().unwrap();
             tx.execute(
                 "INSERT INTO plays(title,artist,at,artist_key,title_key) VALUES('t','a',1,'a','t')",
@@ -1290,6 +1568,7 @@ mod tests {
         .unwrap();
         assert_eq!(rate("ccccccccccc", 1, "Bad", "Nope"), Ok(0));
         assert_eq!(rate("ccccccccccc", -1, "Bad", "Nope"), Ok(1));
+        assert!(played_today().contains("aaaaaaaaaaa"));
         let t = load_taste(now_ms());
         assert!(t.recent_ids.contains("aaaaaaaaaaa"));
         assert!(t.recent_titles.contains("hit"));
