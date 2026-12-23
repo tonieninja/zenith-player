@@ -1,24 +1,16 @@
-// Ustawienia jak SettingsPage.tsx i settings.css: przyklejony bok z wyszukiwarką i działami, po prawej karty wierszy.
+// Wiersze i kontrolki Ustawień; stronę z działami i kartami składa settings_look.slint.
 import { Theme } from "theme.slint";
+import { SkinButton, SkinField, SkinCard } from "skin.slint";
+import { KeyArea, Press, SlideKeys } from "press.slint";
 import { Tr, Keys } from "shell.slint";
 import { Menu } from "menu.slint";
-import { Icon, PageScroll } from "feed.slint";
-import { Switch } from "queue.slint";
+import { Icon } from "feed.slint";
+import { Switch } from "switch.slint";
 import { StepSlider } from "effects.slint";
-import { LibChipView } from "library.slint";
 import { MonoBox, MonoLine } from "mono.slint";
-
-// .palette-tile: pasek barwa | przyciski | akcent albo sam podpis
-export struct SetTile {
-    name: string,
-    a: color,
-    b: color,
-    c: color,
-    swatch: bool,
-    on: bool,
-    // kind 11: okładka wykonawcy
-    img: image,
-}
+import { WithTip } from "tip.slint";
+import { PickSet } from "picks.slint";
+import { SetTile, LayoutTiles } from "layouts.slint";
 
 // pozycja .local-files-folder pod wierszem: nazwa, dopisek z prawej i przycisk
 export struct SetItem {
@@ -27,7 +19,7 @@ export struct SetItem {
     button: string,
     // drugi przycisk przed głównym; w Settings.item wraca z numerem powiększonym o liczbę pozycji
     button-2: string,
-    // .channel-avatar 36 px; bez obrazka ikona osoby
+    // awatar 36 px; bez obrazka ikona osoby
     lead: bool,
     icon: image,
 }
@@ -39,7 +31,7 @@ export struct SetSource {
     on: bool,
 }
 
-// .peq-hit: model słuchawek i pomiary AutoEQ jako przyciski
+// model słuchawek i pomiary AutoEQ jako przyciski
 export struct SetHit {
     name: string,
     sources: [SetSource],
@@ -49,11 +41,11 @@ export struct SetRow {
     id: string,
     name: string,
     desc: string,
-    // .setting-tag przy nazwie, np. „Dźwięk” przy dodatku
+    // znacznik przy nazwie, np. „Dźwięk” przy dodatku
     tag: string,
     // 0 bez kontrolki, 1 przełącznik, 2 lista, 3 przyciski, 4 suwak, 5 pole tekstowe, 6 „Zawsze włączone”,
     // 12 przycisk i przełącznik (własna wtyczka: usuń i włącz), 13 wyniki AutoEQ, 14 dziennik, 15 miernik mikrofonu,
-    // 16 tekst konfiguracji do zaznaczenia (.linux-rules)
+    // 16 tekst konfiguracji do zaznaczenia, 17 układy odtwarzacza i style okna
     kind: int,
     on: bool,
     // pole koloru: próbka, która otwiera okno wyboru koloru systemu (Settings.press 3)
@@ -62,37 +54,41 @@ export struct SetRow {
     value: string,
     button: string,
     button-2: string,
-    // .np-create-btn zamiast .np-cancel-btn
+    // wyróżniony przycisk zamiast zwykłego
     primary: bool,
     armed: bool,
     disabled: bool,
     options: bool,
     open: bool,
     unavailable: bool,
-    // wiersz, do którego prowadził link (setting-found)
+    // wiersz, do którego prowadził link
     target: bool,
     steps: int,
     step: int,
     // korektor (kind 7): 15 pasm w dB
     levels: [int],
-    // .app-icon-control > img: 32 px przed przyciskami (kind 3)
+    // dB, które naprawdę grają przy tym paśmie razem z profilem słuchawek
+    marks: [float],
+    // obrazek 32 px przed przyciskami (kind 3)
     icon: image,
-    // .setting-avatar: icon jako okrągły awatar 36 px przed tekstem
+    // icon jako okrągły awatar 36 px przed tekstem
     lead: bool,
     // pole z ukrytym tekstem (token, sekret)
     password: bool,
     // kind 5: pole na całą szerokość pod tekstem zamiast 200 px z prawej
     wide: bool,
-    // stan pod opisem; tone: 0 jak opis, 1 .ok, 2 .user-plugin-error, 3 .duck-meter-on
+    // stan pod opisem; tone: 0 jak opis, 1 dobrze, 2 błąd, 3 miernik ściszania
     note: string,
     tone: int,
     // kind 13: znalezione profile słuchawek
     hits: [SetHit],
     // .local-files-row: lista pod opisem (ukryte utwory i półki, foldery)
     items: [SetItem],
-    // kind 10: siatka kafelków (.palette-grid)
+    // pozycje jako klawisze w jednym rzędzie z przyciskiem: 36 skrótów pod sobą to było kilka ekranów
+    chips: bool,
+    // kind 10: siatka kafelków
     tiles: [SetTile],
-    // 1: wiersz panelu opcji (.setting-options) pod rozwiniętym wierszem; first/last domykają tło panelu
+    // 1: wiersz panelu opcji pod rozwiniętym wierszem; first/last domykają tło panelu
     sub: int,
     first: bool,
     last: bool,
@@ -102,9 +98,18 @@ export struct SetGroup {
     cat: string,
     title: string,
     rows: [SetRow],
+    // karty z settings_look.rs: numer ikony, kolumna, przycisk „Więcej”, rozwinięcie i cel linku
+    icon: int,
+    col: int,
+    more: string,
+    open: bool,
+    target: bool,
 }
 
 export global Settings {
+    in property <[PickSet]> picks;
+    callback more(string);
+    callback picked(string, string);
     in property <[string]> cats;
     // -1: wyniki szukania zamiast działu
     in property <int> cat;
@@ -115,9 +120,6 @@ export global Settings {
     // wiersz folderów muzyki pokazywany też w bibliotece
     in property <[SetRow]> local;
     in property <string> empty;
-    in property <string> intro;
-    in property <[string]> filters;
-    in property <int> filter;
     in property <string> placeholder;
     in-out property <string> query;
     // wiersz, z którego otwarto listę (menu ma jednego właściciela „settings”)
@@ -149,50 +151,71 @@ export global Settings {
     callback text(string, string);
     callback expand(string);
     callback revealed();
-    callback filter-picked(int);
+    // zmieniony dział (lewy górny róg treści, szerokość, kierunek) i karta wyższa o ostatnią liczbę od `y` w dół
+    callback turned(length, length, length, int);
+    callback grown(length, length, length, length);
 }
 
-// .settings-nav-item: 8 px 12 px, ikona 18 i 11 px odstępu, aktywny z kreską i ikoną w akcencie
-component NavItem inherits Rectangle {
+// 8 px 12 px, ikona 18 i 11 px odstępu, aktywny z kreską i ikoną w akcencie
+export component NavItem inherits Rectangle {
     in property <image> icon;
     in property <string> text;
     in property <bool> active;
     // wąskie okno: rząd z obramowaniem i bez zawijania
     in property <bool> inline;
+    in property <length> side-w;
     callback clicked();
     property <bool> hover: ta.has-hover;
     height: 8px * 2 + Theme.lh(13.5px) + 2px;
-    width: inline ? 12px + 18px + 11px + label.preferred-width + 12px + 2px : 232px;
-    border-radius: 11px * Theme.round;
-    border-width: 1px;
-    border-color: root.active ? Theme.ink-a(0.1) : root.inline ? Theme.ink-a(0.08) : transparent;
-    background: root.active ? Theme.ink-a(0.1) : root.hover ? Theme.ink-a(0.05) : transparent;
-    animate background { duration: 150ms; }
+    width: inline ? 12px + 18px + 11px + label.preferred-width + 12px + 2px : side-w;
+    property <string> skin: Theme.skin;
+    property <bool> mark: root.active && skin == "pixel";
+    border-radius: skin == "coral" ? 6px : 11px * Theme.round;
+    border-width: skin == "coral" || skin == "pixel" ? 0 : 1px;
+    border-color: root.active ? (skin == "contrast" ? Theme.text-primary : skin == "fjord" ? transparent : Theme.ink-a(0.1))
+        : root.inline ? Theme.ink-a(0.08) : transparent;
+    background: root.active ? (skin == "coral" ? Theme.fill : skin == "fjord" ? Theme.fill-hover : mark ? Theme.mark
+            : skin == "contrast" ? transparent : Theme.ink-a(0.1)) : root.hover ? Theme.ink-a(0.05) : transparent;
+    animate background { duration: Theme.dur(150ms); }
+    if root.active && skin == "fjord": Rectangle {
+        x: 0;
+        width: 3px;
+        height: 16px;
+        border-radius: 2px;
+        background: Theme.accent-1;
+    }
     Icon {
         x: 13px;
         size: 18px;
         source: root.icon;
-        colorize: root.active ? Theme.accent-1 : root.hover ? Theme.text-primary : Theme.text-secondary;
-        opacity: root.active ? 1 : 0.75;
+        colorize: mark ? #ffffff : root.active || skin == "coral" ? Theme.accent-1 : root.hover ? Theme.text-primary : Theme.text-secondary;
+        animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        opacity: root.active || skin == "coral" ? 1 : 0.75;
     }
     label := Text {
         x: 13px + 18px + 11px;
+        y: (parent.height - self.height) / 2 - (Theme.look == "mono" ? 0 : 1px);
         width: parent.width - self.x - 12px;
         text: root.text;
         font-size: 13.5px;
         font-weight: Theme.fw-semi;
-        color: root.active || root.hover ? Theme.text-primary : Theme.text-secondary;
+        color: mark ? #ffffff : root.active || root.hover || skin == "coral" ? Theme.text-primary : Theme.text-secondary;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         vertical-alignment: center;
         overflow: elide;
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        accessible-role: tab;
+        accessible-item-selectable: true;
+        accessible-item-selected: root.active;
+        label: root.text;
+        radius: root.border-radius;
         clicked => { root.clicked(); }
     }
 }
 
-// .settings-search: 40 px, ikona lupy, pole 13 px i krzyżyk czyszczący
-component SearchField inherits Rectangle {
+// 40 px, ikona lupy, pole 13 px i krzyżyk czyszczący
+export component SearchField inherits Rectangle {
     height: 40px;
     property <int> find-rev: Keys.find-rev;
     changed find-rev => {
@@ -203,8 +226,12 @@ component SearchField inherits Rectangle {
     }
     border-radius: 12px * Theme.round;
     border-width: 1px;
-    border-color: input.has-focus ? Theme.fade(Theme.accent-1, 0.55) : Theme.ink-a(0.1);
-    background: input.has-focus ? Theme.ink-a(0.08) : Theme.ink-a(0.05);
+    border-color: Theme.face(input.has-focus ? Theme.fade(Theme.accent-1, 0.55) : Theme.ink-a(0.1));
+    background: Theme.face(input.has-focus ? Theme.ink-a(0.08) : Theme.ink-a(0.05));
+    SkinField {
+        focused: input.has-focus;
+        radius: root.border-radius;
+    }
     TouchArea {
         mouse-cursor: text;
         clicked => { input.focus(); }
@@ -253,25 +280,33 @@ component SearchField inherits Rectangle {
         height: 24px;
         border-radius: 7px * Theme.round;
         background: clear.has-hover ? Theme.ink-a(0.1) : transparent;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         Icon {
             size: 14px;
             source: @image-url("icons/x.svg");
             colorize: clear.has-hover ? Theme.text-primary : Theme.text-muted;
+            animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         }
-        clear := TouchArea {
+        clear := KeyArea {
+            radius: parent.border-radius;
             mouse-cursor: pointer;
             accessible-role: button;
             accessible-label: Tr.get("pluginSearchClear", Tr.rev);
+            accessible-action-default => { self.clicked(); }
             clicked => {
                 Settings.query = "";
                 Settings.search("");
                 input.focus();
             }
         }
+        WithTip {
+            text: clear.accessible-label;
+            over: clear.has-hover || clear.focused;
+        }
     }
 }
 
-// .lyrics-source-star / .lyrics-source-move: 26 px, ikona 14 px, tło dopiero pod kursorem
+// 26 px, ikona 14 px, tło dopiero pod kursorem
 component SourceBtn inherits Rectangle {
     in property <image> icon;
     in property <bool> enabled: true;
@@ -281,7 +316,8 @@ component SourceBtn inherits Rectangle {
     width: 26px;
     height: 26px;
     border-radius: 7px * Theme.round;
-    background: ta.has-hover && root.enabled ? Theme.ink-a(0.08) : transparent;
+    background: !root.enabled ? transparent : ta.pressed ? Theme.ink-a(0.16) : ta.has-hover ? Theme.ink-a(0.08) : transparent;
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     opacity: root.enabled ? 1 : 0.25;
     accessible-role: button;
     accessible-label: root.label;
@@ -290,16 +326,22 @@ component SourceBtn inherits Rectangle {
         size: 14px;
         source: root.icon;
         colorize: ta.has-hover && root.enabled ? Theme.text-primary : root.tint;
+        animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     }
-    ta := TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         enabled: root.enabled;
         mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
         clicked => { root.clicked(); }
     }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover || ta.focused;
+    }
 }
 
-// .np-cancel-btn / .np-create-btn w wierszu ustawień: 8 px 16 px, 12,5 px pogrubione
-component RowButton inherits Rectangle {
+// przyciski w wierszu ustawień: 8 px 16 px, 12,5 px pogrubione
+export component RowButton inherits Rectangle {
     in property <string> text;
     in property <bool> primary;
     in property <bool> armed;
@@ -315,29 +357,39 @@ component RowButton inherits Rectangle {
     height: Theme.lh(12.5px) + 16px + (primary ? 0 : 2px);
     opacity: root.disabled ? (root.primary ? 0.4 : 0.45) : 1;
     face := Rectangle {
-        property <length> lift: root.primary && root.hover ? -1px : 0;
-        animate lift { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        property <length> lift: root.primary && root.hover && Theme.lifts ? -1px : 0;
+        // czerwony stan „na pewno?” zostaje we własnych kolorach
+        property <bool> skinned: Theme.skin != "" && !root.armed;
+        animate lift { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
         y: lift;
         border-radius: 10px * Theme.round;
         border-width: root.primary ? 0 : 1px;
-        border-color: root.armed ? #ef444480 : Theme.ink-a(0.14);
-        background: root.primary ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
+        border-color: skinned ? transparent : root.armed ? #ef444480 : Theme.ink-a(0.14);
+        background: skinned ? transparent : root.primary ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
             : root.armed ? #ef444429
-            : root.hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
-        animate background { duration: 200ms; }
+            : ta.pressed && !root.disabled ? Theme.ink-a(0.18) : root.hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+        animate background { duration: Theme.dur(120ms); }
+        opacity: root.primary && ta.pressed && !root.disabled ? 0.85 : 1;
         drop-shadow-offset-y: root.primary ? 8px : 0;
         drop-shadow-blur: root.primary ? 22px : 0;
-        drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
+        drop-shadow-color: skinned ? transparent : #000000.with-alpha(0.45 * Theme.shade);
+        if skinned: SkinButton {
+            hover: root.hover;
+            pressed: ta.pressed && !root.disabled;
+            on: root.primary && Theme.skin != "pixel";
+            radius: face.border-radius;
+        }
         label := Text {
             text: root.text;
             font-size: 12.5px;
             font-weight: root.primary ? Theme.fw-heavy : Theme.fw-bold;
-            color: root.primary ? Theme.on-primary : root.armed ? Theme.danger : Theme.text-primary;
+            color: root.armed ? Theme.danger : Theme.skin == "coral" && !root.primary ? Theme.accent-1
+                : Theme.btn-ink(root.primary ? Theme.on-primary : Theme.text-primary, root.primary);
             horizontal-alignment: center;
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
+    ta := KeyArea {
         mouse-cursor: root.disabled ? MouseCursor.not-allowed : MouseCursor.pointer;
         clicked => {
             if !root.disabled {
@@ -347,17 +399,25 @@ component RowButton inherits Rectangle {
     }
 }
 
-// .zen-select-trigger.settings-select: 9 px 12 px, min. 150 px, strzałka obraca się przy otwartej liście
+// 9 px 12 px, min. 150 px, strzałka obraca się przy otwartej liście
 component SelectBox inherits Rectangle {
+    in property <string> name;
     in property <string> text;
     in property <bool> open;
+    in property <length> max-w;
     callback clicked();
-    width: max(150px, 12px + label.preferred-width + 10px + 14px + 12px + 2px);
+    width: min(root.max-w, max(150px, 12px + label.preferred-width + 10px + 14px + 12px + 2px));
     height: Theme.lh(13px) + 18px + 2px;
     border-radius: 10px * Theme.round;
     border-width: 1px;
-    border-color: root.open ? Theme.ink-a(0.35) : Theme.ink-a(0.12);
-    background: Theme.raised-2;
+    border-color: Theme.face(root.open || ta.pressed ? Theme.ink-a(0.35) : ta.has-hover ? Theme.ink-a(0.24) : Theme.ink-a(0.12));
+    animate border-color { duration: Theme.dur(120ms); }
+    background: Theme.face(Theme.raised-2);
+    SkinButton {
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+        radius: root.border-radius;
+    }
     label := Text {
         x: 13px;
         width: parent.width - 13px - 10px - 14px - 13px;
@@ -375,13 +435,13 @@ component SelectBox inherits Rectangle {
         colorize: Theme.text-primary;
         opacity: 0.7;
     }
-    TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.name + ", " + root.text;
+        radius: root.border-radius;
         clicked => { root.clicked(); }
     }
 }
 
-// .settings-text-input: 200 px (najwyżej 45% wiersza), jaśniejszy z fokusem
 component Avatar inherits Rectangle {
     in property <image> picture;
     width: 36px;
@@ -403,7 +463,6 @@ component Avatar inherits Rectangle {
     }
 }
 
-// .color-input
 component Swatch inherits Rectangle {
     in property <color> value;
     in property <string> label;
@@ -412,7 +471,8 @@ component Swatch inherits Rectangle {
     height: 32px;
     border-radius: 10px * Theme.round;
     border-width: Theme.skin == "pixel" ? 0 : 1px;
-    border-color: Theme.ink-a(0.2);
+    border-color: Theme.ink-a(ta.has-hover ? 0.45 : 0.2);
+    animate border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     background: Theme.skin == "pixel" ? Theme.bg : Theme.ink-a(0.06);
     accessible-role: button;
     accessible-label: root.label;
@@ -425,17 +485,19 @@ component Swatch inherits Rectangle {
         border-radius: 6px * Theme.round;
         background: root.value;
     }
-    TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
+// 200 px (najwyżej 45% wiersza), jaśniejszy z fokusem
 component RowInput inherits Rectangle {
     in property <string> value;
     in property <string> placeholder;
     in property <bool> password;
-    // .peq-search-icon: lupa 14 px z lewej
+    // lupa 14 px z lewej
     in property <bool> lens;
     property <length> pad: root.lens ? 33px : 13px;
     callback edited(string);
@@ -443,9 +505,13 @@ component RowInput inherits Rectangle {
     height: Theme.lh(13px) + 18px + 2px;
     border-radius: 10px * Theme.round;
     border-width: 1px;
-    border-color: input.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12);
-    background: input.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06);
-    animate border-color, background { duration: 200ms; }
+    border-color: Theme.face(input.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12));
+    background: Theme.face(input.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06));
+    SkinField {
+        focused: input.has-focus;
+        radius: root.border-radius;
+    }
+    animate border-color, background { duration: Theme.dur(200ms); }
     TouchArea {
         mouse-cursor: text;
         clicked => { input.focus(); }
@@ -484,11 +550,14 @@ component RowInput inherits Rectangle {
     }
 }
 
-// .setting-row: min. 64 px, 13 px 18 px; za wąski wiersz zawija kontrolkę pod tekst
-// .eq-band-slot: suwak przeglądarki obrócony o -90°, więc minimum na dole, a wypełnienie rośnie w górę
+// suwak przeglądarki obrócony o -90°, więc minimum na dole, a wypełnienie rośnie w górę
 component VStep inherits Rectangle {
     in property <int> count;
     in property <int> index;
+    in property <string> label;
+    in property <string> shown;
+    // pozycja kreski w skali indeksu; ujemna, gdy nie ma profilu
+    in property <float> mark: -1;
     callback changed(int);
     property <length> travel: root.height - 16px;
     property <length> knob-y: root.count > 1 ? root.travel * (1 - root.index / (root.count - 1)) : 0;
@@ -516,6 +585,22 @@ component VStep inherits Rectangle {
         border-radius: 8px;
         background: Theme.primary;
     }
+    if root.mark >= 0: Rectangle {
+        x: -4px;
+        y: root.travel * (1 - root.mark / (root.count - 1)) + 7px;
+        width: 24px;
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.accent-1;
+    }
+    SlideKeys {
+        accessible-role: slider;
+        accessible-label: root.label;
+        accessible-value: root.shown;
+        accessible-action-increment => { self.step(1); }
+        accessible-action-decrement => { self.step(-1); }
+        step(d) => { root.changed(clamp(root.index + d, 0, root.count - 1)); }
+    }
     function pick(y: length) {
         let i = clamp(round((1 - (y - 8px) / root.travel) * (root.count - 1)), 0, root.count - 1);
         if i != root.index {
@@ -537,7 +622,7 @@ component VStep inherits Rectangle {
     }
 }
 
-// .library-chip.peq-source: 3 px 10 px, 11 px
+// 3 px 10 px, 11 px
 component SourceChip inherits Rectangle {
     in property <SetSource> source;
     callback clicked();
@@ -547,19 +632,22 @@ component SourceChip inherits Rectangle {
     border-width: 1px;
     border-color: root.source.on ? Theme.ink-a(0.3) : Theme.ink-a(0.1);
     background: root.source.on ? Theme.ink-a(0.16) : ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     label := Text {
         text: root.source.name;
         font-size: 11px;
         font-weight: Theme.fw-semi;
         color: root.source.on || ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.source.name;
+        radius: Theme.pill;
         clicked => { root.clicked(); }
     }
 }
 
-// .peq-hits: najwyżej 240 px, dalej przewija się w środku
+// najwyżej 240 px, dalej przewija się w środku
 component HitList inherits Rectangle {
     in property <[SetHit]> hits;
     out property <length> full: col.preferred-height + 2px;
@@ -585,6 +673,7 @@ component HitList inherits Rectangle {
                 height: chips.preferred-height + 12px;
                 border-radius: 8px * Theme.round;
                 background: over.has-hover ? Theme.ink-a(0.06) : transparent;
+                animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 over := TouchArea { }
                 Text {
                     x: 10px;
@@ -598,7 +687,8 @@ component HitList inherits Rectangle {
                 }
                 chips := FlexboxLayout {
                     x: parent.width - self.width - 6px;
-                    width: parent.width * 62%;
+                    // jeden profil mieści się w wąskiej kolumnie, a nazwy słuchawek różnią się dopiero na końcu
+                    width: parent.width * (h.sources.length > 1 ? 62% : 32%);
                     height: self.preferred-height;
                     spacing: 4px;
                     alignment: end;
@@ -616,7 +706,7 @@ component HitList inherits Rectangle {
     }
 }
 
-// .duck-meter-track: poziom mikrofonu i dwa progi, szary puszcza, biały ścisza
+// poziom mikrofonu i dwa progi, szary puszcza, biały ścisza
 component DuckTrack inherits Rectangle {
     height: 10px;
     border-radius: 5px * Theme.round;
@@ -643,15 +733,56 @@ component DuckTrack inherits Rectangle {
     }
 }
 
+// klawisz skrótu z krzyżykiem; kliknięcie go usuwa
+component KeyChip inherits Rectangle {
+    in property <string> text;
+    in property <string> hint;
+    callback clicked();
+    width: 10px + label.preferred-width + 6px + 12px + 8px;
+    height: 28px;
+    border-radius: 7px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.14);
+    background: ta.pressed ? Theme.ink-a(0.18) : ta.has-hover ? Theme.ink-a(0.12) : Theme.ink-a(0.06);
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    label := Text {
+        x: 10px;
+        text: root.text;
+        font-size: 12px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-primary;
+        vertical-alignment: center;
+    }
+    Icon {
+        x: parent.width - 8px - self.width;
+        size: 12px;
+        source: @image-url("icons/x.svg");
+        colorize: ta.has-hover ? Theme.text-primary : Theme.text-muted;
+        animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    }
+    ta := Press {
+        label: root.hint + ": " + root.text;
+        radius: root.border-radius;
+        clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.hint;
+        over: ta.has-hover || ta.focused;
+    }
+}
+
+// min. 46 px, 9 px 16 px; za wąski wiersz zawija kontrolkę pod tekst
 component RowView inherits Rectangle {
     in property <SetRow> item;
-    // wiersz panelu: .setting-options (margines 18, wnętrze 16, odstęp 14 dzielony na pół między sąsiadów)
+    // wiersz panelu: margines 18, wnętrze 16, odstęp 14 dzielony na pół między sąsiadów
     property <bool> sub: item.sub > 0;
-    property <length> left: root.sub ? 34px : 18px;
+    // opis w dymku, chyba że wiersz ma tylko opis albo opis mówi, czemu opcja nie działa
+    property <bool> hint: item.desc != "" && item.name != "" && item.kind != 9 && !item.unavailable;
+    property <length> left: root.sub ? 34px : 16px;
     // puste wyniki AutoEQ nie zostawiają przerwy pod wyszukiwarką
     property <bool> blank: item.kind == 13 && item.note == "" && item.hits.length == 0;
-    property <length> top: !root.sub ? 13px : root.blank ? 0 : item.first ? 14px : 7px;
-    property <length> bottom: !root.sub ? 13px : !item.last ? 7px : root.blank ? 23px : 30px;
+    property <length> top: !root.sub ? 9px : root.blank ? 0 : item.first ? 14px : 7px;
+    property <length> bottom: !root.sub ? 9px : !item.last ? 7px : root.blank ? 23px : 30px;
     property <length> gap-x: root.sub ? 16px : 20px;
     // kod QR (kind 8) nosi nazwę tylko dla czytnika ekranu
     property <length> name-h: item.name != "" && item.kind != 8 ? name.preferred-height : 0;
@@ -659,14 +790,14 @@ component RowView inherits Rectangle {
         : item.swatch.alpha > 0 ? 44px + 10px : 0;
     property <length> lead-w: item.lead ? 36px + 12px : 0;
     property <length> ctl-w: (item.options ? 32px : 0) + (item.options && ctl.width > 0 ? 10px : 0) + ctl.width;
-    property <bool> stacked: ctl.width > 0 && root.width - 2 * root.left - root.ctl-w - root.gap-x < 240px;
+    property <bool> stacked: ctl.width > 0 && root.width - 2 * root.left - root.ctl-w - root.gap-x < (item.name == "" ? 260px : 110px);
     property <length> text-w: (root.stacked || root.ctl-w == 0 ? root.width - 2 * root.left : root.width - 2 * root.left - root.ctl-w - root.gap-x) - root.lead-w;
     property <length> desc-h: root.name-h + (desc.visible ? (root.name-h > 0 ? (root.sub ? 4px : 3px) : 0) + desc.preferred-height : 0);
     property <length> text-h: root.desc-h + (item.note != "" ? (root.desc-h > 0 ? 3px : 0) + note.preferred-height : 0);
     property <length> hits-h;
     // 11 px z interlinią 1,5
     property <length> log-line: 16.5px;
-    // .eq-bands: 10 px nad, 4 px pod; kolumna to dB, 6 px, suwak 128 px, 6 px, Hz
+    // 10 px nad, 4 px pod; kolumna to dB, 6 px, suwak 128 px, 6 px, Hz
     property <length> grid-h: item.kind == 7 ? 10px + Theme.lh(10px) + 6px + 128px + 6px + Theme.lh(10px) + 4px : item.kind == 8 ? 188px : item.kind == 9 ? 26px
         : item.kind == 10 ? 16px + root.tile-rows * 40px + (root.tile-rows - 1) * 8px
         : item.kind == 11 ? 8px + root.taste-rows * root.taste-h + (root.taste-rows - 1) * 12px
@@ -679,22 +810,25 @@ component RowView inherits Rectangle {
     property <length> taste-w: (root.width - 2 * root.left - (root.taste-cols - 1) * 12px) / root.taste-cols;
     // dwie linie podpisu 12 px pod okładką
     property <length> taste-h: 8px + 72px + 6px + 2 * Theme.lh(12px) + 8px;
-    // repeat(auto-fill, minmax(168px, 1fr)), odstęp 8 px
+    // repeat, odstęp 8 px
     property <int> tile-cols: max(1, floor((root.width - 2 * root.left + 8px) / 176px));
     property <int> tile-rows: ceil(item.tiles.length / root.tile-cols);
     property <length> tile-w: (root.width - 2 * root.left - (root.tile-cols - 1) * 8px) / root.tile-cols;
     // przycisk pozycji: RowButton (12,5 px, 8 px w pionie, obwódka) plus 4 px dookoła
     property <length> item-h: item.items.length > 0 && item.items[0].lead ? 56px : Theme.lh(12.5px) + 18px + 8px;
-    property <length> list-h: item.items.length > 0 ? 8px + item.items.length * (root.item-h + 8px) - 8px : 0;
+    property <length> layouts-h;
+    property <length> list-h: item.kind == 17 ? 12px + root.layouts-h : item.items.length > 0 && !item.chips ? 10px + item.items.length * (root.item-h + 8px) - 8px : 0;
     property <length> body-h: root.list-h + (root.stacked ? text-h + 10px + ctl.height : max(text-h, ctl.height, item.options ? 32px : 0, root.grid-h, root.lead-w > 0 ? 36px : 0));
-    // .plugin-setting-row: align-items center, więc krótki podpis stoi na wysokości kontrolki
+    // align-items center, więc krótki podpis stoi na wysokości kontrolki
     // lista pozycji leży pod opisem, więc tekst i kontrolki środkują się nad nią
-    property <length> text-y: root.sub && !root.stacked ? root.top + (root.body-h - root.list-h - root.text-h) / 2 : root.top;
+    property <length> text-y: (root.sub || (item.kind == 2 && item.desc == "")) && !root.stacked ? root.top + (root.body-h - root.list-h - root.text-h) / 2
+        : !root.sub && !root.stacked ? (root.height - root.list-h - root.text-h) / 2 : root.top;
     property <bool> found;
     callback reveal(length, length);
+    callback expand();
     init => { found = true; }
     // tło panelu składa się z kilku wierszy: ułamkowa wysokość zostawiałaby między nimi jaśniejszą szczelinę
-    height: root.sub ? Math.round((root.top + root.body-h + root.bottom) / 1px) * 1px : max(64px, 26px + body-h);
+    height: root.sub ? Math.round((root.top + root.body-h + root.bottom) / 1px) * 1px : max(46px, 18px + body-h);
     if root.sub: Rectangle {
         x: 18px;
         // bez tego krótsze tło ostatniego wiersza stałoby na środku i zostawiało szparę nad sobą
@@ -708,9 +842,9 @@ component RowView inherits Rectangle {
         background: #000000.with-alpha(0.22 * Theme.shade);
     }
     opacity: item.unavailable ? 0.55 : 1;
-    // setting-found: tło w kolorze akcentu przez 40% z 2,4 s, potem gaśnie
+    // tło w kolorze akcentu przez 40% z 2,4 s, potem gaśnie
     if item.target: Rectangle {
-        // scrollIntoView: dopiero gdy wiersze nad celem mają już swoją wysokość
+        // dopiero gdy wiersze nad celem mają już swoją wysokość
         Timer {
             interval: 1ms;
             running: true;
@@ -722,7 +856,7 @@ component RowView inherits Rectangle {
         border-radius: 16px * Theme.round;
         background: Theme.fade(Theme.accent-1, 0.18);
         opacity: root.found ? 0 : 1;
-        animate opacity { delay: 960ms; duration: 1440ms; easing: ease-out; }
+        animate opacity { delay: 960ms; duration: Theme.dur(1440ms); easing: ease-out; }
     }
     if item.lead: Avatar {
         x: root.left;
@@ -736,7 +870,19 @@ component RowView inherits Rectangle {
         height: root.text-h;
         enabled: item.options;
         mouse-cursor: item.options ? MouseCursor.pointer : MouseCursor.default;
-        clicked => { Settings.expand(item.id); }
+        clicked => { root.expand(); }
+    }
+    if root.hint: Rectangle {
+        x: open-area.x;
+        y: open-area.y;
+        width: open-area.width;
+        height: open-area.height;
+        // przy opcjach obok nazwy kursor łapie open-area
+        over := TouchArea { enabled: !item.options; }
+        WithTip {
+            text: item.desc;
+            over: over.has-hover || open-area.has-hover;
+        }
     }
     name := Text {
         visible: item.name != "" && item.kind != 8;
@@ -744,8 +890,8 @@ component RowView inherits Rectangle {
         y: root.text-y;
         width: root.text-w;
         text: item.name;
-        // .plugin-setting-label > span: 13 px pogrubione, interlinia zwykła
-        font-size: root.sub ? 13px : 14.5px;
+        // 13 px pogrubione, interlinia zwykła
+        font-size: root.sub ? 13px : 13.5px;
         font-weight: root.sub ? Theme.fw-bold : 650;
         line-height-factor: root.sub ? 1 : Theme.lhf(1.35);
         color: Theme.text-primary;
@@ -769,7 +915,7 @@ component RowView inherits Rectangle {
     }
     // kind 9 niesie w desc tylko podpis przycisku „w dół” dla czytnika ekranu
     desc := Text {
-        visible: item.desc != "" && item.kind != 9;
+        visible: item.desc != "" && item.kind != 9 && !root.hint;
         x: root.left + root.lead-w;
         y: root.text-y + root.name-h + (root.name-h > 0 ? (root.sub ? 4px : 3px) : 0);
         width: root.text-w;
@@ -778,7 +924,7 @@ component RowView inherits Rectangle {
         font-weight: Theme.fw-medium;
         line-height-factor: Theme.lhf(1.5);
         color: Theme.text-muted;
-        // shortcut: bez text-wrap: pretty, więc ostatnia linia bywa jednym słowem; łamać w Ruście, jeśli zacznie razić
+        // bez text-wrap: pretty, więc ostatnia linia bywa jednym słowem; łamać w Ruście, jeśli zacznie razić
         wrap: word-wrap;
     }
     note := Text {
@@ -805,7 +951,6 @@ component RowView inherits Rectangle {
         changed full => { root.hits-h = self.full; }
         picked(i) => { Settings.item(item.id, i); }
     }
-    // .diag-log
     if item.kind == 14 && item.note == "": MonoBox {
         x: root.left;
         y: root.top;
@@ -852,10 +997,10 @@ component RowView inherits Rectangle {
         font-weight: Theme.fw-medium;
         color: Settings.meter-ducking ? #ff7a59.mix(Theme.text-strong, 0.65) : Theme.text-muted;
     }
-    for it[n] in item.items: Rectangle {
+    for it[n] in item.chips ? [] : item.items: Rectangle {
         x: root.left;
-        // zawinięta kontrolka stoi między opisem a listą
-        y: root.text-y + root.text-h + 8px + (root.stacked ? 10px + ctl.height : 0) + n * (root.item-h + 8px);
+        // pod tekstem i pod kontrolką, która bywa od niego wyższa
+        y: root.height - root.bottom - root.list-h + 10px + n * (root.item-h + 8px);
         width: root.width - 2 * root.left;
         height: root.item-h;
         border-radius: 8px * Theme.round;
@@ -910,6 +1055,7 @@ component RowView inherits Rectangle {
             border-width: tile.on ? 2px : 1px;
             border-color: tile.on ? Theme.accent-1 : Theme.ink-a(0.12);
             background: tile-ta.has-hover ? Theme.ink-a(0.08) : Theme.ink-a(0.04);
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             accessible-role: button;
             accessible-checked: tile.on;
             accessible-label: tile.name;
@@ -934,16 +1080,27 @@ component RowView inherits Rectangle {
                     font-size: 13px;
                     color: Theme.text-primary;
                     vertical-alignment: center;
+                    wrap: word-wrap;
                     overflow: elide;
                 }
             }
-            tile-ta := TouchArea {
+            tile-ta := KeyArea {
+                radius: parent.border-radius;
                 mouse-cursor: pointer;
                 clicked => { Settings.item(item.id, n); }
             }
         }
     }
-    // .taste-grid: auto-fill minmax(96px, 1fr), odstęp 12 px; okrągła okładka 72 px i podpis pod nią
+    if item.kind == 17: LayoutTiles {
+        x: root.left;
+        y: root.height - root.bottom - self.height;
+        width: root.width - 2 * root.left;
+        tiles: item.tiles;
+        init => { root.layouts-h = self.height; }
+        changed height => { root.layouts-h = self.height; }
+        pick(n) => { Settings.item(item.id, n); }
+    }
+    // wykonawcy w siatce: okrągła okładka 72 px i podpis pod nią
     if item.kind == 11: Rectangle {
         for tile[n] in item.tiles: Rectangle {
             x: root.left + mod(n, root.taste-cols) * (root.taste-w + 12px);
@@ -954,6 +1111,7 @@ component RowView inherits Rectangle {
             border-width: 2px;
             border-color: tile.on ? Theme.accent-1 : transparent;
             background: taste-ta.has-hover ? Theme.ink-a(0.06) : transparent;
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             accessible-role: button;
             accessible-checked: tile.on;
             accessible-label: tile.name;
@@ -985,17 +1143,18 @@ component RowView inherits Rectangle {
                 wrap: word-wrap;
                 overflow: elide;
             }
-            taste-ta := TouchArea {
+            taste-ta := KeyArea {
+                radius: parent.border-radius;
                 mouse-cursor: pointer;
                 clicked => { Settings.item(item.id, n); }
             }
         }
     }
-    // .lyrics-source-row: gwiazdka, miejsce, nazwa, w górę, w dół, przełącznik; wyłączone źródło przygaszone
+    // gwiazdka, miejsce, nazwa, w górę, w dół, przełącznik; wyłączone źródło przygaszone
     if item.kind == 9: HorizontalLayout {
         x: root.left - 8px;
         y: root.top;
-        width: root.width - 2 * root.left + 16px;
+        width: root.width - 2 * root.left + 8px;
         height: 26px;
         spacing: 8px;
         SourceBtn {
@@ -1039,11 +1198,12 @@ component RowView inherits Rectangle {
             alignment: center;
             Switch {
                 on: item.on;
+                label: item.name;
                 toggled => { Settings.toggle(item.id); }
             }
         }
     }
-    // .remote-qr: biała karta 180 px z kodem QR
+    // biała karta 180 px z kodem QR
     if item.kind == 8: Rectangle {
         x: root.left;
         y: root.top;
@@ -1069,7 +1229,8 @@ component RowView inherits Rectangle {
         height: root.grid-h - 14px;
         spacing: 2px;
         // repeat(15, minmax(0, 1fr)): równe kolumny niezależnie od szerokości podpisów
-        for db[i] in item.levels: VerticalLayout {
+        for db[i] in item.levels: band := VerticalLayout {
+            property <string> hz: ["25", "40", "63", "100", "160", "250", "400", "630", "1k", "1.6k", "2.5k", "4k", "6.3k", "10k", "16k"][i];
             width: (root.width - 2 * root.left - 14 * 2px) / 15;
             spacing: 6px;
             Text {
@@ -1086,15 +1247,22 @@ component RowView inherits Rectangle {
                     height: parent.height;
                     count: 25;
                     index: db + 12;
+                    label: band.hz + " Hz";
+                    shown: db + " dB";
+                    mark: i < item.marks.length ? clamp(item.marks[i] + 12, 0, 24) : -1;
                     changed(step) => { Settings.band(i, step); }
                 }
             }
-            Text {
-                text: ["25", "40", "63", "100", "160", "250", "400", "630", "1k", "1.6k", "2.5k", "4k", "6.3k", "10k", "16k"][i];
-                font-size: 10px;
-                font-weight: Theme.fw-bold;
-                color: Theme.text-muted;
-                horizontal-alignment: center;
+            Rectangle {
+                height: Theme.lh(10px);
+                // w wąskiej kolumnie podpisy zachodziły na siebie, więc zostaje co drugi
+                if band.width >= 24px || mod(i, 2) == 0: Text {
+                    x: (parent.width - self.width) / 2;
+                    text: band.hz;
+                    font-size: 10px;
+                    font-weight: Theme.fw-bold;
+                    color: Theme.text-muted;
+                }
             }
         }
     }
@@ -1109,35 +1277,51 @@ component RowView inherits Rectangle {
         border-radius: 9px * Theme.round;
         property <bool> lit: chev.has-hover || open-area.has-hover;
         background: self.lit ? Theme.ink-a(0.08) : transparent;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         Icon {
             size: 18px;
             source: item.open ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
             colorize: parent.lit ? Theme.text-primary : Theme.text-muted;
+            animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         }
-        chev := TouchArea {
+        chev := KeyArea {
+            radius: parent.border-radius;
             mouse-cursor: pointer;
             accessible-role: button;
             accessible-label: Tr.get("settingOptions", Tr.rev) + ": " + item.name;
             accessible-expanded: item.open;
-            clicked => { Settings.expand(item.id); }
+            accessible-action-default => { self.clicked(); }
+            clicked => { root.expand(); }
+        }
+        WithTip {
+            text: Tr.get("settingOptions", Tr.rev);
+            over: chev.has-hover || chev.focused;
         }
     }
     ctl := Rectangle {
+        property <length> line-h: Theme.lh(12.5px) + 18px;
+        // ikona i drugi przycisk albo skróty; po rosyjsku nie mieszczą się w karcie obok głównego przycisku
+        property <length> side-w: root.icon-w + (item.button-2 != "" ? btn2.width : 0) + (item.chips ? keys.width : 0);
+        property <bool> split: item.kind == 3 && self.side-w > root.icon-w && self.side-w + 10px + btn.width > root.width - 2 * root.left;
+        property <length> side-x: self.split ? self.width - self.side-w : 0;
+        property <length> input-w: min(200px, root.width * 45%, root.width - 2 * root.left - self.side-w - 10px);
         x: root.width - root.left - self.width;
         y: root.ctl-y;
         width: item.unavailable ? 0
             : item.kind == 1 ? 44px
             : item.kind == 2 ? sel.width + (item.button-2 != "" ? 8px + btn2.width : 0)
             : item.kind == 5 && item.wide ? root.width - 2 * root.left
-            : item.kind == 3 || item.kind == 5 ? (item.kind == 5 ? min(200px, root.width * 45%) : btn.width)
-                + (item.button-2 != "" ? 10px + btn2.width : 0) + root.icon-w
+            : self.split ? max(btn.width, self.side-w)
+            : item.kind == 3 || item.kind == 5 ? (item.kind == 5 ? self.input-w : btn.width)
+                + (item.button-2 != "" ? 10px + btn2.width : 0) + root.icon-w + (item.chips ? keys.width + 10px : 0)
             : item.kind == 4 ? 170px + 10px + max(64px, val.preferred-width)
             : item.kind == 6 ? always.preferred-width
             : item.kind == 12 ? btn.width + 10px + 44px : 0;
         height: item.unavailable ? 0
             : item.kind == 1 ? 24px
             : item.kind == 2 ? sel.height
-            : item.kind == 3 || item.kind == 12 ? btn.height
+            // wyróżniony przycisk jest o obwódkę niższy, a wiersz ma nie drgać, gdy przycisk zmienia wygląd
+            : item.kind == 3 || item.kind == 12 ? (self.split ? 2 * self.line-h + 8px : self.line-h)
             : item.kind == 4 ? 24px
             : item.kind == 5 ? Theme.lh(13px) + 20px
             : item.kind == 6 ? Theme.lh(12.5px) : 0;
@@ -1145,11 +1329,14 @@ component RowView inherits Rectangle {
             x: parent.width - 44px;
             y: (parent.height - 24px) / 2;
             on: item.on;
+            label: item.name;
             toggled => { Settings.toggle(item.id); }
         }
         sel := SelectBox {
             x: parent.width - self.width;
             visible: !item.unavailable && item.kind == 2;
+            max-w: root.width - 2 * root.left - (item.button-2 != "" ? 8px + btn2.width : 0);
+            name: item.name;
             text: item.value;
             open: Menu.open && Menu.owner == "settings" && Settings.menu-row == item.id;
             clicked => {
@@ -1164,8 +1351,8 @@ component RowView inherits Rectangle {
             clicked => { Settings.press(item.id, 3); }
         }
         if root.icon-w > 0 && item.kind == 3: Image {
-            x: 0;
-            y: (parent.height - 32px) / 2;
+            x: ctl.side-x;
+            y: ((ctl.split ? ctl.line-h : parent.height) - 32px) / 2;
             width: 32px;
             height: 32px;
             source: item.icon;
@@ -1174,14 +1361,28 @@ component RowView inherits Rectangle {
         // kind 5: przycisk za polem (proxy: Zapisz albo Uruchom ponownie), kind 2: przed listą (Odtwórz miks)
         btn2 := RowButton {
             visible: !item.unavailable && (item.kind == 2 || item.kind == 3 || item.kind == 5) && item.button-2 != "";
-            x: item.kind == 5 ? parent.width - self.width : root.icon-w;
+            x: item.kind == 5 ? parent.width - self.width : ctl.side-x + root.icon-w;
+            y: ((ctl.split ? ctl.line-h : parent.height) - self.height) / 2;
             disabled: item.kind == 5 && item.disabled;
             text: item.button-2;
             clicked => { Settings.press(item.id, 2); }
         }
+        keys := HorizontalLayout {
+            y: ((ctl.split ? ctl.line-h : parent.height) - 28px) / 2;
+            x: ctl.side-x;
+            width: self.preferred-width;
+            height: 28px;
+            spacing: 6px;
+            for it[n] in item.chips ? item.items : []: KeyChip {
+                text: it.title;
+                hint: it.button;
+                clicked => { Settings.item(item.id, n); }
+            }
+        }
         btn := RowButton {
             visible: !item.unavailable && (item.kind == 3 || item.kind == 12);
             x: item.kind == 12 ? 0 : parent.width - self.width;
+            y: ctl.split ? parent.height - self.height : (parent.height - self.height) / 2;
             text: item.button;
             primary: item.primary;
             armed: item.armed;
@@ -1195,6 +1396,8 @@ component RowView inherits Rectangle {
             width: 170px;
             count: item.steps;
             index: item.step;
+            label: item.name;
+            shown: item.value;
             changed(i) => { Settings.range(item.id, i); }
         }
         val := Text {
@@ -1210,7 +1413,7 @@ component RowView inherits Rectangle {
         }
         if !item.unavailable && item.kind == 5: RowInput {
             x: root.icon-w;
-            width: item.wide ? parent.width - (item.button-2 != "" ? btn2.width + 8px : 0) : min(200px, root.width * 45%);
+            width: item.wide ? parent.width - (item.button-2 != "" ? btn2.width + 8px : 0) : ctl.input-w;
             value: item.value;
             placeholder: item.button;
             password: item.password;
@@ -1229,190 +1432,54 @@ component RowView inherits Rectangle {
     }
 }
 
-// .settings-list: karta z obwódką 7%, wiersze rozdzielone kreską 6%
+// karta z obwódką 7%, wiersze rozdzielone kreską 6%
 export component RowsCard inherits Rectangle {
     in property <[SetRow]> rows;
+    // wiersze w karcie, która ma już własne tło
+    in property <bool> bare;
     callback reveal(length, length);
     border-radius: 16px * Theme.round;
-    border-width: 1px;
-    border-color: Theme.ink-a(0.07);
-    background: #ffffff.with-alpha(0.03 * Theme.lift);
+    border-width: root.bare ? 0 : 1px;
+    border-color: Theme.face(Theme.ink-a(0.07));
+    background: root.bare ? transparent : Theme.face(#ffffff.with-alpha(0.03 * Theme.lift));
+    property <bool> cards: Theme.skin == "fjord" && !root.bare;
+    if !root.bare: SkinCard { }
+    // układ liczy się od razu, więc różnica wysokości jest gotowa jeszcze przed klatką
+    public function grown(y: length, was: length) {
+        Settings.grown(root.absolute-position.x, y, root.width, root.height - was);
+    }
+    function expand(id: string, y: length) {
+        let was = root.height;
+        Settings.expand(id);
+        root.grown(y, was);
+    }
     VerticalLayout {
-        padding: 1px;
+        padding: root.bare ? 0 : 1px;
         for r[i] in root.rows: VerticalLayout {
             if i > 0 && r.sub == 0: Rectangle {
-                height: 1px;
-                background: Theme.ink-a(0.06);
+                height: root.cards ? 4px : 1px;
+                background: root.cards ? transparent : Theme.ink-a(0.06);
             }
-            RowView {
-                item: r;
-                reveal(y, h) => { root.reveal(y, h); }
-            }
-        }
-    }
-}
-
-export component SettingsView inherits Rectangle {
-    in property <length> vw;
-    in property <length> vh;
-    property <bool> wide: root.vw > 1080px;
-    property <[image]> icons: [
-        @image-url("icons/circle-user.svg"),
-        @image-url("icons/play.svg"),
-        @image-url("icons/volume-2.svg"),
-        @image-url("icons/ban.svg"),
-        @image-url("icons/captions.svg"),
-        @image-url("icons/palette.svg"),
-        @image-url("icons/library-big.svg"),
-        @image-url("icons/keyboard.svg"),
-        @image-url("icons/smartphone.svg"),
-        @image-url("icons/monitor-cog.svg"),
-        @image-url("icons/wrench.svg"),
-        @image-url("icons/info.svg"),
-        @image-url("icons/puzzle.svg"),
-    ];
-    // .settings-page: kolumny 232 px i do 780 px z 36 px przerwy, wyśrodkowane, padding 0 20 0 4
-    property <length> page-w: scroll.inner - 24px;
-    property <length> main-w: root.wide ? min(780px, root.page-w - 268px) : min(780px, root.page-w);
-    property <length> left: 4px + (root.page-w - root.main-w - (root.wide ? 268px : 0)) / 2;
-    property <length> main-x: root.left + (root.wide ? 268px : 0);
-    scroll := PageScroll {
-        vw: root.vw;
-        Rectangle {
-            height: main.preferred-height;
-            main := VerticalLayout {
-                x: root.main-x;
-                width: root.main-w;
-                // wąskie okno: bok stoi nad treścią i przewija się z nią
-                if !root.wide: VerticalLayout {
-                    spacing: 12px;
-                    padding-bottom: 18px;
-                    SearchField { }
-                    Flickable {
-                        height: navrow.preferred-height + 6px;
-                        content-width: navrow.preferred-width;
-                        navrow := HorizontalLayout {
-                            spacing: 6px;
-                            alignment: start;
-                            for c[i] in Settings.cats: NavItem {
-                                inline: true;
-                                icon: root.icons[i];
-                                text: c;
-                                active: Settings.cat == i;
-                                clicked => { Settings.pick(i); }
-                            }
-                        }
-                    }
+            Rectangle {
+                // rozwinięte opcje należą do karty swojego wiersza
+                property <bool> open: root.rows[i + 1].sub > 0;
+                if root.cards: Rectangle {
+                    border-top-left-radius: r.sub == 0 ? 4px : 0;
+                    border-top-right-radius: r.sub == 0 ? 4px : 0;
+                    border-bottom-left-radius: parent.open ? 0 : 4px;
+                    border-bottom-right-radius: parent.open ? 0 : 4px;
+                    border-width: r.sub == 0 && !parent.open ? 1px : 0;
+                    border-color: Theme.line;
+                    background: Theme.fill;
                 }
-                // .settings-head: min. 40 px i 14 px pod spodem
-                if Settings.cat >= 0: HorizontalLayout {
-                    height: 40px + 14px;
-                    padding-bottom: 14px;
-                    spacing: 16px;
-                    Text {
-                        text: Settings.title;
-                        font-size: 26px;
-                        font-weight: Theme.fw-heavy;
-                        letter-spacing: -0.52px;
-                        color: Theme.text-primary;
-                        vertical-alignment: center;
-                        overflow: elide;
+                VerticalLayout {
+                    RowView {
+                        item: r;
+                        reveal(y, h) => { root.reveal(y, h); }
+                        expand => { root.expand(r.id, self.absolute-position.y + self.height); }
                     }
-                    if Settings.can-restore: VerticalLayout {
-                        alignment: center;
-                        RowButton {
-                            text: Settings.armed ? Tr.get("confirmClick", Tr.rev) : Tr.get("settingsRestore", Tr.rev);
-                            armed: Settings.armed;
-                            clicked => { Settings.restore(); }
-                        }
-                    }
-                }
-                if Settings.cat >= 0 && Settings.intro != "": Text {
-                    text: Settings.intro;
-                    font-size: 12px;
-                    font-weight: Theme.fw-medium;
-                    color: Theme.text-muted;
-                    wrap: word-wrap;
-                }
-                // .library-chips-row nad dodatkami
-                if Settings.cat >= 0 && Settings.filters.length > 0: HorizontalLayout {
-                    padding-top: 12px;
-                    padding-bottom: 18px;
-                    spacing: 8px;
-                    alignment: start;
-                    for f[i] in Settings.filters: LibChipView {
-                        width: self.preferred-width;
-                        text: f;
-                        active: Settings.filter == i;
-                        clicked => { Settings.filter-picked(i); }
-                    }
-                }
-                for g[i] in Settings.groups: VerticalLayout {
-                    padding-top: i == 0 ? 0 : Settings.cat >= 0 ? 28px : 26px;
-                    if g.title != "": HorizontalLayout {
-                        padding-bottom: 10px;
-                        alignment: start;
-                        Text {
-                            text: g.title;
-                            font-size: 15px;
-                            font-weight: Theme.fw-bold;
-                            color: sec.has-hover ? Theme.text-primary : Theme.text-secondary;
-                            sec := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { Settings.open-cat(g.cat); }
-                            }
-                            // podkreślenie 3 px pod tekstem przy najechaniu
-                            Rectangle {
-                                visible: sec.has-hover;
-                                y: parent.height + 1px;
-                                height: 1px;
-                                background: Theme.text-primary;
-                            }
-                        }
-                    }
-                    RowsCard {
-                        rows: g.rows;
-                        reveal(y, h) => {
-                            scroll.scroll-to(y - scroll.absolute-position.y + scroll.top - (scroll.view-h - h) / 2);
-                            Settings.revealed();
-                        }
-                    }
-                }
-                if Settings.empty != "": Text {
-                    height: 48px * 2 + Theme.lh(12px);
-                    text: Settings.empty;
-                    font-size: 12px;
-                    font-weight: Theme.fw-medium;
-                    color: Theme.text-muted;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
                 }
             }
-        }
-    }
-    // .settings-side: przyklejony do góry, a lista działów przewija się sama, gdy nie mieści się nad paskiem
-    if root.wide: Rectangle {
-        x: scroll.pad + root.left;
-        y: 18px;
-        width: 232px;
-        height: 40px + 12px + navbox.height;
-        SearchField {
-            y: 0;
-        }
-        navbox := Flickable {
-            y: 40px + 12px;
-            height: min(nav.preferred-height, root.height - 18px - 40px - 40px - 12px);
-            content-height: nav.preferred-height;
-                nav := VerticalLayout {
-                    spacing: 2px;
-                    for c[i] in Settings.cats: NavItem {
-                        icon: root.icons[i];
-                        text: c;
-                        active: Settings.cat == i;
-                        clicked => { Settings.pick(i); }
-                    }
-                }
         }
     }
 }

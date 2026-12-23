@@ -1,4 +1,4 @@
-// Dziennik w ustawieniach (LogsSetting.tsx): próg poziomu i lista z kolorami, odświeżana tylko przy nowych wpisach.
+// Dziennik w ustawieniach: próg poziomu i lista z kolorami, odświeżana tylko przy nowych wpisach.
 use crate::mono::Mono;
 use crate::ui::{SetRow, Settings};
 use slint::ComponentHandle;

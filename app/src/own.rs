@@ -1,4 +1,4 @@
-// Własne odtworzenia z historii na tym komputerze (utils/ownPlays.ts); widoczne wiersze pytają bazę jednym zapytaniem.
+// Własne odtworzenia z historii na tym komputerze; widoczne wiersze pytają bazę jednym zapytaniem.
 use crate::ui::{ResultItem, Song};
 use serde_json::Value;
 use slint::{Model, SharedString, VecModel};
@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use zenith_player_lib::{self as zp, prefs, Cand, OwnPlays};
 
-// pełny napis i sam licznik (okno do 1100 px chowa .own-plays-when)
+// pełny napis i sam licznik (okno do 1100 px chowa datę)
 type Label = (SharedString, SharedString);
 
 thread_local! {
@@ -52,7 +52,7 @@ fn ask(song: Cand) {
     }
 }
 
-/// ownPlaysChanged po zapisaniu odtworzenia; ta sama piosenka bywa na liście pod innym id, więc liczy się też tytuł.
+/// Po zapisaniu odtworzenia; ta sama piosenka bywa na liście pod innym id, więc liczy się też tytuł.
 pub fn changed(played: &Value) {
     let (id, title) = (played["id"].as_str().unwrap_or(""), played["title"].as_str().unwrap_or("").to_lowercase());
     let again: Vec<Cand> = KNOWN.with(|k| {
