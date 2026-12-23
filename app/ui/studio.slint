@@ -1,0 +1,347 @@
+// Edytor tekstu utworu: poprawianie słów i wystukiwanie czasów wierszy albo słów w trakcie grania.
+import { Theme } from "theme.slint";
+import { Press } from "press.slint";
+import { Tr } from "shell.slint";
+import { PmScroll, PmButton } from "playlists.slint";
+import { DlgClose } from "tip.slint";
+
+export struct StudioRow {
+    time: string,
+    // słowa z czasem i te, które jeszcze na niego czekają
+    done: string,
+    left: string,
+    right: bool,
+}
+
+export global Studio {
+    in property <bool> open;
+    in property <string> title;
+    // drugi krok: wystukiwanie czasów
+    in property <bool> timing;
+    in-out property <string> text;
+    in property <[StudioRow]> rows;
+    in property <int> cur;
+    // wiersz, który właśnie gra
+    in property <int> sung: -1;
+    in property <bool> words;
+    in property <bool> playing;
+    in property <string> clock;
+    in property <string> speed;
+    // ile wierszy czeka jeszcze na czas; 0 pozwala wysłać tekst z czasami
+    in property <string> left;
+    in property <bool> kept;
+    in property <bool> busy;
+    callback act(string);
+    callback choose(int);
+}
+
+component Rows inherits Rectangle {
+    property <length> row-h: 40px;
+    property <length> top;
+    property <int> cur: Studio.cur;
+    property <int> sung: Studio.sung;
+    function show(i: int) {
+        // dwa wiersze zapasu, żeby stukający widział, co zaraz przyjdzie
+        if (i - 1) * root.row-h < root.top {
+            list.show-at((i - 1) * root.row-h);
+        } else if (i + 3) * root.row-h > root.top + root.height {
+            list.show-at((i + 3) * root.row-h - root.height);
+        }
+    }
+    changed cur => { self.show(self.cur); }
+    list := PmScroll {
+        width: root.width;
+        height: root.height;
+        content-h: Studio.rows.length * root.row-h;
+        scrolled(top, h) => { root.top = top; }
+        for i in ceil(root.height / root.row-h) + 1: Rectangle {
+            property <int> at: floor(max(0, root.top / root.row-h)) + i;
+            property <StudioRow> r: Studio.rows[self.at];
+            property <bool> now: self.at == Studio.cur;
+            visible: self.at < Studio.rows.length;
+            y: self.at * root.row-h;
+            width: root.width - 10px;
+            height: root.row-h - 4px;
+            border-radius: 8px * Theme.round;
+            background: self.now ? Theme.ink-a(0.14) : ta.has-hover ? Theme.ink-a(0.06) : transparent;
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 14px;
+                Text {
+                    width: 70px;
+                    text: r.time == "" ? "–" : r.time;
+                    font-size: 13px;
+                    font-weight: Theme.fw-semi;
+                    color: at == Studio.sung ? Theme.accent-1 : Theme.text-muted;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    alignment: r.right ? end : start;
+                    spacing: 0;
+                    if r.done != "": Text {
+                        horizontal-stretch: 0;
+                        text: r.done;
+                        font-size: 15px;
+                        font-weight: now ? Theme.fw-bold : Theme.fw-semi;
+                        color: Theme.text-strong;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: r.left;
+                        font-size: 15px;
+                        font-weight: now ? Theme.fw-bold : Theme.fw-semi;
+                        color: now ? Theme.text-secondary : Theme.text-muted;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+            ta := Press {
+                label: r.time + " " + r.done + r.left;
+                radius: parent.border-radius;
+                clicked => {
+                    Studio.choose(at);
+                    keys.focus();
+                }
+                double-clicked => { Studio.act("play-here"); }
+            }
+        }
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == " " {
+                // przytrzymana spacja oznaczyłaby wszystkie wiersze jednym czasem
+                if !e.repeat {
+                    Studio.act("tap");
+                }
+                return accept;
+            }
+            if e.text == Key.Backspace {
+                Studio.act("back");
+                return accept;
+            }
+            if e.text == Key.UpArrow || e.text == Key.DownArrow {
+                Studio.choose(Studio.cur + (e.text == Key.DownArrow ? 1 : -1));
+                return accept;
+            }
+            if e.text == Key.LeftArrow || e.text == Key.RightArrow {
+                Studio.act(e.text == Key.LeftArrow ? "earlier" : "later");
+                return accept;
+            }
+            if e.text == Key.Return {
+                Studio.act("play-here");
+                return accept;
+            }
+            reject
+        }
+        init => { self.focus(); }
+    }
+}
+
+component Words inherits Rectangle {
+    border-radius: 10px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(area.has-focus ? 0.4 : 0.12);
+    background: Theme.ink-a(0.05);
+    view := Flickable {
+        x: 14px;
+        y: 12px;
+        width: parent.width - 28px;
+        height: parent.height - 24px;
+        content-height: area.height;
+        mouse-drag-pan-enabled: false;
+        area := TextInput {
+            width: view.width;
+            height: max(view.height, self.preferred-height);
+            text <=> Studio.text;
+            single-line: false;
+            wrap: word-wrap;
+            font-size: 15px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-primary;
+            selection-background-color: Theme.fade(Theme.accent-2, 0.4);
+            accessible-label: Tr.get("studioText", Tr.rev);
+            cursor-position-changed(p) => {
+                if p.y + view.content-y < 0 {
+                    view.content-y = -p.y;
+                } else if p.y + Theme.lh(15px) + view.content-y > view.height {
+                    view.content-y = view.height - p.y - Theme.lh(15px);
+                }
+            }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    Studio.act("close");
+                    return accept;
+                }
+                reject
+            }
+            init => { self.focus(); }
+        }
+    }
+    if Studio.text == "": Text {
+        x: 14px;
+        y: 12px;
+        width: parent.width - 28px;
+        text: Tr.get("studioEmpty", Tr.rev);
+        font-size: 15px;
+        color: Theme.text-muted;
+        wrap: word-wrap;
+    }
+}
+
+export component StudioLayer inherits Rectangle {
+    property <bool> shown;
+    init => { shown = true; }
+    background: #000000.with-alpha(shown ? 0.6 : 0);
+    animate background { duration: Theme.fade-in(200ms); }
+    TouchArea {
+        clicked => { Studio.act("close"); }
+        scroll-event => { accept }
+    }
+    box := Rectangle {
+        width: min(760px, root.width - 32px);
+        height: min(680px, root.height - 32px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + (root.shown ? 0 : 16px);
+        animate y { duration: Theme.dur(320ms); easing: Theme.ease-pop; }
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Theme.fade-in(320ms); easing: Theme.ease-pop; }
+        border-radius: 18px * Theme.round;
+        background: @linear-gradient(160deg, Theme.raised 0%, Theme.bar 100%);
+        border-width: 1px;
+        border-color: Theme.ink-a(0.14);
+        clip: true;
+        TouchArea { }
+        VerticalLayout {
+            padding: 20px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text {
+                        text: Tr.get("studioTitle", Tr.rev);
+                        font-size: 16px;
+                        font-weight: Theme.fw-heavy;
+                        color: Theme.text-primary;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: Studio.title;
+                        font-size: 13px;
+                        color: Theme.text-muted;
+                        overflow: elide;
+                    }
+                }
+                DlgClose {
+                    clicked => { Studio.act("close"); }
+                }
+            }
+            Text {
+                text: Tr.get(!Studio.timing ? "studioTextHint" : Studio.words ? "studioWordHint" : "studioLineHint", Tr.rev);
+                font-size: 13px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                if !Studio.timing: Words { }
+                if Studio.timing: Rows { }
+            }
+            if Studio.timing: FlexboxLayout {
+                flex-wrap: wrap;
+                spacing: 8px;
+                PmButton {
+                    accent: true;
+                    icon: Studio.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
+                    text: Studio.clock;
+                    label: Tr.get(Studio.playing ? "pause" : "play", Tr.rev);
+                    clicked => { Studio.act("toggle"); }
+                }
+                PmButton {
+                    has-icon: false;
+                    text: "−3 s";
+                    label: Tr.get("studioRewind", Tr.rev);
+                    clicked => { Studio.act("rewind"); }
+                }
+                PmButton {
+                    has-icon: false;
+                    text: Studio.speed;
+                    label: Tr.get("studioSpeed", Tr.rev);
+                    clicked => { Studio.act("speed"); }
+                }
+                PmButton {
+                    has-icon: false;
+                    accent: Studio.words;
+                    text: Tr.get("studioByWord", Tr.rev);
+                    clicked => { Studio.act("words"); }
+                }
+                PmButton {
+                    has-icon: false;
+                    text: Tr.get("studioSide", Tr.rev);
+                    clicked => { Studio.act("side"); }
+                }
+                PmButton {
+                    has-icon: false;
+                    text: Tr.get("studioClear", Tr.rev);
+                    clicked => { Studio.act("clear"); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                PmButton {
+                    has-icon: false;
+                    text: Tr.get(Studio.timing ? "studioBack" : "studioImport", Tr.rev);
+                    clicked => { Studio.act(Studio.timing ? "text" : "import"); }
+                }
+                if Studio.kept: PmButton {
+                    has-icon: false;
+                    danger: true;
+                    text: Tr.get("studioRemove", Tr.rev);
+                    clicked => { Studio.act("remove"); }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: Studio.timing ? Studio.left : "";
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+                if Studio.timing: PmButton {
+                    has-icon: false;
+                    text: Tr.get("studioExport", Tr.rev);
+                    clicked => { Studio.act("export"); }
+                }
+                if Studio.timing: PmButton {
+                    has-icon: false;
+                    enabled: !Studio.busy;
+                    text: Tr.get("studioShare", Tr.rev);
+                    clicked => { Studio.act("share"); }
+                }
+                if !Studio.timing: PmButton {
+                    has-icon: false;
+                    enabled: Studio.text != "";
+                    text: Tr.get("studioNext", Tr.rev);
+                    clicked => { Studio.act("time"); }
+                }
+                PmButton {
+                    has-icon: false;
+                    accent: true;
+                    enabled: Studio.text != "";
+                    text: Tr.get("studioSave", Tr.rev);
+                    clicked => { Studio.act("save"); }
+                }
+            }
+        }
+    }
+}
