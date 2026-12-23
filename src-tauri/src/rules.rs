@@ -13,7 +13,7 @@ const FEED: &str =
     "https://github.com/tonieninja/zenith-player/releases/download/youtube-rules/rules.json";
 const BUILT_IN: u64 = 2026122200;
 const MAX: usize = 2 * 1024 * 1024;
-const OFF: &str = "zenith_youtube_rules";
+pub const ON: &str = "zenith_youtube_rules";
 const BAD: &str = "zenith_youtube_rules_bad";
 const FAILS: u32 = 4;
 
@@ -91,7 +91,7 @@ fn rev() -> Option<u64> {
 }
 
 fn on() -> bool {
-    crate::prefs::value(OFF).as_deref() != Some("0")
+    crate::prefs::value(ON).as_deref() != Some("0")
 }
 
 pub fn start(dir: PathBuf) {
@@ -119,6 +119,11 @@ pub fn start(dir: PathBuf) {
     });
 }
 
+pub fn switched() {
+    put(on().then(saved).flatten());
+    crate::jsc::forget_scripts();
+}
+
 fn files() -> Option<(PathBuf, PathBuf)> {
     let dir = DIR.get()?;
     Some((dir.join("rules.json"), dir.join("rules.json.sig")))
@@ -131,15 +136,19 @@ fn saved() -> Option<Rules> {
     parse(&body, oldest()).ok()
 }
 
-async fn get(url: &str) -> Result<Vec<u8>, String> {
+pub(crate) async fn get(url: &str) -> Result<Vec<u8>, String> {
     let http = crate::player::client("ZenithPlayer", 30, true).ok_or("no http client")?;
-    let mut res = http.get(url).send().await.map_err(|e| e.to_string())?;
+    let res = http.get(url).send().await.map_err(|e| e.to_string())?;
     if !res.status().is_success() {
-        return Err(format!("HTTP {}", res.status()));
+        return Err(format!("HTTP {}", res.status().as_u16()));
     }
+    body(res, MAX).await
+}
+
+pub(crate) async fn body(mut res: reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
-    while let Some(part) = res.chunk().await.map_err(|e| e.to_string())? {
-        if out.len() + part.len() > MAX {
+    while let Some(part) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
+        if out.len() + part.len() > max {
             return Err("too large".into());
         }
         out.extend_from_slice(&part);
@@ -153,11 +162,17 @@ async fn refresh() -> Result<(), String> {
     if std::fs::read_to_string(&sig_file).is_ok_and(|old| old == sig) {
         return Ok(());
     }
+    let seen = json.with_extension("seen");
+    if std::fs::read_to_string(&seen).is_ok_and(|old| old == sig) {
+        return Ok(());
+    }
     let body = get(FEED).await?;
     crate::updater::verify(&body, &sig)?;
-    let rules = parse(&body, oldest().max(rev().unwrap_or(0)))?;
-    std::fs::write(&json, &body).map_err(|e| e.to_string())?;
-    std::fs::write(&sig_file, &sig).map_err(|e| e.to_string())?;
+    let rules = parse(&body, oldest().max(rev().unwrap_or(0))).inspect_err(|_| {
+        let _ = std::fs::write(&seen, &sig);
+    })?;
+    crate::fsx::write_atomic(&json, &body).map_err(|e| e.to_string())?;
+    crate::fsx::write_atomic(&sig_file, &sig).map_err(|e| e.to_string())?;
     crate::diag::log(format!("[youtube] rules {}", rules.rev));
     if rules.solver.is_some() {
         crate::jsc::forget_scripts();

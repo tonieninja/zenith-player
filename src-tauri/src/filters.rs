@@ -42,6 +42,7 @@ pub struct Keep {
     hidden: Vec<(String, Option<String>)>,
     blocked: Vec<String>,
     explicit: bool,
+    ai: bool,
 }
 
 impl Keep {
@@ -64,7 +65,12 @@ impl Keep {
             hidden,
             blocked,
             explicit: hide_explicit(),
+            ai: crate::prefs::plugin_on("skip-ai-music"),
         }
+    }
+
+    pub fn any(&self) -> bool {
+        self.explicit || self.ai || !self.hidden.is_empty() || !self.blocked.is_empty()
     }
 
     pub fn hidden(&self, id: &str, from: Option<&str>) -> bool {
@@ -80,11 +86,14 @@ impl Keep {
     }
 
     pub fn track(&self, t: &Value, from: Option<&str>) -> bool {
-        let who = if t["type"] == "artist" {
-            &t["title"]
+        let (who, channel) = if t["type"] == "artist" {
+            (&t["title"], &t["id"])
         } else {
-            &t["artist"]
+            (&t["artist"], &t["artistId"])
         };
+        if self.ai && channel.as_str().is_some_and(ai_artist) {
+            return false;
+        }
         self.keeps(
             t["id"].as_str().unwrap_or(""),
             who.as_str().unwrap_or(""),
@@ -111,8 +120,6 @@ impl Keep {
 
 pub fn skips(track: &Value, from: Option<&str>) -> bool {
     !Keep::now().track(track, from)
-        || (crate::prefs::plugin_on("skip-ai-music")
-            && track["artistId"].as_str().is_some_and(ai_artist))
 }
 
 const AI_BASE: &str = "https://ailist.flow-tube.org/v1/aimusic/";

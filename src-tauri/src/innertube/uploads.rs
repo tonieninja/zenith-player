@@ -186,19 +186,6 @@ pub async fn uploads_native() -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub async fn uploads_add(window: tauri::WebviewWindow, lang: String) -> Result<(), String> {
-    crate::auth_store::main_window_only(window.as_ref())?;
-    let ctx = Ctx::new(window.as_ref(), &lang)?;
-    if ctx.authorization().is_empty() {
-        return Err(SESSION_EXPIRED.into());
-    }
-    let paths = crate::local_files::pick_files(&window, LABEL, TYPES).await?;
-    begin(ctx, paths);
-    Ok(())
-}
-
-#[tauri::command]
 pub fn uploads_stop() {
     STOP.store(true, Ordering::SeqCst);
 }

@@ -73,17 +73,6 @@ fn follow(c: &rusqlite::Connection, artists: &[Followed]) -> rusqlite::Result<()
     tx.commit()
 }
 
-#[tauri::command(async)]
-pub fn releases_follow(
-    webview: Webview,
-    artists: Vec<Followed>,
-    lang: String,
-    words: Words,
-) -> Result<(), String> {
-    crate::auth_store::main_window_only(&webview)?;
-    follow_all(artists, lang, words)
-}
-
 pub(crate) fn follow_all(artists: Vec<Followed>, lang: String, words: Words) -> Result<(), String> {
     let artists: Vec<Followed> = artists
         .into_iter()
@@ -116,7 +105,6 @@ fn all_told(c: &rusqlite::Connection) -> rusqlite::Result<usize> {
     c.execute("UPDATE releases SET told = 1 WHERE told = 0", [])
 }
 
-#[tauri::command(async)]
 pub fn releases_list() -> Result<Vec<Value>, String> {
     crate::db::with(|c| {
         let rows = list(c, now() - WINDOW, false)?;
@@ -125,7 +113,10 @@ pub fn releases_list() -> Result<Vec<Value>, String> {
     })
 }
 
-#[tauri::command]
+pub fn releases_recent(days: i64) -> Result<Vec<Value>, String> {
+    crate::db::with_read(|c| list(c, now() - days * DAY, false))
+}
+
 pub async fn releases_check() -> Result<(), String> {
     check().await
 }

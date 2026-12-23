@@ -178,6 +178,18 @@ static OTHER_TAKE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("stały wzorzec")
 });
 
+fn same_take(a: &str, b: &str) -> bool {
+    static TAKE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(live|concert|karaoke|cover|remix|mix|acoustic|instrumental|demo|slowed|sped|nightcore|unplugged|na żywo|akustycz\w*|en vivo|ao vivo|en directo|dal vivo)\b")
+            .expect("stały wzorzec")
+    });
+    let of = |s: &str| {
+        let words = TAKE.find_iter(s).map(|m| m.as_str().to_lowercase());
+        words.collect::<std::collections::BTreeSet<_>>()
+    };
+    of(a) == of(b)
+}
+
 fn letters(s: &str) -> String {
     s.nfkd()
         .filter(|c| c.is_alphanumeric())
@@ -285,6 +297,24 @@ pub async fn video_twin_native(
 ) -> Result<Option<Value>, String> {
     let found = tracks_like(&title, &artist, VIDEOS_PARAMS).await?;
     Ok(pick_video_twin(&title, &artist, &id, found).and_then(|t| serde_json::to_value(t).ok()))
+}
+
+pub(crate) async fn song_twin_native(
+    id: String,
+    title: String,
+    artist: String,
+    secs: Option<f64>,
+) -> Result<Option<Value>, String> {
+    let mut found = tracks_like(&title, &artist, SONGS_PARAMS).await?;
+    found.retain(|f| close_enough(secs, f.duration_sec) && same_take(&title, &f.title));
+    Ok(pick_video_twin(&title, &artist, &id, found).and_then(|t| serde_json::to_value(t).ok()))
+}
+
+fn close_enough(clip: Option<f64>, song: Option<f64>) -> bool {
+    match (clip, song) {
+        (Some(c), Some(s)) => (-20.0..=90.0).contains(&(c - s)),
+        _ => true,
+    }
 }
 
 pub(crate) async fn other_versions_native(
@@ -464,6 +494,20 @@ fn misses_query<'a>(query: &str, results: impl Iterator<Item = &'a Track>) -> bo
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_concert_clip_is_not_the_album_recording() {
+        let same = super::same_take;
+        assert!(!same(
+            "Dancing Queen (from ABBA In Concert)",
+            "Dancing Queen"
+        ));
+        assert!(same(
+            "Dancing Queen (Official Music Video)",
+            "Dancing Queen"
+        ));
+        assert!(same("Live and Let Die", "Live And Let Die (Remastered)"));
+    }
+
+    #[test]
     fn video_twin_takes_the_same_song_and_skips_live_takes() {
         let t = |id: &str, title: &str, artist: &str| super::Track {
             id: id.into(),
@@ -483,6 +527,50 @@ mod tests {
         ];
         let got = super::pick_video_twin("Bohemian Rhapsody", "Queen", "zzzzzzzzzzz", found);
         assert_eq!(got.map(|t| t.id), Some("bbbbbbbbbbb".into()));
+    }
+
+    #[test]
+    fn a_clip_gives_way_only_to_a_song_of_similar_length() {
+        assert!(close_enough(Some(260.0), Some(213.0)));
+        assert!(close_enough(Some(210.0), Some(213.0)));
+        assert!(
+            !close_enough(Some(210.0), Some(400.0)),
+            "wersja rozszerzona"
+        );
+        assert!(
+            !close_enough(Some(900.0), Some(213.0)),
+            "film krótkometrażowy"
+        );
+        assert!(close_enough(None, Some(213.0)));
+    }
+
+    #[tokio::test]
+    #[ignore = "talks to youtube"]
+    async fn live_clips_give_way_to_album_songs() {
+        let mut ok = 0;
+        for (title, artist) in [
+            ("Despacito", "Luis Fonsi"),
+            ("Uptown Funk", "Mark Ronson"),
+            ("Take On Me", "a-ha"),
+            ("Someone Like You", "Adele"),
+        ] {
+            let found = tracks_like(title, artist, VIDEOS_PARAMS).await.unwrap();
+            let Some(c) = found.into_iter().find(|t| t.clip) else {
+                println!("{title}: no clip");
+                continue;
+            };
+            let was = format!("{} | {} | {:?}", c.title, c.artist, c.duration_sec);
+            let song = song_twin_native(c.id, c.title, c.artist, c.duration_sec).await;
+            let song = song.unwrap();
+            ok += song.is_some() as usize;
+            let s = song.unwrap_or_default();
+            println!(
+                "{was} -> {} | {} | {}",
+                s["title"], s["album"], s["durationSec"]
+            );
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        assert!(ok >= 3, "{ok}/4");
     }
 
     #[test]

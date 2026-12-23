@@ -158,7 +158,6 @@ async fn music_in(video: &str, lang: &str) -> Vec<Track> {
     }
 }
 
-#[tauri::command]
 pub async fn ytm_guess(lang: String, query: String) -> Result<Vec<Track>, String> {
     let scene = scene_query(&query);
     let described = scene.is_some();

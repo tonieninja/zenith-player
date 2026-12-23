@@ -11,7 +11,7 @@ static NULL: Value = Value::Null;
 
 macro_rules! re {
     ($s:expr) => {{
-        static R: LazyLock<Regex> = LazyLock::new(|| Regex::new($s).unwrap());
+        static R: LazyLock<Regex> = LazyLock::new(|| crate::lyrics::rx($s));
         &*R
     }};
 }
@@ -67,6 +67,10 @@ pub struct Track {
     pub note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upload: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub clip: bool,
+    #[serde(skip)]
+    pub not_song: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -666,7 +670,8 @@ pub(super) fn artist_names(runs: &[Value]) -> String {
     let name = |r: &Value| {
         let s = js_text(&r["text"]);
         let word = s.trim();
-        let between = s.starts_with(char::is_whitespace) && s.ends_with(char::is_whitespace);
+        let between =
+            s.starts_with(char::is_whitespace) && (s.ends_with(char::is_whitespace) || word == "و");
         match between && !word.is_empty() && word.chars().all(char::is_alphabetic) {
             true => " & ".into(),
             false => s,
@@ -876,6 +881,8 @@ fn upload_id(r: &Value) -> Option<String> {
 
 fn with_kind(mut track: Track, r: &Value, l: &Labels) -> Track {
     track.upload = upload_id(r);
+    track.clip = has_video_type(r, "MUSIC_VIDEO_TYPE_OMV");
+    track.not_song = track.clip || has_video_type(r, "MUSIC_VIDEO_TYPE_UGC") || is_episode(r);
     if !is_episode(r) {
         return track;
     }
@@ -1130,6 +1137,9 @@ fn extract_items(contents: &[Value], l: &Labels) -> Vec<Track> {
             continue;
         };
         let mut track = track_of(r, id, kind, title, artist, vid.as_deref());
+        if kind == "podcast" && track.artist == l.various_artists {
+            track.artist.clear();
+        }
         items.push(if kind == "track" {
             track.history_token = history_token(r);
             with_kind(with_refs(track, refs_from_runs(row_runs(r))), r, l)
@@ -1658,6 +1668,12 @@ pub fn suggestions(data: &Value, l: &Labels) -> Suggestions {
         items: parse_shelves(&shelf, l)
             .into_iter()
             .flat_map(|s| s.items)
+            .map(|mut i| {
+                if is_play_count(&i.artist) {
+                    i.artist.clear();
+                }
+                i
+            })
             .collect(),
     }
 }

@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use regex::Regex;
+use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::Webview;
 
 use crate::auth_store::Identity;
 use crate::lyrics::http::{Http, Reply};
@@ -28,20 +28,21 @@ pub mod uploads;
 use parse::{
     about_text, account_profile, arr, artist_header, artist_names, chart_countries,
     continuation_token, correction, created_playlist_id, episode_about, extract_all_tracks,
-    find_renderer, home_chips, is_video_id, like_status, mood_groups, page_library, parse_shelves,
+    find_renderer, home_chips, like_status, mood_groups, page_library, parse_shelves,
     playlist_entries, playlist_head, playlist_root, radio_chips, related_browse_id, says_logged_in,
     says_logged_out, search_chips, song_credits, suggested_songs, suggestions, suggestions_token,
     taste_picks, AccountProfile, ArtistHeader, Chip, Correction, Credits, Labels, MoodGroup,
-    PlaylistEntry, PlaylistHead, RadioChip, Section, Suggestions, TastePick, Track, UPLOADED_ALBUM,
+    PlaylistEntry, PlaylistHead, RadioChip, Section, TastePick, Track, UPLOADED_ALBUM,
 };
 
 pub use find::{
     find_on_youtube_native, search_filter_native, search_page_native, suggestions_native,
     video_twin_native,
 };
-pub(crate) use find::{other_versions_native, similarity, song_by};
+pub(crate) use find::{other_versions_native, similarity, song_by, song_twin_native};
 pub use native::*;
 pub use parse::is_generated_mix_id;
+pub(crate) use parse::is_video_id;
 pub use parse::UPLOADED_TYPE;
 pub use uploads::{uploads_native, uploads_stop};
 
@@ -70,23 +71,7 @@ pub(crate) struct Ctx {
     who: Identity,
 }
 
-pub(crate) fn signs_for(label: &str) -> bool {
-    label == "main"
-}
-
-fn session_cookie(webview: &Webview) -> String {
-    if signs_for(webview.label()) {
-        crate::ytm_api::resolve_cookies_public()
-    } else {
-        String::new()
-    }
-}
-
 impl Ctx {
-    fn new(webview: &Webview, lang: &str) -> Result<Ctx, String> {
-        Ctx::with_cookie(lang, session_cookie(webview))
-    }
-
     fn with_cookie(lang: &str, cookie: String) -> Result<Ctx, String> {
         crate::ytm_api::hydrate_innertube();
         let cfg = crate::ytm_api::current_innertube();
@@ -118,14 +103,12 @@ pub(crate) fn restore_restricted() {
     );
 }
 
-#[tauri::command(async)]
-pub fn set_restricted(webview: Webview, on: bool) -> Result<bool, String> {
-    crate::auth_store::main_window_only(&webview)?;
+pub fn set_restricted_native(on: bool) -> bool {
     let changed = RESTRICTED.swap(on, Ordering::Relaxed) != on;
     if changed {
         crate::stream::clear_stream_cache();
     }
-    Ok(changed)
+    changed
 }
 
 pub(crate) fn context(client: Value) -> Value {
@@ -194,7 +177,69 @@ async fn post_masked(
 }
 
 fn parse_json(reply: &Reply) -> Result<Value, String> {
-    serde_json::from_str(&reply.body).map_err(|e| e.to_string())
+    let mut de = serde_json::Deserializer::from_str(&reply.body);
+    let v = Slim.deserialize(&mut de).map_err(|e| e.to_string())?;
+    de.end().map_err(|e| e.to_string())?;
+    Ok(v)
+}
+
+struct Slim;
+
+const UNREAD: [&str; 4] = [
+    "trackingParams",
+    "clickTrackingParams",
+    "queueAddEndpoint",
+    "modalEndpoint",
+];
+
+impl<'de> DeserializeSeed<'de> for Slim {
+    type Value = Value;
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+        d.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Slim {
+    type Value = Value;
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("JSON")
+    }
+    fn visit_unit<E>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+    fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
+        Ok(v.into())
+    }
+    fn visit_i64<E>(self, v: i64) -> Result<Value, E> {
+        Ok(v.into())
+    }
+    fn visit_u64<E>(self, v: u64) -> Result<Value, E> {
+        Ok(v.into())
+    }
+    fn visit_f64<E>(self, v: f64) -> Result<Value, E> {
+        Ok(v.into())
+    }
+    fn visit_str<E>(self, v: &str) -> Result<Value, E> {
+        Ok(v.into())
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
+        let mut out = Vec::new();
+        while let Some(v) = a.next_element_seed(Slim)? {
+            out.push(v);
+        }
+        Ok(Value::Array(out))
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
+        let mut out = serde_json::Map::new();
+        while let Some(k) = a.next_key::<String>()? {
+            if UNREAD.contains(&k.as_str()) {
+                a.next_value::<IgnoredAny>()?;
+            } else {
+                out.insert(k, a.next_value_seed(Slim)?);
+            }
+        }
+        Ok(Value::Object(out))
+    }
 }
 
 async fn post_json(ctx: &Ctx, action: &str, fields: Value, secs: u64) -> Result<Value, String> {
@@ -289,27 +334,6 @@ async fn browse_page(
     })
 }
 
-#[tauri::command]
-pub async fn ytm_browse_page(
-    webview: Webview,
-    lang: String,
-    browse_id: Option<String>,
-    params: Option<String>,
-    continuation: Option<String>,
-    visitor: Option<String>,
-) -> Result<BrowsePage, String> {
-    let ctx = Ctx::new(&webview, &lang)?;
-    browse_page(
-        &ctx,
-        &Labels::of(&lang),
-        browse_id,
-        params,
-        continuation,
-        visitor,
-    )
-    .await
-}
-
 pub fn native_lang() -> String {
     crate::i18n::chosen()
 }
@@ -335,11 +359,6 @@ pub async fn browse_native(
 async fn mood_groups_of(ctx: &Ctx) -> Result<Vec<MoodGroup>, String> {
     let page = json!({ "browseId": "FEmusic_moods_and_genres" });
     Ok(mood_groups(&browse(ctx, page, None).await?))
-}
-
-#[tauri::command]
-pub async fn ytm_mood_groups(webview: Webview, lang: String) -> Result<Vec<MoodGroup>, String> {
-    mood_groups_of(&Ctx::new(&webview, &lang)?).await
 }
 
 #[derive(Serialize, Default, Debug)]
@@ -427,15 +446,6 @@ fn resolved_browse_id(data: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-#[tauri::command]
-pub async fn ytm_resolve_url(
-    webview: Webview,
-    lang: String,
-    path: String,
-) -> Result<Option<String>, String> {
-    resolve_url(&Ctx::new(&webview, &lang)?, &path).await
-}
-
 async fn resolve_url(ctx: &Ctx, path: &str) -> Result<Option<String>, String> {
     if !resolvable_path(path) {
         return Err("bad path".into());
@@ -443,23 +453,6 @@ async fn resolve_url(ctx: &Ctx, path: &str) -> Result<Option<String>, String> {
     let url = format!("https://music.youtube.com{path}");
     let data = api_json(ctx, "navigation/resolve_url", json!({ "url": url }), 10).await?;
     Ok(resolved_browse_id(&data))
-}
-
-#[tauri::command]
-pub async fn ytm_playlist_page(
-    webview: Webview,
-    lang: String,
-    browse_id: Option<String>,
-    continuation: Option<String>,
-) -> Result<PlaylistPage, String> {
-    let ctx = Ctx::new(&webview, &lang)?;
-    playlist_page(
-        &ctx,
-        &Labels::of(&lang),
-        browse_id.as_deref().unwrap_or(""),
-        continuation,
-    )
-    .await
 }
 
 #[derive(Serialize)]
@@ -472,16 +465,6 @@ async fn suggested_page(ctx: &Ctx, l: &Labels, token: String) -> Result<Suggeste
     let data = post_json(ctx, "browse", json!({ "continuation": token }), 14).await?;
     let (tracks, next) = suggested_songs(&data, l);
     Ok(SuggestedPage { tracks, next })
-}
-
-#[tauri::command]
-pub async fn ytm_playlist_suggestions(
-    webview: Webview,
-    lang: String,
-    continuation: String,
-) -> Result<SuggestedPage, String> {
-    let ctx = Ctx::new(&webview, &lang)?;
-    suggested_page(&ctx, &Labels::of(&lang), continuation).await
 }
 
 #[derive(Serialize)]
@@ -509,41 +492,12 @@ async fn details_page(
     })
 }
 
-#[tauri::command]
-pub async fn ytm_playlist_details(
-    webview: Webview,
-    lang: String,
-    browse_id: Option<String>,
-    continuation: Option<String>,
-) -> Result<DetailsPage, String> {
-    let ctx = Ctx::new(&webview, &lang)?;
-    details_page(&ctx, browse_id, continuation).await
-}
-
-#[tauri::command]
-pub async fn ytm_episode_about(
-    webview: Webview,
-    lang: String,
-    video_id: String,
-) -> Result<String, String> {
-    episode_about_of(&Ctx::new(&webview, &lang)?, &video_id).await
-}
-
 async fn episode_about_of(ctx: &Ctx, video_id: &str) -> Result<String, String> {
     if !is_video_id(video_id) {
         return Err("bad id".into());
     }
     let page = json!({ "browseId": format!("MPED{video_id}") });
     Ok(episode_about(&post_json(ctx, "browse", page, 14).await?))
-}
-
-#[tauri::command]
-pub async fn ytm_credits(
-    webview: Webview,
-    lang: String,
-    video_id: String,
-) -> Result<Vec<Credits>, String> {
-    credits_of(&Ctx::new(&webview, &lang)?, &video_id).await
 }
 
 async fn credits_of(ctx: &Ctx, video_id: &str) -> Result<Vec<Credits>, String> {
@@ -557,21 +511,6 @@ async fn credits_of(ctx: &Ctx, video_id: &str) -> Result<Vec<Credits>, String> {
 async fn taste(ctx: &Ctx) -> Result<Vec<TastePick>, String> {
     let page = json!({ "browseId": "FEmusic_tastebuilder" });
     Ok(taste_picks(&post_json(ctx, "browse", page, 14).await?))
-}
-
-#[tauri::command]
-pub async fn ytm_taste(webview: Webview, lang: String) -> Result<Vec<TastePick>, String> {
-    taste(&Ctx::new(&webview, &lang)?).await
-}
-
-#[tauri::command]
-pub async fn ytm_taste_save(
-    webview: Webview,
-    lang: String,
-    shown: Vec<String>,
-    picked: Vec<String>,
-) -> Result<(), String> {
-    taste_save(&Ctx::new(&webview, &lang)?, shown, picked).await
 }
 
 async fn taste_save(ctx: &Ctx, shown: Vec<String>, picked: Vec<String>) -> Result<(), String> {
@@ -617,6 +556,14 @@ async fn next_queue(
     })
 }
 
+fn like_seed(mut tracks: Vec<Track>, seed: &str) -> Vec<Track> {
+    let first = tracks.iter().find(|t| t.id == seed).or(tracks.first());
+    if first.is_some_and(|t| !t.not_song) {
+        tracks.retain(|t| !t.not_song);
+    }
+    tracks
+}
+
 pub(crate) async fn radio_for(seed: &str, cfg: &Value) -> Result<Vec<Value>, String> {
     let lang = cfg["lang"].as_str().unwrap_or("en");
     let Ok(ctx) = Ctx::with_cookie(lang, crate::ytm_api::resolve_cookies_public()) else {
@@ -630,8 +577,21 @@ pub(crate) async fn radio_for(seed: &str, cfg: &Value) -> Result<Vec<Value>, Str
     let tracks = next_queue(&ctx, &Labels::of(lang), Some(seed.into()), playlist, params)
         .await?
         .tracks;
-    Ok(tracks
+    Ok(like_seed(tracks, seed)
         .into_iter()
+        .filter(|t| t.kind == "track" && t.id != seed)
+        .filter_map(|t| serde_json::to_value(t).ok())
+        .collect())
+}
+
+pub(crate) async fn songs_like(seed: &str, cfg: &Value) -> Result<Vec<Value>, String> {
+    let lang = cfg["lang"].as_str().unwrap_or("en");
+    let Ok(ctx) = Ctx::with_cookie(lang, crate::ytm_api::resolve_cookies_public()) else {
+        return Ok(Vec::new());
+    };
+    let page = related(&ctx, &Labels::of(lang), seed).await?;
+    let songs = page.sections.into_iter().flat_map(|s| s.items);
+    Ok(songs
         .filter(|t| t.kind == "track" && t.id != seed)
         .filter_map(|t| serde_json::to_value(t).ok())
         .collect())
@@ -673,10 +633,10 @@ async fn is_explicit(ctx: &Ctx, s: &Song) -> Result<bool, String> {
     Ok(hit.is_some_and(|t| t.explicit))
 }
 
-async fn explicit_among(ctx: &Ctx, songs: Vec<Song>) -> Vec<String> {
+async fn explicit_among(ctx: &Ctx, songs: Vec<Song>) -> (Vec<String>, bool) {
     static KNOWN: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
     let known = || KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    futures_util::stream::iter(songs)
+    let asked: Vec<Option<(String, bool)>> = futures_util::stream::iter(songs)
         .map(|s| async move {
             let cached = known().get(&s.id).copied();
             let explicit = match cached {
@@ -687,18 +647,19 @@ async fn explicit_among(ctx: &Ctx, songs: Vec<Song>) -> Vec<String> {
                     v
                 }
             };
-            explicit.then_some(s.id)
+            Some((s.id, explicit))
         })
         .buffered(6)
-        .filter_map(std::future::ready)
         .collect()
-        .await
+        .await;
+    let complete = asked.iter().all(Option::is_some);
+    let bad = asked.into_iter().flatten().filter(|a| a.1).map(|a| a.0);
+    (bad.collect(), complete)
 }
 
-#[tauri::command]
 pub async fn ytm_explicit(songs: Vec<Song>) -> Result<Vec<String>, String> {
     let ctx = Ctx::with_cookie("en", String::new())?;
-    Ok(explicit_among(&ctx, songs).await)
+    Ok(explicit_among(&ctx, songs).await.0)
 }
 
 pub(crate) async fn without_explicit(mut list: Vec<Value>) -> Vec<Value> {
@@ -706,18 +667,6 @@ pub(crate) async fn without_explicit(mut list: Vec<Value>) -> Vec<Value> {
     let ids = ytm_explicit(songs).await.unwrap_or_default();
     list.retain(|t| !ids.iter().any(|id| t["id"] == id.as_str()));
     list
-}
-
-#[tauri::command]
-pub async fn ytm_next_queue(
-    webview: Webview,
-    lang: String,
-    video_id: Option<String>,
-    playlist_id: String,
-    params: Option<String>,
-) -> Result<NextQueue, String> {
-    let ctx = Ctx::new(&webview, &lang)?;
-    next_queue(&ctx, &Labels::of(&lang), video_id, playlist_id, params).await
 }
 
 async fn like_of(ctx: &Ctx, video_id: &str) -> Result<Option<&'static str>, String> {
@@ -732,16 +681,6 @@ async fn like_of(ctx: &Ctx, video_id: &str) -> Result<Option<&'static str>, Stri
     Ok(parse_json(&reply)
         .ok()
         .and_then(|data| like_status(&data["playerOverlays"])))
-}
-
-#[tauri::command]
-pub async fn ytm_like_status(
-    webview: Webview,
-    lang: String,
-    video_id: String,
-) -> Result<Option<&'static str>, String> {
-    let ctx = Ctx::new(&webview, &lang)?;
-    like_of(&ctx, &video_id).await
 }
 
 #[derive(Serialize, Default, Debug)]
@@ -767,16 +706,6 @@ pub async fn related_native(video_id: String) -> Result<Value, String> {
     let ctx = Ctx::with_cookie(&lang, crate::ytm_api::resolve_cookies_public())?;
     let rel = related(&ctx, &Labels::of(&lang), &video_id).await?;
     serde_json::to_value(rel).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn ytm_related(
-    webview: Webview,
-    lang: String,
-    video_id: String,
-) -> Result<Related, String> {
-    let ctx = Ctx::new(&webview, &lang)?;
-    related(&ctx, &Labels::of(&lang), &video_id).await
 }
 
 #[derive(Serialize, Default, Debug)]
@@ -819,41 +748,6 @@ async fn search(
     })
 }
 
-#[tauri::command]
-pub async fn ytm_search(
-    webview: Webview,
-    lang: String,
-    query: Option<String>,
-    params: Option<String>,
-    continuation: Option<String>,
-) -> Result<SearchPage, String> {
-    let ctx = Ctx::new(&webview, &lang)?;
-    search(&ctx, &Labels::of(&lang), query, params, continuation).await
-}
-
-#[tauri::command]
-pub async fn ytm_suggestions(
-    webview: Webview,
-    lang: String,
-    input: String,
-) -> Result<Suggestions, String> {
-    let ctx = Ctx::new(&webview, &lang)?;
-    let data = api_json(
-        &ctx,
-        "music/get_search_suggestions",
-        json!({ "input": input }),
-        6,
-    )
-    .await?;
-    Ok(suggestions(&data, &Labels::of(&lang)))
-}
-
-#[tauri::command(async)]
-pub fn ytm_signed_in(webview: Webview) -> bool {
-    let cookie = session_cookie(&webview);
-    !crate::ytm_api::sapisid_authorization(&cookie, ORIGIN, 0).is_empty()
-}
-
 async fn session_state(ctx: &Ctx) -> &'static str {
     if ctx.authorization().is_empty() {
         return "out";
@@ -885,12 +779,6 @@ async fn session_state(ctx: &Ctx) -> &'static str {
     }
 }
 
-#[tauri::command]
-pub async fn ytm_session(webview: Webview, lang: String) -> Result<&'static str, String> {
-    let ctx = Ctx::new(&webview, &lang)?;
-    Ok(session_state(&ctx).await)
-}
-
 async fn account(ctx: &Ctx) -> Option<AccountProfile> {
     if ctx.authorization().is_empty() {
         return None;
@@ -903,11 +791,6 @@ async fn account(ctx: &Ctx) -> Option<AccountProfile> {
         return None;
     }
     account_profile(&data)
-}
-
-#[tauri::command]
-pub async fn ytm_account(webview: Webview, lang: String) -> Option<AccountProfile> {
-    account(&Ctx::new(&webview, &lang).ok()?).await
 }
 
 async fn change(ctx: &Ctx, endpoint: &str, fields: Value) -> Result<Value, String> {
@@ -950,17 +833,6 @@ async fn action(ctx: &Ctx, endpoint: &str, fields: Value) -> Result<Option<Strin
     let data = change(ctx, endpoint, fields).await?;
     let invite = data["collaborationInviteLink"].as_str().map(String::from);
     Ok(invite.or_else(|| created_playlist_id(&data)))
-}
-
-#[tauri::command]
-pub async fn ytm_action(
-    webview: Webview,
-    lang: String,
-    endpoint: String,
-    body: Value,
-) -> Result<Option<String>, String> {
-    let ctx = Ctx::new(&webview, &lang)?;
-    action(&ctx, &endpoint, body).await
 }
 
 pub async fn save_queue_native(name: String, tracks: Vec<Value>) -> Result<(), String> {
@@ -1013,11 +885,15 @@ pub async fn save_queue_native(name: String, tracks: Vec<Value>) -> Result<(), S
 }
 
 pub async fn like_status_native(video_id: String) -> Option<&'static str> {
-    if !is_video_id(&video_id) || !native_signed_in() {
+    if !on_youtube(&video_id) || !native_signed_in() {
         return None;
     }
     let ctx = Ctx::with_cookie(&native_lang(), crate::ytm_api::resolve_cookies_public()).ok()?;
     like_of(&ctx, &video_id).await.ok().flatten()
+}
+
+fn on_youtube(id: &str) -> bool {
+    is_video_id(id) && !crate::local_files::is_local_id(id)
 }
 
 static RATE_WANT: Mutex<BTreeMap<String, &'static str>> = Mutex::new(BTreeMap::new());
@@ -1034,7 +910,7 @@ pub fn rate_status_native(
     video_id: String,
     status: &'static str,
 ) -> impl std::future::Future<Output = Result<(), String>> {
-    let real = is_video_id(&video_id) && native_signed_in();
+    let real = on_youtube(&video_id) && native_signed_in();
     let wants = move |id: &str| {
         RATE_WANT.lock().unwrap_or_else(|e| e.into_inner()).get(id) == Some(&status)
     };

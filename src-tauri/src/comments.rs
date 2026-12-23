@@ -163,7 +163,6 @@ pub async fn comments_native(
     serde_json::to_value(page).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub async fn track_comments(
     video_id: String,
     token: Option<String>,

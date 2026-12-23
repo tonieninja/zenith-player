@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { Press } from "press.slint";
 import { Tr } from "shell.slint";
 import { Now } from "player.slint";
 import { SkinButton } from "skin.slint";
@@ -21,7 +22,7 @@ component CancelButton inherits Rectangle {
     border-width: 1px;
     border-color: Theme.face(Theme.ink-a(0.14));
     background: Theme.face(ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05));
-    animate background { duration: 200ms; }
+    animate background { duration: Theme.dur(200ms); }
     SkinButton {
         hover: ta.has-hover;
         pressed: ta.pressed;
@@ -32,9 +33,11 @@ component CancelButton inherits Rectangle {
         font-size: 13px;
         font-weight: Theme.fw-bold;
         color: Theme.btn-ink(ta.has-hover ? Theme.text-primary : Theme.text-secondary, false);
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.text;
+        radius: root.border-radius;
         clicked => { root.clicked(); }
     }
 }

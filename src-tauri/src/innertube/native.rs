@@ -51,14 +51,19 @@ fn split_browse_id(raw: &str) -> (String, Option<String>) {
 static VISITORS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 pub(super) fn remember_visitor(sections: &[Section], visitor: &str) {
-    let mut all = VISITORS.lock().unwrap_or_else(|e| e.into_inner());
     for more in sections.iter().filter_map(|s| s.more.as_ref()) {
-        let Some(params) = &more.params else { continue };
-        let key = format!("{}{BROWSE_PARAMS_SEP}{params}", more.browse_id);
-        match all.iter_mut().find(|(k, _)| *k == key) {
-            Some(hit) => hit.1 = visitor.into(),
-            None => all.push((key, visitor.into())),
+        if let Some(params) = &more.params {
+            visitor_of_more(&more.browse_id, params, visitor);
         }
+    }
+}
+
+fn visitor_of_more(browse_id: &str, params: &str, visitor: &str) {
+    let key = format!("{browse_id}{BROWSE_PARAMS_SEP}{params}");
+    let mut all = VISITORS.lock().unwrap_or_else(|e| e.into_inner());
+    match all.iter_mut().find(|(k, _)| *k == key) {
+        Some(hit) => hit.1 = visitor.into(),
+        None => all.push((key, visitor.into())),
     }
     let over = all.len().saturating_sub(60);
     all.drain(..over);
@@ -379,6 +384,8 @@ pub async fn browse_sections_native(browse_id: String, title: String) -> Result<
 pub struct ArtistPage {
     header: Option<ArtistHeader>,
     sections: Vec<Section>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    visitor: Option<String>,
 }
 
 pub(super) async fn artist_page(ctx: &Ctx, l: &Labels, browse_id: &str) -> ArtistPage {
@@ -387,6 +394,7 @@ pub(super) async fn artist_page(ctx: &Ctx, l: &Labels, browse_id: &str) -> Artis
         return ArtistPage {
             header: None,
             sections: Vec::new(),
+            visitor: None,
         };
     };
     let sections = dedupe_sections(page.sections);
@@ -396,12 +404,45 @@ pub(super) async fn artist_page(ctx: &Ctx, l: &Labels, browse_id: &str) -> Artis
     ArtistPage {
         header: page.header,
         sections,
+        visitor: page.visitor,
     }
 }
 
 pub async fn artist_native(browse_id: String) -> Result<Value, String> {
     let (ctx, l) = native()?;
     to_json(artist_page(&ctx, &l, &browse_id).await)
+}
+
+pub async fn artist_opened_native(
+    browse_id: String,
+    shown: impl FnOnce(Value) + Send,
+) -> Result<Value, String> {
+    let name = format!("artist:{browse_id}");
+    let place = crate::kept::place(&name);
+    let last = async {
+        let page = crate::kept::load(&name).await?;
+        let visitor = page["visitor"].as_str().unwrap_or_default();
+        for more in arr(&page["sections"]).iter().map(|s| &s["more"]) {
+            if let (Some(id), Some(params)) = (more["browseId"].as_str(), more["params"].as_str()) {
+                visitor_of_more(id, params, visitor);
+            }
+        }
+        shown(page.clone());
+        Some(page)
+    };
+    let (last, got) = join(last, artist_native(browse_id)).await;
+    let got = got?;
+    if got["header"].is_null() {
+        return Ok(match last {
+            Some(mut page) => {
+                page["copy"] = true.into();
+                page
+            }
+            None => got,
+        });
+    }
+    crate::kept::save(&place, &got);
+    Ok(got)
 }
 
 const MIX_PAGES: usize = 2;
@@ -571,7 +612,7 @@ pub(super) fn with_collection_meta(card: &Value, items: &[Track], various: &str)
         .iter()
         .map(|i| {
             let mut t = i.clone();
-            if !album_artist.is_empty() && t.artist == various {
+            if t.artist == various && (!album_artist.is_empty() || t.show.is_some()) {
                 t.artist = album_artist.into();
             }
             t.cover = swap(&i.cover, "cover");
@@ -703,13 +744,13 @@ pub async fn credits_native(video_id: String) -> Result<Value, String> {
     to_json(credits_of(&native()?.0, &video_id).await?)
 }
 
-pub async fn next_queue_native(
-    video_id: Option<String>,
-    playlist_id: String,
-    params: Option<String>,
-) -> Result<Value, String> {
+pub async fn tracks_by_id_native(ids: Vec<String>) -> Result<Vec<Value>, String> {
     let (ctx, l) = native()?;
-    to_json(next_queue(&ctx, &l, video_id, playlist_id, params).await?)
+    let data = post_json(&ctx, "music/get_queue", json!({ "videoIds": ids }), 15).await?;
+    match to_json(extract_all_tracks(&data["queueDatas"], &l))? {
+        Value::Array(a) => Ok(a),
+        _ => Ok(Vec::new()),
+    }
 }
 
 pub(super) async fn radio_tracks(
@@ -725,7 +766,8 @@ pub(super) async fn radio_tracks(
     let (playlist, params) = tune.unwrap_or_else(|| (format!("RDAMVM{video_id}"), "wAEB".into()));
     let queue = next_queue(ctx, l, Some(video_id.into()), playlist, Some(params)).await?;
     let keep = |t: &Track| t.kind == "track" && (keep_seed || t.id != video_id);
-    Ok(queue.tracks.into_iter().filter(keep).collect())
+    let tracks = super::like_seed(queue.tracks, video_id);
+    Ok(tracks.into_iter().filter(keep).collect())
 }
 
 pub async fn radio_native(
@@ -941,16 +983,19 @@ pub async fn library_native(
     to_json(library(&ctx, &l, &category, whole, &mut shown).await?)
 }
 
-pub(super) async fn user_playlists(ctx: &Ctx, l: &Labels) -> Vec<Track> {
+pub(super) async fn user_playlists(ctx: &Ctx, l: &Labels) -> Result<Vec<Track>, String> {
     if ctx.authorization().is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let (playlists, landing) = join(
         library(ctx, l, "playlists", true, &mut quiet),
         library(ctx, l, "landing", false, &mut quiet),
     )
     .await;
-    let (playlists, landing) = (playlists.unwrap_or_default(), landing.unwrap_or_default());
+    let (playlists, landing) = match (playlists, landing) {
+        (Err(e), Err(_)) => return Err(e),
+        (a, b) => (a.unwrap_or_default(), b.unwrap_or_default()),
+    };
     let mut seen = HashSet::new();
     let mut out: Vec<Track> = playlists
         .iter()
@@ -971,12 +1016,12 @@ pub(super) async fn user_playlists(ctx: &Ctx, l: &Labels) -> Vec<Track> {
             }
         }
     }
-    out
+    Ok(out)
 }
 
 pub async fn user_playlists_native() -> Result<Value, String> {
     let (ctx, l) = native()?;
-    to_json(user_playlists(&ctx, &l).await)
+    to_json(user_playlists(&ctx, &l).await?)
 }
 
 pub(super) async fn account_likes(ctx: &Ctx, l: &Labels) -> Vec<Track> {
@@ -1053,17 +1098,20 @@ pub async fn taste_save_native(shown: Vec<String>, picked: Vec<String>) -> Resul
     taste_save(&native()?.0, shown, picked).await
 }
 
-pub async fn explicit_native(tracks: Vec<Value>) -> Vec<String> {
+pub async fn explicit_native(tracks: Vec<Value>) -> (Vec<String>, bool) {
     let songs = tracks
         .into_iter()
         .filter(|t| t["id"].as_str().is_some_and(is_video_id))
         .filter_map(|t| serde_json::from_value(t).ok())
         .collect();
-    ytm_explicit(songs).await.unwrap_or_default()
+    match Ctx::with_cookie("en", String::new()) {
+        Ok(ctx) => explicit_among(&ctx, songs).await,
+        Err(_) => (Vec::new(), false),
+    }
 }
 
 pub fn signed_in_native() -> bool {
-    native().is_ok_and(|(ctx, _)| !ctx.authorization().is_empty())
+    super::native_signed_in()
 }
 
 pub async fn session_native() -> &'static str {
@@ -1082,5 +1130,9 @@ pub async fn action_native(endpoint: String, body: Value) -> Result<Option<Strin
     let (ctx, _) = native()?;
     let out = action(&ctx, &endpoint, body.clone()).await?;
     remember_override(&endpoint, &body);
+    if let Some(id) = body["playlistId"].as_str().map(to_plain_playlist_id) {
+        crate::kept::forget(&format!("list:VL{id}"));
+        crate::kept::forget(&format!("list:{id}"));
+    }
     Ok(out)
 }

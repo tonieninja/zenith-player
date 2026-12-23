@@ -46,7 +46,7 @@ struct St {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::new(St::default());
+    static ST: Box<RefCell<St>> = Box::default();
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
     static ROWS: Rc<VecModel<ComRow>> = Rc::new(VecModel::default());
 }
@@ -137,13 +137,11 @@ pub fn install(w: &AppWindow) {
 pub fn on_track(w: &AppWindow, id: &str) {
     ST.with(|s| {
         let mut s = s.borrow_mut();
-        let avatars = std::mem::take(&mut s.avatars);
         let (epoch, gen) = (s.epoch + 1, s.gen + 1);
         *s = St {
             id: id.to_string(),
             epoch,
             gen,
-            avatars,
             ..St::default()
         };
     });
@@ -157,8 +155,8 @@ pub fn on_duration() {
     }
 }
 
-fn ensure(w: &AppWindow) {
-    if w.global::<Playing>().get_tab() != "comments" {
+pub fn ensure(w: &AppWindow) {
+    if w.global::<Playing>().get_tab() != "comments" || w.global::<crate::ui::Nav>().get_tab() != "player" {
         return;
     }
     let (id, go) = ST.with(|s| {
@@ -230,6 +228,7 @@ impl St {
         let fresh = p["comments"].as_array().cloned().unwrap_or_default();
         if !add || self.epoch != epoch {
             self.threads.clear();
+            self.epoch += 1;
         }
         self.threads.extend(fresh.into_iter().map(|c| Thread {
             c,
@@ -538,7 +537,7 @@ fn fetch_avatar(url: String, px: u32) {
             .await
             .ok();
         let buf = match bytes {
-            Some(b) => zp::rt::spawn_blocking(move || covers::fit(&b, px, px, 1.0))
+            Some(b) => zp::rt::heavy(move || covers::fit(&b, px, px, 1.0))
                 .await
                 .ok()
                 .flatten(),
