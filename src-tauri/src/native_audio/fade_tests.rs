@@ -258,3 +258,13 @@ fn radio_after_an_album_is_another_album() {
     assert!(!other_album(&a, &json!({ "title": "no album data" })));
     assert!(!other_album(&json!({}), &json!({ "album": "" })));
 }
+
+#[test]
+fn a_stream_that_breaks_while_paused_does_not_ask_to_be_rescued() {
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let mut d = super::Deck::new(tx, Default::default());
+    assert!(!super::decks::fail(&mut d));
+    (d.errored, d.want_play) = (false, true);
+    assert!(super::decks::fail(&mut d));
+    assert!(d.errored && !d.want_play);
+}

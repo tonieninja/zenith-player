@@ -1,11 +1,13 @@
 #[cfg(test)]
 mod ab_tests;
 mod analysis;
+mod chorus;
 mod clock;
 mod commands;
+pub mod cutoff;
 mod decks;
 mod decode;
-mod dsp;
+pub(crate) mod dsp;
 mod duck;
 #[cfg(test)]
 mod engine_tests;
@@ -13,25 +15,33 @@ mod exclusive;
 mod faad;
 #[cfg(test)]
 mod fade_tests;
+mod gapless;
 pub mod headless;
 mod output;
+mod outputs;
 mod plugins;
 mod sinks;
 mod source;
+#[cfg(test)]
+mod tap_tests;
 pub mod tempo;
 mod transport;
 pub mod vis;
+#[cfg_attr(not(windows), path = "vst_none.rs")]
+pub mod vst;
 
 pub use analysis::*;
+pub use chorus::chorus_preview;
 pub use clock::*;
 pub use commands::*;
 pub use decks::*;
-pub use decode::{pcm, FileDecoder};
+pub use decode::{pcm, sampled_loudness, FileDecoder};
 use decode::{DecCmd, DeckEv};
-pub use dsp::{parse_equalizer_apo, NormLevel, PeqBand};
+pub use dsp::{bass_band, parse_equalizer_apo, peq_gain, NormLevel, PeqBand};
 use output::DeckOut;
+pub use outputs::*;
 pub use plugins::{is_private, set_sleep_native, sleep_now};
-pub(crate) use plugins::{scrobble_threshold, set_private};
+pub(crate) use plugins::{missed_listens, scrobble_threshold, set_private};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 pub use source::set_spool_dir;
@@ -74,6 +84,8 @@ struct Deck {
     tx: Sender<DecCmd>,
     buf: Option<Arc<Buf>>,
     src: String,
+    // ostatni utwór po zatrzymaniu; jego głośność przejmuje następny z tego samego albumu
+    last: String,
     // bufor to wersja karaoke, więc po wyłączeniu karaoke nie wolno go użyć ponownie dla tego adresu
     alt: bool,
     ready: u8,
@@ -104,6 +116,7 @@ impl Deck {
             out,
             buf: None,
             src: String::new(),
+            last: String::new(),
             alt: false,
             ready: 0,
             dur: None,
@@ -274,7 +287,12 @@ pub fn master_volume() -> f64 {
     with(|st| st.master).unwrap_or(0.8)
 }
 
-/// Tempo odtwarzania (1 to normalne); okno natywne tym tempem prowadzi wypełnianie karaoke.
+/// Tempo odtwarzania (1 to normalne); okno tym tempem prowadzi wypełnianie karaoke.
+/// Sekundy, o które próbki oddane karcie wyprzedzają to, co słychać.
+pub fn output_latency() -> f64 {
+    f64::from(output::LATENCY_US.load(Ordering::Relaxed)) / 1e6
+}
+
 pub fn playback_rate() -> f64 {
     with(|st| st.rate).unwrap_or(1.0)
 }

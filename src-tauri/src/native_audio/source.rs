@@ -158,6 +158,8 @@ struct Data {
     mime: String,
     want: Option<u64>,
     cursor: u64,
+    // utwór ze Spotify leży tu tak, jak przyszedł, i rozszyfrowuje się dopiero przy czytaniu
+    key: Option<[u8; 16]>,
 }
 
 impl Data {
@@ -251,6 +253,7 @@ impl Buf {
             n.filled = d.filled.clone();
             n.done = true;
             n.mime = d.mime.clone();
+            n.key = d.key;
         }
         Some(Arc::new(b))
     }
@@ -292,7 +295,9 @@ impl Buf {
             if let Some(e) = &d.err {
                 return Err(e.clone());
             }
-            if d.done || d.has(0).is_some_and(|e| e >= 64 * 1024) {
+            // strumień bez długości to radio na żywo: 64 kB przy 48 kb/s przychodziłoby 10 s
+            let enough = if d.total.is_none() { 16 } else { 64 } * 1024;
+            if d.done || d.has(0).is_some_and(|e| e >= enough) {
                 return Ok(());
             }
             d = self.cv.wait(d).unwrap_or_else(|p| p.into_inner());
@@ -320,7 +325,11 @@ impl Buf {
             }
             if let Some(end) = d.has(pos) {
                 let n = ((end - pos) as usize).min(out.len());
-                return d.bytes.get(pos, &mut out[..n]);
+                let n = d.bytes.get(pos, &mut out[..n])?;
+                if let Some(key) = &d.key {
+                    crate::spotify_source::decrypt(key, pos, &mut out[..n]);
+                }
+                return Ok(n);
             }
             if let Some(e) = &d.err {
                 return Err(io::Error::other(e.clone()));
@@ -421,7 +430,18 @@ fn download(b: &Buf, url: &str) {
         b.cv.notify_all();
         return;
     }
-    let c = client(is_local(url));
+    let spotify = crate::spotify_source::opened(url);
+    let (skip, urls) = match &spotify {
+        Some(t) => (
+            crate::spotify_source::HEAD,
+            t.urls.iter().map(|u| &**u).collect(),
+        ),
+        None => (0, vec![url]),
+    };
+    if let Some(t) = &spotify {
+        let mut d = b.lock();
+        (d.key, d.mime) = (Some(t.key), "audio/ogg".into());
+    }
     let mut tries = 0u64;
     let mut from = 0u64;
     loop {
@@ -455,32 +475,47 @@ fn download(b: &Buf, url: &str) {
             }
             d.cursor = from;
         }
-        let resp = match c
+        let url = urls[tries as usize % urls.len()];
+        let resp = match client(is_local(url))
             .get(url)
-            .header(reqwest::header::RANGE, format!("bytes={from}-"))
+            .header(reqwest::header::RANGE, format!("bytes={}-", from + skip))
             .send()
         {
-            Ok(r) if r.status().is_success() => r,
+            // bez zakresu przyszłyby też bajty sprzed `skip`
+            Ok(r) if r.status().is_success() && (skip == 0 || r.status().as_u16() == 206) => r,
             other => {
                 tries += 1;
                 let msg = match &other {
                     Ok(r) => format!("http {}", r.status()),
                     Err(e) => e.to_string(),
                 };
-                let fatal = matches!(&other, Ok(r) if r.status().is_client_error() && r.status().as_u16() != 408 && r.status().as_u16() != 429);
-                if tries > 4 || fatal {
+                let fatal = match &other {
+                    Ok(r) => {
+                        let code = r.status().as_u16();
+                        r.status().is_client_error() && code != 408 && code != 429
+                    }
+                    // adres źródła Spotify, które właśnie wyłączono
+                    Err(e) => e.is_builder(),
+                };
+                // utwór ze Spotify, który nie ruszył, zagra z YouTube, więc nie ma na co czekać
+                let fatal = fatal || spotify.is_some() && b.lock().total.is_none();
+                let all = tries >= urls.len() as u64;
+                if tries > 4 || fatal && all {
                     fail(b, msg);
                     return;
                 }
-                std::thread::sleep(std::time::Duration::from_millis(400 * tries));
+                if all {
+                    std::thread::sleep(std::time::Duration::from_millis(400 * tries));
+                }
                 continue;
             }
         };
         let partial = resp.status().as_u16() == 206;
+        let total = total_from(&resp).map(|t| t.saturating_sub(skip));
         let changed = {
             let mut d = b.lock();
             // odświeżony link może dać inny format; doklejenie go do bufora dałoby śmieci w dźwięku
-            let changed = matches!((d.total, total_from(&resp)), (Some(k), Some(t)) if k != t);
+            let changed = matches!((d.total, total), (Some(k), Some(t)) if k != t);
             if d.mime.is_empty() {
                 d.mime = resp
                     .headers()
@@ -493,7 +528,7 @@ fn download(b: &Buf, url: &str) {
                 from = 0;
             }
             if d.total.is_none() {
-                if let Some(t) = total_from(&resp) {
+                if let Some(t) = total {
                     d.total = Some(t);
                     match Store::sized(t) {
                         Some(s) => d.bytes = s,
@@ -646,7 +681,7 @@ impl symphonia::core::io::MediaSource for Reader {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -695,7 +730,7 @@ mod tests {
         assert_eq!(x, [1, 2, 3, 4]);
     }
 
-    fn slow_server(body: Vec<u8>) -> String {
+    pub fn slow_server(body: Vec<u8>) -> String {
         use std::io::{BufRead, BufReader, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
@@ -759,6 +794,49 @@ mod tests {
         r.read_to_end(&mut y).unwrap();
         assert_eq!(&y[..], &body[body.len() - 10..]);
         b.cancel();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_spotify_file_decodes_and_never_lies_open_on_disk() {
+        use crate::spotify_source as spotify;
+        let _one = spotify::tests::ONE.lock().await;
+        let plain = include_bytes!("../../tests/fixtures/surround51.ogg").to_vec();
+        let sealed = spotify::tests::sealed(&plain);
+        // pierwszy adres nie działa, więc plik przychodzi z drugiego
+        let urls = vec!["nope://a".into(), slow_server(sealed.clone())];
+        let key = spotify::tests::KEY;
+        let track = move || spotify::Track {
+            key,
+            urls: urls.clone(),
+        };
+        spotify::tests::signed_in(move |_| Ok(track())).await;
+        let row = serde_json::json!({ "id": "dQw4w9WgXcQ", "spotify": "spotify:track:a" });
+        let url = spotify::url(&row).await.unwrap();
+        let of = url.clone();
+        let check = move || {
+            let b = open(&of);
+            b.wait_header().unwrap();
+            let s = super::super::decode::Session::open(b.clone(), 0, 0, 1.0, 48000);
+            assert!((s.unwrap().duration().unwrap() - 1.0).abs() < 0.1);
+            let mut r = Reader::new(b.clone());
+            r.seek(SeekFrom::Start(5000)).unwrap();
+            let mut x = [0u8; 1000];
+            r.read_exact(&mut x).unwrap();
+            assert_eq!(x[..], plain[5000..6000], "decrypted after a seek");
+            let mut all = Vec::new();
+            Reader::new(b.fork().unwrap())
+                .read_to_end(&mut all)
+                .unwrap();
+            assert_eq!(all, plain, "a copy keeps the key");
+            b.lock().bytes.get(5000, &mut x).unwrap();
+            assert_eq!(x[..], sealed[5000 + spotify::HEAD as usize..][..1000]);
+        };
+        crate::rt::spawn_blocking(check).await.unwrap();
+        spotify::sign_out();
+        let t = std::time::Instant::now();
+        let failed = move || open(&url).wait_header().is_err();
+        assert!(crate::rt::spawn_blocking(failed).await.unwrap());
+        assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
     }
 
     #[test]
