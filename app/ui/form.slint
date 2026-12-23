@@ -1,8 +1,11 @@
 import { Theme } from "theme.slint";
+import { Bevel, SkinButton, SkinField } from "skin.slint";
+import { KeyArea, Press } from "press.slint";
 import { Tr } from "shell.slint";
 import { StepSlider, PlainButton } from "effects.slint";
 import { LibChip, SelectBtn } from "library.slint";
 import { Menu } from "menu.slint";
+import { DlgClose } from "tip.slint";
 
 export struct FormField {
     label: string,
@@ -16,7 +19,7 @@ export struct FormField {
 
 export struct FormPair {
     title: string,
-    names: string,
+    names: [string],
 }
 
 export global Form {
@@ -34,6 +37,7 @@ export global Form {
     in property <string> desc;
     in property <string> status;
     in property <[FormPair]> pairs;
+    callback name-clicked(string);
     in property <bool> tags;
     in property <[LibChip]> picked;
     in property <length> picked-h;
@@ -102,8 +106,12 @@ component FieldView inherits Rectangle {
         height: root.ih;
         border-radius: 10px * Theme.round;
         border-width: 1px;
-        border-color: area.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12);
-        background: area.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06);
+        border-color: Theme.face(area.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12));
+        background: Theme.face(area.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06));
+        SkinField {
+            focused: area.has-focus;
+            radius: parent.border-radius;
+        }
         view := Flickable {
             x: 13px;
             y: 10px;
@@ -151,8 +159,12 @@ component FieldView inherits Rectangle {
         Rectangle {
             border-radius: 10px * Theme.round;
             border-width: 1px;
-            border-color: root.f.bad ? Theme.danger : input.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12);
-            background: input.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06);
+            border-color: root.f.bad ? Theme.danger : Theme.face(input.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12));
+            background: Theme.face(input.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06));
+            SkinField {
+                focused: input.has-focus;
+                radius: parent.border-radius;
+            }
             opacity: Form.off ? 0.5 : 1;
             if input.text == "": Text {
                 x: 13px;
@@ -209,14 +221,17 @@ component FieldView inherits Rectangle {
             border-width: 1px;
             border-color: Theme.ink-a(0.14);
             background: now-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             now := Text {
                 text: Tr.get("tweakNow", Tr.rev);
                 font-size: 13px;
                 font-weight: Theme.fw-bold;
                 color: now-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             }
-            now-ta := TouchArea {
-                mouse-cursor: pointer;
+            now-ta := Press {
+                label: now.text;
+                radius: parent.border-radius;
                 clicked => {
                     input.text = Form.now(root.i);
                 }
@@ -228,10 +243,16 @@ component FieldView inherits Rectangle {
 component ChipView inherits Rectangle {
     in property <LibChip> c;
     callback clicked();
-    border-radius: self.height / 2;
+    border-radius: min(Theme.pill, self.height / 2);
     border-width: 1px;
-    border-color: root.c.active ? Theme.accent-2 : Theme.ink-a(0.12);
-    background: root.c.active ? Theme.fade(Theme.accent-2, 0.18) : Theme.ink-a(ta.has-hover ? 0.08 : 0.04);
+    border-color: Theme.face(root.c.active ? Theme.accent-2 : Theme.ink-a(0.12));
+    background: Theme.face(root.c.active ? Theme.fade(Theme.accent-2, 0.18) : Theme.ink-a(ta.has-hover ? 0.08 : 0.04));
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    SkinButton {
+        hover: ta.has-hover;
+        on: root.c.active;
+        radius: root.border-radius;
+    }
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
@@ -240,7 +261,7 @@ component ChipView inherits Rectangle {
         Text {
             text: root.c.label;
             font-size: 12px;
-            color: root.c.active ? Theme.text-strong : Theme.text-secondary;
+            color: Theme.btn-ink(root.c.active ? Theme.text-strong : Theme.text-secondary, root.c.active);
             vertical-alignment: center;
         }
         if root.c.active: Image {
@@ -250,8 +271,9 @@ component ChipView inherits Rectangle {
             colorize: Theme.text-strong;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.c.label;
+        radius: root.border-radius;
         clicked => { root.clicked(); }
     }
 }
@@ -261,9 +283,10 @@ export component FormLayer inherits Rectangle {
     property <length> chip-h: 8px + Theme.lh(12px) + 2px;
     init => { shown = true; }
     background: #00000099.with-alpha(shown ? 0.6 : 0);
-    animate background { duration: 200ms; }
+    animate background { duration: Theme.fade-in(200ms); }
     TouchArea {
         clicked => { Form.close(); }
+        scroll-event => { accept }
     }
     fs := FocusScope {
         focus-on-click: false;
@@ -288,13 +311,13 @@ export component FormLayer inherits Rectangle {
         height: min(head.height + body.preferred-height, root.height - 32px);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2 + (root.shown ? 0 : 16px);
-        animate y { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        animate y { duration: Theme.dur(320ms); easing: Theme.ease-pop; }
         opacity: root.shown ? 1 : 0;
-        animate opacity { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-        border-radius: 18px * Theme.round;
-        background: @linear-gradient(160deg, Theme.raised 0%, Theme.bar 100%);
+        animate opacity { duration: Theme.fade-in(320ms); easing: Theme.ease-pop; }
+        border-radius: Theme.sheet-r;
+        background: Theme.sheet;
         border-width: 1px;
-        border-color: Theme.ink-a(0.1);
+        border-color: Theme.sheet-line;
         drop-shadow-offset-y: 40px;
         drop-shadow-blur: 100px;
         drop-shadow-color: #000000.with-alpha(0.85 * Theme.shade);
@@ -302,12 +325,12 @@ export component FormLayer inherits Rectangle {
         head := Rectangle {
             y: 0;
             height: 20px + max(26px, Theme.lh(18px)) + 20px + 1px;
-            border-radius: 18px * Theme.round;
-            background: Theme.raised;
+            border-radius: Theme.sheet-r;
+            background: Theme.sheet-head;
             Rectangle {
                 y: parent.height / 2;
                 height: parent.height / 2;
-                background: Theme.raised;
+                background: Theme.sheet-head;
             }
             Rectangle {
                 y: parent.height - 1px;
@@ -321,29 +344,14 @@ export component FormLayer inherits Rectangle {
                 text: Form.title;
                 font-size: 18px;
                 font-weight: Theme.fw-heavy;
-                color: Theme.text-primary;
+                color: Theme.sheet-ink;
                 vertical-alignment: center;
                 overflow: elide;
             }
-            Rectangle {
+            DlgClose {
                 x: parent.width - 25px - 26px;
                 y: (parent.height - 1px - 26px) / 2;
-                width: 26px;
-                height: 26px;
-                Image {
-                    width: 26px;
-                    height: 26px;
-                    source: @image-url("icons/x.svg");
-                    colorize: x-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
-                    transform-rotation: x-ta.has-hover ? 90deg : 0deg;
-                    animate transform-rotation { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-                }
-                x-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    accessible-role: button;
-                    accessible-label: Tr.get("winClose", Tr.rev);
-                    clicked => { Form.close(); }
-                }
+                clicked => { Form.close(); }
             }
         }
         Flickable {
@@ -404,12 +412,19 @@ export component FormLayer inherits Rectangle {
                             color: Theme.text-secondary;
                             wrap: word-wrap;
                         }
-                        Text {
-                            text: p.names;
+                        for n in p.names: Text {
+                            text: n;
                             font-size: 14px;
                             font-weight: Theme.fw-medium;
-                            color: Theme.text-primary;
+                            color: person.has-hover ? Theme.accent-1 : Theme.text-primary;
+                            animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                             wrap: word-wrap;
+                            accessible-role: none;
+                            person := Press {
+                                radius: 4px * Theme.round;
+                                label: n;
+                                clicked => { Form.name-clicked(n); }
+                            }
                         }
                     }
                 }
@@ -515,6 +530,7 @@ export component FormLayer inherits Rectangle {
                             border-color: self.on ? transparent : Theme.ink-a(0.12);
                             background: self.on ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
                                 : @linear-gradient(135deg, Theme.ink-a(pill-ta.has-hover ? 0.1 : 0.05) 0%, Theme.ink-a(pill-ta.has-hover ? 0.1 : 0.05) 100%);
+                            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                             drop-shadow-offset-y: self.on ? 6px : 0;
                             drop-shadow-blur: self.on ? 16px : 0;
                             drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
@@ -523,12 +539,15 @@ export component FormLayer inherits Rectangle {
                                 font-size: 12px;
                                 font-weight: Theme.fw-bold;
                                 color: parent.on ? Theme.on-primary : pill-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                                animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                             }
-                            pill-ta := TouchArea {
+                            pill-ta := KeyArea {
+                                radius: parent.border-radius;
                                 mouse-cursor: pointer;
                                 accessible-role: radio-button;
                                 accessible-label: p;
                                 accessible-checked: parent.on;
+                                accessible-action-default => { if self.enabled { self.clicked(); } }
                                 clicked => { Form.pill-clicked(i); }
                             }
                         }
@@ -558,6 +577,8 @@ export component FormLayer inherits Rectangle {
                             width: parent.width;
                             count: Form.range-count;
                             index: Form.range-index;
+                            label: Form.range-label;
+                            shown: Form.range-shown;
                             changed(i) => { Form.range(i); }
                         }
                     }
@@ -590,7 +611,7 @@ export component FormLayer inherits Rectangle {
                 if Form.ok != "": HorizontalLayout {
                     alignment: end;
                     spacing: 10px;
-                    padding-top: 4px;
+                    padding-top: Form.titled || Form.card ? 4px : 10px;
                     if Form.left != "": PlainButton {
                         enabled: !(Form.card && Form.busy);
                         label: Form.left;
@@ -605,11 +626,11 @@ export component FormLayer inherits Rectangle {
                         property <bool> off: Form.busy || Form.ok-off;
                         property <bool> hover: ok-ta.has-hover && !self.off;
                         width: Form.smart ? body.width - 48px : ok.preferred-width + 56px;
-                        height: 10px + Theme.lh(13px) + 10px;
+                        height: 10px + Theme.lh(13px) + 10px + 2px;
                         opacity: self.off ? 0.4 : 1;
                         Rectangle {
                             y: parent.hover ? -1px : 0;
-                            animate y { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                            animate y { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
                             border-radius: 10px * Theme.round;
                             background: @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%);
                             drop-shadow-offset-y: 8px;
@@ -622,14 +643,16 @@ export component FormLayer inherits Rectangle {
                                 color: Theme.on-primary;
                             }
                         }
-                        ok-ta := TouchArea {
+                        ok-ta := Press {
+                            label: ok.text;
+                            radius: 10px * Theme.round;
                             enabled: !parent.off;
-                            mouse-cursor: pointer;
                             clicked => { Form.submit(); }
                         }
                     }
                 }
             }
         }
+        if Theme.skin == "pixel": Bevel { }
     }
 }

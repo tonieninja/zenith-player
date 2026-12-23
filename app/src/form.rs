@@ -32,6 +32,9 @@ pub(crate) enum Kind {
     Playlist,
     Folder,
     Share,
+    TvCode,
+    Range,
+    Stations,
 }
 
 struct State {
@@ -42,6 +45,8 @@ struct State {
     known: Vec<String>,
     loaded: bool,
     db: i32,
+    many: Vec<Value>,
+    common: Vec<String>,
 }
 
 thread_local! {
@@ -104,6 +109,8 @@ pub(crate) fn show(w: &AppWindow, kind: Kind, t: &Value, title: String, fields: 
             known: Vec::new(),
             loaded: false,
             db: 0,
+            many: Vec::new(),
+            common: Vec::new(),
         })
     });
     set_fields(w, fields);
@@ -153,6 +160,12 @@ pub fn install(w: &AppWindow) {
         }
     });
     let weak = w.as_weak();
+    f.on_name_clicked(move |name| {
+        let Some(w) = weak.upgrade() else { return };
+        close(&w);
+        crate::play::open_page(format!("search:{name}"), None);
+    });
+    let weak = w.as_weak();
     f.on_edit(move |i, text| {
         let Some(w) = weak.upgrade() else { return text };
         let fixed = edited(kind(), i as usize, &text);
@@ -165,6 +178,8 @@ pub fn install(w: &AppWindow) {
             Some(Kind::Tweak) => tweak_check(&w),
             Some(Kind::Playlist) => crate::listdlg::keep(&w),
             Some(Kind::Folder) => crate::listdlg::folder_check(&w),
+            Some(Kind::Range) => crate::rhythm::check(&w),
+            Some(Kind::Smart) => crate::smart::typed(&w),
             Some(Kind::Share) => crate::sharecard::quote(&w, &fixed),
             _ => {}
         }
@@ -271,7 +286,10 @@ pub fn install(w: &AppWindow) {
             Some(Kind::Smart) => crate::smart::save(&w),
             Some(Kind::Playlist) => crate::listdlg::create(&w),
             Some(Kind::Folder) => crate::listdlg::folder_save(&w),
+            Some(Kind::Range) => crate::rhythm::submit(&w),
+            Some(Kind::Stations) => crate::explore::find_station(&w),
             Some(Kind::Share) => crate::sharecard::export(&w, Out::Copy),
+            Some(Kind::TvCode) => crate::cast::pair_code(&w, values().concat()),
             _ => {}
         }
     });
@@ -282,6 +300,8 @@ fn edited(kind: Option<Kind>, i: usize, text: &str) -> String {
         (Some(Kind::FileTags), 4) => number(text, 9999),
         (Some(Kind::FileTags), 5) => number(text, 999),
         (Some(Kind::Tweak), _) => text.to_string(),
+        (Some(Kind::TvCode), _) => text.chars().filter(char::is_ascii_digit).take(8).collect(),
+        (Some(Kind::Smart), i) if crate::smart::YEARS.contains(&i) => number(text, 9999),
         (Some(Kind::Smart), _) => text.chars().take(120).collect(),
         (Some(Kind::Folder), _) => text.chars().take(80).collect(),
         (Some(Kind::Playlist), 0) => text.chars().take(150).collect(),
@@ -333,11 +353,12 @@ pub fn credits(w: &AppWindow, t: &Value) {
                 .iter()
                 .map(|c| FormPair {
                     title: s(c, "title").into(),
-                    names: c["names"]
-                        .as_array()
-                        .map(|n| n.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n"))
-                        .unwrap_or_default()
-                        .into(),
+                    names: ModelRc::new(VecModel::from(
+                        c["names"]
+                            .as_array()
+                            .map(|n| n.iter().filter_map(Value::as_str).map(SharedString::from).collect::<Vec<_>>())
+                            .unwrap_or_default(),
+                    )),
                 })
                 .collect(),
             _ => Vec::new(),
@@ -352,16 +373,42 @@ pub fn credits(w: &AppWindow, t: &Value) {
     });
 }
 
-pub fn tags(w: &AppWindow, t: &Value) {
-    let gen = show(w, Kind::Tags, t, tr("libTagsFor").replace("{title}", &s(t, "title")), Vec::new());
+fn common(all: Vec<Vec<String>>) -> Vec<String> {
+    let mut all = all.into_iter();
+    let first = all.next().unwrap_or_default();
+    all.fold(first, |acc, t| acc.into_iter().filter(|x| t.contains(x)).collect())
+}
+
+fn retag(own: Vec<String>, common: &[String], picked: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = own.into_iter().filter(|t| !common.contains(t) || picked.contains(t)).collect();
+    let new: Vec<String> = picked.iter().filter(|t| !out.contains(t)).cloned().collect();
+    out.extend(new);
+    out
+}
+
+pub fn tags(w: &AppWindow, tracks: &[Value]) {
+    let title = match tracks {
+        [] => return,
+        [t] => s(t, "title"),
+        _ => crate::queue::tracks_label(tracks.len()),
+    };
+    let gen = show(w, Kind::Tags, &tracks[0], tr("libTagsFor").replace("{title}", &title), Vec::new());
+    ST.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.many = tracks.to_vec();
+        }
+    });
     let f = w.global::<Form>();
     f.set_tags(true);
     f.set_tag_hint(tr("libTagPlaceholder").into());
     f.set_ok(tr("libSave").into());
     f.set_ok_off(true);
     f.set_open(true);
-    let id = s(t, "id");
-    let task = zp::rt::spawn_blocking(move || (zp::lib_track_tags(id), zp::lib_tags()));
+    let ids: Vec<String> = tracks.iter().map(|t| s(t, "id")).collect();
+    let task = zp::rt::spawn_blocking(move || {
+        let own: Result<Vec<_>, String> = ids.into_iter().map(zp::lib_track_tags).collect();
+        (own.map(common), zp::lib_tags())
+    });
     let weak = w.as_weak();
     let _ = slint::spawn_local(async move {
         let Ok((saved, known)) = task.await else { return };
@@ -378,6 +425,7 @@ pub fn tags(w: &AppWindow, t: &Value) {
             if let Some(s) = s.borrow_mut().as_mut() {
                 let typed = std::mem::take(&mut s.tags);
                 let mut all = saved.as_ref().cloned().unwrap_or_default();
+                s.common.clone_from(&all);
                 for t in typed {
                     if !all.contains(&t) {
                         all.push(t);
@@ -459,16 +507,23 @@ fn chips(w: &AppWindow) {
 
 fn tags_save(w: &AppWindow) {
     let typed = w.global::<Form>().get_tag_text().to_string();
-    let (mut tags, loaded) = ST.with(|s| s.borrow().as_ref().map(|s| (s.tags.clone(), s.loaded)).unwrap_or_default());
-    if !loaded {
+    let Some((mut tags, common, many)) = ST.with(|s| {
+        let s = s.borrow();
+        s.as_ref().filter(|s| s.loaded).map(|s| (s.tags.clone(), s.common.clone(), s.many.clone()))
+    }) else {
         return;
-    }
+    };
     if !typed.trim().is_empty() {
         tags.push(typed);
     }
-    let row = crate::library::track_in(&track());
+    let rows: Vec<zp::LibTrackIn> = many.iter().map(crate::library::track_in).collect();
     w.global::<Form>().set_busy(true);
-    let task = zp::rt::spawn_blocking(move || zp::lib_set_tags(row, tags));
+    let task = zp::rt::spawn_blocking(move || {
+        rows.into_iter().try_for_each(|r| {
+            let own = zp::lib_track_tags(r.id.clone())?;
+            zp::lib_set_tags(r, retag(own, &common, &tags))
+        })
+    });
     let weak = w.as_weak();
     let _ = slint::spawn_local(async move {
         let got = task.await.map_err(|e| e.to_string()).and_then(|r| r);
@@ -550,7 +605,7 @@ pub fn tweak(w: &AppWindow, t: &Value) {
     f.set_range_count(TWEAK_MAX_DB * 2 + 1);
     f.set_range_index(db + TWEAK_MAX_DB);
     f.set_range_shown(db_text(db).into());
-    f.set_left(tr("tweakReset").into());
+    f.set_left(tr("hkReset").into());
     f.set_ok(tr("tweakSave").into());
     tweak_check(w);
     f.set_open(true);
@@ -593,7 +648,7 @@ pub fn scrobble(w: &AppWindow, t: &Value) {
     let gen = show(w, Kind::Scrobble, t, s(t, "title"), fields);
     let f = w.global::<Form>();
     f.set_desc(tr("scrobbleFixDesc").into());
-    f.set_left(tr("tweakReset").into());
+    f.set_left(tr("hkReset").into());
     f.set_ok(tr("tweakSave").into());
     f.set_open(true);
     let album = s(t, "album");
@@ -725,5 +780,14 @@ mod tests {
         assert_eq!(number("20a24", 9999), "2024");
         assert_eq!(number("123456", 999), "999");
         assert_eq!(number("0", 999), "");
+    }
+
+    #[test]
+    fn tags_of_many_songs_keep_what_only_one_of_them_has() {
+        let v = |s: &str| s.chars().map(String::from).collect::<Vec<_>>();
+        let both = common(vec![v("abc"), v("cab"), v("xba")]);
+        assert_eq!(both, v("ab"));
+        assert_eq!(retag(v("abc"), &both, &v("bn")), v("bcn"));
+        assert_eq!(retag(v("xba"), &both, &v("bn")), v("xbn"));
     }
 }
