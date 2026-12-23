@@ -1,4 +1,4 @@
-//! Teksty interfejsu: pliki z Weblate leżą w programie raz, a czyta je i okno, i zasobnik, i parser YouTube.
+//! Teksty interfejsu: pliki języków leżą w programie raz, a czyta je i okno, i zasobnik, i parser YouTube.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -69,7 +69,7 @@ pub struct Texts(HashMap<String, String>);
 
 impl Texts {
     fn load(lang: &str) -> Self {
-        // tłumaczenie z Weblate bywa niepełne; brakujący klucz dostaje angielski tekst
+        // brakujący klucz dostaje angielski tekst
         let mut all = HashMap::new();
         for (_, _, text) in FILES.iter().filter(|f| f.0 == "en" || f.0 == lang) {
             all.extend(serde_json::from_str::<HashMap<String, String>>(text).unwrap_or_default());
@@ -107,23 +107,9 @@ pub fn current() -> Arc<Texts> {
     texts(&lang)
 }
 
-/// Język zmieniony w oknie natywnym: następne `current()` czyta go od nowa z ustawień.
+/// Język zmieniony w oknie: następne `current()` czyta go od nowa z ustawień.
 pub fn reload() {
     *LANG.lock().unwrap_or_else(|e| e.into_inner()) = None;
-}
-
-/// Język zmieniony w ustawieniach: napisy rysowane przez system nie odświeżą się same.
-pub fn changed(app: &tauri::AppHandle) {
-    *LANG.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    crate::label_menus(app);
-    crate::thumbbar::relabel(app);
-}
-
-/// Wszystkie teksty w jednym języku dla okna.
-#[tauri::command]
-pub fn ui_texts(lang: String) -> Result<tauri::ipc::Response, String> {
-    let json = serde_json::to_string(&texts(&lang).0).map_err(|e| e.to_string())?;
-    Ok(tauri::ipc::Response::new(json))
 }
 
 #[cfg(test)]

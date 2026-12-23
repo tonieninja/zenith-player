@@ -1,4 +1,4 @@
-// Jeden runtime tokio na cały proces; stara aplikacja oddaje go Tauri, więc obie warstwy dzielą te same wątki.
+// Jeden runtime tokio na cały proces.
 use std::future::Future;
 use std::sync::OnceLock;
 use tokio::runtime::Runtime;
@@ -7,10 +7,14 @@ use tokio::task::JoinHandle;
 static RT: OnceLock<Runtime> = OnceLock::new();
 
 pub fn runtime() -> &'static Runtime {
-    // shortcut: tyle wątków roboczych co rdzeni, jak domyślnie w Tauri; mniej dopiero z pomiarem w #74
+    // cztery wystarczą: każdy wątek to do 0,25 MB stosu i 27 KB zmiennych wątku, a okładki i tak liczy pula obok
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
+            .worker_threads(cores.min(4))
+            // domyślne 10 s trzymało po każdej stronie kilkadziesiąt bezczynnych wątków, razem 2–4 MB
+            .thread_keep_alive(std::time::Duration::from_secs(2))
             .thread_name("zenith-rt")
             .build()
             .expect("tokio runtime")
@@ -31,6 +35,18 @@ where
     R: Send + 'static,
 {
     runtime().spawn_blocking(f)
+}
+
+/// `spawn_blocking` dla obrazów: trzy naraz, a reszta czeka bez wątku. Strona pełna okładek zakładała po wątku na każdą
+/// i trzymała wszystkie rozpakowane, przez co na chwilę zajmowała ponad 90 MB.
+pub async fn heavy<F, R>(f: F) -> Result<R, tokio::task::JoinError>
+where
+    F: FnOnce() -> R + Send + 'static,
+    R: Send + 'static,
+{
+    static LANES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let _one = LANES.acquire().await;
+    spawn_blocking(f).await
 }
 
 pub fn block_on<F: Future>(f: F) -> F::Output {

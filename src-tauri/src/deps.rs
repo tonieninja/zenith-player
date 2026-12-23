@@ -54,10 +54,3 @@ pub fn refresh_all() -> DepReport {
         innertube_updated: inn.updated,
     }
 }
-
-#[tauri::command]
-pub async fn refresh_playback_deps() -> Result<DepReport, String> {
-    tokio::task::spawn_blocking(refresh_all)
-        .await
-        .map_err(|e| e.to_string())
-}

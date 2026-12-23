@@ -1,4 +1,4 @@
-// Rdzeń bez Tauri: katalogi aplikacji, zdarzenia do okien i wątek UI instaluje ten, kto rysuje (Tauri albo Slint).
+// Katalogi aplikacji, zdarzenia do okien i wątek UI instaluje ten, kto rysuje.
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -13,7 +13,7 @@ pub struct Dirs {
 }
 
 impl Dirs {
-    /// Te same katalogi co `app.path()` w Tauri 2 (tauri/src/path/desktop.rs), żeby 5.0 czytało dotychczasowe dane.
+    /// Te same katalogi co w 4.x (`app.path()` z Tauri 2), żeby 5.0 czytało dotychczasowe dane.
     pub fn for_id(id: &str) -> Option<Self> {
         let log = if cfg!(target_os = "macos") {
             ::dirs::home_dir()?.join("Library/Logs").join(id)
@@ -67,7 +67,7 @@ pub fn dirs() -> Option<&'static Dirs> {
     DIRS.get()
 }
 
-/// Błąd jak `tauri::Error` dla `app.path()`: katalogi nie są jeszcze znane (przed startem okna albo w teście).
+/// Katalogi nie są jeszcze znane: przed startem okna albo w teście.
 #[derive(Debug)]
 pub struct NoDirs;
 
