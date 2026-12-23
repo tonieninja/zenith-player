@@ -8,6 +8,11 @@ use crate::scrobble_clean::{name, Listen, Named};
 const API: &str = "https://ws.audioscrobbler.com/2.0/";
 const LIBRE_API: &str = "https://libre.fm/2.0/";
 const LIBREFM: &str = "librefm";
+const UA: &str = concat!(
+    "Zenith/",
+    env!("CARGO_PKG_VERSION"),
+    " (desktop music player)"
+);
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Creds {
@@ -102,20 +107,16 @@ async fn call(
     let sig = sign(&p, &c.secret);
     p.insert("api_sig".into(), sig);
     p.insert("format".into(), "json".into());
-    let client = crate::player::client("Zenith/4.0 (desktop music player)", 12, true)
-        .ok_or("http client")?;
+    let client = crate::player::client(UA, 12, true).ok_or("http client")?;
     let req = if post {
         client.post(c.api()).form(&p)
     } else {
         client.get(c.api()).query(&p)
     };
-    let v: serde_json::Value = req
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
+    // adres zapytania niesie klucz i podpis konta, a błąd trafia do dziennika
+    let res = req.send().await.map_err(|e| e.without_url().to_string())?;
+    let body = crate::rules::body(res, 4 << 20).await?;
+    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
     if let Some(err) = v.get("error") {
         return Err(format!(
             "last.fm {}: {}",
@@ -124,6 +125,40 @@ async fn call(
         ));
     }
     Ok(v)
+}
+
+/// Ostatni utwór każdego znajomego; bez połączonego konta pusto i bez sieci.
+pub(crate) async fn friends() -> Result<Vec<crate::friends::Heard>, String> {
+    let c = load()?;
+    if c.session.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ask = |user: &str, limit: &str| {
+        BTreeMap::from([
+            ("user".to_string(), user.to_string()),
+            ("limit".to_string(), limit.to_string()),
+        ])
+    };
+    let list = match call(&c, "user.getFriends", ask(&c.user, "50"), false).await {
+        Ok(v) => crate::friends::lastfm_names(&v),
+        // 6 to „brak znajomych”, a nie awaria
+        Err(e) if e.starts_with("last.fm 6:") => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    let mut out = Vec::new();
+    for four in list.chunks(4) {
+        let asked = four
+            .iter()
+            .map(|n| call(&c, "user.getRecentTracks", ask(n, "1"), false));
+        let got = futures_util::future::join_all(asked).await;
+        // znajomy z ukrytą historią odpowiada błędem i po prostu wypada
+        out.extend(
+            four.iter()
+                .zip(got)
+                .filter_map(|(n, v)| crate::friends::lastfm_heard(n, &v.ok()?)),
+        );
+    }
+    Ok(out)
 }
 
 #[derive(Serialize)]
@@ -151,7 +186,6 @@ fn random_hex() -> Result<String, String> {
 }
 
 /// Libre.fm nie rejestruje aplikacji i przyjmuje dowolną parę kluczy, więc losujemy ją za użytkownika.
-#[tauri::command(async)]
 pub fn lastfm_set_service(service: String) -> Result<LastfmStatus, String> {
     let c = if service == LIBREFM {
         Creds {
@@ -167,12 +201,10 @@ pub fn lastfm_set_service(service: String) -> Result<LastfmStatus, String> {
     Ok(status_of(&c))
 }
 
-#[tauri::command(async)]
 pub fn lastfm_status() -> LastfmStatus {
     status_of(&load().unwrap_or_default())
 }
 
-#[tauri::command(async)]
 pub fn lastfm_set_keys(api_key: String, secret: String) -> Result<LastfmStatus, String> {
     let ok = |s: &str| s.len() == 32 && s.chars().all(|c| c.is_ascii_hexdigit());
     let (k, s) = (api_key.trim().to_string(), secret.trim().to_string());
@@ -188,7 +220,6 @@ pub fn lastfm_set_keys(api_key: String, secret: String) -> Result<LastfmStatus, 
     Ok(status_of(&c))
 }
 
-#[tauri::command]
 pub async fn lastfm_begin_auth() -> Result<String, String> {
     let mut c = load()?;
     if c.api_key.is_empty() {
@@ -205,7 +236,6 @@ pub async fn lastfm_begin_auth() -> Result<String, String> {
     Ok(c.auth_url(&token))
 }
 
-#[tauri::command]
 pub async fn lastfm_finish_auth() -> Result<LastfmStatus, String> {
     let mut c = load()?;
     if c.pending_token.is_empty() {
@@ -232,7 +262,6 @@ pub async fn lastfm_finish_auth() -> Result<LastfmStatus, String> {
     Ok(status_of(&c))
 }
 
-#[tauri::command(async)]
 pub fn lastfm_logout() -> Result<LastfmStatus, String> {
     let mut c = load()?;
     c.session.clear();
@@ -259,7 +288,6 @@ fn track_params(n: &Named, duration: Option<u32>) -> BTreeMap<String, String> {
     p
 }
 
-#[tauri::command]
 pub async fn lastfm_now_playing(t: Listen) -> Result<(), String> {
     let c = load()?;
     if c.session.is_empty() {
@@ -319,7 +347,6 @@ fn ignored(v: &serde_json::Value) -> Option<(u64, String)> {
 // kod 5 to dzienny limit Last.fm, jedyne odrzucenie, które jutro przejdzie
 const IGNORED_DAILY_LIMIT: u64 = 5;
 
-#[tauri::command]
 pub async fn lastfm_scrobble(t: Listen) -> Result<(), String> {
     let c = load()?;
     if c.session.is_empty() {

@@ -85,7 +85,8 @@ fn client() -> Result<crate::player::Http, String> {
 
 async fn reply(res: reqwest::Response) -> Result<Value, String> {
     let status = res.status().as_u16();
-    let v: Value = res.json().await.unwrap_or(Value::Null);
+    let body = crate::rules::body(res, 4 << 20).await.unwrap_or_default();
+    let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     if !(200..300).contains(&status) {
         let msg = v.get("error").and_then(Value::as_str).unwrap_or("");
         return Err(format!("listenbrainz {status}: {msg}"));
@@ -106,12 +107,10 @@ fn status_of(c: &Creds) -> ListenbrainzStatus {
     }
 }
 
-#[tauri::command(async)]
 pub fn listenbrainz_status() -> ListenbrainzStatus {
     status_of(&load().unwrap_or_default())
 }
 
-#[tauri::command]
 pub async fn listenbrainz_set_token(
     token: String,
     api: Option<String>,
@@ -154,7 +153,6 @@ pub async fn listenbrainz_set_token(
     Ok(status_of(&c))
 }
 
-#[tauri::command(async)]
 pub fn listenbrainz_logout() -> Result<ListenbrainzStatus, String> {
     let c = Creds::default();
     save(&c)?;
@@ -224,12 +222,28 @@ async fn submit(t: &Listen, playing_now: bool) -> Result<(), String> {
     .map(|_| ())
 }
 
-#[tauri::command]
+/// Ostatnie odsłuchy obserwowanych; bez połączonego konta pusto i bez sieci.
+pub(crate) async fn following() -> Result<Vec<crate::friends::Heard>, String> {
+    let c = load()?;
+    if c.token.is_empty() {
+        return Ok(Vec::new());
+    }
+    let user = url::form_urlencoded::byte_serialize(c.user.as_bytes()).collect::<String>();
+    let url = format!(
+        "{}/user/{user}/feed/events/listens/following?count=100",
+        c.root()
+    );
+    let req = client()?
+        .get(url)
+        .header("Authorization", format!("Token {}", c.token));
+    let v = reply(req.send().await.map_err(|e| e.without_url().to_string())?).await?;
+    Ok(crate::friends::listenbrainz_heard(&v))
+}
+
 pub async fn listenbrainz_now_playing(t: Listen) -> Result<(), String> {
     submit(&t, true).await
 }
 
-#[tauri::command]
 pub async fn listenbrainz_submit(t: Listen) -> Result<(), String> {
     submit(&t, false).await
 }

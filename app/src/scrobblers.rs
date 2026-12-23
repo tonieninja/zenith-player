@@ -1,4 +1,4 @@
-// Panele Last.fm i ListenBrainz jak LastfmOptions.tsx, ListenbrainzOptions.tsx i OtherPlayers.tsx.
+// Panele Last.fm i ListenBrainz.
 use crate::ui::SetRow;
 use std::cell::RefCell;
 use zenith_player_lib::{self as zp, prefs};
@@ -14,7 +14,7 @@ struct St {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::default();
+    static ST: Box<RefCell<St>> = Box::default();
 }
 
 const LFM: &str = "lastfm-scrobbler";
@@ -39,7 +39,7 @@ fn network(raw: &str) -> bool {
         .any(|w| l.contains(w))
 }
 
-/// lastfmErrorText: kod błędu API na zdanie z tłumaczeń.
+/// Kod błędu API na zdanie z tłumaczeń.
 fn lfm_error(raw: &str) -> String {
     let code = raw
         .split("last.fm ")
@@ -72,7 +72,7 @@ fn lfm_error(raw: &str) -> String {
     key.map_or_else(|| format!("{} ({raw})", tr("lfmErrOther")), tr)
 }
 
-/// listenbrainzErrorText.
+/// Powód odmowy ListenBrainz zdaniem dla użytkownika.
 fn lb_error(raw: &str) -> String {
     let key = if raw.contains("listenbrainz 401") {
         Some("lbErrToken")
@@ -401,7 +401,7 @@ pub fn press(id: &str, refresh: fn()) -> bool {
                     match zp::lastfm_begin_auth().await {
                         Ok(url) => {
                             if let Err(e) = open::that_detached(&url) {
-                                zp::diag::warn(format!("[native] last.fm: {e}"));
+                                zp::diag::warn(format!("[app] last.fm: {e}"));
                             }
                             Ok(zp::lastfm_status())
                         }

@@ -81,7 +81,7 @@ impl Shelf {
     fn put(&self, id: &str, k: Kept, mut from: impl Read, max: u64) -> std::io::Result<()> {
         let part = self.dir.join(format!("{id}.part"));
         let done = std::fs::File::create(&part)
-            .and_then(|mut f| std::io::copy(&mut from, &mut f))
+            .and_then(|mut f| std::io::copy(&mut from, &mut f).and_then(|_| f.sync_all()))
             .and_then(|_| std::fs::rename(&part, self.dir.join(name(id, k))));
         if done.is_err() {
             let _ = std::fs::remove_file(&part);
@@ -179,6 +179,8 @@ pub fn keep(url: &str, len: u64, data: impl Read) {
     };
     let grade = match crate::player::query_param(&from, "itag").as_deref() {
         Some("141" | "774") => PREMIUM,
+        // AAC 128 kb/s z HLS nie może na stałe zastąpić lepszego Opusa
+        _ if crate::hls::is(&from) => grade(tier).min(1),
         _ => grade(tier),
     };
     let Some(s) = shelf().filter(|s| s.get(id, grade).is_none()) else {
