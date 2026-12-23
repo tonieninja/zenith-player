@@ -1,5 +1,5 @@
 // gdy paczkę składa SignPath albo quick-sharun zamiast `tauri bundle`, typ paczki wpisujemy sami jak on
-// shortcut: odtwarza wewnętrzny znacznik tauri-utils (platform.rs); gdy Tauri zmieni format, skrypt przerwie build
+// odtwarza wewnętrzny znacznik tauri-utils (platform.rs); gdy Tauri zmieni format, skrypt przerwie build
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const [src, dst, kind] = process.argv.slice(2);
