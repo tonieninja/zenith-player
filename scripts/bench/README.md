@@ -2,28 +2,65 @@
 
 Everything here works from the outside, so it measures any desktop player on Windows the same way.
 
-## Start, memory, CPU and size
+## Compare players
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bench/app.ps1 -Exe "C:\path\to\player.exe"
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bench/app.ps1 -Exe "C:\path\to\player.exe" -Download "C:\path\to\setup.exe"
 ```
 
 Starts the program 20 times and takes the median time until its window shows up, then waits a minute for you to
 play a song with the lyrics open and samples memory and CPU of all its processes for two minutes. The program is
-killed between the starts, so save anything open in it first.
+killed between the starts, so save anything open in it first. The last line is a table row: run it once for every
+player and put the rows under each other.
 
-To compare players fairly:
+- `-Download` is the file you downloaded, for its size; without it that column says `?`
+- `-Arguments` go to the program. This is YouTube Music in a browser with one tab and an empty profile, with every
+  other window of that browser closed:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bench/app.ps1 -Exe "C:\path\to\chrome.exe" -Arguments "--user-data-dir=C:\empty https://music.youtube.com"
+```
+
+To compare them fairly:
 
 - use the same computer, the same song and the same window size, with other programs closed
 - sign out everywhere or sign in everywhere, and start each player once by hand before measuring
 - an empty window counts as shown, so a player that shows a frame first and loads later looks faster than it is
 - write down the version of each player and of Windows
 
-How long Zenith takes inside, from a click to the first sample, is in [`scripts/qa`](../qa/README.md#speed).
+With `ZENITH_TRACE=1` Zenith itself prints how long it takes from a click to the first sample.
+
+## Frames
+
+```
+node scripts/bench/frames.mjs "C:\path\to\zenith.exe" --db="C:\path\to\profile\zenith.db"
+```
+
+Opens Zenith on a hidden desktop, muted, and lets it walk through scrolling, opening an album, the player, a menu, the
+lyrics, the next song, the mini player and the tray. Prints one table: frames shown and lost, how long the window
+thread worked on a frame, CPU as a share of one core, and private memory. Exits with 1 when a step is over the CPU or
+memory limits at the top of `frames.mjs`, or slower than in an older log given with `--than=old.txt`. Run it before and
+after a change that draws something.
+
+- use a test profile that has already been through the welcome screens, because a dialog left open slows every frame
+- `--slack=3` allows three times the CPU on a shared machine; CI checks every build this way, memory without slack
+- `--db` adds a collection with 10,000 songs and a silent song with lyrics to that profile, and makes that song's folder
+  the only one with local music; without it the lyrics step is skipped; a profile that isn't there yet is made by starting Zenith once
+- `--short` stops after the lists, about 40 s, for many runs in turn of two builds
+- a large frame is painted by another thread while the window thread builds the next one, so `p50` and `p99` are the part
+  that can hold up input, and `lost` counts from the moment the pixels are in the window
+- `--lost` lists every lost frame: the time since the pixels of the previous one, split into waiting, building and painting
+- `ZENITH_FRAMES_ENDS=5` repeats the jumps to both ends of the long list
+- `--screen2` measures on the second screen, `--size=720x460` in another window size
+- `--mhz` is the base clock of the processor, if Node reports a different one
+- `start` is the work before the first frame of a step (loading and laying out a page), not part of the motion
+- `twice` counts frames that the screen never showed, because the next one was ready before the refresh
+
+`node scripts/bench/frames.mjs log.txt` prints the table again from a saved log (`--out=log.txt`).
 
 ## Soak test
 
-Samples a running Zenith on Windows (`zenith-player.exe` and every WebView2 process under it) into a CSV,
+Samples a running Zenith on Windows (`zenith-player.exe` and every process under it) into a CSV,
 then checks the run for leaks.
 
 Start Zenith first and leave it doing what you want to test, for example a long queue playing or the window
