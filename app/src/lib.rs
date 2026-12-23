@@ -25,7 +25,7 @@ pub mod form;
 pub mod frames;
 pub mod flight;
 
-/// filtersChanged: otwarte listy od razu bez ukrytych i zablokowanych.
+/// Otwarte listy od razu bez ukrytych i zablokowanych.
 pub fn filters_changed() {
     collection::refilter();
     results::refilter();
@@ -84,6 +84,7 @@ pub mod transfer;
 pub mod user_plugins;
 pub mod veil;
 pub mod video;
+// na Windows tylko testy dekodera, bo obraz idzie tam przez Media Foundation
 #[cfg(any(not(windows), test))]
 #[cfg_attr(windows, allow(dead_code))]
 mod video_soft;
@@ -123,6 +124,7 @@ pub mod smart;
 pub mod sorts;
 pub mod sound;
 pub mod spotify;
+pub mod spotify_play;
 pub mod studio;
 pub mod suggest;
 #[cfg(windows)]

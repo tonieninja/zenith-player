@@ -6,7 +6,7 @@ export global Tr {
     pure callback get(string, int) -> string;
 }
 
-// Aktywny widok jak activeTab w JS; zmienia go Rust po akcji nawigacji.
+// Aktywny widok; zmienia go Rust po akcji nawigacji.
 export global Nav {
     in property <string> tab: "home";
     in property <bool> can-back;

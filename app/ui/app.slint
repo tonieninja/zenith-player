@@ -1,11 +1,19 @@
-// Powłoka okna 1:1 z src/styles/base.css, titlebar.css, sidebar.css i playerBar.css.
+// Powłoka okna: pasek tytułu, pasek boczny, strona i pasek odtwarzacza.
 import { Theme } from "theme.slint";
+import { KeyArea } from "press.slint";
 export { Theme }
+import { Fly } from "fly.slint";
+export { Fly }
 export { LyricTile, TextTile } from "tiles.slint";
 export { MiniWindow } from "mini.slint";
+export { QuickWindow, QuickRow } from "quick.slint";
 export { LyricsWindow } from "overlay.slint";
 import { Menu, MenuItem, MenuLayer, TrackCtx } from "menu.slint";
 export { Menu, MenuItem, TrackCtx }
+import { Pages } from "feed.slint";
+export { Pages }
+import { Vis } from "playerview.slint";
+export { Vis }
 export { Tray } from "tray.slint";
 export { Rail, RailRow, RailTile } from "rail.slint";
 export { LoginHost } from "login.slint";
@@ -24,24 +32,37 @@ import { Sidebar, Brand, Pls, PlRow } from "sidebar.slint";
 import { Tr, Nav, Keys } from "shell.slint";
 import { SearchBox, Find, SuggestList, SuggestRow, SuggestRun } from "search.slint";
 import { HomeView, Home, Card, Shelf } from "home.slint";
+import { Recent, RecentTile } from "recent.slint";
+import { Bell, BellRow, BellLayer } from "bell.slint";
+import { Rhythm, RhythmDay, RhythmMonth, RecapHour } from "rhythm.slint";
+export { Recent, RecentTile, Bell, BellRow, Rhythm, RhythmDay, RhythmMonth }
 import { ResultsView, Results, ResultItem, SearchFix } from "results.slint";
 import { ExploreView, Explore, Rack, GridRow, MoodGroup, MoodTile } from "explore.slint";
 import { BrowseView, Browse, Section, BrowseRow } from "browse.slint";
 import { CollView, Coll } from "collection.slint";
-import { RecapView, Recap, RecapTile, RecapRow, RecapHour } from "recap.slint";
+import { RecapView, Recap, RecapTile, RecapRow } from "recap.slint";
 export { Recap, RecapTile, RecapRow, RecapHour }
+import { PickLayer, Pick } from "pick.slint";
+export { Pick }
+import { StudioLayer, Studio, StudioRow } from "studio.slint";
+export { Studio, StudioRow }
 import { RadioLayer, RadioMany, RadioHit } from "artistradio.slint";
 export { RadioMany, RadioHit }
 import { Song } from "feed.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "playerview.slint";
 import { Queue, QRow, QueueLayer } from "queue.slint";
+import { Rows } from "rows.slint";
+export { Rows }
 import { Toasts, ToastRow, ToastHost } from "toast.slint";
 import { Nerd, NerdRow, NerdPanel } from "nerd.slint";
-import { Tips, TipLayer } from "tip.slint";
+import { Tips, TipLayer, WithTip } from "tip.slint";
 import { Radio } from "radio.slint";
 export { Nerd, NerdRow, Tips, Radio }
 import { EffectsPanel, Fx } from "effects.slint";
-import { SettingsView, Settings, SetRow, SetGroup, SetItem, SetHit, SetSource, RowsCard } from "settings.slint";
+import { Settings, SetRow, SetGroup, SetItem, SetHit, SetSource, RowsCard } from "settings.slint";
+import { SettingsView } from "settings_look.slint";
+import { PickSet, PickOpt } from "picks.slint";
+export { PickSet, PickOpt }
 import { MonoLine } from "mono.slint";
 export { SetHit, SetSource, MonoLine }
 import { Top, LoginBusyLayer } from "topbar.slint";
@@ -53,19 +74,18 @@ export { Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, Pls, PlRow }
 export { Episode } from "episode.slint";
 export { Now, Brand, Tr, Nav, Keys, Find, Fx, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, SearchFix, Explore, Rack, GridRow, MoodGroup, MoodTile, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
 
-// .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
+// ikona 17 px i opcjonalny podpis 12 px
 component Pill inherits Rectangle {
     in property <image> icon;
     in property <string> label;
     in property <string> tip;
     in property <length> pad-x: 14px;
-    // title z webu: czytnik czyta go po nazwie przycisku
+    // czytnik czyta podpowiedź po nazwie przycisku
     in property <string> hint;
-    // .private-session-btn.active i .logged-in
     in property <bool> checkable;
     in property <bool> active;
     in property <bool> signed;
-    // .titlebar-user-name zalogowanego: najwyżej 120 px
+    // nazwa zalogowanego: najwyżej 120 px
     in property <length> label-max: 1000px;
     callback clicked();
     accessible-role: button;
@@ -82,21 +102,26 @@ component Pill inherits Rectangle {
     height: 7px * 2 + 17px + 2 * self.border-width;
     background: Theme.face(touch.has-hover ? Theme.fade(Theme.accent-2, 0.12) : root.signed ? #4cd9641c : Theme.ink-a(0.04));
     border-color: root.active ? Theme.accent-1 : Theme.face(touch.has-hover ? Theme.fade(Theme.accent-2, 0.35) : root.signed ? #4cd96459 : Theme.ink-a(0.08));
-    animate background, border-color { duration: 180ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+    animate background, border-color { duration: Theme.dur(180ms); easing: Theme.ease-out; }
     SkinButton {
         hover: touch.has-hover;
         pressed: touch.pressed;
         radius: root.border-radius;
     }
-    touch := TouchArea {
+    touch := KeyArea {
+        radius: parent.border-radius;
         clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.hint != "" ? root.hint : root.label == "" ? root.tip : "";
+        over: touch.has-hover || touch.focused;
     }
     width: inner.preferred-width;
     inner := HorizontalLayout {
         width: parent.width;
         height: parent.height;
         y: touch.has-hover && skin != "fjord" && skin != "pixel" ? -1px : 0;
-        animate y { duration: Theme.dur(180ms); easing: cubic-bezier(0.2, 0, 0, 1); }
+        animate y { duration: Theme.dur(180ms); easing: Theme.ease-spring; }
         padding-left: root.pad-x + root.border-width;
         padding-right: root.pad-x + root.border-width;
         spacing: 7px;
@@ -120,7 +145,7 @@ component Pill inherits Rectangle {
     }
 }
 
-// .win-ctrl-btn; maksymalizacja dostaje mysz od Windows (HTMAXBUTTON), więc stan najechania podaje Rust
+// maksymalizacja dostaje mysz od Windows (HTMAXBUTTON), więc stan najechania podaje Rust
 component WinButton inherits Rectangle {
     in property <image> icon;
     in property <length> size;
@@ -136,21 +161,79 @@ component WinButton inherits Rectangle {
     property <bool> hot: (touch.has-hover || root.hover-in) && !pixel;
     width: Theme.winbtn-w;
     background: !root.hot ? transparent : root.danger ? #e81123 : Theme.ink-a(0.08);
-    animate background { duration: 150ms; easing: ease; }
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     if pixel: Rectangle {
         width: 26px;
         height: 24px;
         SkinButton { pressed: touch.pressed; }
     }
-    touch := TouchArea {
+    touch := KeyArea {
         clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.tip;
+        // maksymalizacja ma pod kursorem układy okien z Windows, więc bez dymka
+        over: touch.has-hover || touch.focused;
     }
     Image {
         source: root.icon;
         width: root.size;
         height: root.size;
         colorize: pixel ? Theme.text-primary : !root.hot ? Theme.ink-a(0.75 + Theme.text-boost) : root.danger ? #ffffff : Theme.text-strong;
-        animate colorize { duration: 150ms; easing: ease; }
+        animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    }
+}
+
+// „Kino” w oknie: w lewym rogu powrót, w prawym przyciski okna, a między nimi pas do przeciągania.
+component Corners inherits Rectangle {
+    in property <bool> is-max;
+    in property <bool> max-hover;
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
+    in property <bool> movable;
+    height: Theme.head-h;
+    // poza Windows okno przesuwa sam pasek; tam robi to chrome.rs razem z układami Snap
+    if root.movable: WindowMoveArea {
+        TouchArea {
+            double-clicked => { root.toggle-maximize(); }
+        }
+    }
+    Rectangle {
+        x: 0;
+        width: Theme.winbtn-w;
+        height: 36px;
+        WinButton {
+            icon: @image-url("icons/chevron-down.svg");
+            size: 18px;
+            tip: Tr.get("back", Tr.rev);
+            clicked => { Playing.action("close"); }
+        }
+    }
+    HorizontalLayout {
+        x: parent.width - 3 * Theme.winbtn-w;
+        width: 3 * Theme.winbtn-w;
+        height: 36px;
+        WinButton {
+            icon: @image-url("icons/minus@2.25.svg");
+            size: 14px;
+            tip: Tr.get("winMinimize", Tr.rev);
+            clicked => { root.minimize(); }
+        }
+        WinButton {
+            icon: root.is-max ? @image-url("icons/maximize-2@2.25.svg") : @image-url("icons/square@2.25.svg");
+            size: root.is-max ? 13px : 12px;
+            tip: Tr.get(root.is-max ? "winRestore" : "winMaximize", Tr.rev);
+            hover-in: root.max-hover;
+            clicked => { root.toggle-maximize(); }
+        }
+        WinButton {
+            icon: @image-url("icons/x@2.25.svg");
+            size: 15px;
+            danger: true;
+            tip: Tr.get("winClose", Tr.rev);
+            clicked => { root.close-window(); }
+        }
     }
 }
 
@@ -161,7 +244,7 @@ component TitleBar inherits Rectangle {
     property <string> skin: Theme.skin;
     // pixel: ramka 2 px w kolorze --bar u góry i po bokach; coral i pixel bez dolnej kreski
     property <length> frame: skin == "pixel" ? 2px : 0;
-    property <length> line: skin == "coral" || skin == "pixel" ? 0 : 1px;
+    property <length> line: skin == "coral" || skin == "pixel" ? 0 : Theme.line-w;
     out property <length> search-x: search.x;
     out property <length> search-w: search.width;
     out property <length> actions-x: actions.x + actions.padding-left;
@@ -173,8 +256,8 @@ component TitleBar inherits Rectangle {
     callback close-window();
     height: Theme.titlebar-h;
     // przezroczyste okno: --bar z kryciem 0,6 · --glass-fill; coral: --bar nad paskiem bocznym, dalej --bg
-    background: Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : skin == "coral" || skin == "contrast" ? Theme.bg
-        : skin == "fjord" || skin == "pixel" ? Theme.bar
+    background: Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : skin == "coral" || (skin == "contrast" && Theme.look != "brut") ? Theme.bg
+        : skin != "" ? Theme.bar
         : @linear-gradient(180deg, Theme.bar.with-alpha(0.98) 0%, Theme.bg.with-alpha(0.96) 100%);
     drop-shadow-offset-y: 8px;
     drop-shadow-blur: 32px;
@@ -189,7 +272,14 @@ component TitleBar inherits Rectangle {
         width: 1px;
         background: Theme.line;
     }
-    // .titlebar skórki pixel: gradient paska tytułu w ramce i napis „Zenith” w polu przeciągania
+    in property <bool> movable;
+    // poza Windows okno przesuwa sam pasek; tam robi to chrome.rs razem z układami Snap
+    if root.movable: WindowMoveArea {
+        TouchArea {
+            double-clicked => { root.toggle-maximize(); }
+        }
+    }
+    // gradient paska tytułu w ramce i napis „Zenith” w polu przeciągania
     if skin == "pixel" && Theme.glass == 0: Rectangle {
         x: root.frame;
         y: root.frame;
@@ -206,7 +296,7 @@ component TitleBar inherits Rectangle {
         font-weight: 700;
     }
     // grid: minmax(80px, 1fr) minmax(240px, 2fr) minmax(max-content, 1fr)
-    // .hide-on-mobile i padding 10 px: @media (max-width: 768px)
+    // poniżej 768 px przycisk znika
     property <bool> narrow: root.width <= 768px;
     property <length> pill-pad: root.narrow ? 10px : 14px;
     property <length> inner-w: root.width - 2 * root.frame;
@@ -217,7 +307,7 @@ component TitleBar inherits Rectangle {
     search := SearchBox {
         width: min(520px, root.col2 - 24px);
         x: root.frame + root.col1 + 12px + (root.col2 - 24px - self.width) / 2;
-        // border-bottom 1 px zabiera miejsce z siatki (border-box), więc środek liczy się z 51 px
+        // linia 1 px na dole zabiera miejsce z siatki, więc środek liczy się z 51 px
         y: root.frame + (parent.height - root.frame - root.line - self.height) / 2;
     }
     out property <length> search-bottom: search.y + search.height;
@@ -292,8 +382,14 @@ component TitleBar inherits Rectangle {
     if skin == "pixel": Rectangle { x: 0; y: 0; height: 2px; background: Theme.bar; }
     if skin == "pixel": Rectangle { x: 0; y: 0; width: 2px; background: Theme.bar; }
     if skin == "pixel": Rectangle { x: parent.width - 2px; y: 0; width: 2px; background: Theme.bar; }
+    // gazette: gruba i cienka linia pod winietą
+    if Theme.look == "gazette": Rectangle {
+        y: parent.height - 5px;
+        height: 3px;
+        background: Theme.text-primary;
+    }
     Rectangle {
-        y: parent.height - 1px;
+        y: parent.height - max(1px, self.height);
         height: root.line;
         background: skin == "contrast" ? Theme.line : skin == "fjord" ? transparent : Theme.fade(Theme.accent-2, 0.12);
     }
@@ -303,6 +399,10 @@ export component AppWindow inherits Window {
     in property <string> caption: "Zenith";
     title: caption;
     no-frame: true;
+    // poza Windows okno przesuwa pasek tytułu, a na Linuksie rozmiar zmienia się za krawędź tej grubości
+    in property <bool> own-frame;
+    in property <length> edge;
+    resize-border-width: root.is-max || Theme.cinema ? 0px : root.edge;
     preferred-width: 1280px;
     preferred-height: 800px;
     min-width: 720px;
@@ -313,10 +413,12 @@ export component AppWindow inherits Window {
     in property <bool> is-max;
     in property <bool> max-hover;
     // obszary paska tytułu dla trafień myszy po stronie Windows (przeciąganie, Snap Layouts)
-    out property <length> search-x: bar.search-x;
-    out property <length> search-w: bar.search-w;
-    out property <length> actions-x: bar.actions-x;
-    out property <length> max-x: bar.max-x;
+    property <bool> corners: Theme.stage && !Theme.cinema;
+    out property <length> search-x: corners ? 0px : bar.search-x;
+    out property <length> search-w: corners ? Theme.winbtn-w : bar.search-w;
+    out property <length> search-h: corners ? Theme.head-h : Theme.search-h;
+    out property <length> actions-x: corners ? self.width - 3 * Theme.winbtn-w : bar.actions-x;
+    out property <length> max-x: corners ? self.width - 2 * Theme.winbtn-w : bar.max-x;
     callback chrome-moved();
     callback minimize();
     callback toggle-maximize();
@@ -336,10 +438,10 @@ export component AppWindow inherits Window {
     changed height => { Theme.win-h = self.height; }
     changed icons => { Nav.icons = self.icons; Brand.needed(); }
     changed sidebar-w => { Brand.needed(); }
-    property <bool> modal: Pm.open || Form.open || LibDlg.open || Mv.open || Onb.open || RadioMany.open;
+    property <bool> modal: Pm.open || Form.open || LibDlg.open || Mv.open || Onb.open || RadioMany.open || Lic.open || Pick.open || Studio.open;
     changed modal => { Keys.modal(self.modal); }
-    in property <length> sidebar-w: Theme.cinema ? 0px : icons ? 80px : clamp(self.width * 18%, 180px, 280px);
-    // .player-bar z ramką --panel-gap pod spodem: ukryty panel systemu nie zasłania przycisków
+    in property <length> sidebar-w: Theme.stage ? 0px : icons ? 80px : clamp(self.width * 18%, 220px, 280px);
+    // odstęp pod paskiem odtwarzacza: ukryty panel systemu nie zasłania przycisków
     in property <length> panel-gap;
     in property <length> player-h: clamp(self.height * 9%, 80px, 108px) + root.panel-gap;
     // prostokąt listy podpowiedzi w px logicznych okna dla jej kopii nad warstwami wideo i tekstu
@@ -349,15 +451,26 @@ export component AppWindow inherits Window {
     out property <length> sug-h: sug.visible ? sug.height : 0;
     // wysokość listy jest znana dopiero po ułożeniu wierszy, więc kopia idzie za nią, a nie za modelem
     callback sug-moved();
-    changed sug-h => { root.sug-moved(); }
+    changed sug-h => {
+        root.sug-moved();
+        // pierwsza wysokość to sam margines, wiersze dochodzą po ułożeniu, więc przenika całe miejsce listy
+        Find.placed(sug.absolute-position.x, sug.absolute-position.y, sug.width, root.sug-h > 0 ? sug.max-h : 0);
+    }
     changed sug-y => { root.sug-moved(); }
     changed sug-w => { root.sug-moved(); }
     property <int> home-rev: Keys.home-rev;
     changed home-rev => { keys.focus(); }
-    // zamknięte okno dialogowe oddaje klawisze skrótom, jak body w przeglądarce
-    property <bool> dialog: LibDlg.open || Lic.open || Form.open;
+    // zamknięte okno dialogowe oddaje klawisze skrótom
+    property <bool> dialog: LibDlg.open || Lic.open || Form.open || Studio.open;
     changed dialog => {
         if !root.dialog {
+            keys.focus();
+        }
+    }
+    // ukryte menu traci fokus, a bez niego nie działa żaden skrót; dialog otwarty z menu bierze klawisze sam
+    property <bool> menu-open: Menu.open;
+    changed menu-open => {
+        if !root.menu-open && !root.dialog && !Rows.on {
             keys.focus();
         }
     }
@@ -398,10 +511,19 @@ export component AppWindow inherits Window {
     property <length> mesh-x2: root.width * 0.82;
     property <length> mesh-y2: root.height * 0.78;
     property <length> gap: Theme.skin == "pixel" ? 4px : 0;
+    // skórka pixel kładzie na brzegach ramkę 6 px, a od paska bocznego 10 px, i zakrywała pasek przewijania
+    property <length> view-x: root.sidebar-w + 2.5 * root.gap;
+    property <length> view-y: Theme.titlebar-h + 1.5 * root.gap;
+    // przypięta kolejka stoi obok treści; węższe okno zostawiłoby widokom mniej niż 549 px, które mają w oknie 769 px
+    out property <length> dock-w: Queue.open && Queue.pinned && !Theme.cinema && self.width >= Queue.dock-from ? 380px : 0;
+    // szerokość okna, z której widoki liczą swój układ, bez przypiętej kolejki
+    property <length> page-w: self.width - self.dock-w;
+    property <length> view-w: root.page-w - root.view-x - 1.5 * root.gap;
+    property <length> view-h: root.height - root.view-y - root.player-h - 1.5 * root.gap;
     out property <[length]> fx-box: fx.visible ? [fx.x, fx.y, fx.width, fx.height] : [];
     out property <[length]> find-box: [bar.search-x, bar.search-bottom - 39px, bar.search-w, 39px];
     out property <[length]> sug-box: sug.visible ? [sug.x, sug.y, sug.width, sug.height] : [];
-    // klawisze, których nie wziął żaden element (useShortcuts.ts); fokus wraca tu po Escape w polu
+    // klawisze, których nie wziął żaden element; fokus wraca tu po Escape w polu
     keys := FocusScope {
         init => { self.focus(); }
         key-pressed(e) => {
@@ -410,21 +532,27 @@ export component AppWindow inherits Window {
         Rectangle {
             background: @linear-gradient(180deg, Theme.back[0] 0%, Theme.back[1] 25%, Theme.back[2] 50%, Theme.back[3] 75%, Theme.back[4] 100%);
         }
-        // radialne rozjaśnienia .glass-static-backdrop: promień to procent odległości do najdalszego rogu
-        if !Theme.palette && !Theme.cover-theme && Theme.skin == "" && Theme.glass == 0: Rectangle {
+        if Theme.stage && Playing.has-stage: Image {
+            width: 100%;
+            height: 100%;
+            source: Playing.stage;
+            image-fit: cover;
+        }
+        // radialne rozjaśnienia tła: promień to procent odległości do najdalszego rogu
+        if !Theme.palette && !Theme.cover-theme && Theme.skin == "" && Theme.glass == 0 && !Theme.stage: Rectangle {
             background: @radial-gradient(circle root.glow-r1 at root.mid-x root.glow-y1, #ffffff.with-alpha(0.06 * Theme.lift) 0%, #ffffff00 100%);
         }
-        if !Theme.palette && !Theme.cover-theme && Theme.skin == "" && Theme.glass == 0: Rectangle {
+        if !Theme.palette && !Theme.cover-theme && Theme.skin == "" && Theme.glass == 0 && !Theme.stage: Rectangle {
             background: @radial-gradient(circle root.glow-r2 at root.mid-x root.glow-y2, #ffffff.with-alpha(0.03 * Theme.lift) 0%, #ffffff00 100%);
         }
-        // :root[data-palette]: przyciski 20% w lewym górnym rogu (do 44%), akcent 18% w prawym dolnym (do 42%)
+        // paleta: przyciski 20% w lewym górnym rogu (do 44%), akcent 18% w prawym dolnym (do 42%)
         if Theme.palette: Rectangle {
             background: @radial-gradient(circle root.pal-r1 at root.pal-x1 root.pal-y1, Theme.primary.with-alpha(0.2) 0%, Theme.primary.with-alpha(0) 100%);
         }
         if Theme.palette: Rectangle {
             background: @radial-gradient(circle root.pal-r2 at root.pal-x2 root.pal-y2, Theme.accent-2.with-alpha(0.18) 0%, Theme.accent-2.with-alpha(0) 100%);
         }
-        // has-cover-theme: elipsa poświaty u góry i dwie plamy --theme-mesh
+        // elipsa poświaty u góry i dwie plamy --theme-mesh
         if Theme.cover-theme: Image {
             x: 0;
             y: 0;
@@ -439,69 +567,68 @@ export component AppWindow inherits Window {
         if Theme.cover-theme: Rectangle {
             background: @radial-gradient(circle root.mesh-r2 at root.mesh-x2 root.mesh-y2, Theme.mesh-2 0%, Theme.mesh-2.with-alpha(0) 100%);
         }
-        // skórki fjord i pixel: warstwa .main-column pod widokami
+        // skórki fjord i pixel: tło kolumny pod widokami
         MainColumn { sidebar-w: root.sidebar-w; }
         if Nav.tab == "home": HomeView {
-            x: root.sidebar-w;
-            y: Theme.titlebar-h;
-            width: root.width - root.sidebar-w;
-            height: root.height - Theme.titlebar-h - root.player-h;
-            vw: root.width;
+            x: root.view-x;
+            y: root.view-y;
+            width: root.view-w;
+            height: root.view-h;
+            vw: root.page-w;
             vh: root.height;
         }
         if Nav.tab == "search": ResultsView {
-            x: root.sidebar-w;
-            y: Theme.titlebar-h;
-            width: root.width - root.sidebar-w;
-            height: root.height - Theme.titlebar-h - root.player-h;
-            vw: root.width;
+            x: root.view-x;
+            y: root.view-y;
+            width: root.view-w;
+            height: root.view-h;
+            vw: root.page-w;
             vh: root.height;
         }
         if Nav.tab == "explore" || Nav.tab == "for-you" || Nav.tab == "charts" || Nav.tab == "new-releases" || Nav.tab == "moods-genres" || Nav.tab == "mood" || Nav.tab == "more": ExploreView {
-            x: root.sidebar-w;
-            y: Theme.titlebar-h;
-            width: root.width - root.sidebar-w;
-            height: root.height - Theme.titlebar-h - root.player-h;
-            vw: root.width;
+            x: root.view-x;
+            y: root.view-y;
+            width: root.view-w;
+            height: root.view-h;
+            vw: root.page-w;
             vh: root.height;
         }
         if Nav.tab == "browse": BrowseView {
-            x: root.sidebar-w;
-            y: Theme.titlebar-h;
-            width: root.width - root.sidebar-w;
-            height: root.height - Theme.titlebar-h - root.player-h;
-            vw: root.width;
+            x: root.view-x;
+            y: root.view-y;
+            width: root.view-w;
+            height: root.view-h;
+            vw: root.page-w;
             vh: root.height;
         }
         if Nav.tab == "collection": CollView {
-            x: root.sidebar-w;
-            y: Theme.titlebar-h;
-            width: root.width - root.sidebar-w;
-            height: root.height - Theme.titlebar-h - root.player-h;
-            vw: root.width;
+            x: root.view-x;
+            y: root.view-y;
+            width: root.view-w;
+            height: root.view-h;
+            vw: root.page-w;
             vh: root.height;
         }
         if Nav.tab == "recap": RecapView {
-            x: root.sidebar-w;
-            y: Theme.titlebar-h;
-            width: root.width - root.sidebar-w;
-            height: root.height - Theme.titlebar-h - root.player-h;
-            vw: root.width;
+            x: root.view-x;
+            y: root.view-y;
+            width: root.view-w;
+            height: root.view-h;
+            vw: root.page-w;
         }
         if Nav.tab == "settings": SettingsView {
-            x: root.sidebar-w;
-            y: Theme.titlebar-h;
-            width: root.width - root.sidebar-w;
-            height: root.height - Theme.titlebar-h - root.player-h;
+            x: root.view-x;
+            y: root.view-y;
+            width: root.view-w;
+            height: root.view-h;
             vw: root.width;
-            vh: root.height;
         }
         if Nav.tab == "library": LibraryView {
-            x: root.sidebar-w;
-            y: Theme.titlebar-h;
-            width: root.width - root.sidebar-w;
-            height: root.height - Theme.titlebar-h - root.player-h;
-            vw: root.width;
+            x: root.view-x;
+            y: root.view-y;
+            width: root.view-w;
+            height: root.view-h;
+            vw: root.page-w;
             vh: root.height;
             if Settings.local.length > 0: VerticalLayout {
                 padding-bottom: 20px;
@@ -509,18 +636,18 @@ export component AppWindow inherits Window {
             }
         }
         if Nav.tab == "player": PlayerView {
-            x: root.sidebar-w;
-            y: Theme.titlebar-h;
-            width: root.width - root.sidebar-w;
+            x: root.view-x;
+            y: root.view-y;
+            width: root.view-w;
             // w trybie kinowym pasek odtwarzacza leży na widoku
-            height: root.height - Theme.titlebar-h - (Theme.cinema ? 0 : root.player-h);
-            vw: root.width;
+            height: root.view-h + (Theme.cinema ? root.player-h : 0);
+            vw: root.page-w;
             vh: root.height;
             player-h: root.player-h;
         }
         // pixel: kolumny w szczelinach 4 px, pasek odtwarzacza w ścianie 2 px kolumny treści
         side := Sidebar {
-            visible: !Theme.cinema;
+            visible: !Theme.stage;
             x: root.gap;
             y: Theme.titlebar-h + root.gap;
             width: root.sidebar-w;
@@ -528,11 +655,12 @@ export component AppWindow inherits Window {
         }
         PlayerBar {
             x: root.sidebar-w + 2.5 * root.gap;
-            // .cinema.idle: pasek zjeżdża w dół i znika
-            y: root.height - root.player-h - 1.5 * root.gap + (Theme.idle ? root.player-h + 2 * root.gap : 0);
-            animate y { duration: 350ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
-            opacity: Theme.idle ? 0 : 1;
-            animate opacity { duration: 350ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+            // pasek zjeżdża w dół i znika
+            property <length> down: Theme.idle && Theme.cinema ? root.player-h + 2 * root.gap : 0;
+            animate down { duration: Theme.dur(350ms); easing: Theme.ease-out; }
+            y: root.height - root.player-h - 1.5 * root.gap + down;
+            opacity: Theme.idle && Theme.cinema ? 0 : 1;
+            animate opacity { duration: Theme.dur(350ms); easing: Theme.ease-out; }
             width: root.width - root.sidebar-w - 4 * root.gap;
             height: root.player-h - root.panel-gap;
             vw: root.width;
@@ -545,55 +673,79 @@ export component AppWindow inherits Window {
             background: Theme.bg-low;
         }
         if Theme.skin == "pixel": PixelFrame { sidebar-w: root.sidebar-w; }
-        // nad paskiem odtwarzacza, pod paskiem tytułu (.queue-drawer-backdrop zaczyna się pod nim)
+        // nad paskiem odtwarzacza, pod paskiem tytułu
         if Queue.open: QueueLayer {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            top: Theme.titlebar-h;
+            top: Theme.head-h;
             bottom: root.player-h;
+            docked: root.dock-w > 0;
         }
-        bar := TitleBar {
-            visible: !Theme.cinema;
+        if root.corners: Corners {
             x: 0;
             y: 0;
             width: root.width;
-            sidebar-w: root.sidebar-w;
+            movable: root.own-frame;
             is-max: root.is-max;
             max-hover: root.max-hover;
             minimize => { root.minimize(); }
             toggle-maximize => { root.toggle-maximize(); }
             close-window => { root.close-window(); }
         }
-        // .nerd-stats: 12 px pod paskiem tytułu, 16 px od prawej
+        bar := TitleBar {
+            visible: !Theme.stage;
+            x: 0;
+            y: 0;
+            width: root.width;
+            sidebar-w: root.sidebar-w;
+            movable: root.own-frame;
+            is-max: root.is-max;
+            max-hover: root.max-hover;
+            minimize => { root.minimize(); }
+            toggle-maximize => { root.toggle-maximize(); }
+            close-window => { root.close-window(); }
+        }
+        // 12 px pod paskiem tytułu, 16 px od prawej
         if Nerd.open: NerdPanel {
             x: root.width - self.width - 16px;
-            y: Theme.titlebar-h + 12px;
+            y: Theme.head-h + 12px;
         }
-        // .effects-panel: 10 px nad paskiem odtwarzacza, prawa krawędź 120 px za przyciskiem, ale w oknie
+        // 10 px nad paskiem odtwarzacza, prawa krawędź 120 px za przyciskiem, ale w oknie
         fx := EffectsPanel {
             visible: Fx.open;
             vw: root.width;
             x: root.width - self.width - max(12px, min(root.width - Fx.anchor-right - 120px, root.width - self.width - 12px));
+            max-h: root.height - root.player-h - 10px - Theme.titlebar-h - 12px;
             y: root.height - root.player-h - 10px - self.height;
         }
-        // .search-suggest: top 100% + 8 px, szerokość max(pole, min(420 px, 100vw − 24 px))
+        if Bell.open: BellLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            // 8 px to pasek przewijania strony, na której stoi dzwonek
+            right: root.view-x + root.view-w - clamp(root.width * 3%, 16px, 48px) - 8px;
+            top: root.view-y + 66px;
+            bottom: root.height - root.player-h;
+        }
+        // top 100% + 8 px, szerokość max(pole, min(420 px, 100vw − 24 px))
         sug := SuggestList {
-            visible: Find.open && Find.rows.length > 0 && !Theme.cinema;
+            visible: Find.open && Find.rows.length > 0 && !Theme.stage;
             x: bar.search-x;
             y: bar.search-bottom + 8px;
             width: max(bar.search-w, min(420px, root.width - 24px));
             max-h: min(540px, root.height - Theme.titlebar-h - 24px);
         }
-        // glass-modal menedżera playlist pod menu, z którego biorą się listy sortowania, okładki i eksportu
+        // menedżer playlist pod menu, z którego biorą się listy sortowania, okładki i eksportu
         if Pm.open: PlaylistsLayer {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
         }
-        // .onboarding-root z-index 12000: pod menu (lista regionu i języka), oknami dialogowymi i toastami
+        // pod menu (lista regionu i języka), oknami dialogowymi i toastami
         if Onb.open && Onb.phase < 2: OnboardingLayer {
             x: 0;
             y: 0;
@@ -627,8 +779,20 @@ export component AppWindow inherits Window {
             width: root.width;
             height: root.height;
         }
-        // .global-modal-overlay z-index 15000: nad wszystkim poza toastami
+        if Studio.open: StudioLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        // nad wszystkim poza toastami
         if LibDlg.open: LibDialogLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        if Pick.open: PickLayer {
             x: 0;
             y: 0;
             width: root.width;
@@ -665,7 +829,8 @@ export component AppWindow inherits Window {
             y: 0;
             width: root.width;
             height: root.height;
-            bottom: root.height - root.player-h - 18px;
+            // stopka kolejki ma przełącznik, który dymek „Cofnij” zasłaniał
+            bottom: root.height - root.player-h - 18px - (Queue.open ? 82px : 0);
         }
     }
     out property <length> menu-w: menu.panel-w;

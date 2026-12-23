@@ -1,10 +1,12 @@
-// Pasek boczny 1:1 z src/components/shell/Sidebar.tsx i src/styles/sidebar.css.
+// Pasek boczny.
+import { WithTip } from "tip.slint";
 import { Theme } from "theme.slint";
+import { KeyArea, Press } from "press.slint";
 import { TourRect } from "onboarding.slint";
 import { Tr, Nav } from "shell.slint";
 import { Wall } from "skin.slint";
 
-// Napis ZENITH z gradientem i cieniem: renderer programowy nie ma background-clip ani text-shadow,
+// napis ZENITH z gradientem i cieniem: renderer programowy nie wytnie gradientu literami ani nie da cienia,
 // więc obraz składa Rust (src/brand.rs); dx/dy to margines na cień wokół liter.
 export global Brand {
     in property <image> img;
@@ -12,13 +14,13 @@ export global Brand {
     in property <length> dy;
     in property <length> w;
     in property <length> img-h;
-    // wysokość linii .brand (font-size 20 px, line-height normal) bez marginesu na cień
+    // wysokość linii napisu 20 px bez marginesu na cień
     in property <length> h: 27px;
-    // zmiana szerokości paska albo trybu ikon: gradient liczy się od pudełka .brand, więc obraz trzeba złożyć od nowa
+    // zmiana szerokości paska albo trybu ikon: gradient liczy się od całego pudełka, więc obraz trzeba złożyć od nowa
     callback needed();
 }
 
-// wiersz „Twoich playlist” (SidebarPlaylists): przypięte, Ulubione, foldery, listy i ukryte
+// wiersz „Twoich playlist”: przypięte, Ulubione, foldery, listy i ukryte
 export struct PlRow {
     // pin, fav, folder, list, toggle (przycisk ukrytych) albo rule (linia pod przypiętymi)
     kind: string,
@@ -42,7 +44,7 @@ export global Pls {
     in property <length> px;
     // lista otwarta w Bibliotece („lib:3”), podświetlona w pasku
     in property <string> open-id;
-    // z kontem obok tytułu sekcji jest przycisk menedżera playlist (.section-title-action)
+    // z kontem obok tytułu sekcji jest przycisk menedżera playlist
     in property <bool> authed;
     callback manage();
     callback open(string, string);
@@ -51,17 +53,19 @@ export global Pls {
 
 component NavItem inherits Rectangle {
     in property <image> icon;
-    // okładka zamiast ikony (.sidebar-pl-cover 18 px), bez barwienia i powiększenia na hover
+    // okładka 18 px zamiast ikony, bez barwienia i powiększenia na hover
     in property <image> cover;
     in property <bool> has-cover;
     in property <bool> round-cover;
-    // przycisk „…” nad prawym końcem wiersza, widoczny po najechaniu (.user-playlist-link .zen-popover)
+    // przycisk „…” nad prawym końcem wiersza, widoczny po najechaniu
     in property <bool> menu;
     in property <bool> strong;
     callback menu-clicked(length, length, length, length);
     in property <string> label;
+    // dla czytnika, gdy wiersz ma samą ikonę
+    in property <string> name: root.label;
     in property <bool> active;
-    // div.nav-item ma ramkę 1 px, button.nav-item nie (border: none)
+    // pozycja główna ma ramkę 1 px, playlista nie
     in property <bool> framed: true;
     in property <bool> muted;
     in property <length> icon-size: 22px;
@@ -69,7 +73,9 @@ component NavItem inherits Rectangle {
     in property <length> pad-left: 20px;
     in property <length> pad-right: 16px;
     callback clicked();
-    property <bool> hover: ta.has-hover;
+    // „…” leży nad wierszem i zabiera mu wskaźnik, a wiersz ma zostać podświetlony
+    property <bool> on-dots;
+    property <bool> hover: ta.has-hover || on-dots;
     // skórki: coral i fjord bez ramki, coral i pixel z mniejszym paddingiem, a pixel zaznacza granatem
     property <string> skin: Theme.skin;
     property <bool> bare: skin == "coral" || skin == "fjord";
@@ -85,9 +91,9 @@ component NavItem inherits Rectangle {
     border-width: b;
     border-color: !active || skin == "pixel" ? transparent : skin == "contrast" ? Theme.text-primary : Theme.ink-a(0.1);
     background: active && skin == "" ? @linear-gradient(135deg, Theme.ink-a(0.12) 0%, Theme.ink-a(0.04) 100%)
-        : !active ? (hover ? Theme.ink-a(0.06) : transparent)
+        : !active ? (ta.pressed ? Theme.ink-a(0.11) : hover ? Theme.ink-a(0.06) : transparent)
         : skin == "coral" ? Theme.fill : skin == "fjord" ? Theme.fill-hover : skin == "pixel" ? Theme.mark : transparent;
-    animate background { duration: Theme.dur(200ms); easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     drop-shadow-offset-y: active && skin == "" ? 2px : 0;
     drop-shadow-blur: active && skin == "" ? 12px : 0;
     drop-shadow-color: #000000.with-alpha(active && skin == "" ? 0.3 * Theme.shade : 0);
@@ -122,7 +128,9 @@ component NavItem inherits Rectangle {
     }
     property <color> ink: active && skin == "pixel" ? #ffffff : active || hover || strong || skin == "coral" ? Theme.text-primary
         : muted ? Theme.text-muted : Theme.text-secondary;
-    property <length> icon-x: Nav.icons ? (root.width - icon-size) / 2 : b + pl;
+    // jedna kolumna 22 px dla ikon menu, playlist i dołu paska, z ramką czy bez
+    property <length> slot-x: pl + (bare ? 0 : 1px);
+    property <length> icon-x: Nav.icons ? (root.width - icon-size) / 2 : slot-x + (22px - icon-size) / 2;
     if root.has-cover: Rectangle {
         x: icon-x;
         y: (parent.height - self.height) / 2;
@@ -140,7 +148,7 @@ component NavItem inherits Rectangle {
         source: root.icon;
         // scale(1.15) na hover: renderer programowy nie skaluje, więc rośnie sama ikona
         property <length> s: hover && (skin == "" || skin == "contrast") ? icon-size * 1.15 : icon-size;
-        animate s { duration: Theme.dur(200ms); easing: cubic-bezier(0.25, 1, 0.4, 1.2); }
+        animate s { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         width: s;
         height: s;
         x: icon-x + (icon-size - s) / 2;
@@ -149,7 +157,9 @@ component NavItem inherits Rectangle {
         animate colorize { duration: Theme.dur(200ms); }
     }
     if !Nav.icons: Text {
-        x: icon-x + icon-size + (skin == "pixel" ? 8px : 12px);
+        x: slot-x + 22px + (skin == "pixel" ? 8px : 12px);
+        // wielkie litery kroju stoją 1 px poniżej środka wiersza, a ikona obok dokładnie na nim
+        y: (parent.height - self.height) / 2 - (Theme.look == "mono" ? 0 : 1px);
         width: max(0, parent.width - self.x - b - pr - (root.menu && root.hover ? 28px : 0));
         text: root.label;
         font-size: fs;
@@ -159,32 +169,56 @@ component NavItem inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        // zaznaczenie przycisku Windows pomija i odbiera mu kliknięcie, stan wciśnięty czyta
+        accessible-checkable: root.active;
+        accessible-checked: root.active;
+        label: root.name;
+        radius: parent.border-radius;
+        // w trybie ikon nie ma miejsca na „…”, więc menu jest tylko pod prawym przyciskiem
+        pointer-event(e) => {
+            if root.menu && e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu-clicked(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, 0, 0);
+            }
+        }
         clicked => { root.clicked(); }
+    }
+    if Nav.icons: WithTip {
+        text: root.name;
+        over: ta.has-hover || ta.focused;
+        side: true;
     }
     if root.menu && !Nav.icons: Rectangle {
         x: parent.width - b - 6px - self.width;
         y: (parent.height - self.height) / 2;
         width: 26px;
         height: 26px;
-        opacity: root.hover || dots.has-hover ? 1 : 0;
-        animate opacity { duration: 150ms; }
+        opacity: root.hover || dots.has-hover || dots.focused ? 1 : 0;
+        animate opacity { duration: Theme.dur(150ms); }
         border-radius: 8px * Theme.round;
         background: dots.has-hover ? Theme.ink-a(0.08) : transparent;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         Image {
             width: 16px;
             height: 16px;
             source: @image-url("icons/ellipsis.svg");
             colorize: dots.has-hover ? Theme.text-primary : Theme.text-secondary;
+            animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         }
-        dots := TouchArea {
+        dots := KeyArea {
+            radius: parent.border-radius;
             mouse-cursor: pointer;
+            changed has-hover => { root.on-dots = self.has-hover; }
             accessible-role: button;
-            accessible-label: Tr.get("playlistActions", Tr.rev);
+            accessible-label: Tr.get("playlistActions", Tr.rev) + ": " + root.name;
+            accessible-action-default => { self.clicked(); }
             clicked => {
                 root.menu-clicked(self.absolute-position.x, self.absolute-position.y, self.width, self.height);
             }
+        }
+        WithTip {
+            text: Tr.get("more", Tr.rev);
+            over: dots.has-hover || dots.focused;
         }
     }
 }
@@ -192,15 +226,24 @@ component NavItem inherits Rectangle {
 component SideBody inherits Rectangle {
     // wysokość wszystkiego łącznie z pełną listą playlist
     out property <length> need: pls.y + pls.viewport-height + 8px + bottom.height + (skin == "pixel" ? 8px : 16px);
-    out property <TourRect> home-rect: { x: home.absolute-position.x, y: home.absolute-position.y, w: home.width, h: home.height };
+    // krok wprowadzenia mówi o parze pozycji, więc obejmuje też następną
+    out property <TourRect> home-rect: { x: home.absolute-position.x, y: home.absolute-position.y, w: home.width, h: disc.absolute-position.y + disc.height - home.absolute-position.y };
     out property <TourRect> lib-rect: { x: lib.absolute-position.x, y: lib.absolute-position.y, w: lib.width, h: lib.height };
-    out property <TourRect> plug-rect: { x: plug.absolute-position.x, y: plug.absolute-position.y, w: plug.width, h: plug.height };
+    out property <TourRect> plug-rect: { x: plug.absolute-position.x, y: plug.absolute-position.y, w: plug.width, h: gear.absolute-position.y + gear.height - plug.absolute-position.y };
     property <string> skin: Theme.skin;
     // pixel: ściana 2 px i padding 12/6/6 (pasek stoi 4 px od krawędzi okna)
     property <length> pad-x: skin == "pixel" ? 8px : 16px;
     property <length> pad-top: skin == "coral" ? 8px : skin == "pixel" ? 14px : 28px;
     property <length> inner: self.width - 2 * pad-x;
     property <length> brand-h: skin == "" ? Brand.h : label.preferred-height;
+    // szerokie kroje (Mono, Gazette) i japoński ucinały napis zwijania; 61 px to ikona z marginesami wiersza
+    property <length> foot-fs: clamp(floor(14 * (inner - 61px) / max(1px, longest.preferred-width)) * 1px, 12px, 14px);
+    longest := Text {
+        visible: false;
+        text: Tr.get("sidebarCollapse", Tr.rev);
+        font-size: 14px;
+        font-weight: Theme.fw-semi;
+    }
 
     Image {
         visible: skin == "";
@@ -217,27 +260,28 @@ component SideBody inherits Rectangle {
         x: Nav.icons ? (parent.width - self.width) / 2 : pad-x + 12px;
         y: pad-top;
         width: self.preferred-width;
-        text: "ZENITH";
+        text: Theme.look == "mono" ? "> zenith" : "ZENITH";
         color: Theme.text-primary;
         font-weight: Theme.fw-heavy;
         font-size: skin == "coral" ? 17px : skin == "fjord" ? 14px : skin == "pixel" ? 13px : Nav.icons ? 10px : 20px;
-        letter-spacing: skin == "fjord" ? 4.2px : skin == "coral" || skin == "pixel" ? 0 : Nav.icons ? 1.5px : 6px;
+        letter-spacing: skin == "fjord" ? 4.2px : skin == "coral" || skin == "pixel" || Theme.look == "mono" ? 0 : Nav.icons ? 1.5px : 6px;
     }
 
     top := VerticalLayout {
-        // gap .nav-menu; odstępy niżej liczą go z powrotem
+        // odstęp pozycji menu; odstępy niżej liczą go z powrotem
         property <length> gap: skin == "coral" ? 2px : skin == "pixel" ? 0 : 6px;
         x: pad-x;
         y: pad-top + brand-h + 14px;
         width: inner;
         height: self.preferred-height;
         spacing: gap;
-        // .nav-history: Wstecz i Dalej obok siebie, w zwiniętym pasku jedno pod drugim
+        // Wstecz i Dalej obok siebie, w zwiniętym pasku jedno pod drugim
         if Nav.icons: VerticalLayout {
             spacing: 4px;
             padding-bottom: 4px;
             NavItem {
                 opacity: Nav.can-back ? 1 : 0;
+                animate opacity { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 icon: Theme.chev-back;
                 label: Tr.get("back", Tr.rev);
                 muted: true;
@@ -246,6 +290,7 @@ component SideBody inherits Rectangle {
             if Nav.forward-depth > 0: NavItem {
                 icon: Theme.chev-next;
                 label: "";
+                name: Tr.get("navForward", Tr.rev);
                 muted: true;
                 pad-left: 12px;
                 clicked => { Nav.go("forward"); }
@@ -256,8 +301,9 @@ component SideBody inherits Rectangle {
             padding-bottom: 4px;
             NavItem {
                 horizontal-stretch: 1;
-                // is-placeholder: visibility hidden, miejsce zostaje
+                // visibility hidden, miejsce zostaje
                 opacity: Nav.can-back ? 1 : 0;
+                animate opacity { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 icon: Theme.chev-back;
                 label: Tr.get("back", Tr.rev);
                 muted: true;
@@ -268,6 +314,7 @@ component SideBody inherits Rectangle {
                 width: 22px + 24px + 2px;
                 icon: Theme.chev-next;
                 label: "";
+                name: Tr.get("navForward", Tr.rev);
                 muted: true;
                 pad-left: 12px;
                 clicked => { Nav.go("forward"); }
@@ -279,10 +326,12 @@ component SideBody inherits Rectangle {
             active: Nav.tab == "home";
             clicked => { Nav.go("home"); }
         }
-        NavItem {
+        disc := NavItem {
             icon: @image-url("icons/compass.svg");
             label: Tr.get("explore", Tr.rev);
-            active: Nav.tab == "explore";
+            // podstrony otwierane z Odkrywaj
+            active: Nav.tab == "explore" || Nav.tab == "charts" || Nav.tab == "new-releases" || Nav.tab == "moods-genres" || Nav.tab == "mood"
+                || Nav.tab == "more";
             clicked => { Nav.go("explore"); }
         }
         if Nav.authed || Nav.has-taste: NavItem {
@@ -303,7 +352,7 @@ component SideBody inherits Rectangle {
             active: Nav.tab == "library" && !Nav.in-favorites;
             clicked => { Nav.go("library"); }
         }
-        // .nav-menu margin-bottom 24 i .section-title-row margin-top 14
+        // 24 px pod menu i 14 px nad tytułem sekcji
         Rectangle { height: Nav.icons ? 24px - 3 * top.gap : 24px + 14px - 2 * top.gap; }
         if !Nav.icons: HorizontalLayout {
           padding-left: 14px;
@@ -326,17 +375,24 @@ component SideBody inherits Rectangle {
             height: 23px;
             border-radius: 6px * Theme.round;
             background: pm-ta.has-hover ? Theme.ink-a(0.08) : transparent;
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             Image {
               width: 15px;
               height: 15px;
               source: @image-url("icons/settings-2.svg");
               colorize: pm-ta.has-hover ? Theme.text-primary : Theme.text-muted;
+              animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             }
-            pm-ta := TouchArea {
-              mouse-cursor: pointer;
+            pm-ta := KeyArea {
+              radius: parent.border-radius;
               accessible-role: button;
               accessible-label: Tr.get("pmOpen", Tr.rev);
+              accessible-action-default => { self.clicked(); }
               clicked => { Pls.manage(); }
+            }
+            WithTip {
+              text: pm-ta.accessible-label;
+              over: pm-ta.has-hover || pm-ta.focused;
             }
           }
         }
@@ -344,14 +400,14 @@ component SideBody inherits Rectangle {
         Rectangle { height: Nav.icons ? 0 : 12px + 4px - 2 * top.gap; }
     }
 
-    // .playlists-section: przewijana między menu a dolnymi przyciskami, margin-bottom 8 px
+    // playlisty przewijane między menu a dolnymi przyciskami
     pls := Flickable {
         x: pad-x;
         y: top.y + top.height + 6px;
         width: inner;
         height: max(0, bottom.y - 8px - self.y);
         mouse-drag-pan-enabled: false;
-        // shortcut: krok wierszy playlist w skórkach liczony z ich paddingu, bez wzorca z webu do porównania
+        // krok wierszy playlist w skórkach liczony z ich odstępów
         property <length> row-h: Nav.icons ? 44px : skin == "coral" ? 34px : skin == "fjord" ? 37px : skin == "pixel" ? 32px : 40px;
         viewport-height: Pls.n * self.row-h + Pls.px;
         for r in Pls.rows: Rectangle {
@@ -386,14 +442,14 @@ component SideBody inherits Rectangle {
                 font-size: 13px;
                 strong: r.kind == "folder";
                 menu: r.kind == "pin" || r.kind == "list" || r.kind == "folder";
-                active: r.kind == "fav" ? Nav.in-favorites : (r.kind == "pin" || r.kind == "list") && Nav.tab == "library" && r.id != "" && r.id == Pls.open-id;
+                active: r.kind == "fav" ? Nav.in-favorites : (r.kind == "pin" || r.kind == "list") && r.id != "" && r.id == Pls.open-id;
                 clicked => { Pls.open(r.kind, r.id); }
                 menu-clicked(x, y, w, h) => { Pls.menu(r.kind, r.id, x, y, w, h); }
             }
         }
     }
 
-    // .sidebar-bottom-actions: margin-top auto, ramka glass-border nad przyciskami
+    // przyciski na dole paska z linią nad nimi
     bottom := VerticalLayout {
         x: pad-x;
         width: inner;
@@ -411,19 +467,26 @@ component SideBody inherits Rectangle {
         }
         NavItem {
             framed: false;
-            icon: Nav.icons ? @image-url("icons/panel-left-open.svg") : @image-url("icons/panel-left-close.svg");
+            pad-right: 6px;
+            font-size: foot-fs;
+            icon: Theme.rtl ? (Nav.icons ? @image-url("icons/panel-right-open.svg") : @image-url("icons/panel-right-close.svg"))
+                : Nav.icons ? @image-url("icons/panel-left-open.svg") : @image-url("icons/panel-left-close.svg");
             label: Nav.icons ? Tr.get("sidebarExpand", Tr.rev) : Tr.get("sidebarCollapse", Tr.rev);
             clicked => { Nav.go("toggle-sidebar"); }
         }
         plug := NavItem {
             framed: false;
+            pad-right: 6px;
+            font-size: foot-fs;
             icon: @image-url("icons/puzzle.svg");
             label: Tr.get("plugins", Tr.rev);
             active: Nav.tab == "settings" && Nav.settings-cat == "plugins";
             clicked => { Nav.go("plugins"); }
         }
-        NavItem {
+        gear := NavItem {
             framed: false;
+            pad-right: 6px;
+            font-size: foot-fs;
             icon: @image-url("icons/settings.svg");
             label: Tr.get("settings", Tr.rev);
             active: Nav.tab == "settings" && Nav.settings-cat != "plugins";
@@ -431,15 +494,15 @@ component SideBody inherits Rectangle {
         }
     }
 
-    // border-right 1 px ink/.07 i inset -1px 0 0 ink/.03; skórki: --line, fjord bez ramki
+    // dwie linie na prawej krawędzi: ink/.07 i ink/.03; skórki mają własną, fjord żadnej
     if skin == "" || skin == "contrast": Rectangle {
         x: parent.width - 2px;
         width: 1px;
         background: Theme.glass > 0 || skin != "" ? transparent : Theme.ink-a(0.03);
     }
     if skin != "fjord" && skin != "pixel": Rectangle {
-        x: parent.width - 1px;
-        width: 1px;
+        x: parent.width - self.width;
+        width: Theme.line-w;
         background: skin == "" ? Theme.ink-a(0.07) : Theme.line;
     }
     if skin == "pixel": Wall { shade: true; }
@@ -458,7 +521,7 @@ export component Sidebar inherits Rectangle {
     drop-shadow-blur: plain ? 24px : 0;
     drop-shadow-color: #000000.with-alpha(plain ? 0.3 * Theme.shade : 0);
 
-    // sidebar.css max-height 660: w niskim oknie przewija się cały pasek, inaczej menu nachodzi na dolne przyciski
+    // do 660 px wysokości przewija się cały pasek, inaczej menu nachodzi na dolne przyciski
     Flickable {
         mouse-drag-pan-enabled: false;
         viewport-height: body.height;

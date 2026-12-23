@@ -1,0 +1,462 @@
+// Widok Ustawień: działy z boku i karty w dwóch kolumnach; działy i karty składa settings_look.rs.
+import { Theme } from "theme.slint";
+import { SkinCard } from "skin.slint";
+import { Press } from "press.slint";
+import { Tr } from "shell.slint";
+import { Icon, PageScroll } from "feed.slint";
+import { Switch } from "switch.slint";
+import { Settings, SetGroup, SetRow, RowsCard, SearchField, NavItem, RowButton } from "settings.slint";
+import { PickGrid, PickSet } from "picks.slint";
+
+// numery ikon z SECTIONS w settings_look.rs
+global Icons {
+    out property <[image]> all: [
+        @image-url("icons/circle-user.svg"),
+        @image-url("icons/link.svg"),
+        @image-url("icons/volume-2.svg"),
+        @image-url("icons/audio-lines.svg"),
+        @image-url("icons/play.svg"),
+        @image-url("icons/captions.svg"),
+        @image-url("icons/list-music.svg"),
+        @image-url("icons/mic-vocal.svg"),
+        @image-url("icons/palette.svg"),
+        @image-url("icons/disc-3.svg"),
+        @image-url("icons/languages.svg"),
+        @image-url("icons/library-big.svg"),
+        @image-url("icons/ban.svg"),
+        @image-url("icons/rotate-ccw-clock.svg"),
+        @image-url("icons/keyboard.svg"),
+        @image-url("icons/smartphone.svg"),
+        @image-url("icons/monitor-cog.svg"),
+        @image-url("icons/refresh-cw.svg"),
+        @image-url("icons/wrench.svg"),
+        @image-url("icons/puzzle.svg"),
+        @image-url("icons/info.svg"),
+        @image-url("icons/star.svg"),
+        @image-url("icons/sparkles.svg"),
+        @image-url("icons/sliders-vertical.svg"),
+    ];
+    // początek i siedem działów
+    out property <[int]> sections: [21, 0, 2, 5, 8, 11, 15, 16];
+    // pozycje START
+    out property <[int]> start: [2, 23, 3, 9, 10, 16];
+}
+
+component Plate inherits Rectangle {
+    property <bool> fjord: Theme.skin == "fjord";
+    border-radius: fjord ? 6px : 16px * Theme.round;
+    border-width: 1px;
+    border-color: fjord ? Theme.line : Theme.face(Theme.ink-a(0.07));
+    background: fjord ? Theme.fill : Theme.face(#ffffff.with-alpha(0.03 * Theme.lift));
+    SkinCard { }
+}
+
+component Chip inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 32px;
+    width: root.size;
+    height: root.size;
+    border-radius: 10px * Theme.round;
+    background: Theme.fade(Theme.accent-1, 0.14);
+    Icon {
+        size: root.size * 0.54;
+        source: root.icon;
+        colorize: Theme.accent-1;
+    }
+}
+
+component Heading inherits Text {
+    font-weight: Theme.fw-heavy;
+    color: Theme.text-primary;
+    wrap: word-wrap;
+    accessible-role: text;
+    accessible-label: self.text;
+}
+
+component Quiet inherits Text {
+    font-size: 12.5px;
+    font-weight: Theme.fw-medium;
+    color: Theme.text-muted;
+}
+
+// „Więcej: nazwy ukrytych opcji” na dole karty
+component MoreRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> open;
+    callback clicked();
+    height: 42px;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.ink-a(0.06);
+    }
+    // lewy brzeg jak nazwy opcji, strzałka na środku kolumny z rozwijaniem opcji
+    Quiet {
+        x: 16px;
+        width: parent.width - 16px - 14px - 16px - 24px;
+        text: root.text;
+        color: ta.has-hover ? Theme.text-primary : Theme.text-muted;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Icon {
+        x: parent.width - 16px - 16px - self.width / 2;
+        size: 18px;
+        source: root.open ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
+        colorize: ta.has-hover ? Theme.text-primary : Theme.text-muted;
+        animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    }
+    ta := Press {
+        label: root.text;
+        accessible-expanded: root.open;
+        clicked => { root.clicked(); }
+    }
+}
+
+component CardBody inherits VerticalLayout {
+    in property <SetGroup> group;
+    callback reveal(length, length);
+    card := RowsCard {
+        bare: true;
+        rows: group.rows;
+        reveal(y, h) => { root.reveal(y, h); }
+    }
+    if group.more != "": MoreRow {
+        text: group.more;
+        open: group.open;
+        clicked => {
+            let was = card.height;
+            let y = self.absolute-position.y;
+            Settings.more(group.cat);
+            card.grown(min(y, self.absolute-position.y), was);
+        }
+    }
+}
+
+// link do całej karty (np. settings:about) przewija do niej, gdy karty wyżej mają już wysokość
+component Goal inherits Rectangle {
+    callback reached();
+    Timer {
+        interval: 1ms;
+        running: true;
+        triggered => {
+            self.running = false;
+            root.reached();
+        }
+    }
+}
+
+component PanelCard inherits Plate {
+    in property <SetGroup> group;
+    callback reveal(length, length);
+    callback goal(length);
+    if group.target: Goal { reached => { root.goal(root.absolute-position.y); } }
+    VerticalLayout {
+        padding: 1px;
+        HorizontalLayout {
+            padding: 14px;
+            padding-bottom: 8px;
+            spacing: 11px;
+            Chip { icon: Icons.all[group.icon]; }
+            Heading {
+                text: group.title;
+                font-size: 14.5px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+        CardBody {
+            group: root.group;
+            reveal(y, h) => { root.reveal(y, h); }
+        }
+    }
+}
+
+// szybki przełącznik na stronie początkowej: klik w cały kafelek
+component QuickTile inherits Plate {
+    in property <SetRow> item;
+    in property <image> icon;
+    property <bool> on: item.kind == 1 && item.on;
+    height: 104px;
+    Rectangle {
+        border-radius: root.border-radius;
+        background: ta.has-hover ? Theme.ink-a(0.05) : transparent;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        border-width: root.on ? 1px : 0;
+        border-color: Theme.fade(Theme.accent-1, 0.5);
+    }
+    Chip {
+        x: 14px;
+        y: 14px;
+        icon: root.icon;
+    }
+    if item.kind != 1: Icon {
+        x: parent.width - 14px - 16px;
+        y: 22px;
+        size: 16px;
+        source: @image-url("icons/chevron-down.svg");
+        colorize: Theme.text-muted;
+    }
+    Heading {
+        x: 14px;
+        y: 55px;
+        width: parent.width - 28px;
+        text: item.name;
+        font-size: 13.5px;
+        wrap: no-wrap;
+        overflow: elide;
+    }
+    Quiet {
+        x: 14px;
+        y: 75px;
+        width: parent.width - 28px;
+        text: item.kind == 1 ? item.desc : item.value;
+        overflow: elide;
+    }
+    function run() {
+        if item.kind == 1 {
+            Settings.toggle(item.id);
+        } else {
+            Settings.select(item.id, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+        }
+    }
+    // klawiaturę i rolę daje przycisk pod spodem albo przełącznik, a mysz łapie cały kafelek
+    if item.kind != 1: Press {
+        label: item.name + ", " + item.value;
+        radius: root.border-radius;
+        clicked => { root.run(); }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.run(); }
+    }
+    if item.kind == 1: Switch {
+        x: parent.width - 14px - self.width;
+        y: 18px;
+        on: item.on;
+        label: item.name;
+        toggled => { Settings.toggle(item.id); }
+    }
+}
+
+component RestoreButton inherits VerticalLayout {
+    alignment: center;
+    RowButton {
+        text: Settings.armed ? Tr.get("confirmClick", Tr.rev) : Tr.get("settingsRestore", Tr.rev);
+        armed: Settings.armed;
+        clicked => { Settings.restore(); }
+    }
+}
+
+// działy w jednym przewijanym rzędzie, gdy obok nie ma na nie miejsca
+component SectionStrip inherits Flickable {
+    callback go(int);
+    function center(x: length, w: length) {
+        self.content-x = -clamp(x + w / 2 - self.width / 2, 0px, max(0px, self.content-width - self.width));
+    }
+    height: navrow.preferred-height + 6px;
+    content-width: navrow.preferred-width;
+    navrow := HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        for c[i] in Settings.cats: NavItem {
+            inline: true;
+            icon: Icons.all[Icons.sections[i]];
+            text: c;
+            active: Settings.cat == i;
+            clicked => { root.go(i); }
+            init => { if self.active { root.center(self.x, self.width); } }
+            changed active => { if self.active { root.center(self.x, self.width); } }
+        }
+    }
+}
+
+export component SettingsView inherits Rectangle {
+    in property <length> vw;
+    property <bool> found: Settings.cat < 0;
+    property <bool> home: Settings.cat == 0;
+    // „Wtyczki” i „Ustawienia” w pasku bocznym to ta sama strona, więc przewinięcie zostawało po poprzednim dziale
+    property <int> cat: Settings.cat;
+    changed cat => { scroll.to-top(); }
+    property <bool> wide: root.vw > 1080px;
+    property <length> page-w: scroll.inner - 24px;
+    property <length> side-w: 224px;
+    property <length> side: root.wide ? root.side-w + 30px : 0;
+    property <length> main-w: min(1240px, root.page-w - root.side);
+    property <length> left: 4px + (root.page-w - root.main-w - root.side) / 2;
+    property <length> main-x: root.left + root.side;
+    function show(y: length, h: length) {
+        scroll.scroll-to(y - scroll.absolute-position.y + scroll.top - (scroll.view-h - h) / 2);
+        Settings.revealed();
+    }
+    property <length> card-y;
+    function show-card(y: length) {
+        // pierwsza karta jest widoczna razem z nagłówkiem działu, więc strona zostaje na górze
+        root.card-y = y - scroll.absolute-position.y + scroll.top;
+        if root.card-y < 220px {
+            scroll.to-top();
+        } else {
+            scroll.scroll-to(root.card-y - 12px);
+        }
+        Settings.revealed();
+    }
+    function turned(way: int) {
+        // w wąskim oknie rząd działów stoi nad nagłówkiem i nie jedzie z treścią
+        Settings.turned(root.absolute-position.x + scroll.pad + root.main-x - 8px,
+            root.wide ? root.absolute-position.y : head.absolute-position.y, root.main-w + 16px, way);
+    }
+    function go(i: int) {
+        let was = Settings.cat;
+        Settings.pick(i);
+        scroll.to-top();
+        if was != i {
+            root.turned(was < 0 ? 0 : i > was ? 1 : -1);
+        }
+    }
+    scroll := PageScroll {
+        vw: root.vw;
+        Rectangle {
+            height: main.preferred-height;
+            main := VerticalLayout {
+                x: root.main-x;
+                width: root.main-w;
+                // --- nagłówki ---
+                if !root.wide: VerticalLayout {
+                    spacing: 12px;
+                    padding-bottom: 16px;
+                    SearchField { }
+                    SectionStrip { go(i) => { root.go(i); } }
+                }
+                head := HorizontalLayout {
+                    height: 54px;
+                    padding-bottom: 14px;
+                    spacing: 16px;
+                    Heading {
+                        text: root.found ? Tr.get("settings", Tr.rev) : Settings.title;
+                        font-size: 26px;
+                        font-weight: Theme.fw-heavy;
+                        letter-spacing: -0.52px;
+                        vertical-alignment: center;
+                        wrap: no-wrap;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    if !root.found && Settings.can-restore: RestoreButton { }
+                }
+                // --- strona początkowa ---
+                if root.home: quick := Rectangle {
+                    property <int> cols: root.main-w >= 900px ? 4 : root.main-w >= 620px ? 3 : 2;
+                    property <length> tile: (root.main-w - (self.cols - 1) * 14px) / self.cols;
+                    property <int> n: Settings.groups[0].rows.length;
+                    height: ceil(self.n / self.cols) * (104px + 14px);
+                    for r[i] in Settings.groups[0].rows: QuickTile {
+                        x: mod(i, quick.cols) * (quick.tile + 14px);
+                        y: floor(i / quick.cols) * (104px + 14px);
+                        width: quick.tile;
+                        item: r;
+                        icon: Icons.all[Icons.start[i]];
+                    }
+                }
+                if root.home: VerticalLayout {
+                    for p in Settings.picks: VerticalLayout {
+                        padding-bottom: 12px;
+                        Plate {
+                            property <bool> tall: root.main-w < 640px;
+                            height: self.tall ? pick-name.preferred-height + 12px + grid.height + 32px : max(grid.height, pick-name.preferred-height) + 32px;
+                            pick-name := Heading {
+                                x: 18px;
+                                y: parent.tall ? 16px : (parent.height - self.height) / 2;
+                                width: parent.tall ? parent.width - 36px : 150px;
+                                text: p.title;
+                                font-size: 14.5px;
+                            }
+                            grid := PickGrid {
+                                x: parent.tall ? 18px : 186px;
+                                y: parent.tall ? 16px + pick-name.height + 12px : (parent.height - self.height) / 2;
+                                width: parent.width - self.x - 18px;
+                                max-w: 140px;
+                                set: p;
+                                picked(v) => { Settings.picked(p.id, v); }
+                            }
+                        }
+                    }
+                }
+                // --- wyniki szukania ---
+                if root.found: VerticalLayout {
+                    spacing: 16px;
+                    for g in Settings.groups: VerticalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            alignment: start;
+                            path := Text {
+                                text: g.title;
+                                font-size: 13.5px;
+                                font-weight: Theme.fw-bold;
+                                color: path-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                                animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                                path-ta := Press {
+                                    label: g.title;
+                                    clicked => {
+                                        Settings.open-cat(g.cat);
+                                        scroll.to-top();
+                                        root.turned(0);
+                                    }
+                                }
+                            }
+                        }
+                        RowsCard {
+                            rows: g.rows;
+                            reveal(y, h) => { root.show(y, h); }
+                        }
+                    }
+                }
+                // --- karty działu ---
+                if !root.home && !root.found: cards := HorizontalLayout {
+                    property <int> n: root.main-w >= 640px ? 2 : 1;
+                    spacing: 16px;
+                    alignment: start;
+                    for k in cards.n: VerticalLayout {
+                        width: (root.main-w - (cards.n - 1) * 16px) / cards.n;
+                        alignment: start;
+                        for g in Settings.groups: VerticalLayout {
+                            if cards.n == 1 || g.col == k: VerticalLayout {
+                                padding-bottom: 16px;
+                                PanelCard {
+                                    group: g;
+                                    reveal(y, h) => { root.show(y, h); }
+                                    goal(y) => { root.show-card(y); }
+                                }
+                            }
+                        }
+                    }
+                }
+                if Settings.empty != "": Quiet {
+                    height: 120px;
+                    text: Settings.empty;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+    if root.wide: VerticalLayout {
+        x: scroll.pad + root.left;
+        y: 18px;
+        width: root.side-w;
+        height: self.preferred-height;
+        spacing: 12px;
+        SearchField { }
+        VerticalLayout {
+            spacing: 2px;
+            for c[i] in Settings.cats: NavItem {
+                side-w: root.side-w;
+                icon: Icons.all[Icons.sections[i]];
+                text: c;
+                active: Settings.cat == i;
+                clicked => { root.go(i); }
+            }
+        }
+    }
+}

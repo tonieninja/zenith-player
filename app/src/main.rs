@@ -2,7 +2,6 @@
 
 use slint::ComponentHandle;
 use zenith::engine;
-#[cfg(windows)]
 use zenith::ui::AppWindow;
 
 #[cfg(windows)]
@@ -50,7 +49,7 @@ fn shot_on_start(window: &AppWindow) {
     });
 }
 
-/// ZENITH_LYRICS_DEMO=1: szyna tekstu na warstwach z wierszami próbnymi, następny wiersz co 2 s.
+/// ZENITH_LYRICS_DEMO=1: szyna tekstu na warstwach z wierszami próbnymi, następny co 4 s, co trzeci to przerwa.
 #[cfg(all(windows, not(feature = "soft-rail")))]
 fn lyrics_demo(window: &AppWindow, t: &zenith::theme::Tokens) {
     if std::env::var("ZENITH_LYRICS_DEMO").is_err() {
@@ -74,6 +73,7 @@ fn lyrics_demo(window: &AppWindow, t: &zenith::theme::Tokens) {
             (lh - 52.0 - bar - 90.0) * scale,
         ];
         let style = zenith::lyricsheet::Style {
+            family: "Outfit".into(),
             font: (lw * 0.0215).clamp(18.0, 26.0),
             boost: 0.0,
             text: {
@@ -84,6 +84,7 @@ fn lyrics_demo(window: &AppWindow, t: &zenith::theme::Tokens) {
             glow: [t.accent_2.r, t.accent_2.g, t.accent_2.b, 0.28],
             shade: t.shade,
             karaoke: true,
+            haze: false,
             glows: true,
             dim: None,
         };
@@ -97,18 +98,21 @@ fn lyrics_demo(window: &AppWindow, t: &zenith::theme::Tokens) {
         };
         let lines = (1..=30)
             .map(|n| zenith::lyricsview::Verse {
-                text: format!("Wiersz próbny numer {n}"),
+                text: if n % 3 == 0 { zenith::karaoke::DOTS.into() } else { format!("Wiersz próbny numer {n}") },
                 ..Default::default()
             })
             .collect();
         let timing = (0..30)
             .map(|n| zenith::karaoke::Timing {
-                start: f64::from(n) * 2.0,
-                end: f64::from(n + 1) * 2.0,
-                words: vec![(0.0, 0), (0.5, 6), (0.8, 13), (1.6, 19)],
+                start: f64::from(n) * 4.0,
+                end: f64::from(n + 1) * 4.0,
+                words: match n % 3 {
+                    2 => vec![(0.0, 0), (1.3, 2), (2.6, 4), (4.0, 5)],
+                    _ => vec![(0.0, 0), (0.6, 7), (1.0, 14), (3.4, 19)],
+                },
             })
             .collect();
-        let made = rail.set_clock(2.0, 1.0).and_then(|_| rail.set_lines(lines, timing, Some(1)));
+        let made = rail.set_clock(4.0, 1.0).and_then(|_| rail.set_lines(lines, timing, Some(1)));
         if let Err(e) = made {
             return eprintln!("wiersze: {e}");
         }
@@ -117,11 +121,11 @@ fn lyrics_demo(window: &AppWindow, t: &zenith::theme::Tokens) {
         let timer = slint::Timer::default();
         timer.start(
             slint::TimerMode::Repeated,
-            std::time::Duration::from_secs(2),
+            std::time::Duration::from_secs(4),
             move || {
                 idx.set((idx.get() + 1) % 30);
                 let mut rail = rail.borrow_mut();
-                let _ = rail.set_clock(idx.get() as f64 * 2.0, 1.0);
+                let _ = rail.set_clock(idx.get() as f64 * 4.0, 1.0);
                 let _ = rail.set_active(Some(idx.get()));
             },
         );
@@ -162,7 +166,7 @@ fn start_queue() {
         }
         Err(_) => resume(),
     }
-    // okno natywne nie ma JS: przejścia, wtyczki i zapis stanu prowadzi silnik
+    // przejścia, wtyczki i zapis stanu prowadzi silnik
     na::set_headless(true);
     // ZENITH_PLAY_LOG=plik: pozycja co sekundę, bo okno z windows_subsystem nie ma konsoli
     if let Ok(log) = std::env::var("ZENITH_PLAY_LOG") {
@@ -174,7 +178,7 @@ fn start_queue() {
     }
 }
 
-/// Pamięć sesji jak useStartup i rememberSession.ts: kolejka, tasowanie, powtarzanie i granie od razu.
+/// Pamięć sesji: kolejka, tasowanie, powtarzanie i granie od razu.
 fn resume() {
     use zenith_player_lib::native_audio::headless;
     let keeps = |key: &str| zenith::plugin_opts::flag(key, true);
@@ -195,6 +199,8 @@ fn resume() {
     }
     if !keeps("zenith_remember_loop") {
         headless::set_plan_value("loopMode", "off".into());
+    } else if let Some(mode) = zenith_player_lib::prefs::value("zenith_loop_mode") {
+        headless::set_plan_value("loopMode", mode.into());
     }
 }
 
@@ -203,7 +209,7 @@ fn has_queue() -> bool {
         && zenith_player_lib::native_audio::headless::with_queue(|q, _| !q.is_empty())
 }
 
-/// Zamknięcie chowa okno do zasobnika, gdy wtyczka „system-tray” jest włączona (domyślnie tak), jak w Tauri.
+/// Zamknięcie chowa okno do zasobnika, gdy wtyczka „system-tray” jest włączona (domyślnie tak).
 fn close(window: &AppWindow, tray: bool) {
     use zenith::settings::{plugin_on, set_plugin_on};
     const ASKED: &str = "zenith_tray_close_asked";
@@ -245,6 +251,8 @@ fn main() -> Result<(), slint::PlatformError> {
     if zenith_player_lib::run_child() || zenith::potoken::run_child() {
         return Ok(());
     }
+    #[cfg(windows)]
+    zenith::harden::read_ahead();
     zenith_player_lib::prepare(engine::ID);
     if let Some(pid) = std::env::var("ZENITH_WAIT_PID")
         .ok()
@@ -268,7 +276,11 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
     zenith_player_lib::safe_mode_started();
+    // Wayland dobiera ikonę i przycisk na pasku po nazwie pliku .desktop
+    let _ = slint::set_xdg_app_id(std::env::var("FLATPAK_ID").unwrap_or_else(|_| "Zenith".into()));
     WINDOW.with(|w| *w.borrow_mut() = window.as_weak());
+    #[cfg(target_os = "macos")]
+    zenith::mac::install(|| on_event(engine::SHOW, &serde_json::Value::Null));
     let args: Vec<String> = std::env::args().collect();
     engine::start(on_event);
     zenith_player_lib::potoken::start();
@@ -282,12 +294,18 @@ fn main() -> Result<(), slint::PlatformError> {
     let tokens = zenith::appearance::install(&window);
     zenith::app_icon::install(&window);
     zenith::shell::install(&window);
+    zenith::flight::install(&window);
     zenith::keys::install(&window);
     zenith::settings::apply_panel_gap(&window);
     zenith::home::install(&window);
+    zenith::recent::install(&window);
+    zenith::bell::install(&window);
     zenith::explore::install(&window);
     zenith::recap::install(&window);
+    zenith::rhythm::install(&window);
     zenith::artist_radio::install(&window);
+    zenith::pick::install(&window);
+    zenith::studio::install(&window);
     zenith::playerview::install(&window);
     zenith::favorites::install(&window);
     zenith::results::install(&window);
@@ -296,6 +314,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::episode::install(&window);
     zenith::play::install(&window);
     zenith::suggest::install(&window);
+    zenith::veil::install(&window);
     zenith::comments::install(&window);
     zenith::lyricsview::install(&window);
     zenith::vocals::install(&window);
@@ -308,6 +327,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::onboarding::install(&window);
     zenith::playlists::install(&window);
     zenith::mini::install(&window);
+    zenith::quick::install(&window);
     zenith::nerd::install(&window);
     zenith::marks::install(&window);
     zenith::trackmenu::install(&window);
@@ -318,7 +338,9 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::transfer::install(&window);
     zenith::transfer::remind();
     zenith::settings::start_local_api();
+    zenith::settings::rescan();
     zenith::remote::boot();
+    zenith::phonecast::applied();
     zenith::library::install(&window);
     zenith::sidebar::install(&window);
     // ZENITH_VIEW=player itd.: widok na start, do zrzutów porównawczych
@@ -329,6 +351,11 @@ fn main() -> Result<(), slint::PlatformError> {
             Some(id) => zenith::playlists::open_at(id.trim_start_matches(':')),
             None if view == "move" => zenith::transfer::open_move(None),
             None if view == "onboarding" => zenith::onboarding::replay(),
+            // miejsce bierze z ekranów okna głównego, a to powstaje dopiero w pętli zdarzeń
+            None if view.starts_with("quick") => {
+                let search = view == "quick-search";
+                slint::Timer::single_shot(std::time::Duration::from_millis(300), move || zenith::quick::open(search));
+            }
             None => window.global::<zenith::ui::Nav>().invoke_go(view.into()),
         }
     }
@@ -336,8 +363,10 @@ fn main() -> Result<(), slint::PlatformError> {
     start_queue();
     // po wczytaniu planu, bo set_plan podmienia go w całości razem z ustawieniem radia
     zenith::queue::install(&window);
+    zenith::rows::install(&window);
     zenith::radio::install(&window);
-    // openStartPage: tryb automatyczny po przywróconej kolejce otwiera odtwarzacz
+    zenith::autodl::start();
+    // tryb automatyczny po przywróconej kolejce otwiera odtwarzacz
     if auto && !window.global::<zenith::ui::Onb>().get_open() && has_queue() {
         zenith::playerview::open(&window);
     }
@@ -357,6 +386,9 @@ fn main() -> Result<(), slint::PlatformError> {
     if !(tray && zenith_player_lib::launched_minimized(&args)) {
         window.show()?;
         zenith::tray::first_shown(&window);
+    } else {
+        engine::set_visible(false);
+        zenith::shell::park();
     }
     let weak = window.as_weak();
     window.on_close_window(move || {
@@ -374,10 +406,13 @@ fn main() -> Result<(), slint::PlatformError> {
     #[cfg(windows)]
     {
         zenith::chrome::install(&window);
+        zenith::frames::start(&window);
         #[cfg(not(feature = "soft-rail"))]
         lyrics_demo(&window, &zenith::theme::Tokens::dark(None));
     }
     zenith_player_lib::safe_mode_ready();
+    zenith::notices::after_upgrade();
+    std::thread::spawn(zenith_player_lib::from4::retire_webview);
     let out = slint::run_event_loop_until_quit();
     zenith_player_lib::safe_mode_closed();
     // czekająca aktualizacja sama uruchomi nową wersję, gdy ten proces zwolni pliki
@@ -388,8 +423,8 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith_player_lib::updater::apply_on_exit();
     if zenith::shell::restarting() && !updating {
         if let Ok(exe) = std::env::current_exe() {
+            // bez argumentów, bo plik, link albo `--next` wykonałyby się drugi raz
             let _ = std::process::Command::new(exe)
-                .args(std::env::args_os().skip(1))
                 .env("ZENITH_WAIT_PID", std::process::id().to_string())
                 .spawn();
         }

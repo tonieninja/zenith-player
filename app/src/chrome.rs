@@ -5,9 +5,8 @@ use slint::ComponentHandle;
 use std::cell::Cell;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DwmEnableBlurBehindWindow, DwmSetWindowAttribute, DWMWA_SYSTEMBACKDROP_TYPE,
-    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWM_BB_BLURREGION,
-    DWM_BB_ENABLE, DWM_BLURBEHIND,
+    DwmEnableBlurBehindWindow, DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND,
 };
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, ScreenToClient};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
@@ -23,7 +22,7 @@ struct Areas {
     search_w: f32,
     actions_x: f32,
     max_x: f32,
-    // --titlebar-h, wysokość wyszukiwarki i szerokość .win-ctrl-btn zależą od skórki
+    // wysokość paska tytułu i wyszukiwarki oraz szerokość przycisków okna zależą od skórki
     bar_h: f32,
     search_h: f32,
     button_w: f32,
@@ -38,8 +37,12 @@ thread_local! {
 }
 
 pub fn hwnd_of(w: &AppWindow) -> Option<HWND> {
+    hwnd(w.window())
+}
+
+pub fn hwnd(w: &slint::Window) -> Option<HWND> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    match w.window().window_handle().window_handle().ok()?.as_raw() {
+    match w.window_handle().window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(HWND(h.hwnd.get() as *mut core::ffi::c_void)),
         _ => None,
     }
@@ -52,8 +55,8 @@ fn read_areas(w: &AppWindow) {
         search_w: w.get_search_w(),
         actions_x: w.get_actions_x(),
         max_x: w.get_max_x(),
-        bar_h: t.get_titlebar_h(),
-        search_h: t.get_search_h(),
+        bar_h: t.get_head_h(),
+        search_h: w.get_search_h(),
         button_w: t.get_winbtn_w(),
     });
 }
@@ -116,23 +119,6 @@ pub fn install(w: &AppWindow) {
             }
         }
     });
-    w.on_minimize({
-        let weak = weak.clone();
-        move || {
-            if let Some(w) = weak.upgrade() {
-                w.window().set_minimized(true);
-            }
-        }
-    });
-    w.on_toggle_maximize({
-        let weak = weak.clone();
-        move || {
-            if let Some(w) = weak.upgrade() {
-                let max = w.window().is_maximized();
-                w.window().set_maximized(!max);
-            }
-        }
-    });
     read_areas(w);
     WINDOW.set(Some(weak.clone()));
     attach(weak, 0);
@@ -143,6 +129,19 @@ pub fn ensure(w: &AppWindow) {
     if !ATTACHED.get() {
         attach(w.as_weak(), 0);
     }
+}
+
+/// Przed pokazaniem schowanego okna: DWM odsłoni je z pierwszą klatką, bo pełny ekran bez niej jest 25 ms czarny.
+pub fn wait_for_frame(w: &AppWindow) {
+    let Some(h) = hwnd_of(w) else { return };
+    let cloak = move |on: i32| {
+        // SAFETY: tylko atrybut własnego okna; uchwyt już zamkniętego Windows odrzuca
+        let _ = unsafe { DwmSetWindowAttribute(h, DWMWA_CLOAK, (&raw const on).cast(), 4) };
+    };
+    cloak(1);
+    i_slint_backend_winit::after_frame(h.0 as isize, move || cloak(0));
+    // bez klatki okno nie może zostać niewidoczne
+    slint::Timer::single_shot(std::time::Duration::from_millis(300), move || cloak(0));
 }
 
 /// Okno winit powstaje dopiero w pętli zdarzeń, więc podklasę zakładamy, gdy ma już uchwyt.
@@ -162,7 +161,7 @@ fn attach(weak: slint::Weak<AppWindow>, tries: u32) {
     use i_slint_backend_winit::WinitWindowAccessor;
     w.window().with_winit_window(|ww| {
         use winit::platform::windows::WindowExtWindows;
-        // cień i obramowanie DWM jak przy oknie Tauri z decorations: false
+        // cień i obramowanie DWM mimo okna bez dekoracji
         ww.set_undecorated_shadow(true);
     });
     let round: u32 = 2; // DWMWCP_ROUND
@@ -242,7 +241,7 @@ fn hit(
     if lx >= a.max_x && lx < a.max_x + a.button_w {
         return HTMAXBUTTON;
     }
-    // wyszukiwarka stoi na środku paska; nad nią i pod nią da się przeciągać jak w CSS
+    // wyszukiwarka stoi na środku paska; nad nią i pod nią da się przeciągać okno
     let search_y = ((a.bar_h - a.search_h) / 2.0, (a.bar_h + a.search_h) / 2.0);
     let in_search =
         lx >= a.search_x && lx < a.search_x + a.search_w && ly >= search_y.0 && ly < search_y.1;
@@ -277,7 +276,8 @@ unsafe extern "system" fn proc(
                 let code = hit(
                     [pt.x as f32, pt.y as f32],
                     [rc.right as f32, rc.bottom as f32],
-                    dpi as f32 / 96.0,
+                    // obszary są w px okna, a te rosną też z powiększeniem interfejsu
+                    dpi as f32 / 96.0 * i_slint_backend_winit::zoom(),
                     frame as f32,
                     IsZoomed(h).as_bool(),
                     AREAS.get(),
@@ -333,6 +333,10 @@ unsafe extern "system" fn proc(
             crate::engine::set_visible(!min);
             // SAFETY: jak wyżej
             unsafe { DefSubclassProc(h, msg, wp, lp) }
+        }
+        // samo puszczenie Alt (bez litery) po podglądzie refrenu; Alt+Spacja i F10 działają jak zawsze
+        WM_SYSCOMMAND if wp.0 & 0xfff0 == SC_KEYMENU as usize && lp.0 == 0 && crate::preview::swallow_menu() => {
+            LRESULT(0)
         }
         WM_DPICHANGED => {
             later(crate::rescale);

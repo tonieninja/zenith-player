@@ -1,4 +1,4 @@
-// Prawa strona paska tytułu (TitleBar.tsx): tryb awaryjny, prywatna sesja i konto z menu.
+// Prawa strona paska tytułu: tryb awaryjny, prywatna sesja i konto z menu.
 use crate::account;
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, MenuItem, Nav, Top};
@@ -14,19 +14,27 @@ fn tr(key: &str) -> String {
     zp::i18n::current().get(key).to_string()
 }
 
+/// Tryb „Tylko pobrane” z ustawień, menu konta i dymka.
+pub fn only_saved(on: bool) {
+    zp::prefs::put(zp::ONLY_SAVED, if on { "1" } else { "0" });
+    refresh();
+    crate::autodl::soon();
+    crate::settings::refresh();
+}
+
 /// Konto, sieć, język albo prywatna sesja się zmieniły.
 pub fn refresh() {
     let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) else {
         return;
     };
     let top = w.global::<Top>();
-    let (signed, offline) = (account::signed_in(), crate::net::offline());
+    let (signed, offline) = (account::signed_in() && !account::expired(), crate::net::offline());
     let who = if signed {
         account::owner_name().unwrap_or_else(|| tr("loggedIn"))
     } else {
         tr("login")
     };
-    let menu = signed || (!offline && !account::others(signed).is_empty());
+    let menu = signed || zp::only_saved() || (!offline && !account::others(signed).is_empty());
     let label = if offline { tr("offlineBadge") } else { who.clone() };
     let tip = match (menu, offline) {
         (true, _) => tr("accounts"),
@@ -70,6 +78,9 @@ fn items(signed: bool, offline: bool) -> Vec<MenuItem> {
     let mut out = Vec::new();
     if offline {
         out.push(item("downloads", tr("openDownloads"), false));
+        if zp::only_saved() {
+            out.push(item("online", tr("dlOnlyOff"), false));
+        }
     }
     for a in &others {
         let label = tr("accountSwitchTo").replace("{name}", &who(a));
@@ -97,6 +108,7 @@ fn pick(w: &AppWindow, key: &str) {
     let go = |to: &str| w.global::<Nav>().invoke_go(to.into());
     match key {
         "downloads" => go("downloads"),
+        "online" => only_saved(false),
         "channel" => {
             go("settings:account:google-account");
             account::channels_load(false);

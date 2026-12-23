@@ -1,9 +1,9 @@
-// Silnik z src-tauri pod oknem Slinta: zdarzenia i polecenia idą przez host::Ui, bez Tauri.
+// Silnik pod oknem Slinta: zdarzenia i polecenia idą przez host::Ui.
 use serde_json::Value;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use zenith_player_lib::host;
 
-// shortcut: dane kopii QA do wydania 5.0.0, którego build ustawia ZENITH_APP_ID=com.zenithplayer.desktop
+// ZENITH_APP_ID wymusza build.rs w każdym buildzie release; reszta dostaje dane kopii QA
 pub const ID: &str = match option_env!("ZENITH_APP_ID") {
     Some(id) => id,
     None => "com.zenithplayer.qa",
@@ -13,6 +13,7 @@ pub const ID: &str = match option_env!("ZENITH_APP_ID") {
 pub const SHOW: &str = "zenith:show";
 
 static VISIBLE: AtomicBool = AtomicBool::new(true);
+static HIDES: AtomicU32 = AtomicU32::new(0);
 static FOCUSED: AtomicBool = AtomicBool::new(false);
 
 /// Wołane na wątku UI dla każdego zdarzenia silnika.
@@ -55,9 +56,75 @@ pub fn visible() -> bool {
 }
 
 pub fn set_visible(v: bool) {
+    let was = VISIBLE.swap(v, Ordering::Relaxed);
     // zegary otwartych paneli stoją, dopóki okna nie widać
-    if !VISIBLE.swap(v, Ordering::Relaxed) && v {
-        let _ = slint::invoke_from_event_loop(crate::settings::resume);
+    if !was && v {
+        let _ = slint::invoke_from_event_loop(|| {
+            crate::shell::unpark();
+            crate::settings::resume();
+        });
+    }
+    if was && !v {
+        let hide = HIDES.fetch_add(1, Ordering::Relaxed) + 1;
+        let _ = slint::invoke_from_event_loop(move || tidy(hide, 0));
+    }
+}
+
+/// Porządki schowanego okna: po 2 s, 10 s i minucie, a potem co 5 minut, bo każdy utwór zostawia po sobie pamięć.
+fn tidy(hide: u32, step: usize) {
+    let wait = [2, 8, 50, 300][step.min(3)];
+    slint::Timer::single_shot(std::time::Duration::from_secs(wait), move || {
+        // zegar z poprzedniego schowania nie dotyczy tego, które trwa
+        if visible() || HIDES.load(Ordering::Relaxed) != hide {
+            return;
+        }
+        if step == 0 {
+            // krótkie schowanie wraca od razu, bez składania strony od nowa
+            give_back();
+        } else {
+            crate::shell::park();
+            zenith_player_lib::rt::spawn_blocking(|| {
+                zenith_player_lib::shrink_db();
+                give_back();
+                #[cfg(windows)]
+                if !visible() {
+                    page_out();
+                }
+            });
+        }
+        tidy(hide, step + 1);
+    });
+}
+
+/// Zwolnione bloki zostają w stercie procesu, a schowany program ma je oddać systemowi.
+fn give_back() {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
+        // HEAP_OPTIMIZE_RESOURCES_INFORMATION: wersja 1 i brak flag
+        let info = [1u32, 0];
+        // SAFETY: bez uchwytu dotyczy wszystkich stert, a struktura i rozmiar zgadzają się z dokumentacją
+        let done = unsafe {
+            HeapSetInformation(None, HeapOptimizeResources, Some((&raw const info).cast()), size_of_val(&info))
+        };
+        if let Err(e) = done {
+            zenith_player_lib::diag::warn(format!("[zenith] unused memory stays with the process: {e}"));
+        }
+    }
+    #[cfg(target_env = "gnu")]
+    // SAFETY: tylko oddaje wolne strony
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+/// Oddaje systemowi strony, których schowany program nie używa; używane zaraz wracają.
+#[cfg(windows)]
+fn page_out() {
+    use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    // SAFETY: uchwyt własnego procesu, a para (-1, -1) tylko opróżnia zestaw roboczy
+    if let Err(e) = unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) } {
+        zenith_player_lib::diag::warn(format!("[zenith] unused pages stay in memory: {e}"));
     }
 }
 

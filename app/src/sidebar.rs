@@ -1,4 +1,4 @@
-// „Twoje playlisty” w pasku bocznym (SidebarPlaylists.tsx): przypięte, Ulubione, foldery, reszta i ukryte.
+// „Twoje playlisty” w pasku bocznym: przypięte, Ulubione, foldery, reszta i ukryte.
 use crate::covers;
 use crate::library::{self, is_hidden, is_pinned, shelf, shelf_save};
 use crate::ui::{AppWindow, MenuItem, Nav, PlRow, Pls};
@@ -10,7 +10,7 @@ use zenith_player_lib::{self as zp, cover_cache};
 
 #[derive(Default)]
 struct St {
-    // playlisty konta (getUserPlaylists); bez konta pusto
+    // playlisty konta; bez konta pusto
     user: Vec<Value>,
     show_hidden: bool,
     thumbs: HashMap<String, Image>,
@@ -18,6 +18,8 @@ struct St {
 }
 
 thread_local! {
+    // odpowiedź sprzed zmiany konta nie może nadpisać nowszej
+    static SEQ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static ST: RefCell<St> = RefCell::default();
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
 }
@@ -40,7 +42,7 @@ fn bare(id: &str) -> &str {
     id.strip_prefix("VL").unwrap_or(id)
 }
 
-/// sidebarLists: playlisty konta bez „Polubionych” (to te same utwory co Ulubione) i kolekcje z tego komputera.
+/// Playlisty konta bez „Polubionych” (to te same utwory co Ulubione) i kolekcje z tego komputera.
 fn lists(user: &[Value], cols: &[Value]) -> Vec<Value> {
     user.iter()
         .filter(|p| !matches!(p["id"].as_str(), Some("VLLM" | "LM")))
@@ -51,7 +53,7 @@ fn lists(user: &[Value], cols: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-/// arrangePlaylists: lista spoza własnej kolejności staje na górze.
+/// Lista spoza własnej kolejności staje na górze.
 fn arrange(sh: &Value, items: &[Value]) -> Vec<Value> {
     let Some(order) = sh["order"].as_array() else {
         return items.to_vec();
@@ -74,7 +76,7 @@ struct Groups {
     hidden: Vec<Value>,
 }
 
-/// groupPlaylists: przypięte stoją osobno na górze, więc tu ich nie ma.
+/// Przypięte stoją osobno na górze, więc tu ich nie ma.
 fn group(sh: &Value, items: &[Value]) -> Groups {
     let mut g = Groups {
         root: Vec::new(),
@@ -108,7 +110,7 @@ fn group(sh: &Value, items: &[Value]) -> Groups {
     g
 }
 
-/// movePlaylist: przestawia wiersz w widocznej liście, a kolejność zapisuje dla wszystkich.
+/// Przestawia wiersz w widocznej liście, a kolejność zapisuje dla wszystkich.
 fn move_playlist(sh: &Value, all: &[Value], shown: &[Value], from: usize, to: usize) -> Value {
     let (Some(moved), true) = (shown.get(from), to < shown.len() && from != to) else {
         return sh.clone();
@@ -196,7 +198,7 @@ pub fn render(w: &AppWindow) {
             rows.push(item("pin", p, false, false, n, px));
             n += 1;
         }
-        // .sidebar-pins: padding-bottom 8, linia 1 px, margin-bottom 8
+        // przypięte: odstęp 8 px, linia 1 px, odstęp 8 px
         rows.push(PlRow {
             kind: "rule".into(),
             n,
@@ -294,7 +296,7 @@ fn fetch(url: String, px: u32) {
             let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
             fit.unwrap_or_else(|| covers::stub(px, px))
         };
-        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+        let Ok(buf) = zp::rt::heavy(fitted).await else {
             return;
         };
         let _ = slint::invoke_from_event_loop(move || {
@@ -313,18 +315,41 @@ pub fn user_lists() -> Vec<Value> {
     ST.with(|s| s.borrow().user.clone())
 }
 
-/// getUserPlaylists: playlisty konta do paska; bez konta lista pusta.
+/// Playlisty konta do paska; bez konta lista pusta.
 pub fn load_user() {
-    zp::rt::spawn(async {
-        let got = zp::innertube::user_playlists_native()
-            .await
-            .unwrap_or_default();
-        let _ = slint::invoke_from_event_loop(move || {
-            let user = got.as_array().cloned().unwrap_or_default();
-            ST.with(|s| s.borrow_mut().user = user);
-            with_window(render);
+    let seq = SEQ.get() + 1;
+    SEQ.set(seq);
+    let empty = ST.with(|s| s.borrow().user.is_empty());
+    let show = move |v: Value| {
+        ST.with(|s| s.borrow_mut().user = v.as_array().cloned().unwrap_or_default());
+        with_window(render);
+    };
+    let place = zp::kept::place("sidebar");
+    zp::rt::spawn(async move {
+        if let (true, Some(old)) = (empty, zp::kept::load("sidebar").await) {
+            let _ = slint::invoke_from_event_loop(move || {
+                if SEQ.get() == seq {
+                    show(old);
+                }
+            });
+        }
+        let got = zp::innertube::user_playlists_native().await;
+        let _ = slint::invoke_from_event_loop(move || match got {
+            Ok(v) if SEQ.get() == seq => {
+                zp::kept::save(&place, &v);
+                show(v);
+            }
+            // bez sieci zostają playlisty, które już widać
+            Err(e) => zp::diag::warn(format!("[app] playlists: {e}")),
+            Ok(_) => {}
         });
     });
+}
+
+/// Inne konto: playlisty poprzedniego znikają od razu, nie dopiero po odpowiedzi.
+pub fn drop_user() {
+    ST.with(|s| s.borrow_mut().user.clear());
+    with_window(render);
 }
 
 /// Listy z paska (konto, kolekcje) dla palety.
@@ -349,7 +374,7 @@ fn entry(key: &str, label: String) -> MenuItem {
         label: label.into(),
         hint: SharedString::new(),
         mark: false,
-        danger: key == "delete",
+        danger: key.starts_with("delete"),
     }
 }
 
@@ -377,13 +402,17 @@ fn menu(w: &AppWindow, kind: &str, id: &str, anchor: [f32; 4]) {
             let hidden = is_hidden(&sh, id);
             items.push(entry("hide", tr(if hidden { "plShow" } else { "plHide" })));
             if id.starts_with("lib:") || crate::playlists::editable_id(id) {
-                items.push(entry("rename", tr("renamePlaylist")));
-                items.push(entry("delete", tr("deletePlaylist")));
+                // własna kolekcja jest tylko na tym komputerze, a „Usuń playlistę” brzmiało, jakby znikała z YouTube
+                let own = id.starts_with("lib:");
+                items.push(entry("rename", tr(if own { "libRenameCollection" } else { "renamePlaylist" })));
+                items.push(entry("delete", tr(if own { "libDeleteCollection" } else { "deletePlaylist" })));
             }
         }
     }
     let (kind, id) = (kind.to_string(), id.to_string());
-    crate::menu::open(w, "sidebar-pl", anchor, items, move |w, key| {
+    // przesuwanie o kilka miejsc to kilka kliknięć w tę samą pozycję
+    let keep = |k: &str| matches!(k, "up" | "down");
+    crate::menu::open_keeping(w, "sidebar-pl", anchor, items, keep, move |w, key| {
         act(w, &kind, &id, key)
     });
 }
@@ -407,6 +436,31 @@ fn shown_list(kind: &str, id: &str) -> (Vec<Value>, usize) {
         }
     }
     (Vec::new(), 0)
+}
+
+/// Folder znika, a jego playlisty wychodzą na wierzch; oddaje nazwę.
+fn folder_out(sh: &mut Value, id: &str) -> Option<String> {
+    let folders = sh["folders"].as_array_mut()?;
+    let at = folders.iter().position(|f| f["id"] == id)?;
+    let name = text(&folders.remove(at), "name");
+    if let Some(a) = sh["assign"].as_object_mut() {
+        a.retain(|_, v| v != id);
+    }
+    Some(name)
+}
+
+/// Folder wraca z `before` na swoje miejsce, a przypięcia i foldery zmienione od tamtej pory zostają.
+fn folder_back(sh: &mut Value, before: &Value, id: &str) {
+    let old = before["folders"].as_array().map_or(&[][..], |f| f.as_slice());
+    let (Some(at), Some(now)) = (old.iter().position(|f| f["id"] == id), sh["folders"].as_array_mut()) else { return };
+    // miejsce liczymy od najbliższego wcześniejszego folderu, który jeszcze jest
+    let prev = old[..at].iter().rev().find_map(|o| now.iter().position(|f| f["id"] == o["id"]));
+    now.insert(prev.map_or(0, |p| p + 1), old[at].clone());
+    if let (Some(was), Some(a)) = (before["assign"].as_object(), sh["assign"].as_object_mut()) {
+        for (k, v) in was.iter().filter(|(_, v)| *v == id) {
+            a.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+    }
 }
 
 fn act(w: &AppWindow, kind: &str, id: &str, key: &str) {
@@ -476,12 +530,17 @@ fn act(w: &AppWindow, kind: &str, id: &str, key: &str) {
             return;
         }
         "delete-folder" => {
-            if let Some(f) = sh["folders"].as_array_mut() {
-                f.retain(|x| x["id"] != id);
-            }
-            if let Some(a) = sh["assign"].as_object_mut() {
-                a.retain(|_, v| v != id);
-            }
+            let before = sh.clone();
+            let Some(name) = folder_out(&mut sh, id) else { return };
+            let id = id.to_string();
+            let undo = move |_: &AppWindow| {
+                let mut sh = shelf();
+                folder_back(&mut sh, &before, &id);
+                shelf_save(&sh);
+                library::shelf_changed();
+            };
+            let text = tr("pmRemoved").replace("{count}", &name);
+            crate::toast::push_action(&text, crate::toast::Tone::Success, 6000, &tr("undo"), undo);
         }
         _ => return,
     }
@@ -555,6 +614,26 @@ mod tests {
         assert_eq!(g.root.len(), 1);
         assert_eq!(g.folders[0].1[0]["id"], "lib:2");
         assert_eq!(g.hidden[0]["id"], "VLb");
+    }
+
+    #[test]
+    fn a_deleted_folder_comes_back_and_keeps_later_changes() {
+        let f = |id: &str| json!({ "id": id, "name": id });
+        let first = json!({ "folders": [f("a"), f("b"), f("c")], "assign": { "x": "a", "y": "b", "z": "b" } });
+        let mut sh = first.clone();
+        assert_eq!(folder_out(&mut sh, "b").as_deref(), Some("b"));
+        let second = sh.clone();
+        assert_eq!(folder_out(&mut sh, "a").as_deref(), Some("a"));
+        assert_eq!(sh, json!({ "folders": [f("c")], "assign": {} }));
+        // „y” trafił w międzyczasie do innego folderu, a przypięcie jest nowe
+        sh["assign"]["y"] = json!("c");
+        sh["pins"] = json!(["p"]);
+        folder_back(&mut sh, &first, "b");
+        folder_back(&mut sh, &second, "a");
+        assert_eq!(sh["folders"], first["folders"]);
+        assert_eq!(sh["assign"], json!({ "x": "a", "y": "c", "z": "b" }));
+        assert_eq!(sh["pins"], json!(["p"]));
+        assert_eq!(folder_out(&mut sh, "nie ma"), None);
     }
 
     #[test]

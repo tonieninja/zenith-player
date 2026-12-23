@@ -1,8 +1,9 @@
 import { Theme } from "theme.slint";
+import { KeyArea } from "press.slint";
 import { Tr } from "shell.slint";
 import { Spinner } from "spinner.slint";
 
-// stan przycisków paska tytułu (TitleBar.tsx); teksty i menu konta układa topbar.rs
+// stan przycisków paska tytułu; teksty i menu konta układa topbar.rs
 export global Top {
     in property <bool> safe;
     in property <bool> private-on;
@@ -19,7 +20,7 @@ export global Top {
     callback cancel-login();
 }
 
-// .login-busy-overlay: przyciemnia okno, ale przepuszcza kliknięcia poza kartą
+// przyciemnia okno, ale przepuszcza kliknięcia poza kartą
 export component LoginBusyLayer inherits Rectangle {
     background: #060e14.with-alpha(0.72);
     card := Rectangle {
@@ -60,6 +61,7 @@ export component LoginBusyLayer inherits Rectangle {
                     border-width: 1px;
                     border-color: Theme.ink-a(0.15);
                     background: Theme.ink-a(ta.has-hover ? 0.12 : 0.06);
+                    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     accessible-role: button;
                     accessible-label: label.text;
                     accessible-action-default => { Top.cancel-login(); }
@@ -69,7 +71,8 @@ export component LoginBusyLayer inherits Rectangle {
                         font-weight: Theme.fw-semi;
                         color: Theme.text-primary;
                     }
-                    ta := TouchArea {
+                    ta := KeyArea {
+                        radius: parent.border-radius;
                         mouse-cursor: pointer;
                         clicked => { Top.cancel-login(); }
                     }
