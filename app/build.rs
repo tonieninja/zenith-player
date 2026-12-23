@@ -14,8 +14,35 @@ fn licenses() {
     assert!(made.is_ok_and(|s| s.success()), "scripts/dependencies.mjs native");
 }
 
+fn app_id() {
+    println!("cargo:rerun-if-env-changed=ZENITH_APP_ID");
+    let set = std::env::var("ZENITH_APP_ID").is_ok_and(|id| !id.is_empty());
+    assert!(
+        set || std::env::var("PROFILE").as_deref() != Ok("release"),
+        "release build needs ZENITH_APP_ID (com.zenithplayer.desktop, or com.zenithplayer.qa for a test copy)"
+    );
+}
+
+fn resources() {
+    let icon = "../src-tauri/icons/icon.ico";
+    println!("cargo:rerun-if-changed={icon}");
+    tauri_winres::WindowsResource::new()
+        .set("ProductName", "Zenith")
+        .set("FileDescription", "Zenith")
+        .set("CompanyName", "Zenith Player")
+        .set("LegalCopyright", "Copyright © 2026 Zenith Player contributors")
+        .set("OriginalFilename", "zenith-player.exe")
+        .set_icon(icon)
+        .compile()
+        .expect("resources");
+}
+
 fn main() {
+    app_id();
     licenses();
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        resources();
+    }
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../src-tauri/windows-app.manifest");

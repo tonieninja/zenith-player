@@ -1,33 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Zenith",
-  "version": "4.10.2",
+  "version": "5.0.0",
   "identifier": "com.zenithplayer.desktop",
-  "build": {
-    "beforeDevCommand": "pnpm dev",
-    "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
-    "frontendDist": "../dist"
-  },
-  "app": {
-    "macOSPrivateApi": true,
-    "windows": [
-      {
-        "title": "Zenith",
-        "width": 1280,
-        "height": 800,
-        "minWidth": 720,
-        "minHeight": 460,
-        "center": true,
-        "decorations": false,
-        "backgroundColor": "#171a22",
-        "additionalBrowserArgs": "--disable-features=BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,IntensiveWakeUpThrottling,msWebOOUI,msPdfOOUI,msSmartScreenProtection,SpareRendererForSitePerProcess,BackForwardCache,Translate,OptimizationHints,MediaRouter,AutofillServerCommunication --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --no-pings --renderer-process-limit=1 --in-process-gpu --enable-features=NetworkServiceInProcess2"
-      }
-    ],
-    "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; connect-src 'self' ipc: http://ipc.localhost https: wss: ws: http://127.0.0.1:* http://localhost:*; img-src 'self' https: data: blob: http://127.0.0.1:*; media-src 'self' https: blob: http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'"
-    }
-  },
   "bundle": {
     "category": "Music",
     "shortDescription": "Independent desktop music player. Not affiliated with Google or YouTube.",
@@ -67,13 +42,11 @@
           "%1"
         ]
       },
-      "webviewInstallMode": {
-        "type": "embedBootstrapper",
-        "silent": true
-      },
+      "webviewInstallMode": { "type": "skip" },
       "wix": {
         "language": "en-US",
         "upgradeCode": "c4e8a91b-2f6d-4b70-9e13-7a5c0d18f246",
+        "template": "wix/main.wxs",
         "bannerPath": "wix/banner.bmp",
         "dialogImagePath": "wix/dialog.bmp"
       },
@@ -115,13 +88,12 @@
           "/usr/share/metainfo/com.zenithplayer.desktop.metainfo.xml": "linux/zenith.metainfo.xml",
           "/usr/lib/udev/rules.d/70-zenith-dualsense.rules": "linux/70-zenith-dualsense.rules"
         },
+        "depends": [
+          "libxkbcommon-x11.so.0()(64bit)",
+          "libX11-xcb.so.1()(64bit)",
+          "libasound.so.2()(64bit)"
+        ],
         "recommends": [
-          "gstreamer1-plugins-base",
-          "gstreamer1-plugins-good",
-          "gstreamer1-plugin-libav",
-          "gstreamer-plugins-base",
-          "gstreamer-plugins-good",
-          "gstreamer-plugins-libav",
           "pulseaudio-utils",
           "default-fonts-cjk-sans",
           "default-fonts-core-emoji"
@@ -138,19 +110,15 @@
         "depends": [
           "libwebkit2gtk-4.1-0",
           "libgtk-3-0",
-          "libayatana-appindicator3-1",
-          "gstreamer1.0-plugins-base",
-          "gstreamer1.0-plugins-good",
-          "gstreamer1.0-libav"
+          "libxkbcommon-x11-0",
+          "libx11-xcb1",
+          "libasound2t64 | libasound2"
         ],
         "recommends": ["pulseaudio-utils", "fonts-noto-cjk", "fonts-noto-color-emoji"]
       }
     }
   },
   "plugins": {
-    "http": {
-      "scopeRedirects": true
-    },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZENTM4RkE3M0ExMzI4OUIKUldTYktCTTZwNDlUL2R1Yi9JUENWakw2VG11MFlIQWRkSGU3YU5oanNpT3cwOTJSSTVBSU9SR1UK",
       "endpoints": [
