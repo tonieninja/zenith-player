@@ -22,13 +22,13 @@ All of them use multi-factor authentication on GitHub and SignPath.
 
 ## Privacy policy
 
-This program will not transfer any information to other networked systems unless specifically
-requested by the user or the person installing or operating it. What Zenith connects to and when is
-listed in [PRIVACY.md](PRIVACY.md).
+To play music Zenith connects to YouTube Music, to the lyrics sources you leave on and to GitHub for updates. After a
+crash it sends a report, and once per version it counts the install; one switch, on the first screen and in Settings,
+turns both off. It sends nothing else unless you ask for it. The full list is in [PRIVACY.md](PRIVACY.md).
 
 ## Changes to the system
 
 The setup exe installs for the current Windows account, the MSI for all users. A Windows Firewall rule
-for the phone remote is added only after you agree: the setup exe asks on its last page, the portable exe asks
-in a dialog, the remote panel has a button, and Windows asks for administrator permission first. The setup exe's
+for the phone remote is added only after you agree: the setup exe asks on its last page, the phone remote has a button in
+Settings, and Windows asks for administrator permission first. The setup exe's
 uninstaller removes the rule; after the MSI or the portable exe, remove it in Windows Firewall.
