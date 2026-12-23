@@ -95,6 +95,7 @@ pub mod pickmenu;
 pub mod rows;
 pub mod picks;
 pub mod play;
+pub mod phonecast;
 pub mod player;
 pub mod playerview;
 pub mod plugin_opts;
