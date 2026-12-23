@@ -17,8 +17,8 @@ coverage
 *.local
 
 # Rust / Tauri
-src-tauri/target/
-app/target/
+target/
+*.pdb
 src-tauri/gen/
 src-tauri/WixTools/
 src-tauri/nsis/*
@@ -54,6 +54,7 @@ $RECYCLE.BIN/
 *.rej
 
 # Scratch dirs
+__pycache__/
 tmp/
 temp/
 .cache/
@@ -72,6 +73,9 @@ certs/
 dist-artifacts/
 
 # Secrets / env
+*cookies*.txt
+*.asc
+*.password
 .env
 .env.*
 !.env.example
@@ -88,7 +92,18 @@ qa-*.html
 *.dmg
 *.AppImage
 *.deb
+*.rpm
+*.flatpak
+*.pkg.tar.zst
+*.tar.gz
 *.msi
+*-setup.exe
+*.streamDeckPlugin
+*.xpi
+web-ext-artifacts/
+.flatpak-builder/
+packaging/aur/*/
+/result
 src-tauri/target-e2e-cmds.log
 test-results/
 zenith-soak-*.csv

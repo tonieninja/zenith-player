@@ -1,5 +1,51 @@
 # Changelog
 
+## 5.0.0 (2026-12-24)
+
+- the window is native now, with no web page inside: about 30 MB of memory with a song playing instead of 170 MB in 4.10.2, about 20 MB from the tray, and 0.6 s from a click to a window you can use
+- eight styles for the whole window, each dark and light, 43 color themes, colors from the cover or your wallpaper, and six layouts of the player, from Classic (the one from 4.x, still the default) to Cinema
+- lossless instead of YouTube: a song that's in your files or on your Plex, Jellyfin, Navidrome or other OpenSubsonic server as FLAC or WAV plays from there, and you choose which goes first
+- liked songs and playlists move over from Spotify in the same order, with a list of unsure matches to decide on; also from Aeri, limusic, Pear Desktop and YTMDesktop
+- lyrics glide from line to line, and Lyrics Studio lets you write and time your own; word by word is off until you turn it on, because many sources have loose timing
+- karaoke with three models and a slider for how much of the voice stays, and a practice mode that splits a song into vocals, drums, bass and the rest
+- one library on several computers, end-to-end encrypted, off until you turn it on
+- account, library, queue and settings move over on the first start, and a copy of the old database stays for a month in case you want to go back to 4.10.2
+
+Also new:
+
+- Settings in seven sections with a search, and Ctrl+K for songs, settings and commands, over any program with a global hotkey
+- a queue that stays open next to the page, a small window next to the clock, and full screen on F11 with the lyrics, a clock and a visualizer
+- your own font, interface size and app icon
+- charts by country, YouTube comments, play counts, podcasts that remember where you stopped, live radio stations and concerts from archive.org
+- a radio from up to eight artists, and song recognition for what plays in another app (Windows and Linux)
+- ALAC, WavPack, APE and DSD files, albums in one file with a CUE sheet, and a tag editor
+- quality that steps down a little at a time on a slow network, with a limit for metered networks and another for downloads
+- night mode, mono, balance, headphone crossfeed, ReplayGain, and a start, an end and a volume of its own for any song
+- two pinned outputs that a shortcut switches between, each with its own equalizer if you want
+- up to four VST3 effects on Windows, and bit-perfect output on Linux (ALSA, experimental)
+- duets on two sides, backing vocals, furigana, and lyrics from an .lrc file next to the song
+- Spotify songs straight from your Premium account: off by default, experimental, and against Spotify's terms of use
+- smart playlists, a listening calendar and a receipt to share, uploads to your YouTube Music account, automatic downloads of favorites and a daily mix
+- a bell for new releases, finished downloads and updates, a private session, and Undo when you remove something from a list
+- Zenith on the Cast list of the YouTube Music app, FCast receivers, and AirPlay TVs that ask for a PIN
+- a Listening Room that works over the internet, with a room code
+- scrobbles for other apps you pick (Windows and Linux), Libre.fm and other ListenBrainz servers
+- your music in a Discord voice channel through your own bot, lights through OpenRGB, a card for OBS and keys for Stream Deck
+- a plugin store and a theme store
+- a proxy, signed YouTube fixes that arrive without an update, and beta versions for those who want them
+- packages for Arch Linux and a tar.gz for any other Linux
+- 13 more languages, 20 in all: Arabic, Chinese (Simplified and Traditional), Dutch, Hindi, Indonesian, Japanese, Korean, Russian, Thai, Turkish, Ukrainian and Vietnamese
+
+Changed and fixed:
+
+- artists, playlists and Explore open right away with what you saw last time, then refresh by themselves
+- the radio no longer switches between songs and music videos ([#5](https://github.com/tonieninja/zenith-player/issues/5))
+- a song that YouTube refuses no longer stops the queue, a failed karaoke model no longer closes Zenith, and a damaged favorites file or database no longer replaces the good copy
+- 44.1 kHz music keeps its highest treble on a 48 kHz sound card, and songs of one album keep their proportions when Zenith evens out the loudness
+- scanning a OneDrive folder no longer downloads songs that are only in the cloud
+- music videos play in up to 360p, because more needs more memory
+- Linux and macOS: the phone remote PIN and the webhook address have to be entered again
+
 ## 4.10.2 (2026-12-06)
 
 - Remember queue and Remember volume are now one card in Settings, Remember player state, with a switch for each part: queue and position, shuffle, repeat, volume, mute and time left

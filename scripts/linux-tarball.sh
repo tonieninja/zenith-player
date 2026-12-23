@@ -15,7 +15,7 @@ mkdir "$work/$name"
 dpkg-deb -x "$deb" "$work/$name"
 : > "$work/$name/usr/lib/Zenith/installed-by-script"
 
-apt="$(dpkg-deb -f "$deb" Depends | tr ',' '\n' | sed 's/(.*)//; s/ //g' | sort -u | xargs)"
+apt="$(dpkg-deb -f "$deb" Depends | tr ',' '\n' | sed 's/(.*)//; s/.*|//; s/ //g' | sort -u | xargs)"
 pacman="$(. "$root/packaging/aur/PKGBUILD" && echo "${depends[*]}")"
 sed "s/@APT@/$apt/; s/@PACMAN@/$pacman/" "$root/packaging/tarball/install.sh" > "$work/$name/install.sh"
 chmod 755 "$work/$name/install.sh"
