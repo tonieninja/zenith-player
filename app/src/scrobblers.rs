@@ -13,7 +13,7 @@ struct St {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::default();
+    static ST: Box<RefCell<St>> = Box::default();
 }
 
 const LFM: &str = "lastfm-scrobbler";
@@ -392,7 +392,7 @@ pub fn press(id: &str, refresh: fn()) -> bool {
                     match zp::lastfm_begin_auth().await {
                         Ok(url) => {
                             if let Err(e) = open::that_detached(&url) {
-                                zp::diag::warn(format!("[native] last.fm: {e}"));
+                                zp::diag::warn(format!("[app] last.fm: {e}"));
                             }
                             Ok(zp::lastfm_status())
                         }

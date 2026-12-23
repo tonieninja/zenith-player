@@ -303,7 +303,6 @@ pub async fn name(t: &Listen) -> Named {
     named(t, &known, main_only(), &fix)
 }
 
-#[tauri::command]
 pub async fn scrobble_preview(t: Listen) -> Named {
     let known = credits_of(&t).await;
     named(&t, &known, main_only(), &Fix::default())
