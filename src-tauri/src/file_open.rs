@@ -18,15 +18,6 @@ pub fn from_args<S: AsRef<str>>(args: &[S], cwd: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Pliki otwarte w macOS przez Findera albo „Otwórz za pomocą”.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn from_urls(urls: &[tauri::Url]) -> Vec<String> {
-    urls.iter()
-        .filter_map(|u| u.to_file_path().ok())
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect()
-}
-
 pub fn deliver(paths: Vec<String>) {
     if paths.is_empty() {
         return;
@@ -90,15 +81,5 @@ mod tests {
         assert_eq!(Path::new(&got[0]), song);
         assert_eq!(Path::new(&got[1]), other);
         assert!(from_args(&["zenith.exe"], &dir).is_empty());
-    }
-
-    #[test]
-    fn only_file_urls_become_paths() {
-        let file = std::env::temp_dir().join("x.mp3");
-        let urls = [
-            tauri::Url::from_file_path(&file).unwrap(),
-            tauri::Url::parse("https://example.com/x.mp3").unwrap(),
-        ];
-        assert_eq!(from_urls(&urls), vec![file.to_string_lossy().into_owned()]);
     }
 }

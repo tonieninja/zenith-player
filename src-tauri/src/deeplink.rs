@@ -25,12 +25,19 @@ pub fn send(event: &'static str, payload: &str) {
     crate::host::deliver(event, payload, false);
 }
 
-#[tauri::command(async)]
 pub fn deeplink_register(on: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // AppImage startuje z tymczasowego montowania, więc w systemie zapisujemy ścieżkę do samego pliku
     let exe = std::env::var_os("APPIMAGE").map(Into::into).unwrap_or(exe);
     imp::register(on, &exe)
+}
+
+/// Odinstalowanie przez MSI: link przejęty przez inną kopię, np. portable, zostaje.
+#[cfg(windows)]
+pub(crate) fn forget(exe: &std::path::Path) {
+    if imp::handler().is_some_and(|h| h.eq_ignore_ascii_case(&imp::command(exe))) {
+        let _ = imp::register(false, exe);
+    }
 }
 
 /// Wartość tekstowa w gałęzi bieżącego użytkownika.
@@ -40,7 +47,8 @@ pub(crate) use imp::set as set_user_value;
 #[cfg(windows)]
 mod imp {
     use windows_sys::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyW, RegDeleteTreeW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, REG_SZ,
+        RegCloseKey, RegCreateKeyW, RegDeleteTreeW, RegGetValueW, RegSetValueExW, HKEY,
+        HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
     };
 
     const KEY: &str = r"Software\Classes\zenith";
@@ -75,21 +83,41 @@ mod imp {
         Ok(())
     }
 
+    pub fn command(exe: &std::path::Path) -> String {
+        format!("\"{}\" \"%1\"", exe.display())
+    }
+
+    /// Polecenie, które Windows uruchamia dziś dla zenith://.
+    pub fn handler() -> Option<String> {
+        let mut buf = [0u16; 1024];
+        let mut len = std::mem::size_of_val(&buf) as u32;
+        // SAFETY: ścieżka kończy się zerem, nazwa null to wartość domyślna, a len to rozmiar buf w bajtach
+        let r = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                wide(&format!(r"{KEY}\shell\open\command")).as_ptr(),
+                std::ptr::null(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut len,
+            )
+        };
+        let n = (len as usize / 2).saturating_sub(1);
+        (r == 0 && n < buf.len()).then(|| String::from_utf16_lossy(&buf[..n]))
+    }
+
     pub fn register(on: bool, exe: &std::path::Path) -> Result<(), String> {
         if !on {
             // SAFETY: ścieżka kończy się zerem, a tymczasowy Vec żyje do końca instrukcji
             unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(KEY).as_ptr()) };
             return Ok(());
         }
-        let exe = exe.display().to_string();
         set(KEY, "", "URL:Zenith")?;
         set(KEY, "URL Protocol", "")?;
-        set(&format!(r"{KEY}\DefaultIcon"), "", &format!("\"{exe}\",0"))?;
-        set(
-            &format!(r"{KEY}\shell\open\command"),
-            "",
-            &format!("\"{exe}\" \"%1\""),
-        )
+        let icon = format!("\"{}\",0", exe.display());
+        set(&format!(r"{KEY}\DefaultIcon"), "", &icon)?;
+        set(&format!(r"{KEY}\shell\open\command"), "", &command(exe))
     }
 }
 

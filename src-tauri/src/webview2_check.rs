@@ -1,13 +1,11 @@
-// shortcut: bloki unsafe bez SAFETY, bo plik znika z WebView w 5.0.0 (#76); przy przenoszeniu do Slinta opisać
-#![allow(clippy::undocumented_unsafe_blocks)]
-
+//! WebView2 potrzebne jest tylko do logowania, więc brakujące instaluje dopiero ono, a nie instalator Zenitha.
 use std::os::windows::ffi::OsStrExt;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND,
 };
 
 const BOOTSTRAPPER_URL: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
-// najniższy cel budowania z vite.config.ts; na starszym skrypt się nie wczytuje i okno zostaje białe
+// najstarsza wersja, w której działa strona logowania Google
 const MIN_MAJOR: u32 = 111;
 const MANUAL_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
@@ -24,12 +22,17 @@ fn major(version: &str) -> Option<u32> {
 
 /// Pyta loader WebView2, więc widzi to samo co start okna: też wersję fixed, Edge Beta i Dev oraz zasady firmowe.
 fn installed() -> Option<u32> {
-    major(&tauri::webview_version().ok()?)
+    use webview2_com::Microsoft::Web::WebView2::Win32::GetAvailableCoreWebView2BrowserVersionString;
+    let mut version = windows_core::PWSTR::null();
+    // SAFETY: wskaźnik na zmienną lokalną; napis zwalnia take_pwstr
+    unsafe { GetAvailableCoreWebView2BrowserVersionString(None, &mut version) }.ok()?;
+    major(&webview2_com::take_pwstr(version))
 }
 
 fn msg(text: &str, flags: u32) {
     let t = wide(text);
     let c = wide("Zenith");
+    // SAFETY: oba napisy kończą się zerem i żyją przez wywołanie
     unsafe {
         MessageBoxW(
             std::ptr::null_mut(),
@@ -38,21 +41,6 @@ fn msg(text: &str, flags: u32) {
             flags | MB_OK | MB_SETFOREGROUND,
         )
     };
-}
-
-// aplikacja bez konsoli: bez okienka start, który się nie udał, wygląda jak brak reakcji na kliknięcie
-pub fn fatal(err: &str) -> ! {
-    // po polsku i angielsku jak okna instalacji WebView2: interfejs z wyborem języka jeszcze nie działa
-    msg(
-        &format!(
-            "Zenith nie mógł się uruchomić.\n\
-             Jeśli to się powtarza, zainstaluj ponownie WebView2: {MANUAL_URL}\n\n\
-             Zenith could not start.\n\
-             If this keeps happening, reinstall WebView2: {MANUAL_URL}\n\n{err}"
-        ),
-        MB_ICONERROR,
-    );
-    std::process::exit(1)
 }
 
 // sam podpis Authenticode bez sprawdzania wydawcy wystarcza, bo plik idzie tylko z go.microsoft.com po https
@@ -69,6 +57,7 @@ fn signed(path: &std::path::Path) -> bool {
         hFile: std::ptr::null_mut(),
         pgKnownSubject: std::ptr::null_mut(),
     };
+    // SAFETY: sama struktura C z liczbami i wskaźnikami, dla której zera są poprawną wartością początkową
     let mut data: WINTRUST_DATA = unsafe { std::mem::zeroed() };
     data.cbStruct = std::mem::size_of::<WINTRUST_DATA>() as u32;
     data.dwUIChoice = WTD_UI_NONE;
@@ -77,6 +66,7 @@ fn signed(path: &std::path::Path) -> bool {
     data.Anonymous.pFile = &mut file;
     data.dwStateAction = WTD_STATEACTION_VERIFY;
     let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    // SAFETY: `file`, `p` i `action` żyją dłużej niż oba wywołania, a drugie zamyka stan otwarty pierwszym
     let mut call = |d: &mut WINTRUST_DATA| unsafe {
         WinVerifyTrust(
             std::ptr::null_mut(),
@@ -124,9 +114,9 @@ pub fn ensure() -> bool {
     }
     msg(
         "Zenith potrzebuje Microsoft Edge WebView2, a na tym komputerze go nie ma albo jest za stary.\n\
-         Po kliknięciu OK Zenith sam go pobierze i zainstaluje. To może chwilę potrwać.\n\n\
+         Bez niego nie można się zalogować. Po kliknięciu OK Zenith sam go pobierze i zainstaluje. To może chwilę potrwać.\n\n\
          Zenith needs the Microsoft Edge WebView2 Runtime, and it's missing or too old on this PC.\n\
-         Click OK and Zenith will download and install it. This can take a moment.",
+         You can't sign in without it. Click OK and Zenith will download and install it. This can take a moment.",
         MB_ICONINFORMATION,
     );
     let res = install();
@@ -158,11 +148,5 @@ mod tests {
         assert_eq!(major("143.0.3650.80"), Some(143));
         assert_eq!(major("144.0.3700.5 beta"), Some(144));
         assert_eq!(major(""), None);
-    }
-
-    #[test]
-    fn runtime_floor_follows_the_build_target() {
-        let vite = include_str!("../../vite.config.ts");
-        assert!(vite.contains(&format!("'chrome{MIN_MAJOR}'")));
     }
 }

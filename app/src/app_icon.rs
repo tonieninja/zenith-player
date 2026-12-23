@@ -1,4 +1,4 @@
-// Własna ikona okna, paska zadań i zasobnika (zenith_app_icon, readAppIcon w appearance.ts); brak to logo Zenitha.
+// Własna ikona okna, paska zadań i zasobnika; brak to logo Zenitha.
 use crate::ui::AppWindow;
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 

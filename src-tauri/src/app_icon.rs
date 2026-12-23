@@ -1,14 +1,13 @@
 //! Własna ikona okna i zasobnika. Obraz leży w ustawieniach, więc jest też w kopii zapasowej.
 
 use base64::Engine;
-use tauri::{AppHandle, Manager};
 
 /// PNG wybrany przez użytkownika; uszkodzony wpis z kopii zapasowej znaczy zwykłą ikonę.
 pub fn custom() -> Option<Vec<u8>> {
     decode(&crate::prefs::value("zenith_app_icon")?)
 }
 
-/// iconFrom z AppearanceSetting.tsx: obraz wpisany w kwadrat 128 px na przezroczystym tle, jako data URL PNG.
+/// Obraz wpisany w kwadrat 128 px na przezroczystym tle, jako data URL PNG.
 pub fn from_file(path: &std::path::Path) -> Result<String, String> {
     const SIDE: u32 = 128;
     let img = image::ImageReader::open(path)
@@ -42,41 +41,6 @@ fn decode(url: &str) -> Option<Vec<u8>> {
     // okno wysyła 128 px; większy obraz to cudzy plik, a każde zbudowanie okna dekodowałoby go od nowa
     (side.0 <= 256 && side.1 <= 256 && image::load_from_memory_with_format(&png, format).is_ok())
         .then_some(png)
-}
-
-/// Ikona zasobnika w rozmiarze, w jakim rysuje ją system; None zostawia zwykłą.
-pub fn for_tray() -> Option<tauri::image::Image<'static>> {
-    let side = if cfg!(windows) { 32 } else { 128 };
-    let img = image::load_from_memory(&custom()?).ok()?;
-    let small = img
-        .resize_exact(side, side, image::imageops::FilterType::Lanczos3)
-        .to_rgba8();
-    Some(tauri::image::Image::new_owned(small.into_raw(), side, side))
-}
-
-/// Po zmianie w ustawieniach: okno główne i zasobnik.
-pub fn apply(app: &AppHandle) {
-    if let Some(main) = app.get_webview_window("main") {
-        window(&main);
-    }
-    if let Some(tray) = app.tray_by_id("zenith-tray") {
-        let _ = tray.set_icon(for_tray().or_else(|| crate::default_tray_icon(app)));
-    }
-}
-
-/// Ikona okna i paska zadań. Na macOS należy do paczki aplikacji i w działającym programie się nie zmienia.
-pub fn window(win: &tauri::WebviewWindow) {
-    #[cfg(windows)]
-    crate::webview_tuning::tune(win);
-    #[cfg(target_os = "linux")]
-    {
-        let own = custom().and_then(|png| tauri::image::Image::from_bytes(&png).ok());
-        if let Some(icon) = own.or_else(|| win.app_handle().default_window_icon().cloned()) {
-            let _ = win.set_icon(icon);
-        }
-    }
-    #[cfg(target_os = "macos")]
-    let _ = win;
 }
 
 #[cfg(test)]

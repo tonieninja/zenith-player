@@ -1,4 +1,4 @@
-// Jedna instancja bez Tauri: druga oddaje pierwszej argumenty i katalog roboczy, a sama kończy się od razu.
+// Jedna instancja: druga oddaje pierwszej argumenty i katalog roboczy, a sama kończy się od razu.
 // Windows: nazwany potok w obrębie sesji użytkownika; Linux i macOS: gniazdo uniksowe w katalogu użytkownika.
 use std::io::Read;
 
@@ -61,21 +61,30 @@ mod imp {
     use super::*;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE,
+        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HWND,
+        INVALID_HANDLE_VALUE, LPARAM, LRESULT, WPARAM,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING,
         PIPE_ACCESS_INBOUND,
     };
+    use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, WaitNamedPipeW,
         PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
         PIPE_WAIT,
     };
     use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, MessageBoxW, RegisterClassW, MB_ICONINFORMATION,
+        WM_COPYDATA, WNDCLASSW,
+    };
 
     const GENERIC_WRITE: u32 = 0x4000_0000;
+    /// WMCOPYDATA_SINGLE_INSTANCE_DATA_NUL wtyczki 2.5.5, której używa 4.10.
+    const OLD_DATA: usize = 1543;
 
     fn wide(s: &str) -> Vec<u16> {
         std::ffi::OsStr::new(s)
@@ -199,12 +208,100 @@ mod imp {
         got
     }
 
+    static SECOND: std::sync::Mutex<Option<Handler>> = std::sync::Mutex::new(None);
+
+    fn second(args: Vec<String>, cwd: String) {
+        if let Some(f) = &*SECOND.lock().unwrap_or_else(|p| p.into_inner()) {
+            f(args, cwd);
+        }
+    }
+
+    /// Dane z 4.x: katalog i argumenty rozdzielone zerem.
+    pub(super) fn from_old(data: &[u8]) -> (Vec<String>, String) {
+        let text = String::from_utf8_lossy(data);
+        let mut parts = text.split('\0').map(String::from);
+        let cwd = parts.next().unwrap_or_default();
+        (parts.collect(), cwd)
+    }
+
+    unsafe extern "system" fn old_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        // SAFETY: przy WM_COPYDATA system podaje w `l` strukturę ważną do końca wywołania
+        unsafe {
+            if msg == WM_COPYDATA && l != 0 {
+                let d = &*(l as *const COPYDATASTRUCT);
+                if d.dwData == OLD_DATA && !d.lpData.is_null() && d.cbData as u64 <= MAX {
+                    let data = std::slice::from_raw_parts(d.lpData as *const u8, d.cbData as usize);
+                    let (args, cwd) = from_old(data);
+                    second(args, cwd);
+                }
+                return 1;
+            }
+            DefWindowProcW(h, msg, w, l)
+        }
+    }
+
+    /// 4.x pilnuje jednej kopii muteksem i ukrytym oknem o tych nazwach. Zajęte: działa starsza wersja.
+    /// Wolne: zajmuje je ta, więc uruchomiona potem 4.x odda jej argumenty i wyjdzie, zamiast pisać do tych samych danych.
+    fn shut_out_old(id: &str) -> bool {
+        let name = |end: &str| wide(&format!("{id}-{end}"));
+        // SAFETY: nazwy zakończone zerem żyją do końca bloku; muteks i okno mają trwać do końca procesu
+        unsafe {
+            let mutex = CreateMutexW(std::ptr::null(), 1, name("sim").as_ptr());
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                CloseHandle(mutex);
+                return false;
+            }
+            let (class, title) = (name("sic"), name("siw"));
+            let mut wc: WNDCLASSW = std::mem::zeroed();
+            wc.hInstance = GetModuleHandleW(std::ptr::null());
+            wc.lpszClassName = class.as_ptr();
+            wc.lpfnWndProc = Some(old_proc);
+            RegisterClassW(&wc);
+            let none = std::ptr::null_mut();
+            let (class, title) = (class.as_ptr(), title.as_ptr());
+            CreateWindowExW(
+                0,
+                class,
+                title,
+                0,
+                0,
+                0,
+                0,
+                0,
+                none,
+                none,
+                wc.hInstance,
+                std::ptr::null(),
+            );
+        }
+        true
+    }
+
+    fn old_is_running() {
+        let text = wide(crate::i18n::current().get("oldRunning"));
+        let title = wide("Zenith");
+        // SAFETY: oba napisy kończą się zerem i żyją przez wywołanie
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                title.as_ptr(),
+                MB_ICONINFORMATION,
+            )
+        };
+    }
+
     pub fn claim(id: &str, on_second: Handler) -> bool {
         let name = pipe_name(id);
         let Some(first) = server(&name, true) else {
             // potok już jest: pierwsza instancja żyje; gdy nie odbiera, ta zostaje, żeby nie zgubić uruchomienia
             return !send(&name);
         };
+        if !shut_out_old(id) {
+            old_is_running();
+            return false;
+        }
+        *SECOND.lock().unwrap_or_else(|p| p.into_inner()) = Some(on_second);
         std::thread::Builder::new()
             .name("zenith-single".into())
             .spawn(move || {
@@ -214,7 +311,7 @@ mod imp {
                         return;
                     };
                     if let Some((args, cwd)) = receive(&h) {
-                        on_second(args, cwd);
+                        second(args, cwd);
                     }
                 }
             })
@@ -225,6 +322,15 @@ mod imp {
 #[cfg(all(test, windows))]
 mod pipe_tests {
     use super::imp::*;
+
+    #[test]
+    fn arguments_from_an_old_version_are_split_on_zeros() {
+        let (args, cwd) = from_old("C:\\x|y\0zenith-player.exe\0a|b.mp3".as_bytes());
+        assert_eq!(
+            (cwd.as_str(), args.len(), args[1].as_str()),
+            ("C:\\x|y", 2, "a|b.mp3")
+        );
+    }
 
     #[test]
     fn a_launch_that_wrote_and_left_before_the_listener_woke_still_arrives() {
@@ -248,9 +354,13 @@ mod imp {
 
     fn socket_path(id: &str) -> PathBuf {
         // katalog sesji jest tylko dla właściciela; bez niego katalog tymczasowy z numerem użytkownika
-        let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        let mut dir = std::env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
+        // we Flatpaku każde uruchomienie ma własny katalog sesji, a wspólny jest tylko ten
+        if let Some(app) = std::env::var_os("FLATPAK_ID") {
+            dir.extend([std::ffi::OsStr::new("app"), &app]);
+        }
         // SAFETY: getuid nie ma warunków wstępnych
         let uid = unsafe { libc::getuid() };
         dir.join(format!("{id}.{uid}.sock"))

@@ -46,12 +46,10 @@ pub fn launched_minimized(args: &[String]) -> bool {
     args.iter().skip(1).any(|a| a == MINIMIZED_ARG)
 }
 
-#[tauri::command(async)]
 pub fn autostart_get() -> State {
     imp::get()
 }
 
-#[tauri::command(async)]
 pub fn autostart_set(enabled: bool, minimized: bool) -> Result<State, String> {
     if enabled {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -95,6 +93,15 @@ pub fn repair() {
             crate::diag::log("[zenith] autostart entry pointed at a missing file, fixed".into())
         }
         Err(e) => crate::diag::warn(format!("[zenith] autostart entry not fixed: {e}")),
+    }
+}
+
+/// Odinstalowanie przez MSI: wpis do innej kopii, np. portable, zostaje.
+#[cfg(windows)]
+pub(crate) fn forget(exe: &Path) {
+    let mine = imp::get().program;
+    if !mine.is_empty() && mine.eq_ignore_ascii_case(&exe.to_string_lossy()) {
+        let _ = imp::disable();
     }
 }
 
