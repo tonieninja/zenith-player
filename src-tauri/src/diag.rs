@@ -104,6 +104,17 @@ fn clean_url(u: &str) -> String {
     let host_end = base[host_at..]
         .find('/')
         .map_or(base.len(), |x| host_at + x);
+    // u Discorda i Home Assistant hasłem jest sama ścieżka za /webhook
+    let hook = base
+        .find("/webhook")
+        .and_then(|p| Some(p + 1 + base[p + 1..].find('/')?));
+    let base = hook.map_or(base, |end| &base[..end]);
+    // adresy HLS mają IP i podpis w ścieżce, nie w zapytaniu
+    let hidden = ["/hls_playlist/", "/hls_variant/", "/videoplayback/"];
+    let base = match hidden.iter().find_map(|h| Some(base.find(h)? + h.len())) {
+        Some(end) if base[..host_end].ends_with(".googlevideo.com") => &base[..end],
+        _ => base,
+    };
     let mut out = match base[host_at..host_end].rfind('@') {
         Some(a) => format!("{}{MASK}{}", &base[..host_at], &base[host_at + a..]),
         None => base.to_string(),
@@ -150,7 +161,10 @@ fn scrub_pairs(s: &str) -> String {
     let mut copied = 0;
     let mut i = 0;
     while i < b.len() {
-        if b[i] != b'=' && b[i] != b':' {
+        // {:?} na parze nagłówka daje ("Authorization", "…")
+        let pair =
+            i > 0 && b[i - 1] == b'"' && [", \"", ", \\\""].iter().any(|p| s[i..].starts_with(p));
+        if b[i] != b'=' && b[i] != b':' && !pair {
             i += 1;
             continue;
         }
@@ -379,7 +393,6 @@ pub fn debug(line: String) {
     push(Level::Debug, line);
 }
 
-#[tauri::command(async)]
 pub fn diag_logs(after: Option<u64>) -> Vec<Entry> {
     let after = after.unwrap_or(0);
     let g = LOG.lock().unwrap_or_else(|p| p.into_inner());
@@ -392,26 +405,36 @@ pub struct NerdStats {
     source: &'static str,
     client: Option<String>,
     itag: Option<String>,
+    refusals: Option<String>,
     #[serde(flatten)]
     engine: Option<crate::native_audio::Nerd>,
 }
 
 fn source_of(src: &str) -> &'static str {
-    if src.contains("/offline/") {
+    if src.contains("/offline/") || src.contains("/lossless/") {
         "local"
+    } else if src.contains("/server/") {
+        "server"
     } else if src.contains("/zenith/") {
         "stream"
+    } else if src.starts_with("spotify://") {
+        "spotify"
     } else {
         "other"
     }
 }
 
-/// nerd_stats grającej talii jako JSON dla okna natywnego.
+/// Odmowy YouTube od startu programu, gotowe do pokazania.
+pub fn refusals() -> String {
+    let [limit, denied, bot] = crate::pace::refusals();
+    format!("429: {limit} · 403: {denied} · bot: {bot}")
+}
+
+/// Statystyki grającej talii jako JSON.
 pub fn nerd_stats_now() -> serde_json::Value {
     serde_json::to_value(nerd_stats(crate::native_audio::active_src())).unwrap_or_default()
 }
 
-#[tauri::command(async)]
 pub fn nerd_stats(src: String) -> NerdStats {
     let source = source_of(&src);
     let id = src.rsplit('/').next().unwrap_or_default();
@@ -427,6 +450,7 @@ pub fn nerd_stats(src: String) -> NerdStats {
         source,
         client: param("c"),
         itag: param("itag"),
+        refusals: up.is_some().then(refusals),
         engine: crate::native_audio::nerd(&src),
     }
 }
@@ -447,6 +471,14 @@ mod tests {
             "[Zenith] innertube VISIONOS ok for dQw4w9WgXcQ in 0.4 s"
         );
         assert_eq!(
+            anonymize("(https://discord.com/api/webhooks/12/aB-c) failed"),
+            "(https://discord.com/api/webhooks) failed"
+        );
+        assert_eq!(
+            anonymize("(https://manifest.googlevideo.com/api/manifest/hls_playlist/expire/1/ip/1.2.3.4/sig/AO/playlist/index.m3u8)"),
+            "(https://manifest.googlevideo.com/api/manifest/hls_playlist/)"
+        );
+        assert_eq!(
             anonymize("proxy http://jan:haslo@10.0.0.1:8080/x?key=1"),
             "proxy http://<redacted>@10.0.0.1:8080/x"
         );
@@ -462,6 +494,10 @@ mod tests {
             (
                 "authorization: SAPISIDHASH 1700000000_deadbeef",
                 "authorization: <redacted>",
+            ),
+            (
+                r#"[("Authorization", "SAPISIDHASH 1_ab"), ("hl", "pl")]"#,
+                r#"[("Authorization", "<redacted>"), ("hl", "pl")]"#,
             ),
             (
                 "SAPISID=xyz123; PREF=f6=40",

@@ -23,7 +23,10 @@ pub fn start(log_dir: &Path) {
         .spawn(move || {
             // start aplikacji ma pierwszeństwo przed siecią
             std::thread::sleep(Duration::from_secs(20));
+            // przed końcem powitania i przed odpowiedzią po aktualizacji użytkownik nie miał jak odmówić
             if matches!(crate::prefs::value(PREF).as_deref(), Some("false" | "0"))
+                || crate::prefs::value("zenith_onboarding_done").is_none()
+                || crate::from4::asks_about_reports()
                 || crate::native_audio::is_private()
             {
                 return;
@@ -85,7 +88,7 @@ fn send(dir: &Path, url: &str) {
     }
 }
 
-/// Licznik instalacji (DECYZJE pkt 87): raz na wersję tylko wersja, system i architektura, bez identyfikatora.
+/// Licznik instalacji: raz na wersję tylko wersja, system i architektura, bez identyfikatora.
 fn hello(dir: &Path, url: &str) {
     let mark = dir.join("crash").join(HELLO);
     let was = std::fs::read_to_string(&mark).ok();
@@ -110,7 +113,7 @@ fn hello(dir: &Path, url: &str) {
     }
 }
 
-fn report(all: &[Entry], i: usize, crash_dir: &Path) -> serde_json::Value {
+pub(crate) fn report(all: &[Entry], i: usize, crash_dir: &Path) -> serde_json::Value {
     let e = &all[i];
     let k = kind(e).unwrap_or("native");
     let msg = e.msg().split_once(' ').map_or("", |x| x.1);

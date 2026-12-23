@@ -12,6 +12,8 @@ const SUMMARY: &str = "last.txt";
 const DUMP: &str = "last.dmp";
 const STDERR: &str = "stderr.txt";
 const HUNG: &str = "hung";
+/// Stderr bibliotek w C, które dostają je od rodzica; Rust po `install` pisze do STDERR.
+pub const CHILD_SAID: &str = "said.txt";
 // tyle zrzutów czeka na wysyłkę; starsze niż 30 dni i tak nie są potrzebne
 const KEEP: usize = 5;
 const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
@@ -76,19 +78,61 @@ pub fn init(log_dir: &Path) {
     let _ = DIR.set(dir);
 }
 
+/// Własny podkatalog procesu pomocniczego, bo pliki okna są już otwarte.
+pub fn child_dir(name: &str) -> Option<PathBuf> {
+    Some(DIR.get()?.join(name))
+}
+
+pub fn init_child(dir: &Path) {
+    if std::fs::create_dir_all(dir).is_ok() {
+        let _ = imp::install(dir);
+    }
+}
+
+/// Proces pomocniczy padł: to, co zdążył zapisać, idzie do dziennika i raportów jak awaria okna.
+pub fn child_died(from: &Path, how: &str) -> Option<String> {
+    let said = take_child(from, DIR.get().map(PathBuf::as_path), crate::now_secs())?;
+    let name = from.file_name().unwrap_or_default().to_string_lossy();
+    diag::error(format!("{CRASH} {name}: {said} ({how})"));
+    Some(said)
+}
+
+/// Zwykły koniec procesu (zamknięty ręcznie, brak modelu) niczego nie zapisuje, więc nie jest awarią.
+fn take_child(from: &Path, to: Option<&Path>, stamp: u64) -> Option<String> {
+    let read = |name: &str| text(&from.join(name));
+    let err = read(CHILD_SAID) + &read(STDERR);
+    // powód jest na końcu stderr, po ostrzeżeniach bibliotek
+    let skip = err.chars().count().saturating_sub(800);
+    let tail: String = err.chars().skip(skip).collect();
+    let said = format!("{} {tail}", read(SUMMARY)).trim().to_string();
+    let dump = from.join(DUMP);
+    if let Some(to) = to.filter(|_| std::fs::metadata(&dump).is_ok_and(|m| m.len() > 0)) {
+        crate::minidump::clean(&dump);
+        let _ = std::fs::rename(dump, to.join(format!("{stamp}.dmp")));
+    }
+    let _ = std::fs::remove_dir_all(from);
+    (!said.is_empty()).then_some(said)
+}
+
+/// Ścieżka modułu bywa poza UTF-8, a ścisły odczyt zgubiłby wtedy całą awarię.
+fn text(file: &Path) -> String {
+    let raw = std::fs::read(file).unwrap_or_default();
+    String::from_utf8_lossy(&raw).trim().to_string()
+}
+
 fn collect(dir: &Path) {
     let stamp = crate::now_secs();
-    let summary = std::fs::read_to_string(dir.join(SUMMARY)).unwrap_or_default();
-    if !summary.trim().is_empty() {
-        diag::error(format!("{CRASH} {}", summary.trim()));
+    let summary = text(&dir.join(SUMMARY));
+    if !summary.is_empty() {
+        diag::error(format!("{CRASH} {summary}"));
         let _ = std::fs::rename(dir.join(SUMMARY), dir.join(format!("{stamp}.txt")));
         if std::fs::metadata(dir.join(DUMP)).is_ok_and(|m| m.len() > 0) {
+            crate::minidump::clean(&dir.join(DUMP));
             let _ = std::fs::rename(dir.join(DUMP), dir.join(format!("{stamp}.dmp")));
         }
     }
     // Rust zapisuje tu „memory allocation … failed” i przepełnienie stosu tuż przed abort, którego nie da się złapać
-    let err = std::fs::read_to_string(dir.join(STDERR)).unwrap_or_default();
-    let err = err.trim();
+    let err = text(&dir.join(STDERR));
     if !err.is_empty() {
         let tail: String = err
             .chars()
@@ -135,7 +179,7 @@ fn prune(dir: &Path) {
 
 /// Pilnuje głównego wątku: `post` ma wykonać zamknięcie na nim i zwrócić false, gdy aplikacja się kończy.
 pub fn watch_main(post: impl Fn(Box<dyn FnOnce() + Send>) -> bool + Send + 'static) {
-    let tick = Duration::from_secs(2);
+    let tick = Duration::from_secs(5);
     let limit = Duration::from_secs(10);
     let _ = std::thread::Builder::new()
         .name("zenith-watchdog".into())
@@ -212,21 +256,25 @@ mod imp {
     use std::os::windows::io::AsRawHandle;
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering::SeqCst};
-    use std::sync::OnceLock;
-    use windows_sys::Win32::Foundation::{BOOL, EXCEPTION_ACCESS_VIOLATION, HANDLE, HMODULE};
+    use std::sync::{Arc, OnceLock};
+    use std::time::Duration;
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, BOOL, EXCEPTION_ACCESS_VIOLATION, HANDLE, HMODULE,
+    };
     use windows_sys::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
     use windows_sys::Win32::System::Diagnostics::Debug::{
-        IncludeThreadCallback, MiniDumpNormal, SetUnhandledExceptionFilter, EXCEPTION_POINTERS,
-        MINIDUMP_CALLBACK_INFORMATION, MINIDUMP_CALLBACK_INPUT, MINIDUMP_CALLBACK_OUTPUT,
-        MINIDUMP_EXCEPTION_INFORMATION, MINIDUMP_TYPE, MINIDUMP_USER_STREAM_INFORMATION,
+        IncludeThreadCallback, MiniDumpFilterModulePaths, SetUnhandledExceptionFilter,
+        EXCEPTION_POINTERS, MINIDUMP_CALLBACK_INFORMATION, MINIDUMP_CALLBACK_INPUT,
+        MINIDUMP_CALLBACK_OUTPUT, MINIDUMP_EXCEPTION_INFORMATION, MINIDUMP_TYPE,
+        MINIDUMP_USER_STREAM_INFORMATION,
     };
     use windows_sys::Win32::System::LibraryLoader::{
         GetModuleFileNameW, GetModuleHandleExW, GetProcAddress, LoadLibraryW,
         GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
     };
     use windows_sys::Win32::System::Threading::{
-        CreateEventW, GetCurrentProcess, GetCurrentProcessId, GetCurrentThreadId, SetEvent,
-        WaitForSingleObject, INFINITE,
+        CreateEventW, GetCurrentProcess, GetCurrentProcessId, GetCurrentThreadId, OpenThread,
+        ResumeThread, SetEvent, WaitForSingleObject, INFINITE, THREAD_SUSPEND_RESUME,
     };
 
     struct Files {
@@ -398,6 +446,34 @@ mod imp {
         1
     }
 
+    /// dbghelp wstrzymuje wątek `tid` i czeka bez końca, gdy ten trzyma blokadę sterty albo bibliotek: chwilowe
+    /// zacięcie okna zostawało na stałe. Po 3 s puszczamy go; true w wyniku kończy pilnowanie.
+    fn guard(tid: u32) -> std::io::Result<Arc<AtomicBool>> {
+        let done = Arc::new(AtomicBool::new(false));
+        let (seen, (up, ready)) = (done.clone(), std::sync::mpsc::channel());
+        let watch = move || {
+            // SAFETY: tid to wątek tego procesu, a pusty uchwyt daje tylko błąd w wywołaniach niżej
+            let h = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, tid) };
+            let _ = up.send(());
+            let mut waited = 0;
+            // bez alokacji, bo sterta bywa teraz zablokowana
+            while !seen.load(SeqCst) {
+                std::thread::sleep(Duration::from_millis(100));
+                waited += 1;
+                if waited > 30 {
+                    // SAFETY: h jest ważny do CloseHandle niżej, a niewstrzymanego wątku to nie rusza
+                    unsafe { ResumeThread(h) };
+                }
+            }
+            // SAFETY: h z OpenThread wyżej, zamykany raz
+            unsafe { CloseHandle(h) };
+        };
+        std::thread::Builder::new().spawn(watch)?;
+        // wstrzymany wątek z blokadą bibliotek nie dałby strażnikowi nawet ruszyć
+        let _ = ready.recv();
+        Ok(done)
+    }
+
     /// Zrzut samego wątku `tid` z listą modułów; dbghelp ładowany dopiero teraz, żeby nie zajmował pamięci.
     fn write_dump(file: &File, tid: u32, ex: *const MINIDUMP_EXCEPTION_INFORMATION) -> bool {
         // SAFETY: nazwy z literałów zakończonych zerem; sygnatura zgodna z dokumentacją MiniDumpWriteDump
@@ -414,15 +490,25 @@ mod imp {
                 CallbackRoutine: Some(only_thread),
                 CallbackParam: tid as usize as *mut c_void,
             };
-            dump(
+            // po awarii wątek i tak stoi w filtrze, który sam przestaje czekać
+            let done = match ex.is_null().then(|| guard(tid)) {
+                Some(Err(_)) => return false,
+                g => g.and_then(Result::ok),
+            };
+            let ok = dump(
                 GetCurrentProcess(),
                 GetCurrentProcessId(),
                 file.as_raw_handle() as HANDLE,
-                MiniDumpNormal,
+                // w ścieżce programu jest nazwa konta Windows
+                MiniDumpFilterModulePaths,
                 ex,
                 std::ptr::null(),
                 &cb,
-            ) != 0
+            ) != 0;
+            if let Some(d) = done {
+                d.store(true, SeqCst);
+            }
+            ok
         }
     }
 
@@ -439,8 +525,11 @@ mod imp {
             return;
         }
         if let Ok(f) = File::create(path) {
-            if !write_dump(&f, tid, std::ptr::null()) {
-                drop(f);
+            let done = write_dump(&f, tid, std::ptr::null());
+            drop(f);
+            if done {
+                crate::minidump::clean(path);
+            } else {
                 let _ = std::fs::remove_file(path);
             }
         }
@@ -448,7 +537,8 @@ mod imp {
 
     #[cfg(test)]
     pub fn dump_thread(path: &Path, tid: u32) -> bool {
-        File::create(path).is_ok_and(|f| write_dump(&f, tid, std::ptr::null()))
+        dump_tid(path, tid);
+        path.exists()
     }
 
     #[cfg(test)]
@@ -571,7 +661,7 @@ mod imp {
     pub fn note_audio() {}
 }
 
-// shortcut: macOS łapie tylko panikę i zawieszenia; handler sygnałów jak na Linuksie, gdy będzie Mac do prób
+// macOS łapie tylko panikę i zawieszenia; handler sygnałów jak na Linuksie, gdy będzie Mac do prób
 #[cfg(not(any(windows, target_os = "linux")))]
 mod imp {
     pub fn install(_dir: &std::path::Path) -> Result<(), String> {
@@ -589,11 +679,66 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
     use std::sync::Mutex;
 
+    const EMPTY_DUMP: &[u8] = b"MDMP\0\0\0\0\0\0\0\0\0\0\0\0";
+
     fn tmp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("zenith-crash-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_summary_cut_in_the_middle_of_a_letter_is_still_kept() {
+        let dir = tmp("cut");
+        std::fs::write(dir.join(SUMMARY), b"at C:\\mu\xc5").unwrap();
+        collect(&dir);
+        assert!(!dir.join(SUMMARY).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    #[ignore = "crashes on purpose; started by the test below"]
+    fn a_child_that_crashes() {
+        init_child(Path::new(&std::env::var("ZENITH_TEST_TRACE").unwrap()));
+        eprintln!("adapter lost");
+        // SAFETY: celowo zły adres, proces ma się na nim skończyć
+        unsafe { std::hint::black_box(std::ptr::dangling_mut::<u8>()).write_volatile(1) };
+    }
+
+    #[test]
+    fn a_crashed_child_leaves_the_place_and_its_last_words() {
+        let dir = std::env::temp_dir().join(format!("zenith-child-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ok = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--nocapture", "a_child_that_crashes"])
+            .env("ZENITH_TEST_TRACE", &dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::fs::File::create(dir.join(CHILD_SAID)).unwrap())
+            .status()
+            .unwrap();
+        let said = take_child(&dir, None, 7).unwrap();
+        assert!(!ok.success());
+        assert!(
+            said.contains(" at ") && said.contains("adapter lost"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_helper_that_crashed_leaves_its_words_and_dump_and_a_closed_one_nothing() {
+        let to = tmp("helper");
+        let from = to.join("karaoke");
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::write(from.join(SUMMARY), "").unwrap();
+        assert_eq!(take_child(&from, Some(&to), 7), None);
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::write(from.join(SUMMARY), "exception at onnxruntime.dll+0x1").unwrap();
+        std::fs::write(from.join(DUMP), EMPTY_DUMP).unwrap();
+        let said = take_child(&from, Some(&to), 7).unwrap();
+        assert_eq!(said, "exception at onnxruntime.dll+0x1");
+        assert!(to.join("7.dmp").exists() && !from.exists());
+        let _ = std::fs::remove_dir_all(to);
     }
 
     #[test]
@@ -634,7 +779,7 @@ mod tests {
             "native exception 0xC0000005 at x.dll+0x10",
         )
         .unwrap();
-        std::fs::write(dir.join(DUMP), b"MDMP").unwrap();
+        std::fs::write(dir.join(DUMP), EMPTY_DUMP).unwrap();
         std::fs::write(dir.join(STDERR), "memory allocation of 99 bytes failed\n").unwrap();
         std::fs::write(dir.join(HUNG), b"").unwrap();
         collect(&dir);
@@ -690,7 +835,8 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn a_dump_of_one_thread_is_a_minidump() {
+    fn a_dump_of_one_thread_is_a_minidump_without_its_variables() {
+        let secret = std::hint::black_box(*b"kanarek-na-stosie-tego-watku-123");
         let dir = tmp("dump");
         let path = dir.join("t.dmp");
         // SAFETY: GetCurrentThreadId nie ma warunków wstępnych
@@ -700,8 +846,50 @@ mod tests {
         assert!(std::thread::spawn(move || imp::dump_thread(&p, tid))
             .join()
             .unwrap());
-        let head = std::fs::read(&path).unwrap();
-        assert_eq!(&head[..4], b"MDMP");
+        let dump = std::fs::read(&path).unwrap();
+        assert_eq!(&dump[..4], b"MDMP");
+        let leaked = dump.windows(16).any(|w| w == &secret[..16]);
+        assert!(!leaked, "the stack kept its values");
+        let folder: Vec<u8> = r":\".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert!(!dump.windows(folder.len()).any(|w| w == folder));
+        std::hint::black_box(&secret);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "holds the heap of its process; started by the test below"]
+    fn a_child_dumps_a_thread_that_allocates() {
+        // SAFETY: GetCurrentThreadId nie ma warunków wstępnych
+        let tid = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+        let path = PathBuf::from(std::env::var("ZENITH_TEST_TRACE").unwrap());
+        let dump = std::thread::spawn(move || (0..3).all(|_| imp::dump_thread(&path, tid)));
+        let mut keep = vec![Vec::new(); 40];
+        for i in 0.. {
+            keep[i * 7 % 40] = vec![1u8; 20_000 + i * 7919 % 200_000];
+            if dump.is_finished() {
+                break;
+            }
+        }
+        assert!(dump.join().unwrap());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_dump_does_not_freeze_a_thread_that_holds_the_heap() {
+        let dir = tmp("heap");
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "a_child_dumps_a_thread_that_allocates"])
+            .env("ZENITH_TEST_TRACE", dir.join("t.dmp"))
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let until = Instant::now() + Duration::from_secs(60);
+        while child.try_wait().unwrap().is_none() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = child.kill();
+        assert!(child.wait().unwrap().success());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

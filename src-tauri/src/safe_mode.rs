@@ -51,19 +51,6 @@ fn failed_starts(file: &Path) -> u32 {
         .unwrap_or(0)
 }
 
-/// Wtyczka Tauri, bo jej setup rusza po sprawdzeniu drugiej instancji, a przed budową okna.
-pub fn counter<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
-    tauri::plugin::Builder::new("start-counter")
-        .setup(|_, _| {
-            // próby kart graficznych mają na Linuksie własny licznik i własne stopnie
-            if !crate::webview_tuning::probing() {
-                started();
-            }
-            Ok(())
-        })
-        .build()
-}
-
 /// Start jest nieudany, dopóki okno nie przeżyje `STABLE` albo ktoś go nie zamknie.
 pub fn started() {
     if let Some(file) = file() {
@@ -102,17 +89,6 @@ pub fn closed() {
     if READY.load(Ordering::SeqCst) || quick {
         forget();
     }
-}
-
-#[tauri::command]
-pub fn safe_mode() -> bool {
-    on()
-}
-
-#[tauri::command]
-pub fn safe_mode_leave(app: tauri::AppHandle) {
-    leave();
-    app.request_restart();
 }
 
 #[cfg(windows)]

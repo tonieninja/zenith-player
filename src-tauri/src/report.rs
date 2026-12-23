@@ -1,10 +1,10 @@
 use crate::diag::{self, Entry};
+use crate::updater::{kind, Kind};
 use serde::Serialize;
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::utils::{config::BundleType, platform::bundle_type};
 
 const FILE: &str = "zenith.log";
 const OLD: &str = "zenith.old.log";
@@ -144,12 +144,6 @@ pub fn install_panic_hook() {
     }));
 }
 
-#[tauri::command(async)]
-pub fn diag_ui_crash(text: String) {
-    let text: String = text.chars().take(MAX_CRASH_CHARS).collect();
-    diag::error(format!("{UI_CRASH} {text}"));
-}
-
 fn crashes(all: Vec<Entry>) -> Vec<Entry> {
     let mut hits: Vec<Entry> = all
         .into_iter()
@@ -167,7 +161,6 @@ fn crashes(all: Vec<Entry>) -> Vec<Entry> {
 pub struct SystemInfo {
     version: &'static str,
     system: String,
-    webview: String,
     desktop: Option<String>,
     // dokładne brzmienie opcji z .github/ISSUE_TEMPLATE/bug.yml; inne GitHub pomija przy wypełnianiu
     form_os: &'static str,
@@ -175,23 +168,12 @@ pub struct SystemInfo {
     crashes: Vec<Entry>,
 }
 
-#[tauri::command(async)]
-pub fn diag_system() -> SystemInfo {
-    system_info(true)
-}
-
-/// Okno natywne pomija wersję WebView, bo jej odczyt wczytuje bibliotekę WebView2.
-fn system_info(webview: bool) -> SystemInfo {
+fn system_info() -> SystemInfo {
     let flatpak = std::env::var_os("FLATPAK_ID").is_some();
     let dir = disk().as_ref().map(|d| d.dir.clone());
     SystemInfo {
         version: env!("CARGO_PKG_VERSION"),
         system: format!("{} {}", os_name(), std::env::consts::ARCH),
-        webview: if webview {
-            tauri::webview_version().unwrap_or_else(|_| "?".into())
-        } else {
-            String::new()
-        },
         desktop: desktop(),
         form_os: form_os(flatpak),
         form_install: form_install(flatpak),
@@ -201,7 +183,7 @@ fn system_info(webview: bool) -> SystemInfo {
 
 #[cfg(windows)]
 fn win_build() -> u32 {
-    crate::windows::snap::build()
+    crate::desktop::build()
 }
 #[cfg(not(windows))]
 fn win_build() -> u32 {
@@ -225,26 +207,26 @@ fn form_os(flatpak: bool) -> &'static str {
             _ => "Windows 10",
         };
     }
-    match bundle_type() {
+    match kind() {
         _ if flatpak => "Linux (Flatpak)",
-        Some(BundleType::Deb) if !crate::repackaged_deb() => "Linux (deb)",
-        Some(BundleType::Rpm) => "Linux (rpm)",
-        Some(BundleType::AppImage) => "Linux (AppImage)",
+        Kind::Deb => "Linux (deb)",
+        Kind::Rpm => "Linux (rpm)",
+        Kind::AppImage => "Linux (AppImage)",
         _ => "Linux (AUR, Nix, tar.gz or your own build)",
     }
 }
 
 fn form_install(flatpak: bool) -> &'static str {
-    if std::env::current_exe().is_ok_and(|exe| crate::portable::under_scoop(&exe)) {
+    if std::env::current_exe().is_ok_and(|exe| crate::updater::under_scoop(&exe)) {
         return "Scoop";
     }
-    match bundle_type() {
-        Some(BundleType::Nsis | BundleType::Msi) => "Windows installer (setup.exe or msi)",
-        Some(BundleType::App | BundleType::Dmg) => "macOS (.dmg)",
-        Some(_) => "A Linux package",
-        None if flatpak => "A Linux package",
-        None if crate::portable::is_portable() => "Portable exe",
-        None => "Built it myself",
+    match kind() {
+        Kind::Nsis | Kind::Msi => "Windows installer (setup.exe or msi)",
+        Kind::Mac => "macOS (.dmg)",
+        Kind::Deb | Kind::Rpm | Kind::AppImage => "A Linux package",
+        _ if flatpak || crate::repackaged_deb() => "A Linux package",
+        _ if crate::updater::is_portable() => "Portable exe",
+        _ => "Built it myself",
     }
 }
 
@@ -303,7 +285,7 @@ fn rank(l: diag::Level) -> u8 {
     l as u8
 }
 
-/// Wpis jak `formatLog` w oknie JS: data i godzina lokalna, poziom na 5 znakach, treść.
+/// Data i godzina lokalna, poziom na 5 znakach, treść.
 fn log_line(e: &Entry, offset: i64) -> String {
     let at = time::OffsetDateTime::from_unix_timestamp(e.t as i64 + offset)
         .unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
@@ -332,9 +314,9 @@ pub fn native_logs(min: diag::Level, limit: usize) -> Vec<(diag::Level, String)>
         .collect()
 }
 
-/// Raport do schowka dla okna natywnego, jak `reportText` w JS; przy przycinaniu zostają najnowsze wpisy.
+/// Raport do schowka; przy przycinaniu zostają najnowsze wpisy.
 pub fn native_text(min: diag::Level) -> String {
-    let info = system_info(false);
+    let info = system_info();
     let offset = crate::library::local_offset().unwrap_or(0);
     let plugins = crate::prefs::value("zenith_plugins_enabled")
         .and_then(|s| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&s).ok())
@@ -367,6 +349,7 @@ pub fn native_text(min: diag::Level) -> String {
             info.version, info.system, info.form_install
         ),
         format!("Plugins: {plugins}"),
+        format!("YouTube refusals: {}", diag::refusals()),
         String::new(),
         format!("Crashes: {crashes}"),
     ];
@@ -396,7 +379,7 @@ pub fn native_text(min: diag::Level) -> String {
 
 /// Formularz błędu na GitHubie z wypełnioną wersją, systemem i rodzajem instalacji.
 pub fn bug_url() -> String {
-    let info = system_info(false);
+    let info = system_info();
     let mut q = vec![
         ("template", "bug.yml".to_string()),
         ("version", info.version.to_string()),
@@ -495,6 +478,44 @@ mod tests {
         let hit = hit.expect("no panic in the log");
         assert!(hit.msg().starts_with("[panic] doomed: panicked at"));
         assert!(!hit.msg().contains("abc"), "{}", hit.msg());
+    }
+
+    /// Podstawione sekrety idą prawdziwą drogą: dziennik na dysku, raport do schowka i raport o awarii.
+    #[test]
+    fn planted_secrets_reach_neither_the_log_file_nor_the_reports() {
+        let cookie = "SID=kanarek1.a; __Secure-3PSID=kanarek2; SAPISID=kanarek3/x";
+        let hash = "SAPISIDHASH 1700000000_kanarek4";
+        let lines = [
+            format!("kanarek-line {:?}", [("Cookie", cookie), ("Authorization", hash)]),
+            format!("kanarek-line request failed, Cookie: {cookie}"),
+            format!("kanarek-line Authorization: {hash}"),
+            "kanarek-line {\"visitorData\":\"kanarek5\",\"poToken\":\"kanarek6\"}".into(),
+            "kanarek-line (https://x.googlevideo.com/videoplayback?itag=251&pot=kanarek7&sig=kanarek8)".into(),
+            "kanarek-line proxy http://jan:kanarek9@10.0.0.1:8080".into(),
+            "kanarek-line (https://discord.com/api/webhooks/1/kanarek10)".into(),
+        ];
+        for l in &lines {
+            diag::error(format!("{} {l}", crate::crash::CRASH));
+        }
+        let dir = tmp("secrets");
+        let mut d = Disk::open(&dir).unwrap();
+        let ours = diag::diag_logs(None).into_iter();
+        for e in ours.filter(|e| e.msg().contains("kanarek-line")) {
+            d.write(&e).unwrap();
+        }
+        drop(d);
+        let all = read(&dir);
+        assert_eq!(all.len(), lines.len());
+        let mut out = std::fs::read_to_string(dir.join(FILE)).unwrap();
+        out += &native_text(diag::Level::Debug);
+        for i in 0..all.len() {
+            out += &crate::crash_send::report(&all, i, &dir).to_string();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        let leaked: Vec<_> = (1..=10)
+            .filter(|n| out.contains(&format!("kanarek{n}")))
+            .collect();
+        assert!(leaked.is_empty(), "{leaked:?}\n{out}");
     }
 
     #[test]
