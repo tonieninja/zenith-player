@@ -1,6 +1,6 @@
 [package]
 name = "zenith-player"
-version = "4.10.2"
+version = "5.0.0"
 description = "Independent desktop music player. Not affiliated with Google or YouTube."
 authors = ["tonieninja"]
 edition = "2021"
@@ -18,23 +18,19 @@ dialog-portal = ["rfd/xdg-portal", "rfd/wayland"]
 
 [build-dependencies]
 cc = "1"
-tauri-build = { version = "2", features = [] }
 
 [dependencies]
-# macos-private-api: przezroczysta nakładka z tekstem i mini odtwarzacz na macOS; przez nią nie ma Mac App Store
-tauri = { version = "2", features = ["tray-icon", "macos-private-api", "image-png", "unstable"] }
-tauri-plugin-opener = "2"
-tauri-plugin-global-shortcut = "2"
-tauri-plugin-clipboard-manager = "2"
-tauri-plugin-single-instance = "2"
+# zapis skrótów systemowych; wersja jak w oknie
+global-hotkey = "=0.8.0"
+open = "=5.4.5"
+cookie = "0.18"
 lazy_static = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 url = "2"
-# te same katalogi co Tauri (host.rs), już w drzewie zależności przez tauri
+# te same katalogi co w 4.x (host.rs)
 dirs = "7"
 semver = "1"
-tauri-plugin-http = { version = "2.10", features = ["unsafe-headers"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util", "fs", "process"] }
 axum = { version = "0.8", features = ["ws"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "system-proxy", "http2", "charset", "stream", "blocking", "json", "gzip", "brotli"] }
@@ -45,21 +41,26 @@ futures-util = "0.3"
 discord-rich-presence = "0.2.5"
 # na macOS hidapi domyślnie zabiera pada innym aplikacjom
 hidapi = { version = "2", features = ["macos-shared-device"] }
-tauri-plugin-updater = "~2.14"
-tauri-plugin-process = "~2.4"
 gif = { version = "0.14", default-features = false, features = ["std", "raii_no_panic"] }
 color_quant = "1.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 md-5 = "0.10"
 mdns-sd = { version = "0.21", default-features = false }
+if-addrs = "0.15"
+socket2 = { version = "0.6", features = ["all"] }
 plist = "1.10"
+# SRP przy parowaniu z AirPlay 2
+num-bigint = "0.4"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 rustls-native-certs = "0.8"
 rquickjs = { version = "0.15", default-features = false }
-symphonia = { version = "0.5.5", default-features = false, features = ["aac", "isomp4", "mkv", "mp3", "flac", "ogg", "vorbis", "wav", "pcm"] }
+symphonia = { version = "0.5.5", default-features = false, features = ["aac", "alac", "isomp4", "mkv", "mp3", "flac", "ogg", "vorbis", "wav", "pcm"] }
 opusic-sys = "0.7.7"
+# głos Discorda razem z DAVE, bez którego bot nie wejdzie dziś na kanał
+songbird = { version = "0.6.1", default-features = false, features = ["driver", "rustls", "tungstenite"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
 mp4ameta = "0.13"
 base64 = "0.22"
 cpal = "0.15.3"
@@ -69,8 +70,14 @@ sys-locale = "0.3"
 minisign-verify = "0.3"
 aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }
+ctr = "0.9"
+# granie ze Spotify (spotify_source): sesja, klucze i adresy; dekoduje i gra nasz silnik.
+# build.rs librespota nie kompiluje się z vergen 9.1, więc oba pliki lock trzymają 9.0.6
+librespot-core = { version = "=0.8.0", default-features = false, features = ["rustls-tls-native-roots"] }
+librespot-protocol = { version = "=0.8.0", default-features = false }
+protobuf = "3.7"
 rfd = { version = "0.18", default-features = false }
-flacenc = { version = "0.5", default-features = false, features = ["par"] }
+flacenc = { version = "0.5", default-features = false }
 mp3lame-encoder = "0.3"
 regex = "1"
 # ONNX Runtime ładowany z pliku dopiero przy karaoke, wersje w karaoke/runtime.rs
@@ -82,6 +89,10 @@ time = { version = "0.3", features = ["parsing"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 unicode-normalization = "0.1"
 lofty = "0.26.0"
+# WavPack, APE i DSD z dysku (pcm_file.rs); małe dekodery w samym Ruście
+wavicle = "0.2"
+ape-decoder = "0.3"
+dsd2pcm = { version = "0.2", default-features = false }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
@@ -91,10 +102,9 @@ tokio = { version = "1", features = ["test-util"] }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "api-22"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-webkit2gtk = "3"
-gtk = "0.19"
-x11-dl = "2"
 zbus = "5"
+# ta sama wersja, którą ma cpal
+alsa = "0.9"
 
 # getuid w single.rs: gniazdo jednej instancji w katalogu użytkownika na Linuksie i macOS
 [target.'cfg(unix)'.dependencies]
@@ -111,10 +121,11 @@ souvlaki = { version = "0.8.3", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
+vst3 = "0.3"
 wasapi = "0.28"
 windows-core = "0.62"
 windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "Media", "Media_Control", "Storage_Streams", "Networking_Connectivity", "UI_Notifications", "Win32_System_WinRT", "Win32_Media_Audio", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_Storage_EnhancedStorage", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_Accessibility"] }
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_Storage_FileSystem", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Globalization", "Win32_Security", "Win32_Security_Isolation", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_RemoteDesktop", "Win32_System_IO", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Security_Cryptography", "Win32_System_Registry", "Win32_System_Power", "Win32_UI_WindowsAndMessaging", "Win32_Networking_WinHttp", "Win32_System_LibraryLoader", "Win32_Security_WinTrust", "Win32_UI_Shell", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_Storage_FileSystem", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Globalization", "Win32_Security", "Win32_Security_Isolation", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_RemoteDesktop", "Win32_System_IO", "Win32_System_JobObjects", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Security_Cryptography", "Win32_System_Registry", "Win32_System_Power", "Win32_UI_WindowsAndMessaging", "Win32_Networking_WinHttp", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Com", "Win32_UI_HiDpi", "Win32_Security_WinTrust", "Win32_UI_Shell", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [profile.release]
 # catch_unwind wokół symphonii działa tylko przy unwind; z abort uszkodzony plik zamyka aplikację
@@ -125,12 +136,8 @@ opt-level = 3
 strip = true
 
 [lints.clippy]
-# każdy blok unsafe ma komentarz SAFETY z warunkiem, który go chroni (#76); CI zamienia ostrzeżenie w błąd
+# każdy blok unsafe ma komentarz SAFETY z warunkiem, który go chroni; CI zamienia ostrzeżenie w błąd
 undocumented_unsafe_blocks = "warn"
-
-[patch.crates-io]
-wry = { path = "vendor/wry" }
-tauri-plugin-http = { path = "vendor/tauri-plugin-http" }
 
 [profile.dev.package.rquickjs-sys]
 opt-level = 3

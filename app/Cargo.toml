@@ -7,7 +7,16 @@ license = "AGPL-3.0-only"
 repository = "https://github.com/tonieninja/zenith-player"
 publish = false
 
+# pliku pod tą nazwą szukają instalator, aktualizacja z 4.x, autostart, reguła zapory i paczki Linuksa
+[[bin]]
+name = "zenith-player"
+path = "src/main.rs"
+
 [features]
+default = ["dialog-gtk"]
+# okna wyboru plików i folderów na Linuksie: rfd wymaga jednego backendu, a Flatpak potrzebuje portalu
+dialog-gtk = ["zenith-player/dialog-gtk"]
+dialog-portal = ["zenith-player/dialog-portal"]
 # szyna tekstu z Linuksa i macOS w oknie Windows, tylko do oglądania jej tutaj
 soft-rail = []
 
@@ -28,24 +37,49 @@ i-slint-core = { version = "=1.19.1", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["time"] }
-# schowek i przeglądarka jak wtyczki clipboard-manager i opener silnika; te same wersje, więc nic nowego się nie kompiluje
+# schowek i przeglądarka
 arboard = { version = "=3.7.0", default-features = false, features = ["image-data"] }
 open = "=5.4.5"
 unicode-normalization = "0.1"
-# okno logowania Google; ta sama wersja co w Tauri (łatka w src-tauri/vendor/wry), więc nic nowego się nie kompiluje
+# okno logowania Google z łatką w src-tauri/vendor/wry
 wry = { version = "=0.58.2", default-features = false, features = ["os-webview"] }
-# silnik (strumienie, audio, baza) z dotychczasowej aplikacji; Tauri odpada w etapie 6
-# dialog-gtk: okna wyboru plików i folderów na Linuksie (rfd wymaga jednego backendu)
-zenith-player = { path = "../src-tauri", default-features = false, features = ["dialog-gtk"] }
+# silnik: strumienie, dźwięk, baza
+zenith-player = { path = "../src-tauri", default-features = false }
+
+[dev-dependencies]
+# te same paczki, żeby dekoder spoza Windows przechodził testy także tutaj
+openh264 = "0.9.10"
+symphonia-core = "0.5.5"
+symphonia-format-isomp4 = "0.5.5"
+
+[build-dependencies]
+# ikona i numer wersji w exe
+tauri-winres = "0.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # okno logowania: webkit2gtk potrzebuje okna i pętli GTK, a winit Slinta ich nie ma
 gtk = "0.19"
 
+[target.'cfg(unix)'.dependencies]
+# zapis godziny z ustawień regionu i zakaz zrzutów pamięci; ta sama wersja co w silniku
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# pliki z Findera i klik w Docku, których winit nie przekazuje; te same wersje co w Slincie
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDateFormatter", "NSEnumerator", "NSFormatter", "NSLocale", "NSString", "NSURL"] }
+
+[target.'cfg(not(windows))'.dependencies]
+# teledysk poza Windows: dekoder H.264 (kompilowany ze źródeł) i czytnik MP4, który silnik i tak ma
+openh264 = "0.9.10"
+symphonia-core = "0.5.5"
+symphonia-format-isomp4 = "0.5.5"
+
 [target.'cfg(windows)'.dependencies]
 # makro #[implement] (cel upuszczania) woła ten pakiet po nazwie; ta sama wersja co w windows
 windows-core = "0.62"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media_MediaFoundation", "Win32_Storage_EnhancedStorage", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Power", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media_MediaFoundation", "Win32_Storage_EnhancedStorage", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Power", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
 
 [patch.crates-io]
 # pasy zamiast bufora wielkości okna, vendor/PATCHES.md
@@ -56,12 +90,11 @@ i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }
 i-slint-core = { path = "vendor/i-slint-core" }
 # line-height-factor w StyledText, vendor/PATCHES.md
 i-slint-compiler = { path = "vendor/i-slint-compiler" }
-# te same łatki co src-tauri, bo [patch] działa tylko w korzeniu przestrzeni roboczej
+# logowanie do Google, src-tauri/vendor/PATCHES.md
 wry = { path = "../src-tauri/vendor/wry" }
-tauri-plugin-http = { path = "../src-tauri/vendor/tauri-plugin-http" }
 
 [lints.clippy]
-# każdy blok unsafe ma komentarz SAFETY z warunkiem, który go chroni (#76)
+# każdy blok unsafe ma komentarz SAFETY z warunkiem, który go chroni
 undocumented_unsafe_blocks = "warn"
 
 # sam wygenerowany kod; bez informacji debugowania kompilacja bierze mniej pamięci i dysku
@@ -75,6 +108,5 @@ strip = true
 [profile.dev.package.rquickjs-sys]
 opt-level = 3
 
-# osobno od src-tauri do czasu usunięcia Tauri (etap 6 w PLAN-SLINT.md)
 [workspace]
 exclude = ["vendor"]
