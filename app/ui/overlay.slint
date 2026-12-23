@@ -1,11 +1,13 @@
 import { Theme } from "theme.slint";
+import { KeyArea } from "press.slint";
+import { WithTip, TipLayer } from "tip.slint";
 
 component ActiveLine inherits Rectangle {
     in property <string> text;
     in property <length> size;
     in property <float> fill;
     property <length> line-h: size * 1.22;
-    property <int> rows: max(1, Math.ceil(dim.preferred-height / max(1px, line-h) - 0.01));
+    out property <int> rows: max(1, Math.ceil(dim.preferred-height / max(1px, line-h) - 0.01));
     height: dim.preferred-height;
     dim := Text {
         width: parent.width;
@@ -18,14 +20,17 @@ component ActiveLine inherits Rectangle {
         horizontal-alignment: center;
         line-height-factor: Theme.lhf(1.22);
     }
-    for i in root.rows: Rectangle {
-        x: 0;
+    for n in root.rows * 2: Rectangle {
+        property <int> i: Math.floor(n / 2);
+        property <float> now: max(0, min(1, root.fill * root.rows - i));
+        property <length> done: root.width * Math.floor(now * 16) / 16;
+        x: Math.mod(n, 2) == 0 ? 0 : done;
         y: i * root.line-h;
         height: i == root.rows - 1 ? root.height - i * root.line-h : root.line-h;
-        width: root.width * max(0, min(1, root.fill * root.rows - i));
+        width: Math.mod(n, 2) == 0 ? done : root.width * now - done;
         clip: true;
         Text {
-            x: 0;
+            x: -parent.x;
             y: -i * root.line-h;
             width: root.width;
             text: root.text;
@@ -69,6 +74,17 @@ export component LyricsWindow inherits Window {
     in property <[string]> labels;
     callback drag();
     callback close-clicked();
+    in property <bool> measure;
+    in property <bool> lit;
+    out property <length> line-x: pad-x;
+    out property <length> line-w: root.width - 2 * pad-x;
+    out property <length> line-h: fs * scale * 1.22;
+    out property <bool> pointed: close-ta.has-hover || close-ta.focused;
+    property <length> line-y;
+    callback placed(length, int);
+    callback line-moved();
+    changed pointed => { root.line-moved(); }
+    changed line-w => { root.line-moved(); }
     property <length> vw: self.width / 100;
     property <length> vh: self.height / 100;
     property <length> fs: second
@@ -91,6 +107,7 @@ export component LyricsWindow inherits Window {
         y: 0;
         width: root.width;
         height: root.height;
+        visible: !root.lit;
         border-radius: root.alpha ? 20px * Theme.round : 0;
         border-width: 1px;
         border-color: root.contrast ? #ffffff4d : #ffffff38;
@@ -110,7 +127,7 @@ export component LyricsWindow inherits Window {
             padding-bottom: root.idle ? root.pad-y : root.second ? root.pad-y : 18px;
             padding-left: root.pad-x;
             padding-right: root.pad-x;
-            spacing: root.second ? max(8px, min(22px, 2 * root.vh)) : 10px;
+            spacing: root.second ? max(8px, min(36px, 5 * root.vh)) : 10px;
             alignment: root.second ? center : start;
             if root.idle: VerticalLayout {
                 padding-top: 18px;
@@ -179,7 +196,7 @@ export component LyricsWindow inherits Window {
                         }
                     }
                 }
-                Rectangle {
+                if !root.second: Rectangle {
                     y: parent.height - 1px;
                     height: 1px;
                     background: #ffffff14;
@@ -189,7 +206,7 @@ export component LyricsWindow inherits Window {
                 height: lines.preferred-height;
                 lines := VerticalLayout {
                     y: root.moved ? 0 : root.fs * 0.85;
-                    animate y { duration: root.glide * 1ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    animate y { duration: root.glide * 1ms; easing: Theme.ease-glide; }
                     spacing: root.fs * 0.35;
                     Text {
                         text: root.prev == "" ? " " : root.prev;
@@ -204,7 +221,7 @@ export component LyricsWindow inherits Window {
                     }
                     VerticalLayout {
                         opacity: root.moved ? 1 : 0.6;
-                        animate opacity { duration: root.glide * 1ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                        animate opacity { duration: root.glide * 1ms; easing: Theme.ease-glide; }
                         if root.cur == "": Text {
                             text: "♪";
                             font-size: root.fs;
@@ -216,6 +233,14 @@ export component LyricsWindow inherits Window {
                             text: root.cur;
                             size: root.fs * root.scale;
                             fill: root.fill;
+                            property <bool> measure: root.measure;
+                            property <length> top: self.absolute-position.y;
+                            changed measure => {
+                                root.line-y = self.top;
+                                root.placed(self.top, self.rows);
+                            }
+                            changed top => { root.line-moved(); }
+                            changed rows => { root.line-moved(); }
                         }
                         if root.sub != "": Text {
                             text: root.sub;
@@ -268,10 +293,11 @@ export component LyricsWindow inherits Window {
             y: 8px;
             width: 26px;
             height: 26px;
-            border-radius: 13px;
+            border-radius: min(Theme.pill, 13px);
             border-width: 1px;
             border-color: #ffffff2e;
             background: close-ta.has-hover ? #ff5050d9 : #0a0c14cc;
+            animate background { duration: 150ms; easing: Theme.ease-out; }
             opacity: drag-ta.has-hover || close-ta.has-hover ? 1 : 0;
             animate opacity { duration: 180ms; }
             accessible-role: button;
@@ -282,11 +308,32 @@ export component LyricsWindow inherits Window {
                 height: 14px;
                 source: @image-url("icons/mini-x.svg");
                 colorize: close-ta.has-hover ? #ffffff : #ffffffd9;
+                animate colorize { duration: 150ms; easing: Theme.ease-out; }
             }
-            close-ta := TouchArea {
+            close-ta := KeyArea {
+                radius: parent.border-radius;
                 mouse-cursor: pointer;
                 clicked => { root.close-clicked(); }
             }
+            WithTip {
+                text: root.labels[3];
+                over: close-ta.has-hover || close-ta.focused;
+            }
         }
     }
+    Text {
+        visible: root.lit;
+        x: root.line-x;
+        y: root.line-y;
+        width: root.line-w;
+        text: root.cur;
+        font-family: Theme.lyrics-font;
+        font-size: root.fs * root.scale;
+        font-weight: 760;
+        color: #ffffff;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        line-height-factor: Theme.lhf(1.22);
+    }
+    TipLayer { }
 }

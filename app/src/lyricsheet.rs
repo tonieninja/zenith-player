@@ -8,6 +8,7 @@ use std::time::Instant;
 
 pub const SLIDE_SECS: f64 = 0.9;
 pub const WHEEL_SECS: f64 = 0.32;
+const AWAY_SECS: f64 = 3.0;
 const WAVE_SECS: f64 = 0.035;
 const WAVE_ROWS: usize = 8;
 pub const GLOW_SHRINK: usize = 4;
@@ -34,14 +35,14 @@ impl State {
     pub fn look(self, boost: f32) -> Look {
         match self {
             State::Past => Look {
-                opacity: 0.0836 + boost * 0.4,
+                opacity: 0.15 + boost * 0.4,
                 dy: -3.0,
                 scale: 0.94,
-                weight: 560,
+                weight: 720,
                 size: 0.9,
             },
             State::Upcoming => Look {
-                opacity: 0.072 + boost * 0.4,
+                opacity: 0.14 + boost * 0.4,
                 dy: 5.0,
                 scale: 0.95,
                 weight: 720,
@@ -51,7 +52,7 @@ impl State {
                 opacity: 0.46,
                 dy: 2.0,
                 scale: 0.985,
-                weight: 620,
+                weight: 720,
                 size: 1.0,
             },
             State::Active => Look {
@@ -107,8 +108,9 @@ pub struct Look {
     pub size: f32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Style {
+    pub family: slint::SharedString,
     pub font: f32,
     pub boost: f32,
     pub text: [u8; 3],
@@ -116,6 +118,7 @@ pub struct Style {
     pub glow: [f32; 4],
     pub shade: f32,
     pub karaoke: bool,
+    pub haze: bool,
     pub glows: bool,
     pub dim: Option<f32>,
 }
@@ -140,6 +143,7 @@ pub struct Fill {
     pub y: f32,
     probe: ZenithProbe,
     refs: Vec<Option<usize>>,
+    words: Vec<(f64, usize)>,
 }
 
 pub struct Drawn {
@@ -153,6 +157,25 @@ impl Drawn {
     pub fn lit(&self) -> &Tile {
         self.lit.as_ref().unwrap_or(&self.face)
     }
+}
+
+pub fn hazy(t: &Tile, sigma: f32) -> (Tile, f32) {
+    let pad = (3.0 * sigma).ceil() as usize;
+    let (tw, w, h) = (t.w as usize, t.w as usize + 2 * pad, t.h as usize + 2 * pad);
+    let mut px = vec![0u32; w * h];
+    let white = t.px.iter().all(|p| p.rotate_left(8) == *p);
+    for shift in if white { &[0][..] } else { &[0, 8, 16, 24] } {
+        let mut ch = vec![0f32; w * h];
+        for (i, p) in t.px.iter().enumerate() {
+            ch[(i / tw + pad) * w + i % tw + pad] = (p >> shift & 255) as f32;
+        }
+        let soft = crate::blur::gauss(&ch, w, h, sigma);
+        px.iter_mut().zip(&soft).for_each(|(o, v)| *o |= (v.round().clamp(0.0, 255.0) as u32) << shift);
+    }
+    if white {
+        px.iter_mut().for_each(|p| *p *= 0x0101_0101);
+    }
+    (Tile { px, w: w as i32, h: h as i32 }, pad as f32)
 }
 
 pub fn wave_wait(i: usize, active: Option<usize>, down: bool) -> f64 {
@@ -182,6 +205,7 @@ pub struct Sheet<S> {
     pub w: f32,
     pub h: f32,
     pub scroll: Anim,
+    pub away: Option<Instant>,
     pub rows: Vec<Row<S>>,
     pub idx: Option<usize>,
     pub hover: Option<usize>,
@@ -190,14 +214,17 @@ pub struct Sheet<S> {
 
 impl<S> Sheet<S> {
     pub fn new(w: f32, h: f32, scale: f32, style: Style, baked: bool) -> Result<Self, String> {
+        let paint = Painter::new(scale)?;
+        paint.tile.set_family(style.family.clone());
         Ok(Sheet {
-            paint: Painter::new(scale)?,
+            paint,
             scale,
             style,
             baked,
             w,
             h,
             scroll: Anim::still(0.0),
+            away: None,
             rows: Vec::new(),
             idx: None,
             hover: None,
@@ -238,15 +265,15 @@ impl<S> Sheet<S> {
             }
         }
         self.layout();
-        let to = self.target();
+        let away = self.away.is_some_and(|t| t.elapsed().as_secs_f64() < AWAY_SECS);
+        let to = if away { self.wheel_to(0.0) } else { self.target() };
         let shift = (to + self.scroll.now()).clamp(-self.h, self.h);
         self.scroll = Anim::still(-to);
         shift
     }
 
     pub fn wheel_to(&self, dy: f32) -> f32 {
-        let total = self.rows.last().map_or(0.0, |l| l.y + l.h);
-        (-self.scroll.to() + dy).clamp(0.0, (total - self.h).max(0.0))
+        (-self.scroll.to() + dy).clamp(0.0, self.end())
     }
 
     pub fn near(&mut self, from: f32) -> Vec<usize> {
@@ -281,13 +308,34 @@ impl<S> Sheet<S> {
         (self.style.font * 0.9).round().max(8.0) * self.scale
     }
 
-    pub fn sweep(&self, timing: &Timing, f: &Fill) -> (Vec<Sweep>, f64) {
+    pub fn span(&self, timing: &Timing, fills: &[Fill]) -> f64 {
+        let each = fills.iter().map(|f| karaoke::span(timing.start, timing.end, &f.words));
+        each.fold(0.0, f64::max)
+    }
+
+    pub fn sweep(&self, timing: &Timing, f: &Fill, span: f64) -> Vec<Sweep> {
+        let (rows, mut marks) = self.marks(timing, f);
+        if let Some(&(_, end)) = marks.last().filter(|m| m.0 < span) {
+            marks.push((span, end));
+        }
+        let frames = |r: karaoke::Row| (r, karaoke::row_frames(&marks, span, r.at, r.w));
+        rows.into_iter().map(frames).collect()
+    }
+
+    pub fn swells(&self, timing: &Timing, f: &Fill, row: &karaoke::Row) -> Vec<karaoke::Swell> {
+        if f.words.len() < 3 {
+            return Vec::new();
+        }
+        karaoke::swells(&self.marks(timing, f).1, row, self.style.font * 5.0 * self.scale)
+    }
+
+    fn marks(&self, timing: &Timing, f: &Fill) -> (Vec<karaoke::Row>, Vec<karaoke::Mark>) {
         let pad = (self.style.font * 0.6).round().max(8.0) * self.scale;
-        let span = karaoke::span(timing.start, timing.end, &timing.words);
+        let span = karaoke::span(timing.start, timing.end, &f.words);
         let rows = karaoke::rows(&f.probe.lines, f.tile.w as f32, f.tile.h as f32, pad);
         let end = karaoke::rows_end(&rows);
         let mut marks = vec![(0.0, 0.0)];
-        for (&(t, chars), r) in timing.words.iter().zip(&f.refs) {
+        for (&(t, chars), r) in f.words.iter().zip(&f.refs) {
             let px = match r.and_then(|k| f.probe.carets.get(k)) {
                 _ if chars < 1 => 0.0,
                 Some(&(line, x)) => karaoke::axis_px(&rows, line, x),
@@ -296,8 +344,7 @@ impl<S> Sheet<S> {
             marks.push((t.min(span), px));
         }
         marks.push((span, end));
-        let frames = |r: karaoke::Row| (r, karaoke::row_frames(&marks, span, r.at, r.w));
-        (rows.into_iter().map(frames).collect(), span)
+        (rows, marks)
     }
 
     pub fn zoom(&self, look: &Look) -> f32 {
@@ -309,7 +356,11 @@ impl<S> Sheet<S> {
     }
 
     pub fn right(&self, i: usize) -> bool {
-        self.rows[i].text.right != (!self.baked && i_slint_core::mirrored())
+        self.flips(&self.rows[i].text)
+    }
+
+    fn flips(&self, v: &Verse) -> bool {
+        v.right != (!self.baked && i_slint_core::mirrored())
     }
 
     pub fn text_x(&self, i: usize) -> f32 {
@@ -337,7 +388,8 @@ impl<S> Sheet<S> {
             false => 1.38,
         };
         t.set_lhf(lh / OUTFIT_LH);
-        t.set_wrap_width(self.text_width() * self.zoom(look));
+        let fit = if self.flips(v) { 1.0 } else { look.size };
+        t.set_wrap_width(self.text_width() * self.zoom(look) * fit);
         let [r, g, b] = self.style.text;
         let a = (alpha * 255.0).round() as u8;
         t.set_ink(slint::Color::from_argb_u8(a, r, g, b));
@@ -427,7 +479,7 @@ impl<S> Sheet<S> {
             .map_or(&[][..], |t| &t.words[..]);
         let sung = v.text.encode_utf16().count().max(1) as f64;
         let [r, g, b] = self.style.ink;
-        let base_ink = [r, g, b, (0.62 + self.style.boost).min(1.0)];
+        let base_ink = [r, g, b, unsung(self.style.boost, self.style.haze)];
         let mut faces: Vec<(Part, Tile, i32, Option<usize>)> = Vec::new();
         let mut fills = Vec::new();
         let (mut y, mut top) = (0, 0);
@@ -435,9 +487,13 @@ impl<S> Sheet<S> {
             if !faces.is_empty() {
                 y += self.gap(&look);
             }
-            let filled = wipe && part.sings() && !karaoke::rtl_first(text);
+            let backing = part == Part::Bg && !v.bg_words.is_empty();
+            let filled = wipe && (part.sings() || backing) && !karaoke::rtl_first(text);
             let face = if filled {
-                let ratio = text.encode_utf16().count() as f64 / sung;
+                let (ratio, words) = match backing {
+                    true => (1.0, &v.bg_words[..]),
+                    false => (text.encode_utf16().count() as f64 / sung, words),
+                };
                 let marks: Vec<(f64, usize)> = words
                     .iter()
                     .map(|&(t, c)| (t, (c as f64 * ratio).round() as usize))
@@ -451,6 +507,7 @@ impl<S> Sheet<S> {
                     y: y as f32,
                     probe: probe.unwrap_or_default(),
                     refs,
+                    words: marks,
                 });
                 face
             } else {
@@ -490,11 +547,14 @@ impl<S> Sheet<S> {
         }
     }
 
+    pub fn glow_pad(&self, layers: &[(f32, [f32; 4])]) -> f32 {
+        let sigma = layers.iter().map(|l| l.0).fold(0.0, f32::max) * self.scale / GLOW_SHRINK as f32;
+        (sigma * 3.0).ceil() * GLOW_SHRINK as f32
+    }
+
     pub fn glow(&self, tile: &Tile, layers: &[(f32, [f32; 4])]) -> (Tile, f32) {
         let alpha: Vec<u8> = tile.px.iter().map(|p| (p >> 24) as u8).collect();
-        let sigma_max =
-            layers.iter().map(|l| l.0).fold(0.0, f32::max) * self.scale / GLOW_SHRINK as f32;
-        let pad = (sigma_max * 3.0).ceil() as usize;
+        let pad = self.glow_pad(layers) as usize / GLOW_SHRINK;
         let (mask, w, h) =
             blur::shrink_alpha(&alpha, tile.w as usize, tile.h as usize, GLOW_SHRINK, pad);
         let mut acc = vec![[0.0f32; 4]; w * h];
@@ -535,7 +595,7 @@ impl<S> Sheet<S> {
     }
 
     pub fn extent(&self) -> (f32, f32) {
-        (self.rows.last().map_or(0.0, |l| l.y + l.h), -self.scroll.to())
+        (self.h + self.end(), -self.scroll.to())
     }
 
     pub fn row_at(&self, y: f32) -> Option<usize> {
@@ -547,21 +607,32 @@ impl<S> Sheet<S> {
         let Some(r) = self.idx.and_then(|i| self.rows.get(i)) else {
             return 0.0;
         };
-        let total = self.rows.last().map_or(0.0, |l| l.y + l.h);
-        let max = (total - self.h).max(0.0);
-        (r.y - (self.h - r.h) / 2.0).clamp(0.0, max)
+        (r.y - (self.h - r.h) / 2.0).clamp(0.0, self.end())
+    }
+
+    fn end(&self) -> f32 {
+        self.rows.last().map_or(0.0, |l| last_stop(l.y, l.h, self.h))
     }
 
     pub fn opacity(&self, i: usize, state: State) -> f32 {
-        if let Some(d) = self.style.dim.filter(|_| state != State::Active) {
-            return d;
-        }
-        match (self.hover == Some(i), state) {
-            (true, State::Past) => 0.2964,
-            (true, State::Upcoming) => 0.312,
-            (true, State::Next) => 0.5,
+        let base = match (self.style.dim.filter(|_| state != State::Active), self.hover == Some(i), state) {
+            (Some(d), ..) => d,
+            (_, true, State::Past | State::Upcoming) => 0.36,
+            (_, true, State::Next) => 0.5,
             _ => state.look(self.style.boost).opacity,
+        };
+        match state {
+            State::Past | State::Upcoming => {
+                let r = &self.rows[i];
+                base * edge(r.y + self.scroll.to(), r.h, self.h, 11.0 * self.scale, 0.45 * self.style.font * self.scale)
+            }
+            _ => base,
         }
+    }
+
+    pub fn haze(&self, i: usize) -> f32 {
+        let Some(a) = self.idx.filter(|_| self.style.haze && self.hover.is_none()) else { return 0.0 };
+        [0.0, 0.016, 0.042, 0.066, 0.088][i.abs_diff(a).min(4)] * self.style.font * self.scale
     }
 
     pub fn wipes(&self, i: usize) -> bool {
@@ -596,6 +667,19 @@ impl<S> Sheet<S> {
     }
 }
 
+fn edge(y: f32, h: f32, view: f32, pad: f32, most: f32) -> f32 {
+    let cut = h.min(view) - ((y + h).min(view) - y.max(0.0));
+    (1.0 - (cut - pad) / most).clamp(0.0, 1.0)
+}
+
+fn last_stop(y: f32, h: f32, view: f32) -> f32 {
+    if y + h > view { y + (h - view) / 2.0 } else { 0.0 }
+}
+
+fn unsung(boost: f32, stage: bool) -> f32 {
+    0.62 + if stage { 0.0 } else { boost.min(0.2) }
+}
+
 pub fn face_look(s: State, boost: f32) -> (i32, f32) {
     let l = s.look(boost);
     (l.weight, l.size)
@@ -603,7 +687,16 @@ pub fn face_look(s: State, boost: f32) -> (i32, f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{wave_wait, State, WAVE_ROWS, WAVE_SECS};
+    use super::*;
+
+    #[test]
+    fn a_blurred_tile_keeps_its_ink_and_grows_by_the_margin() {
+        let dot = Tile { px: vec![0xffff_ffff; 400], w: 20, h: 20 };
+        let (t, pad) = hazy(&dot, 2.0);
+        assert_eq!((t.w, t.h, pad), (32, 32, 6.0));
+        let ink: u32 = t.px.iter().map(|p| p >> 24).sum();
+        assert!((ink as f32 / (400.0 * 255.0) - 1.0).abs() < 0.03, "{ink}");
+    }
 
     #[test]
     fn rows_leave_one_by_one_behind_the_active_one() {
@@ -611,6 +704,30 @@ mod tests {
         assert_eq!([3, 5, 6, 8].map(|i| wait(i, true)), [0, 0, 1, 3]);
         assert_eq!([7, 5, 4, 2].map(|i| wait(i, false)), [0, 0, 1, 3]);
         assert_eq!(wait(500, true), WAVE_ROWS);
+    }
+
+    #[test]
+    fn the_last_line_reaches_the_middle_and_a_short_lyric_stays() {
+        assert_eq!(super::last_stop(360.0, 40.0, 400.0), 0.0);
+        let stop = super::last_stop(1000.0, 40.0, 400.0);
+        assert_eq!(1000.0 - stop + 20.0, 200.0);
+    }
+
+    #[test]
+    fn rows_fade_out_at_the_edges() {
+        let edge = |y, h| super::edge(y, h, 400.0, 10.0, 10.0);
+        assert_eq!(edge(100.0, 40.0), 1.0);
+        assert_eq!(edge(-10.0, 40.0), 1.0, "ucięty tylko odstęp nad literami");
+        assert_eq!(edge(375.0, 40.0), 0.5);
+        assert_eq!((edge(-20.0, 40.0), edge(395.0, 40.0)), (0.0, 0.0));
+        assert_eq!(edge(-50.0, 600.0), 1.0);
+    }
+
+    #[test]
+    fn the_word_being_sung_stands_out_in_every_theme() {
+        for (boost, stage) in [(0.0, false), (0.2, false), (0.8, false), (0.5, true), (0.8, true)] {
+            assert!(unsung(boost, stage) < 0.85, "boost {boost}, scena {stage}");
+        }
     }
 
     #[test]
