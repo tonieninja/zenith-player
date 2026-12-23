@@ -1,0 +1,457 @@
+{
+  "name": "Nederlands",
+  "tytul": "Zenith, een kleine YouTube Music-speler voor je computer",
+  "opis": "Gratis opensourcespeler voor YouTube Music op Windows, Linux en macOS. Eigen venster en eigen geluidsmotor, ongeveer {ram} MB geheugen met open venster, meelopende songteksten en geen reclame.",
+  "pomin": "Naar de inhoud",
+  "menu": "Menu",
+  "nawig": {
+    "funkcje": "Functies",
+    "porownanie": "Vergelijken",
+    "spotify": "Van Spotify",
+    "pomoc": "Help",
+    "pobierz": "Downloaden"
+  },
+  "jezyk": "Taal",
+  "hero": {
+    "h1": "YouTube&nbsp;Music in&nbsp;{ram}&nbsp;MB",
+    "lead": "Een gratis speler voor Windows, Linux en macOS. Geen reclame, geen account nodig.",
+    "okno": "Zenith speelt het verzonnen nummer ‘Halfway to Noon’: links de hoes, rechts de songtekst die woord voor woord meeloopt",
+    "pobierz": "Zenith downloaden",
+    "inne": "Andere systemen, ARM en portable",
+    "podpis": "Nog niet ondertekend, dus je krijgt een waarschuwing. <a>Waar je op klikt</a>"
+  },
+  "systemy": {
+    "windows-x64": ["Downloaden voor Windows", "Voor 64-bits Windows 10 en 11, versie {wersja}"],
+    "windows-arm64": ["Downloaden voor Windows op ARM", "Voor Windows op ARM64, versie {wersja}"],
+    "windows-x86": ["Downloaden voor 32-bits Windows", "Voor 32-bits Windows 10, versie {wersja}"],
+    "mac": ["Downloaden voor macOS", "Eén .dmg voor Apple silicon en Intel, versie {wersja}"],
+    "linux": ["Downloaden voor Linux", "deb, rpm, Arch of AppImage, versie {wersja}"],
+    "telefon": [
+      "Stuur naar je computer",
+      "Deel of kopieer de link"
+    ]
+  },
+  "skopiowano": "Link gekopieerd",
+  "waga": {
+    "bloki": {
+      "przegladarka": "YouTube Music in een browser",
+      "zenith": "Zenith 5"
+    },
+    "skala": "Rechthoeken zo groot als het geheugen dat elke speler gebruikt",
+    "jak": "Hoe ik heb gemeten",
+    "pomiar": "Windows 11, venster open, één nummer dat speelt met de songtekst in beeld, alle processen van de app opgeteld. De browser was Chromium 159 met één tabblad, een nieuw profiel en zonder extensies.",
+    "robocze": "Het getal voor Zenith 5 komt uit een testversie. Ik meet het opnieuw op de definitieve versie."
+  },
+  "muzyka": {
+    "h2": "Al je muziek op één plek",
+    "p": "Je bibliotheek van YouTube Music, de playlists die je <a>meeneemt van Spotify</a>, en de FLAC- en MP3-bestanden op je schijf.",
+    "okno": "Albumhoezen in een raster, met de wachtrij ernaast als je die vastzet."
+  },
+  "tekst": {
+    "p": "Woord voor woord als je wilt, met de vertaling eronder. Een klein venster houdt ze boven al het andere.",
+    "okna": ["Minispeler", "Vierkante hoes"]
+  },
+  "wyglad": {
+    "h2": "Acht vensterstijlen",
+    "wybor": "Vensterstijl",
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Zwart-wit", "Mono", "Gazette", "Brut"],
+    "alt": "De speler van Zenith in de gekozen stijl: links de hoes en de wachtrij, rechts de meelopende songtekst",
+    "pora": ["Licht", "Donker"],
+    "pokaz": "Thema van het venster"
+  },
+  "dzwiek": {
+    "p": "Versleep de zonnevlammen terwijl het melodietje speelt.",
+    "graj": "Afspelen",
+    "pauza": "Pauze",
+    "ustawienia": "Voorinstellingen van de equalizer",
+    "presety": ["Warm", "Vlak", "Meer bas", "Stem naar voren", "Oude radio"],
+    "pasmo": "{hz}, versterking in decibel"
+  },
+  "pudelko": "Wat het nog meer kan",
+  "lista": {
+    "h2": "Kan hij dat ook?",
+    "podpis": "Typ een of twee woorden",
+    "przyklad": "flac, slaap, discord",
+    "brak": "Hier staat niets wat past. <a>Vraag het in Discussions</a>, misschien heet het anders.",
+    "reszta": "{dodatki} functies hebben een eigen schakelaar, en de meeste staan eerst uit. <a>Alle functies in detail</a>",
+    "grupy": [
+      [
+        "Luisteren",
+        [
+          ["Radio die doorspeelt", "vergelijkbare nummers na het laatste in de wachtrij"],
+          [
+            "Vergevingsgezind zoeken",
+            "typefouten, ontbrekende accenten en woorden zoals je ze hoort"
+          ],
+          ["Nummers herkennen", "zegt wat er in een andere app speelt, op Windows en Linux"],
+          ["Hitlijsten", "per land, plus stemmingen, genres en nieuwe releases"],
+          ["Podcasts", "elke aflevering onthoudt waar je was gebleven"],
+          ["Liveradio", "zenders uit de hele wereld, met het nummer dat draait"],
+          ["Concerten", "live-opnamen van archive.org"],
+          ["Hoofdstukken", "van lange mixen en concerten"],
+          ["Voortgangsbalk met golfvorm", "de vorm van het hele nummer"],
+          ["Muziekvideo’s", "in plaats van de hoes, of als korte lus zonder geluid"],
+          ["Slaaptimer", "15 tot 90 minuten, na dit nummer of aan het eind van de wachtrij"],
+          ["A-B-herhaling", "tussen twee punten in een nummer"],
+          ["Reacties", "van YouTube, naast de wachtrij"],
+          ["Luisterkamer", "hetzelfde nummer op hetzelfde moment met vrienden, met een kamercode"]
+        ]
+      ],
+      [
+        "Songtekst",
+        [
+          ["Meelopende songteksten", "regel voor regel of woord voor woord"],
+          ["Vertaling", "onder elke regel"],
+          ["Romanisatie en furigana", "om mee te zingen in een ander schrift"],
+          ["Songteksteditor", "verbeter de timing of schrijf je eigen tekst"],
+          ["Songtekst-overlay", "over je andere vensters"],
+          ["Tweede scherm", "grote songtekst in een eigen venster"]
+        ]
+      ],
+      [
+        "Rust",
+        [
+          ["Geen reclame", "en geen Zenith-account"],
+          ["SponsorBlock", "slaat gepraat en sponsors in muziekvideo’s over"],
+          ["Artiesten blokkeren", "ze spelen nooit, ook niet op de radio"],
+          ["AI-muziek overslaan", "volgens een artiestenlijst van de community"],
+          ["Expliciete nummers", "verborgen, of de beperkte modus van YouTube"],
+          ["Privésessie", "niets komt in de geschiedenis"]
+        ]
+      ],
+      [
+        "Jouw muziek",
+        [
+          ["YouTube Music-bibliotheek", "vind-ik-leuks, playlists en uploads, zodra je inlogt"],
+          ["Werkt zonder account", "wat je opslaat, blijft op je computer"],
+          ["FLAC-, MP3- en Opus-bestanden", "van je schijf, met .lrc-teksten"],
+          ["Downloads", "om offline te luisteren, of kopieën als MP3, FLAC en WAV"],
+          ["Slimme playlists", "vullen zichzelf volgens een regel, ook op tempo en genre"],
+          ["Collecties en tags", "eigen mappen voor elk nummer"],
+          ["Spotify", "vind-ik-leuks en playlists verhuizen mee, en ook weer terug"],
+          ["Apple Music, Deezer en TIDAL", "links worden playlists"],
+          ["Aeri en limusic", "afspeellijsten en geschiedenis verhuizen op dezelfde computer"],
+          ["Plex, Jellyfin en Navidrome", "nummers van je eigen server"],
+          ["Terugblik", "minuten, topartiesten en reeksen per maand, jaar of sinds het begin"],
+          ["Afspeelteller", "de jouwe naast die van YouTube"]
+        ]
+      ],
+      [
+        "Geluid",
+        [
+          ["15-bands equalizer", "met voorinstellingen, AutoEq- en Equalizer APO-profielen"],
+          ["Crossfade en zonder stilte", "2 tot 12 seconden, of helemaal geen stilte"],
+          ["Volumenormalisatie", "elk nummer op het niveau dat jij kiest"],
+          ["Karaoke", "haalt de zang eruit op je eigen computer"],
+          ["Oefenmodus", "zet de zang, de drums, de bas of de rest zachter"],
+          ["VST3-effecten", "tot vier van jezelf, op Windows"],
+          ["Tempo en toonsoort", "elk apart, plus galm, Slowed en Nightcore"],
+          ["Bit-perfect", "met de samplefrequentie van het nummer, op Windows, experimenteel op Linux"],
+          ["Nachtmodus", "zachte stukken omhoog, harde omlaag"],
+          ["Stilte overslaan", "langer dan 0,3 seconde"],
+          ["Mono en balans", "hetzelfde geluid in beide oren, of meer naar één kant"],
+          ["Zachter als je praat", "de muziek gaat zachter terwijl je praat"],
+          ["Audio-uitvoer", "het apparaat dat je kiest, met een reserve als je het loskoppelt"]
+        ]
+      ],
+      [
+        "Andere apparaten en apps",
+        [
+          ["Bedienen met je telefoon", "in de browser van je telefoon, thuis of via internet"],
+          ["Chromecast, DLNA en AirPlay", "naar een tv of een speaker"],
+          ["Casten vanuit YouTube Music", "van de app op je telefoon naar Zenith"],
+          ["Play Anywhere", "geeft het nummer door aan Zenith op je andere computer"],
+          ["Discord", "toont waar je naar luistert, met de hoes"],
+          ["Last.fm, Libre.fm en ListenBrainz", "scrobbelen, ook voor andere apps"],
+          ["OBS en Stream Deck", "een ‘speelt nu’-kaart voor je stream, en toetsen"],
+          ["Home Assistant", "via een webhook"],
+          ["Lokale API en MCP-server", "voor je scripts, uit tot jij ze aanzet"],
+          ["Browserextensie", "opent YouTube-links in Zenith"],
+          ["DualSense en OpenRGB", "vegen om over te slaan, lampjes in de kleur van de hoes"]
+        ]
+      ],
+      [
+        "Uiterlijk en bediening",
+        [
+          ["8 stijlen en 6 indelingen", "licht en donker"],
+          ["{motywy} kleurthema’s", "of kleuren van de hoes of de achtergrond"],
+          ["Visualizer", "beweegt mee met het geluid"],
+          ["Minispeler", "altijd bovenop"],
+          ["Opdrachtenpalet", "Ctrl+K vindt nummers, opdrachten en instellingen"],
+          ["Algemene sneltoetsen", "werken in elk venster, en je kunt ze wijzigen"],
+          ["Je eigen plug-ins", "scripts in een sandbox, en een winkel met kant-en-klare"],
+          ["{jezyki} talen", "ook Arabisch van rechts naar links"],
+          ["Updates", "worden vanzelf gedownload en geïnstalleerd als je Zenith sluit"]
+        ]
+      ],
+      [
+        "Nog niet",
+        [
+          ["Android en iOS", "er is geen versie voor je telefoon"],
+          ["Flathub en AUR", "de pakketten zijn klaar, maar niet gepubliceerd"],
+          ["Een ondertekend installatieprogramma", "Windows en macOS waarschuwen je"]
+        ]
+      ]
+    ]
+  },
+  "pytania": {
+    "h2": "Vragen",
+    "lista": [
+      [
+        "Heb ik Premium of een Google-account nodig?",
+        [
+          "Nee. Zonder inloggen blijven de albums, playlists en nummers die je opslaat op je computer. Met inloggen komen je bibliotheek en je vind-ik-leuks van YouTube Music erbij.",
+          "Zenith speelt de beste gratis stream, Opus op ongeveer 130 kbit/s. Met Premium kiest het 256 kbit/s als YouTube dat aanbiedt, al heeft nog niemand dat met een Premium-account bevestigd."
+        ]
+      ],
+      [
+        "Zit er echt geen browser in?",
+        [
+          "Het venster en het geluid zijn eigen code van Zenith. De webview van het systeem (WebView2 op Windows) gaat in twee gevallen open. Je ziet hem even als je inlogt bij Google. Hij draait ook onzichtbaar een paar seconden na het starten, om de paar uur en soms voor een nummer, om een token te halen dat YouTube kan vragen. Daarna sluit hij."
+        ]
+      ],
+      [
+        "Mag dit? Kan mijn account worden geblokkeerd?",
+        [
+          "De voorwaarden van YouTube staan geen onofficiële clients toe, dus je gebruikt Zenith op eigen risico. Het praat met YouTube Music zoals de website dat doet, en je cookies gaan alleen naar Google. Wil je je hoofdaccount niet riskeren, log dan niet in."
+        ]
+      ],
+      [
+        "Wat verlaat mijn computer?",
+        [
+          "Muziekverzoeken aan YouTube Music, de titel, artiest en lengte van een nummer aan de songtekstbronnen die je aan laat staan, en een vraag aan GitHub of er een nieuwe versie is, of een oplossing voor iets wat YouTube heeft veranderd. Na een crash stuurt Zenith een rapport zonder je naam of account, en één keer per versie telt het de installatie. Eén schakelaar zet allebei uit. De rest gebeurt pas als jij het aanzet. <a>Privacybeleid</a>"
+        ]
+      ],
+      [
+        "Wat werkt nog niet?",
+        [
+          "Muziek sturen naar een tv of speaker, AirPlay met een pincode en casten vanuit YouTube Music op je telefoon zijn alleen getest met gesimuleerde apparaten. Met een echt apparaat kan het misgaan.",
+          "Ik heb geen Mac, dus de macOS-versie wordt door GitHub gebouwd en getest, niet door mij. Pakketten voor Flatpak en AUR zijn klaar, maar niet gepubliceerd."
+        ]
+      ],
+      [
+        "Wie maakt dit?",
+        [
+          "Eén persoon, tonieninja, met hulp van mensen die testen. Alle broncode staat op <a>GitHub</a> onder AGPL-3.0. Het is gratis en er is geen betaalde versie.",
+          "Vragen, fouten en ideeën zijn welkom op <a>Discord</a> en bij de <a>issues op GitHub</a>."
+        ]
+      ]
+    ]
+  },
+  "pobierz": {
+    "h2": "Downloaden",
+    "grupy": {
+      "windows": [
+        "Windows 10 en 11",
+        {
+          "win-x64": "Installatieprogramma",
+          "win-x64-p": "Portable, één .exe",
+          "win-arm": "Installatie voor ARM",
+          "win-arm-p": "Portable voor ARM",
+          "win-x86": "Installatie, 32-bits",
+          "win-x86-p": "Portable, 32-bits"
+        }
+      ],
+      "linux": [
+        "Linux",
+        {
+          "deb": "Debian, Ubuntu, Mint (.deb)",
+          "rpm": "Fedora, openSUSE (.rpm)",
+          "arch": "Arch (.pkg.tar.zst)",
+          "appimage": "Alle andere (AppImage)",
+          "deb-arm": ".deb voor ARM64",
+          "rpm-arm": ".rpm voor ARM64",
+          "appimage-arm": "AppImage voor ARM64"
+        }
+      ],
+      "mac": [
+        "macOS 11 of nieuwer",
+        {
+          "dmg": "Apple silicon en Intel (.dmg)"
+        }
+      ]
+    },
+    "ostrzezenie": {
+      "p": "Zenith is nog niet met een certificaat ondertekend, dus Windows en macOS weten niet wie het heeft gemaakt. Gratis ondertekening via SignPath wordt geregeld.",
+      "lista": [
+        ["Windows", "Klik in het blauwe venster op Meer informatie en daarna op Toch uitvoeren."],
+        [
+          "macOS",
+          "Open het één keer, ga dan naar Systeeminstellingen, Privacy en beveiliging, en klik op Open toch."
+        ]
+      ],
+      "sprawdz": "Je kunt een bestand controleren: vergelijk het met <code>SHA256SUMS</code> van dezelfde versie, of voer <code>gh attestation verify &lt;bestand&gt; --repo tonieninja/zenith-player</code> uit. Je ziet dan of GitHub het uit deze broncode heeft gebouwd."
+    },
+    "scoop": "Op Windows ook met Scoop:",
+    "wszystkie": "Alle bestanden en oudere versies",
+    "wydano": "Uitgebracht op {data}. <a>Wat er is veranderd</a>",
+    "sprawdzone": "In de automatische test van {data} speelden de nummers zonder problemen."
+  },
+  "stopka": {
+    "zastrzezenie": "Zenith is een onafhankelijk project, niet verbonden aan, goedgekeurd of gesponsord door Google of YouTube. YouTube, YouTube Music en Google zijn handelsmerken van Google LLC.",
+    "zmyslone": "De nummers, hoezen en songteksten op deze site zijn verzonnen. Het deuntje ontstaat in je browser.",
+    "kod": "Broncode",
+    "rozmowy": "Discussions",
+    "prywatnosc": "Privacy",
+    "kawa": "Trakteer me op koffie",
+    "licencja": "Licentie: AGPL-3.0",
+    "zdjecie": "De zon op deze site is gefotografeerd door het Solar Dynamics Observatory van NASA."
+  },
+  "porownanie": {
+    "h1": "Zenith naast de andere",
+    "opis": "Zenith, Aeri, limusic en Pear Desktop naast elkaar: geheugen, songteksten, geluid, casten, thema’s en wat Zenith niet heeft.",
+    "wstep": "Vier gratis opensourcespelers voor YouTube Music op Windows, Linux en macOS. Een ervan maak ik zelf, dus de rijen waarin de andere voorlopen staan er ook bij.",
+    "co": "Wat",
+    "wiersze": [
+      [
+        "Gemaakt met",
+        "Eigen venster en eigen geluidsmotor, in Rust",
+        "Eigen venster (egui) en geluid in Rust",
+        "De webview van het systeem (Tauri), geluid via libmpv. Een native versie is in bèta",
+        "De website van YouTube Music in Electron"
+      ],
+      [
+        "Geheugen terwijl er een nummer speelt",
+        "ongeveer {ram} MB",
+        "ongeveer 130 MB, volgens de README",
+        "geen getal gepubliceerd",
+        "638 MB voor 3.12.0, gemeten door de maker van Aeri"
+      ],
+      [
+        "Meelopende songteksten",
+        "Woord voor woord als je het aanzet, uit {zrodel} bronnen, ook over andere vensters en op een tweede scherm",
+        "Woord voor woord, uit de bronnen van Better Lyrics",
+        "Woord voor woord als de bron het heeft, 9 bronnen en een editor",
+        "Een plug-in"
+      ],
+      [
+        "Equalizer",
+        "15 banden en een correctie voor je koptelefoon",
+        "10 banden met voorinstellingen",
+        "Niet in de README en niet in de code",
+        "Een plug-in"
+      ],
+      [
+        "Tussen nummers",
+        "Crossfade, zonder stilte, inzet op de maat",
+        "Crossfade en zonder stilte",
+        "Crossfade en zonder stilte",
+        "Crossfade als plug-in"
+      ],
+      [
+        "De zang eruit halen",
+        "Ja, op je eigen computer",
+        "Ja, op je eigen computer",
+        "Ja, op je eigen computer",
+        "Nee"
+      ],
+      [
+        "Tv’s en speakers",
+        "Chromecast, DLNA en AirPlay, alleen getest met gesimuleerde apparaten",
+        "AirPlay- en Chromecast-speakers",
+        "Nee",
+        "Nee"
+      ],
+      [
+        "Je telefoon",
+        "Afstandsbediening in de browser van je telefoon, met songtekst",
+        "Geen afstandsbediening",
+        "De eigen Android-app kan de muziek overnemen",
+        "Een API voor je eigen tools"
+      ],
+      [
+        "Samen luisteren",
+        "Ja, met een kamercode",
+        "Ja, tot 16 mensen; gasten kunnen nummers toevoegen als de gastheer dat toestaat",
+        "Ja",
+        "Ja, een plug-in"
+      ],
+      [
+        "Verhuizen van Spotify",
+        "Vind-ik-leuks en playlists",
+        "Vind-ik-leuks en playlists",
+        "Playlists, via een link of je gegevensbestand",
+        "Nee"
+      ],
+      [
+        "Je eigen bestanden",
+        "Speelt ze van je schijf en uploadt ze",
+        "Uploadt ze naar YouTube Music",
+        "Speelt ze van je schijf",
+        "Uploadt ze, net als de website"
+      ],
+      [
+        "Uiterlijk",
+        "8 vensterstijlen, 6 indelingen, {motywy} kleurthema’s",
+        "30 thema’s en een site waar mensen er meer delen",
+        "Kleurpaletten, lettertypen, kleuren van de achtergrond",
+        "Je eigen CSS"
+      ],
+      [
+        "Plug-ins",
+        "{dodatki} functies met een schakelaar, een winkel, en je eigen in een sandbox",
+        "Nee",
+        "Nee",
+        "Ongeveer 40 ingebouwd"
+      ],
+      ["Talen van de interface", "{jezyki}", "23", "26", "Meer dan 60"],
+      ["Ondertekend op Windows", "Nee, het systeem waarschuwt je", "Ja", "Nee", "Nee"],
+      ["Licentie", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
+    ],
+    "data": "Gecontroleerd op {data}, in de README’s, de broncode en de release-opmerkingen van elk programma.",
+    "ktory": "Welke moet je kiezen",
+    "wybor": [
+      [
+        "Pear Desktop",
+        "De website van YouTube Music zelf, met alles wat Google erin stopt en plug-ins eroverheen."
+      ],
+      [
+        "Aeri",
+        "Een ondertekend installatieprogramma, veel kant-en-klare thema’s, of een kamer waarin vrienden ook nummers toevoegen."
+      ],
+      [
+        "limusic",
+        "Als je ook op Android luistert en de muziek van je telefoon naar je computer wilt laten gaan."
+      ],
+      [
+        "Zenith",
+        "Als de speler de hele dag weinig geheugen moet gebruiken, naar je telefoon moet luisteren of het geluid op je koptelefoon moet afstemmen."
+      ]
+    ],
+    "jak": "Waar de getallen vandaan komen",
+    "blad": "Klopt er iets niet of is het verouderd? <a>Open een issue</a>, dan verbeter ik het."
+  },
+  "spotify": {
+    "h1": "Overstappen van Spotify naar YouTube Music",
+    "opis": "Verhuis je vind-ik-leuks en playlists gratis van Spotify naar YouTube Music: in dezelfde volgorde, en twijfelgevallen controleer je zelf.",
+    "wstep": "Open Instellingen, Bibliotheek en filters, Je muziek verhuizen. Het is gratis, er is geen limiet, en al het werk gebeurt op je computer.",
+    "drogi": "Drie manieren",
+    "sposoby": [
+      [
+        "Je gegevensbestand",
+        "Vraag op de <a>privacypagina van Spotify</a> je ‘Accountgegevens’ aan. Binnen een paar dagen krijg je per e-mail een ZIP met je vind-ik-leuks en al je playlists. Kies die in Zenith. CSV-bestanden van Exportify en TuneMyMusic werken ook."
+      ],
+      [
+        "Een link",
+        "Plak de link naar een openbare playlist of een album. Zonder gekoppeld account toont Spotify alleen de eerste 100 nummers van een lijst."
+      ],
+      [
+        "Je account",
+        "Koppel Spotify met de client-ID van een gratis app die je op developer.spotify.com maakt. Zenith leest je vind-ik-leuks en playlists dan rechtstreeks."
+      ]
+    ],
+    "dalej": "Wat er daarna gebeurt",
+    "kroki": [
+      "Zenith zoekt elk nummer op in YouTube Music. Een nummer dat in vijf playlists staat, wordt één keer opgezocht.",
+      "Past geen enkel resultaat precies, dan zie je de beste en kies je het juiste nummer of laat je het weg. Aan het eind krijg je een lijst van nummers die YouTube Music niet heeft.",
+      "Je kunt het venster of de hele app sluiten. Het werk gaat verder bij het nummer waar het stopte.",
+      "Ben je ingelogd, dan komen de nummers in je vind-ik-leuks en playlists op YouTube Music. Zonder account blijven ze in Zenith op je computer."
+    ],
+    "inne": "Van andere plekken",
+    "zrodla": "Hetzelfde venster neemt links van Apple Music, Deezer en TIDAL aan, een geplakte lijst met nummers, je YouTube Music-geschiedenis uit Google Takeout en mappen met je eigen bestanden."
+  },
+  "zgubiona": {
+    "h1": "Hier is het nacht",
+    "p": "Op dit adres staat geen pagina. <a>Naar de startpagina</a>."
+  }
+}

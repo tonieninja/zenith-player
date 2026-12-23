@@ -1,0 +1,457 @@
+{
+  "name": "Bahasa Indonesia",
+  "tytul": "Zenith, pemutar YouTube Music kecil untuk komputer",
+  "opis": "Pemutar YouTube Music gratis dan sumber terbuka untuk Windows, Linux, dan macOS. Jendela sendiri dan mesin suara sendiri, sekitar {ram} MB memori saat jendela terbuka, lirik tersinkron, dan tanpa iklan.",
+  "pomin": "Langsung ke isi",
+  "menu": "Menu",
+  "nawig": {
+    "funkcje": "Fitur",
+    "porownanie": "Bandingkan",
+    "spotify": "Dari Spotify",
+    "pomoc": "Bantuan",
+    "pobierz": "Unduh"
+  },
+  "jezyk": "Bahasa",
+  "hero": {
+    "h1": "YouTube&nbsp;Music dalam&nbsp;{ram}&nbsp;MB",
+    "lead": "Pemutar gratis untuk Windows, Linux, dan macOS. Tanpa iklan, tanpa harus punya akun.",
+    "okno": "Zenith memutar lagu rekaan “Halfway to Noon”: di kiri sampul, di kanan lirik tersinkron yang terisi kata demi kata",
+    "pobierz": "Unduh Zenith",
+    "inne": "Sistem lain, ARM, dan versi portabel",
+    "podpis": "Belum ditandatangani, jadi akan muncul peringatan. <a>Apa yang diklik</a>"
+  },
+  "systemy": {
+    "windows-x64": ["Unduh untuk Windows", "Untuk Windows 10 dan 11 64-bit, versi {wersja}"],
+    "windows-arm64": ["Unduh untuk Windows ARM", "Untuk Windows di ARM64, versi {wersja}"],
+    "windows-x86": ["Unduh untuk Windows 32-bit", "Untuk Windows 10 32-bit, versi {wersja}"],
+    "mac": ["Unduh untuk macOS", "Satu .dmg untuk Apple silicon dan Intel, versi {wersja}"],
+    "linux": ["Unduh untuk Linux", "deb, rpm, Arch, atau AppImage, versi {wersja}"],
+    "telefon": [
+      "Kirim ke komputer",
+      "Bagikan atau salin tautannya"
+    ]
+  },
+  "skopiowano": "Tautan disalin",
+  "waga": {
+    "bloki": {
+      "przegladarka": "YouTube Music di peramban",
+      "zenith": "Zenith 5"
+    },
+    "skala": "Persegi panjang sebesar memori yang dipakai setiap pemutar",
+    "jak": "Cara saya mengukur",
+    "pomiar": "Windows 11, jendela terbuka, satu lagu diputar dengan lirik di layar, semua proses aplikasi dijumlahkan. Perambannya Chromium 159 dengan satu tab, profil baru, dan tanpa ekstensi.",
+    "robocze": "Angka Zenith 5 berasal dari versi uji. Saya akan mengukurnya lagi pada versi final."
+  },
+  "muzyka": {
+    "h2": "Semua musik Anda di satu tempat",
+    "p": "Koleksi YouTube Music Anda, playlist yang <a>dipindahkan dari Spotify</a>, serta file FLAC dan MP3 di disk.",
+    "okno": "Sampul album dalam kisi, dengan antrean di sebelahnya kalau Anda sematkan."
+  },
+  "tekst": {
+    "p": "Kata demi kata kalau mau, dengan terjemahan di bawahnya. Jendela kecil menjaga lirik tetap di atas jendela lain.",
+    "okna": ["Pemutar mini", "Sampul persegi"]
+  },
+  "wyglad": {
+    "h2": "Delapan gaya jendela",
+    "wybor": "Gaya jendela",
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Hitam putih", "Mono", "Gazette", "Brut"],
+    "alt": "Pemutar Zenith dalam gaya yang dipilih: di kiri sampul dan antrean, di kanan lirik tersinkron",
+    "pora": ["Terang", "Gelap"],
+    "pokaz": "Tema jendela"
+  },
+  "dzwiek": {
+    "p": "Tarik lidah apinya saat melodi diputar.",
+    "graj": "Putar",
+    "pauza": "Jeda",
+    "ustawienia": "Preset equalizer",
+    "presety": ["Hangat", "Datar", "Bas lebih kuat", "Vokal di depan", "Radio tua"],
+    "pasmo": "{hz}, penguatan dalam desibel"
+  },
+  "pudelko": "Yang juga bisa dilakukan Zenith",
+  "lista": {
+    "h2": "Bisa ini juga?",
+    "podpis": "Ketik satu atau dua kata",
+    "przyklad": "flac, tidur, discord",
+    "brak": "Tidak ada yang cocok di sini. <a>Tanya di Discussions</a>, mungkin namanya lain.",
+    "reszta": "{dodatki} fitur punya sakelar sendiri, dan sebagian besar awalnya mati. <a>Semua fitur secara rinci</a>",
+    "grupy": [
+      [
+        "Mendengarkan",
+        [
+          ["Radio yang terus berjalan", "lagu serupa setelah lagu terakhir di antrean"],
+          [
+            "Pencarian yang pemaaf",
+            "salah ketik, tanda aksen hilang, dan kata yang ditulis sesuai bunyinya"
+          ],
+          ["Pengenalan lagu", "menyebut lagu yang diputar aplikasi lain, di Windows dan Linux"],
+          ["Tangga lagu", "per negara, plus suasana hati, genre, dan rilisan baru"],
+          ["Podcast", "episode mengingat tempat Anda berhenti"],
+          ["Radio langsung", "stasiun dari seluruh dunia, dengan judul lagu yang mengudara"],
+          ["Konser", "rekaman langsung dari archive.org"],
+          ["Bab", "dari mix panjang dan konser"],
+          ["Bilah progres gelombang", "bentuk seluruh lagu"],
+          ["Video musik", "menggantikan sampul, atau sebagai loop pendek tanpa suara"],
+          ["Timer tidur", "15 sampai 90 menit, setelah lagu ini, atau saat antrean habis"],
+          ["Loop A-B", "di antara dua titik mana pun dalam lagu"],
+          ["Komentar", "dari YouTube, di samping antrean"],
+          ["Ruang dengar", "lagu yang sama pada saat yang sama bersama teman, dengan kode ruang"]
+        ]
+      ],
+      [
+        "Lirik",
+        [
+          ["Lirik tersinkron", "baris demi baris atau kata demi kata"],
+          ["Terjemahan", "di bawah setiap baris"],
+          ["Romanisasi dan furigana", "untuk ikut bernyanyi dalam aksara lain"],
+          ["Editor lirik", "perbaiki waktunya atau tulis sendiri"],
+          ["Overlay lirik", "di atas jendela lain"],
+          ["Layar kedua", "lirik besar di jendela sendiri"]
+        ]
+      ],
+      [
+        "Tenang dan damai",
+        [
+          ["Tanpa iklan", "dan tanpa akun Zenith"],
+          ["SponsorBlock", "melewati obrolan dan sponsor di video musik"],
+          ["Blokir artis", "tidak pernah diputar, juga di radio"],
+          ["Lewati musik AI", "menurut daftar artis buatan komunitas"],
+          ["Lagu eksplisit", "disembunyikan, atau Mode Terbatas YouTube"],
+          ["Sesi privat", "tidak ada yang masuk riwayat"]
+        ]
+      ],
+      [
+        "Musik Anda",
+        [
+          ["Koleksi YouTube Music", "suka, playlist, dan unggahan, setelah Anda masuk"],
+          ["Bisa tanpa akun", "yang Anda simpan tetap di komputer Anda"],
+          ["File FLAC, MP3, dan Opus", "dari disk Anda, dengan lirik .lrc"],
+          ["Download", "untuk diputar offline, atau salinan MP3, FLAC, dan WAV"],
+          ["Playlist pintar", "terisi sendiri menurut aturan, juga menurut tempo dan genre"],
+          ["Kumpulan dan tag", "folder sendiri untuk lagu apa pun"],
+          ["Spotify", "lagu yang disukai dan playlist pindah ke sini, dan bisa kembali"],
+          ["Apple Music, Deezer, dan TIDAL", "tautan diubah menjadi playlist"],
+          ["Aeri dan limusic", "playlist dan histori pindah di komputer yang sama"],
+          ["Plex, Jellyfin, dan Navidrome", "lagu dari server Anda sendiri"],
+          ["Recap", "menit, artis teratas, dan rekor per bulan, tahun, atau sepanjang waktu"],
+          ["Jumlah pemutaran", "milik Anda di samping milik YouTube"]
+        ]
+      ],
+      [
+        "Suara",
+        [
+          ["Equalizer 15 pita", "dengan preset, profil AutoEq, dan Equalizer APO"],
+          ["Crossfade dan tanpa jeda", "2 sampai 12 detik, atau tanpa jeda sama sekali"],
+          ["Normalisasi volume", "setiap lagu pada tingkat pilihan Anda"],
+          ["Karaoke", "menghilangkan vokal di komputer Anda"],
+          ["Mode latihan", "mengecilkan vokal, drum, bas, atau sisanya"],
+          ["Efek VST3", "sampai empat milik Anda, di Windows"],
+          ["Kecepatan dan nada", "masing-masing sendiri, plus gema, Slowed, dan Nightcore"],
+          ["Bit-perfect", "dengan laju sampel lagu itu sendiri, di Windows, eksperimental di Linux"],
+          ["Mode malam", "bagian pelan naik, bagian keras turun"],
+          ["Lewati bagian hening", "yang lebih dari 0,3 detik"],
+          ["Mono dan keseimbangan", "suara yang sama di kedua telinga, atau lebih ke satu sisi"],
+          ["Pelankan saat bicara", "musik mengecil saat Anda bicara"],
+          ["Output audio", "perangkat pilihan Anda, dengan cadangan kalau dicabut"]
+        ]
+      ],
+      [
+        "Perangkat dan aplikasi lain",
+        [
+          ["Remote di ponsel", "di peramban ponsel, di rumah atau lewat internet"],
+          ["Chromecast, DLNA, dan AirPlay", "ke TV atau speaker"],
+          ["Transmisikan dari YouTube Music", "dari aplikasi di ponsel ke Zenith"],
+          ["Play Anywhere", "menyerahkan lagu ke Zenith di komputer Anda yang lain"],
+          ["Discord", "menampilkan yang Anda dengar, dengan sampulnya"],
+          ["Last.fm, Libre.fm, dan ListenBrainz", "scrobbling, juga untuk aplikasi lain"],
+          ["OBS dan Stream Deck", "kartu “sedang diputar” untuk siaran Anda, dan tombol"],
+          ["Home Assistant", "lewat webhook"],
+          ["API lokal dan server MCP", "untuk skrip Anda, mati sampai Anda menyalakannya"],
+          ["Ekstensi peramban", "membuka tautan YouTube di Zenith"],
+          ["DualSense dan OpenRGB", "geser untuk ganti lagu, lampu sewarna sampul"]
+        ]
+      ],
+      [
+        "Tampilan dan kendali",
+        [
+          ["8 gaya dan 6 tata letak", "terang dan gelap"],
+          ["{motywy} tema warna", "atau warna dari sampul atau wallpaper"],
+          ["Visualizer", "bergerak mengikuti suara"],
+          ["Pemutar mini", "selalu di depan"],
+          ["Palet perintah", "Ctrl+K menemukan lagu, perintah, dan setelan"],
+          ["Pintasan global", "berfungsi di jendela mana pun, dan bisa Anda ubah"],
+          ["Plugin Anda sendiri", "skrip dalam sandbox, dan toko berisi yang sudah jadi"],
+          ["{jezyki} bahasa", "termasuk bahasa Arab dari kanan ke kiri"],
+          ["Update", "didownload sendiri dan dipasang saat Anda menutup Zenith"]
+        ]
+      ],
+      [
+        "Belum ada",
+        [
+          ["Android dan iOS", "tidak ada versi untuk ponsel"],
+          ["Flathub dan AUR", "paketnya siap, tetapi belum diterbitkan"],
+          ["Pemasang yang ditandatangani", "Windows dan macOS akan memperingatkan Anda"]
+        ]
+      ]
+    ]
+  },
+  "pytania": {
+    "h2": "Pertanyaan",
+    "lista": [
+      [
+        "Apakah perlu Premium atau akun Google?",
+        [
+          "Tidak. Tanpa masuk, album, playlist, dan lagu yang Anda simpan tetap di komputer Anda. Kalau masuk, koleksi dan suka Anda dari YouTube Music ikut hadir.",
+          "Zenith memutar aliran gratis terbaik, Opus sekitar 130 kb/s. Dengan Premium, ia memilih 256 kb/s kalau YouTube menawarkannya, tetapi belum ada yang memastikannya dengan akun Premium."
+        ]
+      ],
+      [
+        "Benar tidak ada peramban di dalamnya?",
+        [
+          "Jendela dan suaranya kode Zenith sendiri. WebView sistem (WebView2 di Windows) terbuka dalam dua keadaan. Anda melihatnya sebentar saat masuk ke Google. Ia juga berjalan tersembunyi beberapa detik setelah aplikasi dibuka, setiap beberapa jam, dan kadang sebelum sebuah lagu, untuk mengambil token yang mungkin diminta YouTube. Setelah itu ia menutup."
+        ]
+      ],
+      [
+        "Apakah ini diizinkan? Bisakah akun saya diblokir?",
+        [
+          "Ketentuan YouTube tidak mengizinkan klien tidak resmi, jadi Anda memakai Zenith dengan risiko sendiri. Zenith berkomunikasi dengan YouTube Music seperti situs webnya, dan cookie Anda hanya dikirim ke Google. Kalau tidak mau mempertaruhkan akun utama, jangan masuk."
+        ]
+      ],
+      [
+        "Apa yang keluar dari komputer saya?",
+        [
+          "Permintaan musik ke YouTube Music, judul, artis, dan durasi lagu ke sumber lirik yang Anda biarkan aktif, dan pertanyaan ke GitHub apakah ada versi baru atau perbaikan untuk sesuatu yang diubah YouTube. Setelah macet, Zenith mengirim laporan tanpa nama atau akun Anda, dan sekali untuk tiap versi menghitung pemasangan. Satu tombol mematikan keduanya. Sisanya hanya terjadi setelah Anda menyalakannya. <a>Kebijakan privasi</a>"
+        ]
+      ],
+      [
+        "Apa yang belum berfungsi?",
+        [
+          "Mengirim musik ke TV atau speaker, AirPlay dengan PIN, dan transmisi dari YouTube Music di ponsel baru diuji dengan perangkat simulasi. Di perangkat sungguhan bisa saja gagal.",
+          "Saya tidak punya Mac, jadi versi macOS dibuat dan diperiksa oleh GitHub, bukan oleh saya. Paket Flatpak dan AUR sudah siap, tetapi belum diterbitkan."
+        ]
+      ],
+      [
+        "Siapa pembuatnya?",
+        [
+          "Satu orang, tonieninja, dibantu orang-orang yang mengujinya. Seluruh kode sumbernya ada di <a>GitHub</a> dengan lisensi AGPL-3.0. Gratis, dan tidak ada versi berbayar.",
+          "Pertanyaan, bug, dan ide bisa dikirim lewat <a>Discord</a> atau <a>issue di GitHub</a>."
+        ]
+      ]
+    ]
+  },
+  "pobierz": {
+    "h2": "Unduh",
+    "grupy": {
+      "windows": [
+        "Windows 10 dan 11",
+        {
+          "win-x64": "Pemasang",
+          "win-x64-p": "Portabel, satu .exe",
+          "win-arm": "Pemasang untuk ARM",
+          "win-arm-p": "Portabel untuk ARM",
+          "win-x86": "Pemasang, 32-bit",
+          "win-x86-p": "Portabel, 32-bit"
+        }
+      ],
+      "linux": [
+        "Linux",
+        {
+          "deb": "Debian, Ubuntu, Mint (.deb)",
+          "rpm": "Fedora, openSUSE (.rpm)",
+          "arch": "Arch (.pkg.tar.zst)",
+          "appimage": "Lainnya (AppImage)",
+          "deb-arm": ".deb untuk ARM64",
+          "rpm-arm": ".rpm untuk ARM64",
+          "appimage-arm": "AppImage untuk ARM64"
+        }
+      ],
+      "mac": [
+        "macOS 11 atau lebih baru",
+        {
+          "dmg": "Apple silicon dan Intel (.dmg)"
+        }
+      ]
+    },
+    "ostrzezenie": {
+      "p": "Zenith belum ditandatangani dengan sertifikat, jadi Windows dan macOS tidak tahu siapa pembuatnya. Tanda tangan gratis lewat SignPath sedang diurus.",
+      "lista": [
+        ["Windows", "Di jendela biru, klik Info selengkapnya, lalu Tetap jalankan."],
+        [
+          "macOS",
+          "Buka sekali, lalu masuk ke Pengaturan Sistem, Privasi & Keamanan, dan klik Tetap Buka."
+        ]
+      ],
+      "sprawdz": "Anda bisa memeriksa file: bandingkan dengan <code>SHA256SUMS</code> dari rilis yang sama, atau jalankan <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Hasilnya menunjukkan apakah GitHub membuatnya dari kode ini."
+    },
+    "scoop": "Di Windows juga dengan Scoop:",
+    "wszystkie": "Semua file dan versi lama",
+    "wydano": "Dirilis {data}. <a>Apa yang berubah</a>",
+    "sprawdzone": "Pada pemeriksaan otomatis {data}, lagu diputar dengan lancar."
+  },
+  "stopka": {
+    "zastrzezenie": "Zenith adalah proyek independen, tidak berafiliasi dengan, didukung, atau disponsori oleh Google atau YouTube. YouTube, YouTube Music, dan Google adalah merek dagang Google LLC.",
+    "zmyslone": "Lagu, sampul, dan lirik di situs ini rekaan. Melodinya dibuat di peramban Anda.",
+    "kod": "Kode sumber",
+    "rozmowy": "Discussions",
+    "prywatnosc": "Privasi",
+    "kawa": "Traktir saya kopi",
+    "licencja": "Lisensi: AGPL-3.0",
+    "zdjecie": "Matahari di situs ini difoto oleh Solar Dynamics Observatory milik NASA."
+  },
+  "porownanie": {
+    "h1": "Zenith di samping yang lain",
+    "opis": "Zenith, Aeri, limusic, dan Pear Desktop berdampingan: memori, lirik, suara, transmisi, tema, dan yang tidak dimiliki Zenith.",
+    "wstep": "Empat pemutar YouTube Music gratis dan sumber terbuka untuk Windows, Linux, dan macOS. Salah satunya buatan saya, jadi baris yang dimenangi pemutar lain juga ada di sini.",
+    "co": "Apa",
+    "wiersze": [
+      [
+        "Dibuat dengan",
+        "Jendela sendiri dan mesin suara sendiri, dengan Rust",
+        "Jendela sendiri (egui) dan suara dengan Rust",
+        "WebView sistem (Tauri), suara lewat libmpv. Versi native masih beta",
+        "Situs web YouTube Music di Electron"
+      ],
+      [
+        "Memori saat lagu diputar",
+        "sekitar {ram} MB",
+        "sekitar 130 MB, menurut README-nya",
+        "tidak ada angka yang diterbitkan",
+        "638 MB untuk 3.12.0, diukur oleh pembuat Aeri"
+      ],
+      [
+        "Lirik tersinkron",
+        "Kata demi kata setelah diaktifkan, dari {zrodel} sumber, juga di atas jendela lain dan di layar kedua",
+        "Kata demi kata, dari sumber Better Lyrics",
+        "Kata demi kata kalau sumbernya punya, 9 sumber dan sebuah editor",
+        "Sebuah plugin"
+      ],
+      [
+        "Ekualizer",
+        "15 pita dan koreksi untuk headphone Anda",
+        "10 pita dengan preset",
+        "Tidak ada di README maupun kodenya",
+        "Sebuah plugin"
+      ],
+      [
+        "Di antara lagu",
+        "Crossfade, tanpa jeda, masuk tepat ketukan",
+        "Crossfade dan tanpa jeda",
+        "Crossfade dan tanpa jeda",
+        "Crossfade sebagai plugin"
+      ],
+      [
+        "Menghilangkan vokal",
+        "Ya, di komputer Anda",
+        "Ya, di komputer Anda",
+        "Ya, di komputer Anda",
+        "Tidak"
+      ],
+      [
+        "TV dan speaker",
+        "Chromecast, DLNA, dan AirPlay, baru diuji dengan perangkat simulasi",
+        "Speaker AirPlay dan Chromecast",
+        "Tidak",
+        "Tidak"
+      ],
+      [
+        "Ponsel Anda",
+        "Remote di peramban ponsel, dengan lirik",
+        "Tanpa remote",
+        "Aplikasi Android-nya sendiri bisa mengambil alih musik",
+        "API untuk alat Anda sendiri"
+      ],
+      [
+        "Mendengarkan bersama",
+        "Ya, dengan kode ruang",
+        "Ya, sampai 16 orang; tamu bisa menambah lagu kalau diizinkan tuan rumah",
+        "Ya",
+        "Ya, sebuah plugin"
+      ],
+      [
+        "Pindah dari Spotify",
+        "Lagu yang disukai dan playlist",
+        "Lagu yang disukai dan playlist",
+        "Playlist, lewat tautan atau file data Anda",
+        "Tidak"
+      ],
+      [
+        "File Anda sendiri",
+        "Memutar dari disk dan mengunggahnya",
+        "Mengunggahnya ke YouTube Music",
+        "Memutar dari disk",
+        "Mengunggahnya, seperti situs webnya"
+      ],
+      [
+        "Tampilan",
+        "8 gaya jendela, 6 tata letak, {motywy} tema warna",
+        "30 tema dan situs tempat orang membagikan yang baru",
+        "Palet warna, huruf, warna dari wallpaper",
+        "CSS Anda sendiri"
+      ],
+      [
+        "Plugin",
+        "{dodatki} fitur dengan sakelar, sebuah toko, dan milik Anda dalam sandbox",
+        "Tidak",
+        "Tidak",
+        "Sekitar 40 bawaan"
+      ],
+      ["Bahasa antarmuka", "{jezyki}", "23", "26", "Lebih dari 60"],
+      ["Ditandatangani di Windows", "Tidak, sistem memperingatkan Anda", "Ya", "Tidak", "Tidak"],
+      ["Lisensi", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
+    ],
+    "data": "Diperiksa {data}, dari README, kode sumber, dan catatan rilis setiap program.",
+    "ktory": "Pilih yang mana",
+    "wybor": [
+      [
+        "Pear Desktop",
+        "Situs web YouTube Music itu sendiri, dengan semua isi dari Google dan plugin di atasnya."
+      ],
+      [
+        "Aeri",
+        "Pemasang yang ditandatangani, banyak tema siap pakai, atau ruang tempat teman juga menambah lagu."
+      ],
+      [
+        "limusic",
+        "Kalau Anda juga mendengarkan di Android dan ingin musik berpindah antara ponsel dan komputer."
+      ],
+      [
+        "Zenith",
+        "Kalau pemutar harus hemat memori sepanjang hari, menurut pada ponsel, atau menyesuaikan suara dengan headphone Anda."
+      ]
+    ],
+    "jak": "Dari mana angkanya",
+    "blad": "Ada yang salah atau sudah usang? <a>Buka issue</a>, nanti saya perbaiki."
+  },
+  "spotify": {
+    "h1": "Pindah dari Spotify ke YouTube Music",
+    "opis": "Pindahkan lagu yang disukai dan playlist dari Spotify ke YouTube Music gratis: urutannya sama, dan kecocokan yang meragukan Anda periksa sendiri.",
+    "wstep": "Buka Setelan, Koleksi dan filter, Pindahkan musik Anda. Gratis, tanpa batas jumlah lagu, dan semua dikerjakan di komputer Anda.",
+    "drogi": "Tiga cara",
+    "sposoby": [
+      [
+        "File data Anda",
+        "Minta “Data akun” di <a>halaman privasi Spotify</a>. Dalam beberapa hari, ZIP berisi lagu yang disukai dan semua playlist datang lewat email. Pilih file itu di Zenith. File CSV dari Exportify dan TuneMyMusic juga bisa."
+      ],
+      [
+        "Tautan",
+        "Tempel tautan playlist atau album publik. Tanpa akun terhubung, Spotify hanya menampilkan 100 lagu pertama dari sebuah daftar."
+      ],
+      [
+        "Akun Anda",
+        "Hubungkan Spotify dengan Client ID aplikasi gratis yang Anda buat di developer.spotify.com. Zenith lalu membaca lagu yang disukai dan playlist Anda secara langsung."
+      ]
+    ],
+    "dalej": "Yang terjadi selanjutnya",
+    "kroki": [
+      "Zenith mencari setiap lagu di YouTube Music. Lagu yang ada di lima playlist hanya dicari sekali.",
+      "Kalau tidak ada hasil yang jelas cocok, Anda melihat yang paling mirip lalu memilih lagu yang benar atau melewatinya. Di akhir ada daftar lagu yang tidak dimiliki YouTube Music.",
+      "Anda bisa menutup jendela atau seluruh aplikasi. Pekerjaan berlanjut dari lagu tempatnya berhenti.",
+      "Kalau Anda sudah masuk, lagunya sampai di suka dan playlist YouTube Music Anda. Tanpa akun, lagunya tetap di Zenith di komputer Anda."
+    ],
+    "inne": "Dari tempat lain",
+    "zrodla": "Jendela yang sama menerima tautan Apple Music, Deezer, dan TIDAL, daftar lagu yang ditempel, riwayat YouTube Music dari Google Takeout, dan folder berisi file Anda sendiri."
+  },
+  "zgubiona": {
+    "h1": "Di sini sedang malam",
+    "p": "Tidak ada halaman di alamat ini. <a>Ke halaman utama</a>."
+  }
+}
