@@ -54,7 +54,7 @@ async fn look(auto: bool) -> Result<Option<(Release, Way)>, String> {
         return Ok(Some((rel, Way::Page)));
     }
     let Some(p) = updater::find(VERSION, beta()).await.unwrap_or_else(|e| {
-        zp::diag::warn(format!("[native] update feed: {e}"));
+        zp::diag::warn(format!("[app] update feed: {e}"));
         None
     }) else {
         return Ok(Some((rel, Way::Page)));
@@ -66,7 +66,7 @@ async fn look(auto: bool) -> Result<Option<(Release, Way)>, String> {
     let quiet = prefs::value("zenith_auto_update_install").as_deref() != Some("0");
     if auto && quiet && updater::can_install_quietly() && !staged() {
         if let Err(e) = updater::prepare(&p, |_| ()).await {
-            zp::diag::warn(format!("[native] update download: {e}"));
+            zp::diag::warn(format!("[app] update download: {e}"));
         }
     }
     let way = if staged() { Way::Restart } else { Way::Install(p) };
@@ -89,7 +89,7 @@ fn run(auto: bool) {
                 }
                 Ok(None) => {}
                 Err(e) => {
-                    zp::diag::warn(format!("[native] update check: {e}"));
+                    zp::diag::warn(format!("[app] update check: {e}"));
                     if !auto {
                         STATUS.with(|s| *s.borrow_mut() = Some(Err(())));
                         toast::push(&tr("updateCheckFailed"), Tone::Error);
@@ -103,7 +103,7 @@ fn run(auto: bool) {
 
 fn open(url: &str) {
     if let Err(e) = open::that_detached(url) {
-        zp::diag::warn(format!("[native] release page: {e}"));
+        zp::diag::warn(format!("[app] release page: {e}"));
     }
 }
 
@@ -139,7 +139,7 @@ fn install(p: Package, url: String) {
             LOADING.set(None);
             match got {
                 Ok(()) => return restart(),
-                Err(e) => zp::diag::warn(format!("[native] update: {e}")),
+                Err(e) => zp::diag::warn(format!("[app] update: {e}")),
             }
             let page = move |_: &crate::ui::AppWindow| open(&url);
             toast::push_action(&tr("updateInstallFailed"), Tone::Error, 8000, &tr("openRelease"), page);
@@ -157,6 +157,10 @@ fn verb(way: &Way) -> &'static str {
 }
 
 fn tell(auto: bool, rel: &Release, way: Way) {
+    if let Release::Newer { tag, .. } = rel {
+        let title = tr("updateDialogTitle").replace("{tag}", tag);
+        crate::bell::add(crate::bell::Kind::Update, &format!("update:{tag}"), &title, "");
+    }
     match rel {
         Release::Newer { tag, url, .. } if auto && prefs::value(SHOWN).as_deref() == Some(tag) => {
             let url = url.clone();

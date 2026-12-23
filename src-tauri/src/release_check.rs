@@ -65,6 +65,7 @@ fn classify(current: &str, data: &Value) -> Release {
     if latest > now {
         let url = data["html_url"]
             .as_str()
+            .filter(|u| u.starts_with(RELEASES))
             .map_or_else(|| format!("{RELEASES}/tag/{tag}"), str::to_string);
         Release::Newer {
             tag,
@@ -114,7 +115,7 @@ mod tests {
         let newer = classify(
             "4.10.3",
             &json!({
-                "tag_name": "v5.0.0", "html_url": "https://x/5",
+                "tag_name": "v5.0.0", "html_url": "file:///C:/x.exe",
                 "body": "## New\r\n- **Native** window\r\n* `Faster`\r\n\r\n![x](y)\r\n---\r\nPlain",
             }),
         );
@@ -122,7 +123,7 @@ mod tests {
             newer,
             Release::Newer {
                 tag: "v5.0.0".into(),
-                url: "https://x/5".into(),
+                url: format!("{RELEASES}/tag/v5.0.0"),
                 notes: vec!["Native window".into(), "Faster".into(), "Plain".into()],
             }
         );

@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,9 +15,6 @@ const FEED: &str =
 const BETA_FEED: &str = "https://zenithplayer.me/beta/latest.json";
 const HOLD_SECS: i64 = 24 * 3600;
 
-#[used]
-static MARK: [u8; 27] = *b"__TAURI_BUNDLE_TYPE_VAR_UNK";
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Nsis,
@@ -31,14 +27,30 @@ pub enum Kind {
     Managed,
 }
 
-fn kind() -> Kind {
+#[used]
+static mut BUNDLE_MARK: &str = "__TAURI_BUNDLE_TYPE_VAR_UNK";
+
+fn bundle_mark() -> &'static str {
+    // SAFETY: nikt nie pisze do tego napisu w działającym programie
+    let mark = unsafe { std::ptr::read_volatile(&raw const BUNDLE_MARK) };
+    mark.rsplit('_').next().unwrap_or("")
+}
+
+pub fn kind() -> Kind {
     let Ok(exe) = std::env::current_exe() else {
         return Kind::Managed;
     };
-    kind_of(&std::hint::black_box(&MARK)[24..], &exe)
+    if cfg!(target_os = "linux")
+        && (std::env::var_os("FLATPAK_ID").is_some()
+            || crate::repackaged_deb()
+            || exe.starts_with("/nix/store"))
+    {
+        return Kind::Managed;
+    }
+    kind_of(bundle_mark(), &exe)
 }
 
-fn kind_of(mark: &[u8], exe: &Path) -> Kind {
+fn kind_of(mark: &str, exe: &Path) -> Kind {
     if cfg!(target_os = "macos") {
         return match app_bundle(exe) {
             Some(_) => Kind::Mac,
@@ -46,11 +58,11 @@ fn kind_of(mark: &[u8], exe: &Path) -> Kind {
         };
     }
     match mark {
-        b"NSS" => Kind::Nsis,
-        b"MSI" => Kind::Msi,
-        b"APP" => Kind::AppImage,
-        b"DEB" => Kind::Deb,
-        b"RPM" => Kind::Rpm,
+        "NSS" => Kind::Nsis,
+        "MSI" => Kind::Msi,
+        "APP" => Kind::AppImage,
+        "DEB" => Kind::Deb,
+        "RPM" => Kind::Rpm,
         _ if cfg!(windows) && !under_scoop(exe) => Kind::Portable,
         _ => Kind::Managed,
     }
@@ -97,8 +109,24 @@ pub fn can_install() -> bool {
     match k {
         Kind::Managed => false,
         Kind::Portable | Kind::AppImage => can_install_quietly(),
+        Kind::Rpm => !cfg!(debug_assertions) && !rpm_wants_signature(),
         _ => !cfg!(debug_assertions),
     }
+}
+
+pub(crate) fn rpm_wants_signature() -> bool {
+    static WANTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WANTS.get_or_init(|| {
+        Command::new("rpm")
+            .args(["--eval", "%{_pkgverify_level}"])
+            .output()
+            .is_ok_and(|o| {
+                matches!(
+                    String::from_utf8_lossy(&o.stdout).trim(),
+                    "signature" | "all"
+                )
+            })
+    })
 }
 
 pub fn can_install_quietly() -> bool {
@@ -176,7 +204,8 @@ async fn ask(feed: &str, current: &str, key: &str) -> Found {
     if !res.status().is_success() {
         return Err(format!("update feed HTTP {}", res.status()));
     }
-    let m = res.json::<Manifest>().await.map_err(|e| e.to_string())?;
+    let m = crate::rules::body(res, 1 << 20).await?;
+    let m = serde_json::from_slice(&m).map_err(|e| e.to_string())?;
     Ok(offer(m, current, key))
 }
 
@@ -267,6 +296,8 @@ fn file_name(kind: Kind) -> &'static str {
     }
 }
 
+const MAX_PACKAGE: u64 = 512 << 20;
+
 pub async fn prepare(p: &Package, mut progress: impl FnMut(u8)) -> Result<(), String> {
     use futures_util::StreamExt;
     use tokio::io::AsyncWriteExt;
@@ -296,6 +327,9 @@ pub async fn prepare(p: &Package, mut progress: impl FnMut(u8)) -> Result<(), St
             sha.update(&part);
             out.write_all(&part).await.map_err(|e| e.to_string())?;
             done += part.len() as u64;
+            if done > MAX_PACKAGE {
+                return Err("update package too big".into());
+            }
             let pct = total.map_or(0, |t| (done * 100 / t).min(100) as u8);
             if pct != last {
                 last = pct;
@@ -350,10 +384,6 @@ pub fn relaunch() {
     RELAUNCH.store(true, Ordering::SeqCst);
 }
 
-pub fn wait_applied() {
-    drop(APPLYING.lock().unwrap_or_else(|e| e.into_inner()));
-}
-
 pub fn apply_on_exit() {
     let _g = APPLYING.lock().unwrap_or_else(|e| e.into_inner());
     let Some(s) = staged().take() else { return };
@@ -365,16 +395,7 @@ pub fn apply_on_exit() {
 }
 
 fn verified(file: &Path, sha: &[u8; 32]) -> Result<(), String> {
-    let mut f = std::fs::File::open(file).map_err(|e| e.to_string())?;
-    let mut h = Sha256::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        match f.read(&mut buf).map_err(|e| e.to_string())? {
-            0 => break,
-            n => h.update(&buf[..n]),
-        }
-    }
-    if h.finalize().as_slice() == sha {
+    if crate::fsx::sha256(file).map_err(|e| e.to_string())? == *sha {
         Ok(())
     } else {
         Err("staged update changed on disk".into())
@@ -651,20 +672,19 @@ mod tests {
 
     #[test]
     fn the_package_type_comes_from_the_bundler_mark() {
-        assert!(MARK.ends_with(b"UNK"), "tauri bundle looks for these bytes");
         if cfg!(target_os = "macos") {
             let app = Path::new("/Applications/Zenith.app/Contents/MacOS/zenith-player");
-            assert_eq!(kind_of(b"UNK", app), Kind::Mac);
+            assert_eq!(kind_of("UNK", app), Kind::Mac);
             assert_eq!(
-                kind_of(b"UNK", Path::new("/usr/local/bin/zenith")),
+                kind_of("UNK", Path::new("/usr/local/bin/zenith")),
                 Kind::Managed
             );
             return;
         }
         let exe = Path::new("zenith-player");
-        assert_eq!(kind_of(b"NSS", exe), Kind::Nsis);
-        assert_eq!(kind_of(b"APP", exe), Kind::AppImage);
-        let bare = kind_of(b"UNK", exe);
+        assert_eq!(kind_of("NSS", exe), Kind::Nsis);
+        assert_eq!(kind_of("APP", exe), Kind::AppImage);
+        let bare = kind_of("UNK", exe);
         assert_eq!(bare == Kind::Portable, cfg!(windows));
     }
 
