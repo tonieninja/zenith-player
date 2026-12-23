@@ -90,7 +90,7 @@ fn shown(code: &str, server: &str) -> String {
     }
 }
 
-fn parse(text: &str) -> Option<(String, String)> {
+pub(crate) fn parse(text: &str) -> Option<(String, String)> {
     let (code, server) = match text.trim().split_once('@') {
         Some((c, s)) => (c, relay::server_ok(&format!("https://{s}"))?),
         None => (text, relay::DEFAULT_SERVER.to_string()),
@@ -216,9 +216,7 @@ async fn tell() {
         let Some(greet) = with(|s| s.host.then(|| std::mem::take(&mut s.greet))).flatten() else {
             return;
         };
-        let Some(view) = headless::handoff_view(NEXT) else {
-            continue;
-        };
+        let view = headless::handoff_view(NEXT).unwrap_or_default();
         let playing = headless::api_state()["playing"] == true;
         let now = now_msg(&view, playing);
         let known = sent.as_ref().is_some_and(|(p, at)| same(p, *at, &now));
@@ -442,6 +440,7 @@ mod tests {
         assert!(!same(&now, at, &moved("next", json!([]))));
         let local = json!({ "track": track("ddddddddddL"), "next": [], "position": 0.0 });
         assert!(now_msg(&local, true)["track"].is_null());
+        assert!(now_msg(&Value::Null, false)["track"].is_null());
     }
 
     #[test]

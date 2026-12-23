@@ -18,7 +18,7 @@ struct St {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::default();
+    static ST: Box<RefCell<St>> = Box::default();
 }
 
 const ID: &str = "remote-control";
