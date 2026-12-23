@@ -1,8 +1,8 @@
-// checkGithubUpdate bez WebView: najnowsze wydanie z GitHuba albo z kanału próbnego strony.
+// Najnowsze wydanie z GitHuba albo z kanału próbnego strony.
 use serde_json::Value;
 
 const LATEST: &str = "https://api.github.com/repos/tonieninja/zenith-player/releases/latest";
-// ten sam plik czyta auto_update.rs
+// ten sam plik czyta updater.rs
 const BETA_FEED: &str = "https://zenithplayer.me/beta/latest.json";
 pub const RELEASES: &str = "https://github.com/tonieninja/zenith-player/releases";
 
@@ -37,7 +37,7 @@ fn parse(v: &str) -> [u64; 4] {
     out
 }
 
-/// updateNotes: najwyżej 8 punktów opisu wydania, bez nagłówków, obrazków i znaków markdown.
+/// Najwyżej 8 punktów opisu wydania, bez nagłówków, obrazków i znaków markdown.
 fn notes(data: &Value) -> Vec<String> {
     let text = data["notes"].as_str().or(data["body"].as_str());
     text.unwrap_or_default()
@@ -67,8 +67,10 @@ fn classify(current: &str, data: &Value) -> Release {
     }
     let (latest, now) = (parse(&tag), parse(current));
     if latest > now {
+        // adres otwiera przeglądarka systemu, a „file://” z podstawionej odpowiedzi uruchomiłby program
         let url = data["html_url"]
             .as_str()
+            .filter(|u| u.starts_with(RELEASES))
             .map_or_else(|| format!("{RELEASES}/tag/{tag}"), str::to_string);
         Release::Newer {
             tag,
@@ -119,7 +121,7 @@ mod tests {
         let newer = classify(
             "4.10.3",
             &json!({
-                "tag_name": "v5.0.0", "html_url": "https://x/5",
+                "tag_name": "v5.0.0", "html_url": "file:///C:/x.exe",
                 "body": "## New\r\n- **Native** window\r\n* `Faster`\r\n\r\n![x](y)\r\n---\r\nPlain",
             }),
         );
@@ -127,7 +129,7 @@ mod tests {
             newer,
             Release::Newer {
                 tag: "v5.0.0".into(),
-                url: "https://x/5".into(),
+                url: format!("{RELEASES}/tag/v5.0.0"),
                 notes: vec!["Native window".into(), "Faster".into(), "Plain".into()],
             }
         );

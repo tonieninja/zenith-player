@@ -1,6 +1,5 @@
 //! Aktualizacje: `latest.json` z wydania, podpis minisign, paczka na dysku i instalacja przy zamknięciu.
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,10 +17,6 @@ const FEED: &str =
 const BETA_FEED: &str = "https://zenithplayer.me/beta/latest.json";
 const HOLD_SECS: i64 = 24 * 3600;
 
-// `tauri bundle` podmienia końcówkę w kopii programu wkładanej do paczki; goły exe (portable) zostaje z UNK
-#[used]
-static MARK: [u8; 27] = *b"__TAURI_BUNDLE_TYPE_VAR_UNK";
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Nsis,
@@ -31,19 +26,38 @@ pub enum Kind {
     Deb,
     Rpm,
     Mac,
-    /// Scoop, Flatpak, AUR, Nix: pliku pilnuje menedżer pakietów.
+    /// Scoop, Flatpak, AUR, Nix, install.sh: pliku pilnuje menedżer pakietów albo skrypt.
     Managed,
 }
 
-fn kind() -> Kind {
+// Znacznik podmienia w gotowym exe `tauri bundle` i scripts/bundle-type-variant.mjs, a w pliku może być tylko jeden.
+// `mut` i volatile, bo inaczej kompilator wpisałby porównanie na stałe
+#[used]
+static mut BUNDLE_MARK: &str = "__TAURI_BUNDLE_TYPE_VAR_UNK";
+
+fn bundle_mark() -> &'static str {
+    // SAFETY: nikt nie pisze do tego napisu w działającym programie
+    let mark = unsafe { std::ptr::read_volatile(&raw const BUNDLE_MARK) };
+    mark.rsplit('_').next().unwrap_or("")
+}
+
+/// Rodzaj instalacji dla całego programu.
+pub fn kind() -> Kind {
     let Ok(exe) = std::env::current_exe() else {
         return Kind::Managed;
     };
-    // black_box: bez niego kompilator wpisałby tu UNK na stałe, zanim bundler podmieni bajty
-    kind_of(&std::hint::black_box(&MARK)[24..], &exe)
+    // te paczki mają binarkę z .deb, więc bez tego Zenith wołałby dpkg w Arch Linuksie
+    if cfg!(target_os = "linux")
+        && (std::env::var_os("FLATPAK_ID").is_some()
+            || crate::repackaged_deb()
+            || exe.starts_with("/nix/store"))
+    {
+        return Kind::Managed;
+    }
+    kind_of(bundle_mark(), &exe)
 }
 
-fn kind_of(mark: &[u8], exe: &Path) -> Kind {
+fn kind_of(mark: &str, exe: &Path) -> Kind {
     if cfg!(target_os = "macos") {
         return match app_bundle(exe) {
             Some(_) => Kind::Mac,
@@ -51,11 +65,11 @@ fn kind_of(mark: &[u8], exe: &Path) -> Kind {
         };
     }
     match mark {
-        b"NSS" => Kind::Nsis,
-        b"MSI" => Kind::Msi,
-        b"APP" => Kind::AppImage,
-        b"DEB" => Kind::Deb,
-        b"RPM" => Kind::Rpm,
+        "NSS" => Kind::Nsis,
+        "MSI" => Kind::Msi,
+        "APP" => Kind::AppImage,
+        "DEB" => Kind::Deb,
+        "RPM" => Kind::Rpm,
         _ if cfg!(windows) && !under_scoop(exe) => Kind::Portable,
         _ => Kind::Managed,
     }
@@ -106,8 +120,25 @@ pub fn can_install() -> bool {
     match k {
         Kind::Managed => false,
         Kind::Portable | Kind::AppImage => can_install_quietly(),
+        Kind::Rpm => !cfg!(debug_assertions) && !rpm_wants_signature(),
         _ => !cfg!(debug_assertions),
     }
+}
+
+/// rpm 6 (Fedora 45+) odrzuca niepodpisaną paczkę; wtedy zostaje link do wydania.
+pub(crate) fn rpm_wants_signature() -> bool {
+    static WANTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WANTS.get_or_init(|| {
+        Command::new("rpm")
+            .args(["--eval", "%{_pkgverify_level}"])
+            .output()
+            .is_ok_and(|o| {
+                matches!(
+                    String::from_utf8_lossy(&o.stdout).trim(),
+                    "signature" | "all"
+                )
+            })
+    })
 }
 
 /// Bez UAC i hasła, czyli w tle przy zamykaniu; deb, rpm i msi zawsze pytają.
@@ -187,7 +218,8 @@ async fn ask(feed: &str, current: &str, key: &str) -> Found {
     if !res.status().is_success() {
         return Err(format!("update feed HTTP {}", res.status()));
     }
-    let m = res.json::<Manifest>().await.map_err(|e| e.to_string())?;
+    let m = crate::rules::body(res, 1 << 20).await?;
+    let m = serde_json::from_slice(&m).map_err(|e| e.to_string())?;
     Ok(offer(m, current, key))
 }
 
@@ -286,6 +318,8 @@ fn file_name(kind: Kind) -> &'static str {
     }
 }
 
+const MAX_PACKAGE: u64 = 512 << 20;
+
 /// Pobiera paczkę na dysk i sprawdza podpis; `progress` dostaje procent, gdy serwer podał długość.
 pub async fn prepare(p: &Package, mut progress: impl FnMut(u8)) -> Result<(), String> {
     use futures_util::StreamExt;
@@ -316,6 +350,10 @@ pub async fn prepare(p: &Package, mut progress: impl FnMut(u8)) -> Result<(), St
             sha.update(&part);
             out.write_all(&part).await.map_err(|e| e.to_string())?;
             done += part.len() as u64;
+            // podpis sprawdza się na końcu, a do tego czasu podstawiony serwer zapełniałby dysk
+            if done > MAX_PACKAGE {
+                return Err("update package too big".into());
+            }
             let pct = total.map_or(0, |t| (done * 100 / t).min(100) as u8);
             if pct != last {
                 last = pct;
@@ -339,7 +377,6 @@ pub async fn prepare(p: &Package, mut progress: impl FnMut(u8)) -> Result<(), St
     Ok(())
 }
 
-// numer wersji jest w podpisanej części, więc podstawiony latest.json nie wciśnie starszej, dziurawej paczki
 /// Podpis kluczem wydań dla małego pliku spoza aktualizacji.
 pub(crate) fn verify(data: &[u8], b64: &str) -> Result<(), String> {
     let pk = PublicKey::from_base64(PUBKEY).map_err(|e| e.to_string())?;
@@ -355,6 +392,7 @@ fn decode(b64: &str) -> Result<Signature, String> {
     Signature::decode(&text).map_err(|e| e.to_string())
 }
 
+// numer wersji jest w podpisanej części, więc podstawiony latest.json nie wciśnie starszej, dziurawej paczki
 fn signature(b64: &str, version: &str) -> Result<Signature, String> {
     let sig = decode(b64)?;
     let signed = sig
@@ -373,11 +411,6 @@ pub fn relaunch() {
     RELAUNCH.store(true, Ordering::SeqCst);
 }
 
-/// Awaryjne wyjście czeka na podmianę plików; ucięta zostawiłaby połowę programu.
-pub fn wait_applied() {
-    drop(APPLYING.lock().unwrap_or_else(|e| e.into_inner()));
-}
-
 /// Wołane na samym końcu: instalacja w trakcie grania podmieniałaby pliki działającego procesu.
 pub fn apply_on_exit() {
     let _g = APPLYING.lock().unwrap_or_else(|e| e.into_inner());
@@ -390,16 +423,7 @@ pub fn apply_on_exit() {
 }
 
 fn verified(file: &Path, sha: &[u8; 32]) -> Result<(), String> {
-    let mut f = std::fs::File::open(file).map_err(|e| e.to_string())?;
-    let mut h = Sha256::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        match f.read(&mut buf).map_err(|e| e.to_string())? {
-            0 => break,
-            n => h.update(&buf[..n]),
-        }
-    }
-    if h.finalize().as_slice() == sha {
+    if crate::fsx::sha256(file).map_err(|e| e.to_string())? == *sha {
         Ok(())
     } else {
         Err("staged update changed on disk".into())
@@ -685,20 +709,19 @@ mod tests {
 
     #[test]
     fn the_package_type_comes_from_the_bundler_mark() {
-        assert!(MARK.ends_with(b"UNK"), "tauri bundle looks for these bytes");
         if cfg!(target_os = "macos") {
             let app = Path::new("/Applications/Zenith.app/Contents/MacOS/zenith-player");
-            assert_eq!(kind_of(b"UNK", app), Kind::Mac);
+            assert_eq!(kind_of("UNK", app), Kind::Mac);
             assert_eq!(
-                kind_of(b"UNK", Path::new("/usr/local/bin/zenith")),
+                kind_of("UNK", Path::new("/usr/local/bin/zenith")),
                 Kind::Managed
             );
             return;
         }
         let exe = Path::new("zenith-player");
-        assert_eq!(kind_of(b"NSS", exe), Kind::Nsis);
-        assert_eq!(kind_of(b"APP", exe), Kind::AppImage);
-        let bare = kind_of(b"UNK", exe);
+        assert_eq!(kind_of("NSS", exe), Kind::Nsis);
+        assert_eq!(kind_of("APP", exe), Kind::AppImage);
+        let bare = kind_of("UNK", exe);
         assert_eq!(bare == Kind::Portable, cfg!(windows));
     }
 
