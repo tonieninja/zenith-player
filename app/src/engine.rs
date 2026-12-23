@@ -1,5 +1,5 @@
 use serde_json::Value;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use zenith_player_lib::host;
 
 pub const ID: &str = match option_env!("ZENITH_APP_ID") {
@@ -10,6 +10,7 @@ pub const ID: &str = match option_env!("ZENITH_APP_ID") {
 pub const SHOW: &str = "zenith:show";
 
 static VISIBLE: AtomicBool = AtomicBool::new(true);
+static HIDES: AtomicU32 = AtomicU32::new(0);
 static FOCUSED: AtomicBool = AtomicBool::new(false);
 
 pub type Handler = fn(&str, &Value);
@@ -50,8 +51,68 @@ pub fn visible() -> bool {
 }
 
 pub fn set_visible(v: bool) {
-    if !VISIBLE.swap(v, Ordering::Relaxed) && v {
-        let _ = slint::invoke_from_event_loop(crate::settings::resume);
+    let was = VISIBLE.swap(v, Ordering::Relaxed);
+    if !was && v {
+        let _ = slint::invoke_from_event_loop(|| {
+            crate::shell::unpark();
+            crate::settings::resume();
+        });
+    }
+    if was && !v {
+        let hide = HIDES.fetch_add(1, Ordering::Relaxed) + 1;
+        let _ = slint::invoke_from_event_loop(move || tidy(hide, 0));
+    }
+}
+
+fn tidy(hide: u32, step: usize) {
+    let wait = [2, 8, 50, 300][step.min(3)];
+    slint::Timer::single_shot(std::time::Duration::from_secs(wait), move || {
+        if visible() || HIDES.load(Ordering::Relaxed) != hide {
+            return;
+        }
+        if step == 0 {
+            give_back();
+        } else {
+            crate::shell::park();
+            zenith_player_lib::rt::spawn_blocking(|| {
+                zenith_player_lib::shrink_db();
+                give_back();
+                #[cfg(windows)]
+                if !visible() {
+                    page_out();
+                }
+            });
+        }
+        tidy(hide, step + 1);
+    });
+}
+
+fn give_back() {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
+        let info = [1u32, 0];
+        // SAFETY: bez uchwytu dotyczy wszystkich stert, a struktura i rozmiar zgadzają się z dokumentacją
+        let done = unsafe {
+            HeapSetInformation(None, HeapOptimizeResources, Some((&raw const info).cast()), size_of_val(&info))
+        };
+        if let Err(e) = done {
+            zenith_player_lib::diag::warn(format!("[zenith] unused memory stays with the process: {e}"));
+        }
+    }
+    #[cfg(target_env = "gnu")]
+    // SAFETY: tylko oddaje wolne strony
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+#[cfg(windows)]
+fn page_out() {
+    use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    // SAFETY: uchwyt własnego procesu, a para (-1, -1) tylko opróżnia zestaw roboczy
+    if let Err(e) = unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) } {
+        zenith_player_lib::diag::warn(format!("[zenith] unused pages stay in memory: {e}"));
     }
 }
 

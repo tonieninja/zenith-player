@@ -153,9 +153,35 @@ pub fn grouped(n: u64, lang: &str) -> String {
     out
 }
 
+#[cfg(any(not(windows), test))]
+fn table(lang: &str, dates: bool) -> impl Iterator<Item = &'static str> {
+    let rows = |l: &str| {
+        let mut all = include_str!("regions-table.txt").lines().filter(|r| r.split('\t').next() == Some(l));
+        all.nth(usize::from(dates))
+    };
+    rows(lang).or_else(|| rows("en")).unwrap_or("").split('\t').skip(1)
+}
+
+#[cfg(any(not(windows), test))]
+fn table_country(code: &str, lang: &str) -> Option<String> {
+    let mut all = table(lang, false);
+    all.find_map(|c| c.strip_prefix(code)).map(str::to_string)
+}
+
+#[cfg(any(not(windows), test))]
+fn table_date(ms: i64, lang: &str) -> Option<String> {
+    let (y, m, d) = crate::history::civil(ms);
+    let text = table(lang, true).nth(m as usize - 1)?.replace("{d}", &d.to_string()).replace("{0}", &format!("{d:02}"));
+    Some(text.replace("{y}", &y.to_string()).replace("{b}", &(y + 543).to_string()))
+}
+
 pub fn country(code: &str, lang: &str) -> String {
     #[cfg(windows)]
     if let Some(name) = sys::icu().and_then(|i| i.country(code, &locale(lang))) {
+        return name;
+    }
+    #[cfg(not(windows))]
+    if let Some(name) = table_country(code, lang) {
         return name;
     }
     let _ = lang;
@@ -166,10 +192,7 @@ pub fn date(ms: i64, lang: &str) -> Option<String> {
     #[cfg(windows)]
     return sys::icu()?.date(ms, &locale(lang));
     #[cfg(not(windows))]
-    {
-        let _ = (ms, lang);
-        None
-    }
+    table_date(ms, lang)
 }
 
 pub fn sort(lang: &str, names: &mut [(String, String)]) {
@@ -178,7 +201,7 @@ pub fn sort(lang: &str, names: &mut [(String, String)]) {
         return;
     }
     let _ = lang;
-    names.sort_by_key(|n| n.1.to_lowercase());
+    names.sort_by_cached_key(|n| crate::collate::key(&n.1));
 }
 
 #[cfg(test)]
@@ -192,6 +215,20 @@ mod tests {
         assert_eq!(all(1234), ["1,234", "1234", "1.234", "1234", "1\u{202f}234", "1.234", "1234"]);
         assert_eq!(grouped(1_234_567, "pl"), "1\u{a0}234\u{a0}567");
         assert_eq!(grouped(12_345, "it"), "12.345");
+    }
+
+    #[test]
+    fn table_has_the_names_and_dates_of_icu() {
+        assert_eq!(table_country("PL", "en").as_deref(), Some("Poland"));
+        assert_eq!(table_country("DE", "pl").as_deref(), Some("Niemcy"));
+        assert_eq!(table_country("XX", "pl"), None);
+        let noon = 1_700_049_600_000;
+        let day = |ms, lang| table_date(ms, lang).unwrap();
+        assert_eq!(day(noon, "en"), "Nov 15, 2023");
+        assert_eq!(day(noon, "pl"), "15 lis 2023");
+        assert_eq!(day(noon, "th"), "15 พ.ย. 2566");
+        assert_eq!(day(1_709_208_000_000, "de"), "29.02.2024");
+        assert_eq!(day(1_704_369_600_000, "ja"), "2024/01/04");
     }
 
     #[test]
