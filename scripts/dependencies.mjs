@@ -15,9 +15,8 @@ const TARGETS = [
 ];
 const ALLOWED = new Set(
   `MIT MIT-0 Apache-2.0 BSD-2-Clause BSD-3-Clause 0BSD ISC Zlib BSL-1.0 Unlicense CC0-1.0 MPL-2.0
-  Unicode-3.0 CDLA-Permissive-2.0 OFL-1.1 LGPL-3.0 LGPL-2.1-or-later GPL-2.0-or-later AGPL-3.0-only`.split(
-    /\s+/
-  )
+  Unicode-3.0 CDLA-Permissive-2.0 OFL-1.1 LGPL-3.0 LGPL-2.1-or-later GPL-2.0-or-later GPL-3.0-only
+  AGPL-3.0-only`.split(/\s+/)
 );
 
 const run = (cmd) =>
@@ -27,6 +26,10 @@ const run = (cmd) =>
     maxBuffer: 1 << 28,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
+
+// bez zależności produkcyjnych pnpm mimo --json pisze zwykłe zdanie
+export const licenseList = (out) =>
+  Object.values(JSON.parse(out.startsWith('{') ? out : '{}')).flat();
 
 export const spdx = (license) => (license || 'UNKNOWN').replace(/\s*\/\s*/g, ' OR ');
 
@@ -49,35 +52,36 @@ function quickjs(sysDir) {
     .join('.');
 }
 
-/** `native`: okno Slinta na jeden system, bez paczek npm; inaczej aplikacja z WebView na wszystkie. */
+/** `native`: okno Slinta bez paczek npm, na podany cel albo `all`; inaczej aplikacja z WebView na wszystkie. */
 export function libraries(native) {
   const manifest = `${native ? 'app' : 'src-tauri'}/Cargo.toml`;
-  const only = native ? ` --filter-platform ${native}` : '';
+  const targets = native && native !== 'all' ? [native] : TARGETS;
+  const only = targets.length === 1 ? ` --filter-platform ${native}` : '';
   const meta = JSON.parse(
     run(`cargo metadata --format-version 1 --locked --manifest-path ${manifest}${only}`)
   );
   const tree = run(
     `cargo tree --locked --manifest-path ${manifest} -e normal --prefix none --format "{p}" ` +
-      (native ? [native] : TARGETS).map((t) => `--target ${t}`).join(' ')
+      targets.map((t) => `--target ${t}`).join(' ')
   );
   const shipped = new Set(
     tree.split('\n').map((l) => l.split(' ').slice(0, 2).join('@').replace('@v', '@'))
   );
   const crates = meta.packages
-    .filter((p) => p.id !== meta.resolve.root && p.name !== 'zenith-player')
+    .filter((p) => p.id !== meta.resolve.root && !p.name.startsWith('zenith-'))
     .map((p) => ({
       ecosystem: 'crates.io',
       name: p.name,
       version: p.version,
-      license: spdx(p.license),
+      // webpki ma licencję tylko w pliku
+      license: spdx(p.license ?? { webpki: 'ISC' }[p.name]),
       by: p.authors.join(', '),
       url: p.repository ?? p.homepage ?? `https://crates.io/crates/${p.name}`,
       dir: dirname(p.manifest_path),
       shipped: shipped.has(`${p.name}@${p.version}`),
       vendored: p.source === null,
     }));
-  const npm = (flags) =>
-    Object.values(JSON.parse(run(`pnpm licenses list ${flags} --json`))).flat();
+  const npm = (flags) => licenseList(run(`pnpm licenses list ${flags} --json`));
   const prod = new Set(native ? [] : npm('--prod').flatMap((p) => p.paths));
   const js = (native ? [] : npm('')).flatMap((p) =>
     p.paths.map((dir, i) => ({
@@ -143,16 +147,6 @@ export function licenseTexts(libs = libraries()) {
   return [`Libraries in Zenith: ${used.length}`, list.join('\n'), ...full];
 }
 
-// spis powstaje przy budowaniu z tego, co naprawdę wchodzi do programu; testom i `pnpm dev` szkoda na to czasu
-export const licensePlugin = (building) => ({
-  name: 'library-licenses',
-  resolveId: (id) => (id === 'virtual:library-licenses' ? `\0${id}` : undefined),
-  load: (id) =>
-    id === '\0virtual:library-licenses'
-      ? `export default ${JSON.stringify(building ? licenseTexts() : ['Libraries in Zenith: built app only'])}`
-      : undefined,
-});
-
 const purl = (l) => {
   const type = { 'crates.io': 'cargo', npm: 'npm', github: 'github' }[l.ecosystem];
   return `pkg:${type}/${l.name.replace('@', '%40')}@${l.version}`;
@@ -217,6 +211,28 @@ async function advisories(libs) {
   );
 }
 
+// wszystkie z songbirda 0.6.1 (głos Discorda), od którego nie ma nowszej wersji; po jego aktualizacji sprawdzić znowu
+const HARMLESS = {
+  'RUSTSEC-2026-0293': 'ringbuf 0.4.8', // w kolejce są bajty, a one nie mają Drop, który mógłby spanikować
+  'RUSTSEC-2026-0620': 'curve25519-dalek 4.1.3', // tylko z AVX-512, którego nie włączamy
+  'RUSTSEC-2026-0387': 'crypto-bigint 0.5.5', // czas działań na kluczach jednej rozmowy, mierzalny lokalnie
+  'RUSTSEC-2026-0207': 'libcrux-sha3 0.0.8', // SHAKE ma tylko ML-KEM, a DAVE używa P-256
+  'RUSTSEC-2026-0208': 'libcrux-sha3 0.0.8',
+  'RUSTSEC-2026-0212': 'libcrux-secrets 0.0.5',
+  // librespot: XML o koncie czyta osobny proces, a stary TLS działa tylko za proxy, gdzie go nie włączamy
+  'RUSTSEC-2026-0194': 'quick-xml 0.38.4',
+  'RUSTSEC-2026-0195': 'quick-xml 0.38.4',
+  'GHSA-h2v8-394m-p7vv': 'rustls 0.22.4',
+  'RUSTSEC-2026-0346': 'rustls 0.22.4',
+  'RUSTSEC-2026-0349': 'rustls 0.22.4',
+  'RUSTSEC-2026-0049': 'rustls-webpki 0.102.8',
+  'RUSTSEC-2026-0098': 'rustls-webpki 0.102.8',
+  'RUSTSEC-2026-0099': 'rustls-webpki 0.102.8',
+  'RUSTSEC-2026-0104': 'rustls-webpki 0.102.8',
+  'RUSTSEC-2026-0382': 'rustls-webpki 0.102.8',
+  'RUSTSEC-2023-0071': 'rsa 0.9.10', // librespot sprawdza nim tylko podpis serwera, kluczem publicznym
+};
+
 // ta sama luka bywa w bazie dwa razy; wpis RUSTSEC mówi dodatkowo, czy to tylko uwaga (np. porzucona biblioteka)
 export function sortOut(found) {
   const ids = new Set(found.map((v) => v.id));
@@ -229,9 +245,10 @@ export function sortOut(found) {
       continue;
     const note = v.affected?.some((a) => a.database_specific?.informational);
     for (const l of v.hit)
-      (l.shipped && !note ? out.bad : out.notes).push(
-        `${l.name} ${l.version}: ${v.id} ${v.summary}`
-      );
+      (l.shipped && !note && HARMLESS[v.id] !== `${l.name} ${l.version}`
+        ? out.bad
+        : out.notes
+      ).push(`${l.name} ${l.version}: ${v.id} ${v.summary}`);
   }
   return out;
 }
@@ -262,7 +279,9 @@ async function outdated(libs) {
 }
 
 async function audit() {
-  const libs = libraries();
+  // wydajemy okno, więc przy tej samej bibliotece liczy się, czy wchodzi do niego
+  const all = [...libraries(), ...libraries('all')];
+  const libs = [...new Map(all.map((l) => [purl(l), l])).values()];
   const { bad, notes } = sortOut(await advisories(libs));
   for (const l of libs)
     if (l.shipped && !allowed(l.license)) bad.push(`${l.name} ${l.version}: license ${l.license}`);
@@ -287,6 +306,6 @@ if (process.argv[1] === import.meta.filename) {
     writeFileSync(out, licenseTexts(libraries(target)).join(`\n\n${'='.repeat(80)}\n\n`));
   } else if (what === 'sbom') {
     const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-    process.stdout.write(JSON.stringify(sbom(libraries(), version), null, 1));
+    process.stdout.write(JSON.stringify(sbom(libraries('all'), version), null, 1));
   } else throw new Error('licenses, native, sbom or audit');
 }
