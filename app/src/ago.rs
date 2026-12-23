@@ -37,11 +37,19 @@ fn tr(key: &str) -> String {
 }
 
 pub fn tracks_label(n: usize) -> String {
+    counted(n, ["pmTracksOne", "pmTracksFew", "pmTracks"])
+}
+
+pub fn episodes_label(n: usize) -> String {
+    counted(n, ["episodesOne", "episodesFew", "episodesMany"])
+}
+
+fn counted(n: usize, [one, few, many]: [&str; 3]) -> String {
     let count = n.to_string();
     match plural(&zp::innertube::native_lang(), n as i64) {
-        1 if n > 0 => tr("pmTracksOne").replace('1', &count),
-        3 => tr("pmTracksFew").replace("{n}", &count),
-        _ => tr("pmTracks").replace("{n}", &count),
+        1 if n > 0 => tr(one).replace('1', &count),
+        3 => tr(few).replace("{n}", &count),
+        _ => tr(many).replace("{n}", &count),
     }
 }
 
@@ -115,6 +123,10 @@ pub fn weekday(y: i32, m: u32, d: u32, lang: &str) -> &'static str {
     let shift = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4][m as usize - 1];
     let i = (y + y / 4 - y / 100 + y / 400 + shift + d as i32).rem_euclid(7);
     cell(lang, 11).split('|').nth(i as usize).unwrap_or("")
+}
+
+pub fn month(lang: &str, m: u32) -> &'static str {
+    cell(lang, 10).split('|').nth(m.clamp(1, 12) as usize - 1).unwrap_or("")
 }
 
 pub fn month_year(y: i32, m: u32, lang: &str) -> String {

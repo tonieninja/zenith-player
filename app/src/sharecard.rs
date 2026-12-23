@@ -15,6 +15,8 @@ use std::time::Duration;
 use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp, cover_cache, share_card};
 
+pub mod receipt;
+
 const CARD: f32 = 1080.0;
 const RECAP_H: f32 = 1350.0;
 const PAD: f32 = 80.0;
@@ -63,6 +65,8 @@ impl Pen {
     }
 
     fn width(&self, text: &str) -> f32 {
+        let family = if crate::appearance::vietnamese(text) { "Be Vietnam Pro" } else { "Outfit" };
+        self.p.tile.set_family(family.into());
         self.p.tile.set_text(text.into());
         self.p.tile.get_text_width()
     }
@@ -426,7 +430,7 @@ fn inks(side: u32) -> Option<(Vec<Ink>, bool)> {
     match card_text(side as f32 / CARD, &title, &artist, &quote) {
         Ok(v) => Some((v, !quote.is_empty())),
         Err(e) => {
-            zp::diag::warn(format!("[native] karta: {e}"));
+            zp::diag::warn(format!("[app] card: {e}"));
             None
         }
     }
