@@ -18,7 +18,8 @@ dpkg-deb -x "$deb" "$work/$name"
 : > "$work/$name/usr/lib/Zenith/installed-by-script"
 
 # listy zależności mają jedno źródło: paczkę deb i PKGBUILD
-apt="$(dpkg-deb -f "$deb" Depends | tr ',' '\n' | sed 's/(.*)//; s/ //g' | sort -u | xargs)"
+# z „libasound2t64 | libasound2” zostaje druga nazwa, a wariant t64 install.sh dobiera sam
+apt="$(dpkg-deb -f "$deb" Depends | tr ',' '\n' | sed 's/(.*)//; s/.*|//; s/ //g' | sort -u | xargs)"
 pacman="$(. "$root/packaging/aur/PKGBUILD" && echo "${depends[*]}")"
 sed "s/@APT@/$apt/; s/@PACMAN@/$pacman/" "$root/packaging/tarball/install.sh" > "$work/$name/install.sh"
 chmod 755 "$work/$name/install.sh"
