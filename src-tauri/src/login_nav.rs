@@ -113,20 +113,6 @@ pub fn user_agent() -> &'static str {
     }
 }
 
-pub const LOADING_PAGE: &str = "login-loading.html";
-
-pub fn is_loading_page(url: &url::Url) -> bool {
-    let at = (url.scheme(), url.host_str(), url.port());
-    let dev = cfg!(debug_assertions) && at == ("http", Some("localhost"), Some(1420));
-    url.path().strip_prefix('/') == Some(LOADING_PAGE)
-        && (dev
-            || matches!(
-                at,
-                ("tauri", Some("localhost"), None)
-                    | ("http" | "https", Some("tauri.localhost"), None)
-            ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,28 +207,6 @@ mod tests {
     }
 
     #[test]
-    fn loading_page_origins() {
-        assert!(is_loading_page(&u("tauri://localhost/login-loading.html")));
-        assert!(is_loading_page(&u(
-            "http://tauri.localhost/login-loading.html"
-        )));
-        assert!(is_loading_page(&u(
-            "http://localhost:1420/login-loading.html"
-        )));
-        assert!(!is_loading_page(&u("tauri://localhost/index.html")));
-        assert!(!is_loading_page(&u("https://evil.com/login-loading.html")));
-        assert!(!is_loading_page(&u(
-            "http://localhost:9999/login-loading.html"
-        )));
-        assert!(!is_loading_page(&u(
-            "http://tauri.localhost/x/login-loading.html"
-        )));
-        assert!(!is_loading_page(&u(
-            "http://tauri.localhost:8080/login-loading.html"
-        )));
-    }
-
-    #[test]
     fn only_google_owned_country_domains_count() {
         for h in [
             "google.pl",
@@ -261,13 +225,5 @@ mod tests {
         ] {
             assert!(!host_allowed(h), "{h}");
         }
-    }
-
-    #[test]
-    fn start_url_matches_loading_page() {
-        let html = include_str!("../../public/login-loading.html").replace("&amp;", "&");
-        assert!(html.contains(
-            "https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=https%3A%2F%2Fmusic.youtube.com%2F"
-        ));
     }
 }
