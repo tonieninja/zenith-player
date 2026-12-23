@@ -6,9 +6,12 @@ use tokio::task::JoinHandle;
 static RT: OnceLock<Runtime> = OnceLock::new();
 
 pub fn runtime() -> &'static Runtime {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
+            .worker_threads(cores.min(4))
+            .thread_keep_alive(std::time::Duration::from_secs(2))
             .thread_name("zenith-rt")
             .build()
             .expect("tokio runtime")
@@ -29,6 +32,16 @@ where
     R: Send + 'static,
 {
     runtime().spawn_blocking(f)
+}
+
+pub async fn heavy<F, R>(f: F) -> Result<R, tokio::task::JoinError>
+where
+    F: FnOnce() -> R + Send + 'static,
+    R: Send + 'static,
+{
+    static LANES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let _one = LANES.acquire().await;
+    spawn_blocking(f).await
 }
 
 pub fn block_on<F: Future>(f: F) -> F::Output {

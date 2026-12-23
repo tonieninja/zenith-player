@@ -102,18 +102,6 @@ pub fn reload() {
     *LANG.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-pub fn changed(app: &tauri::AppHandle) {
-    *LANG.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    crate::label_menus(app);
-    crate::thumbbar::relabel(app);
-}
-
-#[tauri::command]
-pub fn ui_texts(lang: String) -> Result<tauri::ipc::Response, String> {
-    let json = serde_json::to_string(&texts(&lang).0).map_err(|e| e.to_string())?;
-    Ok(tauri::ipc::Response::new(json))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
