@@ -215,6 +215,7 @@ pub mod spotify_source;
 pub mod stream;
 mod stream_head;
 mod stream_proxy;
+pub mod sync;
 mod system_color;
 pub mod together;
 pub mod ytdlp;

@@ -16,6 +16,7 @@ pub const DEFAULT_SERVER: &str = "https://ntfy.sh";
 const PAGE: &str = "https://zenithplayer.me/remote/";
 // ntfy przyjmuje 4096 bajtów, dłuższą wiadomość zamienia w załącznik
 pub(crate) const MAX_MSG: usize = 4000;
+const MAX_ATTACHMENT: usize = 16 << 20;
 // ntfy.sh odnawia jedno żądanie na 5 s i przyjmuje 250 wiadomości dziennie z jednego adresu
 const PUBLISH_GAP: Duration = Duration::from_secs(5);
 // stan wychodzi tylko do telefonu, który odezwał się w tym czasie; strona ponawia „hello” 3 min przed końcem
@@ -117,7 +118,10 @@ fn gen() -> &'static tokio::sync::watch::Sender<u64> {
 }
 
 /// Po każdej zmianie tematów (włączenie pilota, łączenie komputerów) nasłuch rusza od nowa.
+static WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
 pub(crate) fn changed() {
+    WAKE.notify_one();
     gen().send_modify(|g| *g += 1);
 }
 
@@ -211,6 +215,9 @@ pub fn init() {
         crate::rt::spawn(listen(group_topic));
         crate::rt::spawn(listen(|_, _| crate::together::topic()));
         crate::rt::spawn(pump());
+        crate::rt::spawn(crate::sync::run(gen().subscribe()));
+        // poza Windowsem plik wczytuje się już po oknie, a od komputerów z grupy zależy przycisk w pasku
+        event("peers", "");
     }
 }
 
@@ -227,9 +234,20 @@ pub(crate) fn seal(room: &Room, aad: &str, v: &Value) -> Option<String> {
     getrandom::getrandom(&mut n).ok()?;
     v["ts"] = now_ms().into();
     v["n"] = u64::from_le_bytes(n).to_string().into();
+    seal_bytes(room, aad, serde_json::to_vec(&v).ok()?).map(|b| b64(&b))
+}
+
+pub(crate) fn b64(raw: &[u8]) -> String {
+    B64.encode(raw)
+}
+
+pub(crate) fn unb64(s: &str) -> Option<Vec<u8>> {
+    B64.decode(s).ok()
+}
+
+pub(crate) fn seal_bytes(room: &Room, aad: &str, mut buf: Vec<u8>) -> Option<Vec<u8>> {
     let mut nonce = [0u8; 12];
     getrandom::getrandom(&mut nonce).ok()?;
-    let mut buf = serde_json::to_vec(&v).ok()?;
     room.key()?
         .seal_in_place_append_tag(
             Nonce::assume_unique_for_key(nonce),
@@ -239,11 +257,15 @@ pub(crate) fn seal(room: &Room, aad: &str, v: &Value) -> Option<String> {
         .ok()?;
     let mut out = nonce.to_vec();
     out.extend(buf);
-    Some(B64.encode(out))
+    Some(out)
 }
 
 pub(crate) fn open_raw(room: &Room, aad: &str, msg: &str) -> Option<Value> {
-    let raw = B64.decode(msg.trim()).ok()?;
+    let plain = open_bytes(room, aad, &B64.decode(msg.trim()).ok()?)?;
+    serde_json::from_slice(&plain).ok()
+}
+
+pub(crate) fn open_bytes(room: &Room, aad: &str, raw: &[u8]) -> Option<Vec<u8>> {
     if raw.len() < 12 + 16 {
         return None;
     }
@@ -254,7 +276,9 @@ pub(crate) fn open_raw(room: &Room, aad: &str, msg: &str) -> Option<Value> {
         .key()?
         .open_in_place(nonce, Aad::from(aad.as_bytes()), &mut ct)
         .ok()?;
-    serde_json::from_slice(plain).ok()
+    let len = plain.len();
+    ct.truncate(len);
+    Some(ct)
 }
 
 // stara albo powtórzona wiadomość z podsłuchanego tematu nie może drugi raz przełączyć utworu
@@ -264,10 +288,11 @@ pub(crate) fn fresh(seen: &mut VecDeque<(i64, u64)>, v: &Value, now: i64) -> boo
         .as_str()
         .and_then(|n| n.parse::<u64>().ok())
         .unwrap_or(0);
-    if (now - ts).abs() > FRESH_MS || seen.contains(&(ts, n)) {
+    let old = |t: i64| now.abs_diff(t) > FRESH_MS.unsigned_abs();
+    if old(ts) || seen.contains(&(ts, n)) {
         return false;
     }
-    seen.retain(|(t, _)| (now - t).abs() <= FRESH_MS);
+    seen.retain(|(t, _)| !old(*t));
     seen.push_back((ts, n));
     while seen.len() > 512 {
         seen.pop_front();
@@ -275,7 +300,7 @@ pub(crate) fn fresh(seen: &mut VecDeque<(i64, u64)>, v: &Value, now: i64) -> boo
     true
 }
 
-fn fresh_once(v: &Value) -> bool {
+pub(crate) fn fresh_once(v: &Value) -> bool {
     live(|l| {
         let ok = fresh(&mut l.seen, v, now_ms());
         if let Some(p) = seen_path(l).filter(|_| ok) {
@@ -288,8 +313,8 @@ fn fresh_once(v: &Value) -> bool {
 
 /// Minuty, o które zegar komputera odbiega od serwera ntfy, gdy to już grozi odrzucaniem wiadomości.
 fn own_clock_off(server_secs: i64, now: i64) -> Option<i64> {
-    let off = now - server_secs * 1000;
-    (off.abs() > FRESH_MS / 2).then_some((off as f64 / 60_000.0).round() as i64)
+    let off = now.saturating_sub(server_secs.saturating_mul(1000));
+    (off.saturating_abs() > FRESH_MS / 2).then_some((off as f64 / 60_000.0).round() as i64)
 }
 
 // okna świeżości nie przesuwamy o czas serwera, bo wtedy to on decydowałby, które stare wiadomości przejdą
@@ -319,8 +344,8 @@ fn check_own_clock(v: &Value) {
 
 /// Minuty różnicy, gdy prawdziwe „hello” przyszło spoza okna świeżości; powtórka z okna nią nie jest.
 fn clock_off(v: &Value, now: i64) -> Option<i64> {
-    let off = v["ts"].as_i64()? - now;
-    (v["cmd"] == "hello" && off.abs() > FRESH_MS).then_some(off / 60_000)
+    let off = v["ts"].as_i64()?.saturating_sub(now);
+    (v["cmd"] == "hello" && off.saturating_abs() > FRESH_MS).then_some(off / 60_000)
 }
 
 fn open(room: &Room, aad: &str, msg: &str) -> Option<Value> {
@@ -334,6 +359,8 @@ fn http() -> &'static reqwest::Client {
         crate::win_proxy::wait();
         reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
+            // serwer przekaźnika nie może odbić żądania na inny adres, na przykład w sieci domowej
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap_or_default()
     })
@@ -386,9 +413,99 @@ fn group_topic(c: &Cfg, _running: bool) -> Option<String> {
     Some(format!("{}/zh{}", c.group_at(), c.group.as_ref()?.id))
 }
 
+/// Grupa połączonych komputerów: serwer, klucz i identyfikator tego komputera.
+#[derive(Clone)]
+pub(crate) struct Link {
+    pub(crate) server: String,
+    pub(crate) room: Room,
+    pub(crate) me: String,
+}
+
+impl Link {
+    fn topic(&self) -> String {
+        format!("{}/zh{}", self.server, self.room.id)
+    }
+}
+
+pub(crate) fn group_link() -> Option<Link> {
+    live(|l| {
+        Some(Link {
+            server: l.cfg.group_at().to_string(),
+            room: l.cfg.group.clone()?,
+            me: l.cfg.me.clone(),
+        })
+    })
+}
+
+/// `publish`, które serwer przechowa do 12 godzin (załącznik do 3), bo drugi komputer bywa wyłączony.
+pub(crate) async fn publish_kept(
+    link: &Link,
+    msg: String,
+    file: Option<Vec<u8>>,
+) -> Result<(), String> {
+    let r = http().put(link.topic()).header("X-Firebase", "no");
+    let r = match file {
+        Some(f) => r.header("X-Message", msg).header("X-Filename", "z").body(f),
+        None => r.body(msg),
+    };
+    let r = r.timeout(Duration::from_secs(120)).send().await;
+    let r = r.map_err(|e| e.without_url().to_string())?;
+    match r.status() {
+        s if s.is_success() => Ok(()),
+        s => Err(format!("relay: http {s}")),
+    }
+}
+
+pub(crate) async fn fetch_file(link: &Link, url: &str) -> Result<Vec<u8>, String> {
+    // adres podaje serwer, więc nie może wskazać innego hosta ani sieci domowej
+    if !url.starts_with(&format!("{}/file/", link.server)) {
+        return Err("attachment from another server".into());
+    }
+    let plain = |e: reqwest::Error| e.without_url().to_string();
+    let mut r = http()
+        .get(url)
+        .timeout(Duration::from_secs(120))
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(plain)?;
+    let mut out = Vec::new();
+    while let Some(c) = r.chunk().await.map_err(plain)? {
+        out.extend_from_slice(&c);
+        if out.len() > MAX_ATTACHMENT {
+            return Err("attachment too big".into());
+        }
+    }
+    Ok(out)
+}
+
+/// Zmiany w bibliotece, które przyszły, gdy ten komputer był wyłączony.
+pub(crate) async fn catch_up(link: &Link) {
+    let r = http()
+        .get(format!("{}/json?poll=1&since=12h", link.topic()))
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await;
+    let body = match r {
+        Ok(r) if r.status().is_success() => crate::rules::body(r, MAX_ATTACHMENT).await,
+        _ => return,
+    };
+    for line in String::from_utf8_lossy(&body.unwrap_or_default()).lines() {
+        let v: Value = serde_json::from_str(line).unwrap_or_default();
+        if let Some(m) = v["message"].as_str() {
+            crate::sync::on_message(link.clone(), m, attachment(&v)).await;
+        }
+    }
+}
+
+fn attachment(v: &Value) -> Option<String> {
+    v["attachment"]["url"].as_str().map(str::to_string)
+}
+
 async fn listen(topic: fn(&Cfg, bool) -> Option<String>) {
     let mut g = gen().subscribe();
     let mut fails = 0u32;
+    let mut seen = None;
     loop {
         // najpierw znacznik, potem odczyt: zmiana w międzyczasie i tak wywoła kolejne okrążenie
         g.mark_unchanged();
@@ -398,10 +515,13 @@ async fn listen(topic: fn(&Cfg, bool) -> Option<String>) {
             }
             continue;
         };
-        let url = format!("{at}/json");
+        // serwer przechowuje zmiany w bibliotece, więc odda te z czasu uśpienia; komendy telefonu przepadają celowo
+        let since = seen.filter(|_| at.contains("/zh"));
+        let since = since.map_or(String::new(), |t: i64| format!("?since={t}"));
+        let url = format!("{at}/json{since}");
         let res = tokio::select! {
             _ = g.changed() => { fails = 0; continue; }
-            r = stream(&url) => r,
+            r = stream(&url, &mut seen) => r,
         };
         match res {
             Ok(()) => fails = 0,
@@ -418,7 +538,8 @@ async fn listen(topic: fn(&Cfg, bool) -> Option<String>) {
     }
 }
 
-async fn stream(url: &str) -> Result<(), String> {
+/// `seen`: czas serwera z ostatniej linii.
+async fn stream(url: &str, seen: &mut Option<i64>) -> Result<(), String> {
     let plain = |e: reqwest::Error| e.without_url().to_string();
     let r = http().get(url).send().await.map_err(plain)?;
     if !r.status().is_success() {
@@ -435,12 +556,14 @@ async fn stream(url: &str) -> Result<(), String> {
         while let Some(i) = buf.iter().position(|b| *b == b'\n') {
             let line: Vec<u8> = buf.drain(..=i).collect();
             if let Ok(v) = serde_json::from_slice::<Value>(&line) {
+                *seen = v["time"].as_i64().or(*seen);
                 if v["event"] == "open" || v["event"] == "keepalive" {
                     check_own_clock(&v);
                 } else if v["event"] == "message" {
                     handle(
                         v["topic"].as_str().unwrap_or(""),
                         v["message"].as_str().unwrap_or(""),
+                        attachment(&v),
                     );
                 }
             }
@@ -452,7 +575,7 @@ async fn stream(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn handle(topic: &str, msg: &str) {
+fn handle(topic: &str, msg: &str, file: Option<String>) {
     if topic.starts_with("zj") {
         crate::together::on_message(topic, msg);
         return;
@@ -471,6 +594,7 @@ fn handle(topic: &str, msg: &str) {
                 if due {
                     l.told_clock = Some(Instant::now());
                     l.tell_clock = true;
+                    WAKE.notify_one();
                 }
                 due
             });
@@ -485,6 +609,9 @@ fn handle(topic: &str, msg: &str) {
     } else if let Some(g) = group.filter(|g| topic == format!("zh{}", g.id)) {
         if let Some(v) = open(&g, "h", msg) {
             on_peer(&me, v);
+        } else if let Some(link) = group_link() {
+            let msg = msg.to_string();
+            crate::rt::spawn(async move { crate::sync::on_message(link, &msg, file).await });
         }
     }
 }
@@ -492,6 +619,7 @@ fn handle(topic: &str, msg: &str) {
 fn on_phone(v: Value) {
     live(|l| {
         l.attached = Some(Instant::now());
+        WAKE.notify_one();
         if v["cmd"] == "hello" {
             l.hello = true;
         }
@@ -614,6 +742,8 @@ async fn pump() {
             room.map(|r| (l.cfg.server.clone(), r))
         });
         let Some((server, room)) = target else {
+            // nikt nie słucha; po limicie zapytań nie ma kto obudzić, stąd minuta
+            let _ = tokio::time::timeout(Duration::from_secs(60), WAKE.notified()).await;
             continue;
         };
         let topic = format!("zr{}d", room.id);
@@ -656,10 +786,10 @@ pub(crate) fn valid_peer_id(s: &str) -> bool {
     s.len() == 16 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
-fn yt_id(id: &str) -> bool {
-    // plik z dysku ma 10 znaków i „L”, a na drugim komputerze go nie ma
+pub(crate) fn yt_id(id: &str) -> bool {
+    // pliku z dysku („L”) ani utworu z własnego serwera („S”) na drugim komputerze nie ma
     id.len() == 11
-        && !id.ends_with('L')
+        && !id.ends_with(['L', 'S'])
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -846,7 +976,7 @@ fn peer_name(id: &str) -> String {
     })
 }
 
-// shortcut: kolejkę bierze z silnika Rust, więc przy zapasowym odtwarzaczu HTML nic nie wyśle; dopisać wysyłkę z okna
+// kolejkę bierze z silnika Rust, więc przy zapasowym odtwarzaczu HTML nic nie wyśle; dopisać wysyłkę z okna
 async fn hand_to(to: &str) -> Result<(), String> {
     let view = crate::native_audio::headless::handoff_view(NEXT_TRACKS).ok_or("nothing playing")?;
     let msg = [NEXT_TRACKS, 2, 0]
@@ -951,18 +1081,6 @@ fn parse_code(code: &str) -> Option<(String, Room)> {
     room.valid().then_some((server, room))
 }
 
-#[tauri::command]
-pub fn relay_status(webview: tauri::Webview) -> Result<RelayStatus, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    Ok(status())
-}
-
-#[tauri::command(async)]
-pub fn relay_set_server(webview: tauri::Webview, server: String) -> Result<RelayStatus, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    set_server(server)
-}
-
 pub fn set_server(server: String) -> Result<RelayStatus, String> {
     let s = if server.trim().is_empty() {
         DEFAULT_SERVER.to_string()
@@ -978,12 +1096,6 @@ pub fn set_server(server: String) -> Result<RelayStatus, String> {
     Ok(status())
 }
 
-#[tauri::command(async)]
-pub fn relay_remote_set(webview: tauri::Webview, on: bool) -> Result<RelayStatus, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    Ok(remote_set(on))
-}
-
 pub fn remote_set(on: bool) -> RelayStatus {
     live(|l| {
         if on && l.cfg.remote.as_ref().is_none_or(|r| !r.valid()) {
@@ -994,13 +1106,6 @@ pub fn remote_set(on: bool) -> RelayStatus {
     });
     changed();
     status()
-}
-
-/// Nowy temat i klucz: telefony z poprzednim linkiem tracą dostęp.
-#[tauri::command(async)]
-pub fn relay_remote_reset(webview: tauri::Webview) -> Result<RelayStatus, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    Ok(remote_reset())
 }
 
 pub fn remote_reset() -> RelayStatus {
@@ -1025,37 +1130,15 @@ pub fn relay_code() -> Result<String, String> {
     code.ok_or_else(|| "no randomness".into())
 }
 
-#[tauri::command(async)]
-pub fn relay_group_code(webview: tauri::Webview) -> Result<String, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    relay_code()
-}
-
 fn new_group(l: &mut Live) {
     l.cfg.group = Room::new();
     l.cfg.peers.clear();
     save(l);
 }
 
-/// Nowy temat i klucz: komputery połączone poprzednim kodem (np. sprzedany laptop) tracą dostęp.
-#[tauri::command(async)]
-pub fn relay_group_reset(webview: tauri::Webview) -> Result<String, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    group_reset()
-}
-
 pub fn group_reset() -> Result<String, String> {
     live(new_group);
     relay_code()
-}
-
-#[tauri::command]
-pub async fn relay_group_join(
-    webview: tauri::Webview,
-    code: String,
-) -> Result<RelayStatus, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    group_join(code).await
 }
 
 pub async fn group_join(code: String) -> Result<RelayStatus, String> {
@@ -1075,12 +1158,6 @@ pub async fn group_join(code: String) -> Result<RelayStatus, String> {
     Ok(status())
 }
 
-#[tauri::command(async)]
-pub fn relay_group_leave(webview: tauri::Webview) -> Result<RelayStatus, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    Ok(group_leave())
-}
-
 pub fn group_leave() -> RelayStatus {
     live(|l| {
         l.cfg.group = None;
@@ -1091,24 +1168,11 @@ pub fn group_leave() -> RelayStatus {
     status()
 }
 
-/// Wysłanie bieżącego utworu z sekundą; komputer, który go przejmie, każe tu zatrzymać odtwarzanie.
-#[tauri::command]
-pub async fn relay_handoff_send(webview: tauri::Webview, to: String) -> Result<(), String> {
-    crate::auth_store::main_window_only(&webview)?;
-    handoff_send(to).await
-}
-
 pub async fn handoff_send(to: String) -> Result<(), String> {
     if !valid_peer_id(&to) {
         return Err("unknown device".into());
     }
     hand_to(&to).await
-}
-
-#[tauri::command]
-pub async fn relay_handoff_pull(webview: tauri::Webview, from: String) -> Result<(), String> {
-    crate::auth_store::main_window_only(&webview)?;
-    handoff_pull(from).await
 }
 
 pub async fn handoff_pull(from: String) -> Result<(), String> {
@@ -1150,6 +1214,25 @@ mod tests {
         assert_eq!(own_clock_off(1_700_000_000 - 59, now), None);
         assert_eq!(own_clock_off(1_700_000_000 - 3600, now), Some(60));
         assert_eq!(own_clock_off(1_700_000_000 + 150, now), Some(-3));
+        assert!(own_clock_off(i64::MIN, now).is_some() && own_clock_off(i64::MAX, now).is_some());
+    }
+
+    #[tokio::test]
+    async fn a_broken_connection_remembers_how_far_it_got() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/zh0/json", server.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut to, _) = server.accept().await.unwrap();
+            // zamknięcie gniazda z nieodczytanym żądaniem zrywa połączenie, zanim klient dostanie odpowiedź
+            assert!(to.read(&mut [0; 1024]).await.unwrap() > 0);
+            let said =
+                "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"event\":\"open\",\"time\":7}\n{}\n";
+            to.write_all(said.as_bytes()).await.unwrap();
+        });
+        let mut seen = None;
+        let _ = stream(&url, &mut seen).await;
+        assert_eq!(seen, Some(7));
     }
 
     #[test]
@@ -1159,6 +1242,11 @@ mod tests {
         assert_eq!(clock_off(&hello(now - 5 * 60_000), now), Some(-5));
         assert_eq!(clock_off(&hello(now + 3 * 60_000), now), Some(3));
         assert_eq!(clock_off(&hello(now - 1000), now), None);
+        // skrajny czas nie przekręca licznika na „świeżą”
+        for ts in [i64::MIN, i64::MIN + now, i64::MAX] {
+            assert!(clock_off(&hello(ts), now).is_some());
+            assert!(!fresh(&mut VecDeque::new(), &hello(ts), now), "{ts}");
+        }
         let next = json!({ "cmd": "next", "ts": now - 5 * 60_000, "n": "2" });
         assert_eq!(clock_off(&next, now), None);
     }

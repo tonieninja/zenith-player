@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn the_page_and_zenith_agree_on_a_fixed_vector() {
-        // ten sam wektor sprawdza po stronie strony `src/__tests__/remoteSeal.test.ts`
+        // ten sam wektor sprawdza po stronie strony `scripts/repo.test.mjs`
         let mut s = Seal::new("abc", "7");
         assert_eq!(s.close("Zenith"), VECTOR);
     }
