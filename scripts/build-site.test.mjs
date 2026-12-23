@@ -14,6 +14,7 @@ import {
   loadTexts,
   lockRemotePage,
   renderPages,
+  renderTexts,
   rpmRepo,
   sitemap,
 } from './build-site.mjs';
@@ -28,6 +29,7 @@ const SUFFIXES = [
   'x86_portable.exe',
   'amd64.deb',
   '1.x86_64.rpm',
+  'x86_64.pkg.tar.zst',
   'amd64.AppImage',
   'arm64.deb',
   '1.aarch64.rpm',
@@ -48,6 +50,7 @@ const release = {
 
 const CHECKED = new Date('2030-03-05T05:17:00Z');
 const pages = renderPages(release, CHECKED);
+const llms = renderTexts(release);
 const homes = Object.entries(LANGS).map(([lang, root]) => [
   lang,
   pages[`${root.slice(1)}index.html`],
@@ -68,6 +71,7 @@ describe('pages', () => {
       `${r}index.html`,
       `${r}compare/index.html`,
       `${r}spotify/index.html`,
+      `${r}features/index.html`,
     ]);
     expect(Object.keys(pages).sort()).toEqual(
       [...expected, '/privacy/index.html', '/help/index.html', '/404.html']
@@ -85,16 +89,19 @@ describe('pages', () => {
     expect(html).not.toMatch(/\{\w+\}|undefined|NaN|\[object/);
     const dom = parse(html);
     const here = `/${path.replace(/index\.html$/, '')}`;
-    for (const a of dom.querySelectorAll('[href], [src], [poster]')) {
-      const raw = a.getAttribute('href') ?? a.getAttribute('src') ?? a.getAttribute('poster');
+    for (const a of dom.querySelectorAll('[href], [src], [srcset]')) {
+      const file = a.getAttribute('src') ?? a.getAttribute('srcset');
+      const raw = a.getAttribute('href') ?? file;
       const url = new URL(raw, ORIGIN + here);
+      // polityka prywatności obiecuje, że strona nic nie wczytuje z cudzych adresów
+      if (file) expect(url.origin, raw).toBe(ORIGIN);
       if (url.origin !== ORIGIN) continue;
-      const file = url.pathname.slice(1).replace(/(^|\/)$/, '$1index.html');
-      const target = pages[file];
-      expect(target || existsSync(resolve(site, file)), `${path}: ${raw}`).toBeTruthy();
+      const page = url.pathname.slice(1).replace(/(^|\/)$/, '$1index.html');
+      const target = pages[page] ?? llms[page];
+      expect(target || existsSync(resolve(site, page)), `${path}: ${raw}`).toBeTruthy();
       if (url.hash) {
         const id = decodeURIComponent(url.hash.slice(1));
-        expect(parse(target).getElementById(id), `${path}: ${raw}`).toBeTruthy();
+        expect(target.includes(`id="${id}"`), `${path}: ${raw}`).toBe(true);
       }
     }
     const ids = [...dom.querySelectorAll('[id]')].map((n) => n.id);
@@ -110,34 +117,81 @@ describe('pages', () => {
     expect(html).toContain('href="https://dl/x64-setup.exe"');
     expect(html).toContain('href="https://dl/aarch64.AppImage"');
     expect(html).toContain('/releases/tag/v9.8.7"');
-    expect(dom.querySelector('[data-size="x64-setup.exe"]').textContent).toMatch(
-      /^10[.,]1\sM[Bo]$/
-    );
-    expect(
-      [...dom.querySelectorAll('[data-version]')].every((n) => n.textContent === '9.8.7')
-    ).toBe(true);
-    expect(dom.querySelector('.numbers dd').textContent).toMatch(/^10\sM[Bo]$/);
-    const also = dom.querySelector('.also').textContent;
+    expect(dom.querySelector('[data-size="x64-setup.exe"]').textContent).toMatch(/10[.,]1/);
+    expect(html).toContain('"softwareVersion":"9.8.7"');
+    const also = [...dom.querySelectorAll('.also')].map((p) => p.textContent).join(' ');
     expect(also.match(/2030/g)).toHaveLength(2);
     const alternates = dom.querySelectorAll('link[rel="alternate"][hreflang]');
     expect([...alternates].map((l) => l.getAttribute('hreflang'))).toEqual([
       ...Object.keys(LANGS),
       'x-default',
     ]);
+    // main.js skleja opis z kropką i dalszym tekstem, więc sam opis nie może się nią kończyć
+    const dane = JSON.parse(dom.querySelector('#dane').textContent);
+    for (const opis of Object.values(dane.systemy).flat()) {
+      expect(String(opis)).not.toMatch(/[.。।]\s*$/);
+    }
   });
 
   it('says nothing about the playback check when there was none', () => {
-    const also = (html) => parse(html).querySelector('.also').textContent;
+    const also = (html) =>
+      [...parse(html).querySelectorAll('.also')].map((p) => p.textContent).join(' ');
     expect(also(pages['index.html'])).toContain('5 March 2030');
     const without = also(renderPages(release, null)['index.html']);
     expect(without).toContain('2 March 2030');
     expect(without).not.toContain('5 March 2030');
   });
 
-  it('the lyrics demo has a translation only where the language differs', () => {
-    for (const [lang, html] of homes)
-      expect(parse(html).querySelectorAll('.line small'), lang).toHaveLength(lang === 'fr' ? 0 : 3);
+  it('the list of features can be searched in English in every language', () => {
+    const items = (root) => [
+      ...parse(pages[`${root.slice(1)}features/index.html`]).querySelectorAll('.grupy li'),
+    ];
+    const english = items('/').map((li) => li.textContent);
+    for (const [lang, root] of Object.entries(LANGS).filter(([l]) => l !== 'en'))
+      expect(
+        items(root).map((li) => li.dataset.en),
+        lang
+      ).toEqual(english);
   });
+
+  it('404 knows every language of the site', () => {
+    for (const [lang, t] of Object.entries(loadTexts(release)))
+      expect(pages['404.html'], lang).toContain(`"${lang}":["${t.zgubiona.h1}"`);
+  });
+});
+
+describe('llms.txt', () => {
+  it.each(Object.entries(llms))('%s is clean text about this release', (_, text) => {
+    expect(text).not.toMatch(/\{\w+\}|undefined|NaN|\[object|&\w+;|<\/?(a|p|b|code)\b|\u00a0/);
+    expect(text).toMatch(/^# Zenith\n\n> Zenith is a free, open source player for YouTube Music/);
+    expect(text).toContain('version 9.8.7, released on 2 March 2030');
+    for (const s of SUFFIXES) expect(text).toContain(`(https://dl/${s})`);
+  });
+
+  it('links only to what exists', () => {
+    const targets = Object.values(llms).flatMap((x) =>
+      [...x.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1])
+    );
+    const local = targets.filter((u) => u.startsWith(ORIGIN)).map((u) => new URL(u));
+    expect(local.length).toBeGreaterThan(5);
+    for (const { pathname, hash } of local) {
+      const file = pathname.slice(1).replace(/(^|\/)$/, '$1index.html');
+      expect(pages[file] ?? llms[file], pathname).toBeTruthy();
+      if (hash) expect(pages[file]).toContain(`id="${hash.slice(1)}"`);
+    }
+    const docs = targets.map((u) => /\/blob\/main\/(.+)$/.exec(u)?.[1]).filter(Boolean);
+    expect(docs.length).toBeGreaterThan(5);
+    for (const f of docs) expect(existsSync(resolve(site, '..', f)), f).toBe(true);
+  });
+});
+
+it('structured data names the page it stands on', () => {
+  for (const [path, html] of Object.entries(pages).filter(([p]) => p !== '404.html')) {
+    const data = JSON.parse(parse(html).querySelector('[type="application/ld+json"]').textContent);
+    const url = `${ORIGIN}/${path.replace(/index\.html$/, '')}`;
+    if (data['@graph']) expect(data['@graph'][1].name, path).toBe('Zenith');
+    else expect(data.itemListElement.at(-1).item, path).toBe(url);
+  }
 });
 
 describe('markdown', () => {
@@ -148,6 +202,8 @@ describe('markdown', () => {
     expect(md('a **b** and _c_ in `x_y_z <br>`')).toBe(
       '<p>a <strong>b</strong> and <em>c</em> in <code>x_y_z &lt;br&gt;</code></p>'
     );
+    // długie ścieżki łamią się po ukośniku, żeby nie rozpychały telefonu
+    expect(md('`src/a`')).toContain('<code>src/<wbr>a</code>');
     expect(md('- one\n  more\n- two')).toBe('<ul><li>one more</li><li>two</li></ul>');
     expect(md('| A | B |\n| - | - |\n| 1 | 2 |')).toContain('<tbody><tr><td>1</td><td>2</td></tr>');
   });

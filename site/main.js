@@ -1,288 +1,551 @@
-// Strona działa bez JS; skrypt dobiera przycisk do systemu i odgrywa animacje, które pokazują aplikację w ruchu.
-(() => {
-  document.documentElement.classList.add('js');
+import { slonce, sloncePlaskie } from '/slonce.js';
 
-  const $ = (s) => document.querySelector(s);
-  const el = (tag, props) => Object.assign(document.createElement(tag), props);
-  const row = (os) => $(`.files tr[data-os="${os}"]`);
-  const link = (os) => row(os)?.querySelector('a[data-asset]');
-  const size = (os) => row(os)?.querySelector('[data-size]')?.textContent.trim() || '';
-  const join = (...parts) => parts.filter(Boolean).join(' · ');
+const $ = (s, k = document) => k.querySelector(s),
+  $$ = (s, k = document) => [...k.querySelectorAll(s)];
+const dane = JSON.parse($('#dane').textContent),
+  spokoj = matchMedia('(prefers-reduced-motion: reduce)').matches,
+  strona = document.documentElement;
+const mniej = (a, x, b) => Math.min(b, Math.max(a, x));
+/** Ile z odcinka od a do b już minęło, 0–1, z miękkim startem i końcem. */
+const etap = (a, b, x) => {
+  const t = mniej(0, (x - a) / (b - a), 1);
+  return t * t * t * (t * (6 * t - 15) + 10);
+};
 
-  // menu języków zamyka się jak każde inne: klik obok albo Escape
-  const langs = $('.langs');
-  addEventListener('click', (e) => langs.contains(e.target) || langs.removeAttribute('open'));
-  langs.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    langs.removeAttribute('open');
-    langs.querySelector('summary').focus();
+/* rozwinięte menu zamyka klawisz Esc, wybór i kliknięcie obok */
+const zamknij = () =>
+  $$('.gora details[open]').forEach((d) => {
+    d.open = false;
   });
-
-  // reszta dotyczy tylko strony głównej; teksty przycisków wpisuje build w języku strony
-  const strings = $('#text');
-  if (!strings) return;
-  const t = JSON.parse(strings.textContent);
-  const version = $('[data-version]').textContent.trim();
-  const get = $('.get-row');
-  const svg = get.querySelector('svg');
-
-  // system z UA ustala skrypt w <head>; Chromium ma w UA zawsze x64, więc architekturę zdradza dopiero userAgentData
-  const guess = document.documentElement.dataset.os;
-  async function detect() {
-    if (guess !== 'windows-x64' && guess !== 'linux') return guess;
-    const h = await navigator.userAgentData
-      ?.getHighEntropyValues(['architecture', 'bitness'])
-      .catch(() => null);
-    if (h?.architecture === 'arm' && h.bitness === '64') return `${guess.split('-')[0]}-arm`;
-    if (guess === 'windows-x64' && h?.architecture === 'x86' && h.bitness === '32')
-      return 'windows-x86';
-    return guess;
+addEventListener('click', (e) => {
+  if (e.target.closest('a') || !e.target.closest('.gora details')) zamknij();
+});
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    $('.gora details[open] summary')?.focus();
+    zamknij();
   }
+});
 
-  function button(a, label, cls = 'btn') {
-    const b = el('a', { className: cls, href: a.href });
-    b.append(svg.cloneNode(true), el('span', { textContent: label }));
-    return b;
+/* plik dla tego komputera, a w telefonie link do wysłania na komputer */
+const PLIK = {
+  'windows-x64': 'x64-setup.exe',
+  'windows-arm64': 'arm64-setup.exe',
+  'windows-x86': 'x86-setup.exe',
+  mac: 'universal.dmg',
+};
+export function system(ua, uad = {}, dotyk = 0) {
+  if (/Android|iPhone|iPad|Mobile/i.test(ua) || (/Mac/.test(ua) && dotyk > 1)) return 'telefon';
+  if (/Mac/.test(ua)) return 'mac';
+  if (/Linux|X11|CrOS/.test(ua)) return 'linux';
+  if (!/Windows/.test(ua)) return null;
+  if (uad.architecture === 'arm' || /ARM64/.test(ua)) return 'windows-arm64';
+  return uad.bitness === '32' && !uad.wow64 ? 'windows-x86' : 'windows-x64';
+}
+async function dobierzPlik() {
+  const uad = await navigator.userAgentData
+    ?.getHighEntropyValues?.(['architecture', 'bitness', 'wow64'])
+    .catch(() => {});
+  const co = system(navigator.userAgent, uad, navigator.maxTouchPoints);
+  if (!co) return;
+  const glowny = $('#glowny'),
+    [napis, opis] = dane.systemy[co],
+    plik = $(`[data-asset="${PLIK[co]}"]`);
+  $('span', glowny).textContent = napis;
+  $('#pod-glownym').prepend(opis + dane.kropka);
+  if (plik) {
+    glowny.href = plik.href;
+    plik.closest('li').classList.add('twoj');
+    plik.closest('details')?.setAttribute('open', '');
   }
+  if (co === 'linux') glowny.href = '#linux';
+  if (co === 'telefon') {
+    $('.ikona', glowny).remove();
+    glowny.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const url = location.origin + location.pathname;
+      if (navigator.share) return navigator.share({ url }).catch(() => {});
+      await navigator.clipboard.writeText(url);
+      $('span', glowny).textContent = dane.skopiowano;
+    });
+  }
+}
+dobierzPlik();
 
-  function copyButton(btn, text) {
-    const label = btn.textContent;
-    btn.hidden = false;
-    btn.addEventListener('click', () =>
-      navigator.clipboard.writeText(text()).then(() => {
-        btn.textContent = t.copied;
-        setTimeout(() => (btn.textContent = label), 1600);
-      })
+/* melodia: gra ją strona, a filmy z okna i korona Słońca idą z nią w jednym czasie */
+const okno = $('.okno'),
+  guzik = $('.stery .przycisk'),
+  suwaki = $$('.pasma input'),
+  DLUGO = 40;
+const PASMA = [25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000];
+const graNazwa = guzik.getAttribute('aria-label');
+/** Film z okna programu: w otwarciu całe okno, przy tekście piosenki sam tekst z bliska. */
+const nagraj = (gdzie) => {
+  const film = document.createElement('video');
+  Object.assign(film, { muted: true, playsInline: true, loop: true, preload: 'none' });
+  film.disablePictureInPicture = true;
+  film.setAttribute('aria-hidden', 'true');
+  film.innerHTML = `<source src="/film/window.av1.mp4" type='video/mp4; codecs="av01.0.08M.08"'><source src="/film/window.mp4" type="video/mp4">`;
+  film.onplaying = () => film.classList.add('gotowe');
+  gdzie.append(film);
+  return film;
+};
+const [film, zblizenie] = spokoj ? [] : [okno, $('.zblizenie')].map(nagraj);
+const puszczaj = (f, widac) => {
+  if (widac && f.paused) f.play().catch(() => {});
+  else if (!widac && !f.paused) f.pause();
+  if (widac && gra && f.readyState > 1 && Math.abs(f.currentTime - sekunda()) > 0.15)
+    f.currentTime = sekunda();
+};
+let melodia,
+  ctx,
+  wejscie,
+  filtry,
+  widmo,
+  zegar,
+  gra = false;
+let start = 0,
+  nastepna = 0,
+  miejsce = 0;
+const probki = new Uint8Array(1024);
+/** Sekunda melodii: z zegara dźwięku, a gdy nic nie gra, z filmu w oknie. */
+const sekunda = () =>
+  gra ? Math.max(0, ctx.currentTime - start) % DLUGO : film ? film.currentTime % DLUGO : 0;
+const planuj = () => {
+  while (start + nastepna * melodia.KROK < ctx.currentTime + 0.25) {
+    const t = Math.max(start + nastepna * melodia.KROK, ctx.currentTime);
+    melodia.krok(ctx, wejscie, nastepna % melodia.KROKOW, t);
+    nastepna++;
+  }
+};
+async function graj() {
+  document.body.classList.add('gra');
+  guzik.setAttribute('aria-label', guzik.dataset.pauza);
+  if (!ctx) {
+    ctx = new AudioContext(); // musi powstać w trakcie kliknięcia, przed pierwszym await
+    melodia = await import('/melodia.js');
+    filtry = suwaki.map(
+      (s, i) =>
+        new BiquadFilterNode(ctx, { type: 'peaking', frequency: PASMA[i], Q: 1.9, gain: +s.value })
     );
-  }
-
-  // warianty o innej wysokości (telefon, Linux, macOS) są w HTML i pokazuje je CSS, więc tu nic nie przeskakuje
-  copyButton($('.get .copy-link'), () => location.href.split('#')[0]);
-  detect().then((os) => {
-    if (!os || os === 'phone') return;
-    const here = (o) => row(o)?.classList.add('here');
-    if (os.startsWith('linux')) {
-      // architektura z userAgentData przychodzi po malowaniu; dopisek ARM64 w opisie pokazuje CSS
-      document.documentElement.dataset.os = os;
-      const files = ['deb', 'rpm', 'appimage'].map((k) => `${os}-${k}`);
-      document.querySelectorAll('.get-row.linux a').forEach((a, i) => {
-        a.href = link(files[i]).href;
-        a.querySelector('[data-size]').textContent = size(files[i]);
+    widmo = new AnalyserNode(ctx, { fftSize: 2048, smoothingTimeConstant: 0.72 });
+    const glosno = new GainNode(ctx, { gain: 1.5 }),
+      sufit = new DynamicsCompressorNode(ctx, {
+        threshold: -4,
+        ratio: 20,
+        attack: 0.002,
+        release: 0.1,
       });
-      files.forEach(here);
-      return;
-    }
-    const a = link(os);
-    if (!a) return;
-    const [label, kind, sys] = t.os[os];
-    get.replaceChildren(button(a, label));
-    $('[data-get-spec]').textContent = join(`v${version}`, kind, size(os), sys);
-    here(os);
-  });
+    [...filtry, glosno, sufit, widmo, ctx.destination].reduce((a, b) => (a.connect(b), b));
+    miejsce = film?.currentTime ?? 0;
+  }
+  await ctx.resume();
+  if (!document.body.classList.contains('gra')) return ctx.suspend();
+  // stary tor milknie, bo ćwierć sekundy dźwięków jest już zaplanowane
+  wejscie?.gain.setTargetAtTime(0, ctx.currentTime, 0.015);
+  wejscie = melodia.tor(ctx, filtry[0]);
+  start = ctx.currentTime + 0.06 - (miejsce % DLUGO);
+  nastepna = Math.ceil((miejsce % DLUGO) / melodia.KROK);
+  gra = true;
+  clearInterval(zegar);
+  zegar = setInterval(planuj, 60);
+  planuj();
+}
+function stoj() {
+  if (gra) miejsce = sekunda();
+  gra = false;
+  document.body.classList.remove('gra');
+  clearInterval(zegar);
+  ctx?.suspend();
+  guzik.setAttribute('aria-label', graNazwa);
+}
+guzik.addEventListener('click', () =>
+  document.body.classList.contains('gra') ? stoj() : graj().catch(stoj)
+);
+$('.stery').hidden = false;
 
-  const cmd = $('.cmd code');
-  if (cmd) copyButton($('.cmd .copy'), () => cmd.textContent.replace(/\s+/g, ' ').trim());
-
-  // WCAG 2.2.2: film i linijki ruszają same, więc jeden przycisk je wstrzymuje; przy ograniczonym ruchu stoją
-  let moving = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const onMotion = [];
-  // demo poza ekranem nie musi dekodować filmu ani zmieniać DOM co klatkę
-  const onScreen = new Map();
-  const watch = new IntersectionObserver((entries) => {
-    entries.forEach((e) => onScreen.set(e.target, e.isIntersecting));
-    onMotion.forEach((f) => f());
+/* pasma: ciepło, płasko, bas, głos, stare radio, w kolejności z tekstów */
+const PRESETY = [
+  [5, 6, 4, 2, 0, -2, -3, -1, 1, 3, 2, 0, 2, 4, 3],
+  Array(15).fill(0),
+  [9, 9, 8, 6, 4, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  [-6, -5, -4, -3, -2, 0, 2, 4, 5, 6, 5, 3, 0, -2, -4],
+  [-12, -12, -12, -12, -9, -4, 1, 6, 9, 8, 2, -6, -12, -12, -12],
+];
+const zgas = () => $$('.preset').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+const pasmo = (i, db) => {
+  suwaki[i].value = db;
+  filtry?.[i].gain.setTargetAtTime(+db, ctx.currentTime, 0.02);
+  rusz();
+};
+suwaki.forEach((s, i) => {
+  s.disabled = false;
+  s.addEventListener('input', () => {
+    pasmo(i, s.value);
+    zgas();
   });
-  const shown = (n) => onScreen.get(n) !== false;
-  const video = $('.photo video');
-  // film ma preload="none": telefon, który i tak nie pobierze aplikacji, zostaje przy samym plakacie
-  const play = () => guess !== 'phone' && video.play().catch(() => {});
-  if (video) {
-    const toggle = el('button', { type: 'button', className: 'copy motion' });
-    const label = () => (toggle.textContent = moving ? t.pause : t.play);
-    onMotion.push(label, () => (moving && shown(video) ? play() : video.pause()));
-    toggle.addEventListener('click', () => {
-      moving = !moving;
-      onMotion.forEach((f) => f());
+});
+// jeden ruch przez całą szerokość ustawia wszystkie pasma po drodze; palcem w pionie strona się przewija
+const pasma = $('.pasma'),
+  ciagnij = (e) => {
+    const i = suwaki.findIndex((s) => {
+      const r = s.parentElement.getBoundingClientRect();
+      return e.clientX >= r.left && e.clientX < r.right;
     });
-    label();
-    video.after(toggle);
-    if (moving) play();
-    // iOS w trybie oszczędzania baterii blokuje autoplay, a play() przechodzi dopiero po pierwszym geście
-    addEventListener('pointerdown', () => moving && shown(video) && play(), { once: true });
-    watch.observe(video);
-  }
-
-  // demo tekstu: 4 linijki po 8 ćwierćnut; bez dźwięku płynie samo, z dźwiękiem zegarem jest karta dźwiękowa
-  const BEAT = 0.56;
-  const LINE = 8 * BEAT;
-  const lines = [...document.querySelectorAll('.lyrics li')].map((li, i) => ({
-    li,
-    start: i * LINE,
-    time: li.querySelector('time'),
-    words: [...li.querySelectorAll('.w')].map((node) => ({
-      node,
-      at: node.dataset.at * BEAT,
-      len: node.dataset.len * BEAT,
-    })),
-  }));
-  const LENGTH = lines.length * LINE;
-  const REST = 1.6;
-  const box = lines[0].li.parentElement;
-  const listen = $('[data-demo]');
-  const stamp = (s) =>
-    `[${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(2).padStart(5, '0')}]`;
-
-  // [dźwięk MIDI, ćwierćnuty]; każda fraza leci dwa razy, tak jak w słowach
-  const TUNE = [
-    [
-      [65, 1],
-      [67, 1],
-      [69, 1],
-      [65, 1],
-    ],
-    [
-      [69, 1],
-      [70, 1],
-      [72, 2],
-    ],
-    [
-      [72, 0.5],
-      [74, 0.5],
-      [72, 0.5],
-      [70, 0.5],
-      [69, 1],
-      [65, 1],
-    ],
-    [
-      [65, 1],
-      [60, 1],
-      [65, 2],
-    ],
-  ].flatMap((phrase) => [...phrase, ...phrase]);
-
-  let sound = null;
-  let clock = 0;
-  let last = performance.now();
-  let raf = 0;
-
-  /** Pozytywka: sinus z dwoma alikwotami i szybkim wybrzmieniem. */
-  function pluck({ ctx, out }, midi, when, level) {
-    const hz = 440 * 2 ** ((midi - 69) / 12);
-    for (const [k, share, fade] of [
-      [1, 1, 1.5],
-      [2, 0.35, 0.8],
-      [5.4, 0.08, 0.25],
-    ]) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.frequency.value = hz * k;
-      gain.gain.setValueAtTime(level * share, when);
-      gain.gain.exponentialRampToValueAtTime(0.0001, when + fade);
-      osc.connect(gain).connect(out);
-      osc.start(when);
-      osc.stop(when + fade);
-    }
-  }
-
-  function silence() {
-    if (!sound) return;
-    const { ctx } = sound;
-    sound = null;
-    listen.textContent = t.demoPlay;
-    ctx.close().catch(() => {});
-  }
-
-  /** Gra od podanej sekundy do końca; to kanon, więc drugi głos wchodzi dwie linijki później, oktawę niżej. */
-  function playFrom(at) {
-    silence();
-    const ctx = new AudioContext();
-    const out = ctx.createGain();
-    out.gain.value = 0.22;
-    out.connect(ctx.destination);
-    const zero = ctx.currentTime + 0.08 - at;
-    sound = { ctx, out, zero };
-    for (const [shift, octave, level] of [
-      [0, 0, 1],
-      [LINE * 2, -12, 0.5],
-    ]) {
-      let beat = shift;
-      for (const [midi, len] of TUNE) {
-        if (beat >= at - 0.01 && beat < LENGTH) pluck(sound, midi + octave, zero + beat, level);
-        beat += len * BEAT;
-      }
-    }
-    listen.textContent = t.demoStop;
-    run();
-  }
-
-  const paint = () => {
-    const current = Math.min(Math.floor(clock / LINE), lines.length - 1);
-    lines.forEach((l, i) => {
-      const local = clock - l.start;
-      l.li.classList.toggle('now', i === current);
-      l.li.classList.toggle('done', i < current);
-      l.time.textContent = stamp(i === current ? Math.min(clock, LENGTH) : l.start);
-      if (i !== current) return;
-      for (const w of l.words) {
-        const sung = Math.min(1, Math.max(0, (local - w.at) / (w.len * 0.9)));
-        w.node.style.setProperty('--sung', sung.toFixed(3));
-      }
-    });
+    if (i < 0) return;
+    const r = suwaki[i].getBoundingClientRect();
+    pasmo(i, mniej(-12, Math.round(12 - (24 * (e.clientY - r.top)) / r.height), 12));
+    zgas();
   };
-  const frame = (now) => {
-    if (sound) {
-      clock = Math.max(0, sound.ctx.currentTime - sound.zero);
-      // ostatni dźwięk wybrzmiewa, zanim demo wróci do cichej pętli
-      if (clock > LENGTH + REST) {
-        silence();
-        clock = 0;
-      }
-    } else {
-      if (!moving || !shown(box)) return;
-      clock = (clock + Math.min(now - last, 100) / 1000) % (LENGTH + REST);
-    }
-    last = now;
-    paint();
-    raf = requestAnimationFrame(frame);
-  };
-  const run = () => {
-    cancelAnimationFrame(raf);
-    last = performance.now();
-    raf = requestAnimationFrame(frame);
-  };
+pasma.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'touch') {
+    e.preventDefault();
+    ciagnij(e);
+    e.target.focus?.({ preventScroll: true, focusVisible: false });
+  }
+  pasma.setPointerCapture(e.pointerId);
+});
+pasma.addEventListener(
+  'pointermove',
+  (e) => pasma.hasPointerCapture(e.pointerId) && e.buttons && ciagnij(e)
+);
+pasma.addEventListener('click', (e) => {
+  if (e.pointerType === 'touch') {
+    e.preventDefault();
+    ciagnij(e);
+  }
+});
+$$('.preset').forEach((b, n) =>
+  b.addEventListener('click', () => {
+    zgas();
+    b.setAttribute('aria-pressed', 'true');
+    PRESETY[n].forEach((db, i) => pasmo(i, db));
+  })
+);
 
-  listen.hidden = false;
-  listen.addEventListener('click', () => {
-    if (sound) silence();
-    else playFrom(0);
+/* barwy Słońca: od nieba po najjaśniejszy rozbłysk; style okna mają swoje */
+const barwy = (...b) =>
+  Float32Array.from(b.flatMap((x) => [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16) / 255)));
+const OGIEN = barwy('03040d', '43090f', 'ee3d12', 'ffab3d', 'fff4d8');
+const ZLOTO = barwy('050302', '4a1c02', 'd97706', 'ffc545', 'fff8e1');
+const STYLE = {
+  zenith: barwy('02040f', '0a1c5c', '2563f0', '8cc6ff', 'ffffff'),
+  coral: barwy('0a0306', '4d0a1c', 'e8384f', 'ffa79a', 'fff1ec'),
+  fjord: barwy('02070d', '0a2f4a', '2f8fc4', 'aee0fa', 'ffffff'),
+  pixel: barwy('01080a', '053b3f', '0f9d8f', '97ecd8', 'f7fffb'),
+  contrast: barwy('050507', '24262c', '7d818c', 'd5d8de', 'ffffff'),
+  mono: barwy('010906', '043d1c', '1a9b4a', '9af0a6', 'f6fff2'),
+  gazette: ZLOTO,
+  brut: barwy('06030f', '281052', '7a4be0', 'd0b0ff', 'fffaff'),
+};
+
+/* ruch strony: otwarcie idzie za przewijaniem, a niebo dogania sekcję, która jest na ekranie */
+const otwarcie = $('.otwarcie'),
+  hero = $('.hero'),
+  ramka = $('.ramka'),
+  podpisOkna = $('.ile-zenith'),
+  tekst = $('.tekst'),
+  dzwiek = $('.dzwiek'),
+  wyglad = $('.wyglad'),
+  pobierz = $('.pobierz');
+let W, H, rabek, duze, male;
+const mierz = () => {
+  W = innerWidth;
+  // bez animacji scena mieści dwa ekrany pod sobą, a ramka zawsze zajmuje jeden
+  H = $('.skala').clientHeight;
+  // jasny brzeg tarczy kończy się nad nagłówkiem, ile by wierszy nie zajęły przyciski
+  rabek = Math.min(0.42 * H, $('.przed').offsetTop - 0.075 * H);
+  strona.style.setProperty('--rabek', `${rabek}px`);
+  const k = parseFloat(getComputedStyle(ramka).top),
+    pole = (W - 2 * k) * (H - 2 * k);
+  // okno zajmuje 30/410 pola ramki, niezależnie od kształtu ekranu
+  const w = Math.sqrt(((pole * MB[1]) / MB[0]) * (16 / 9)),
+    d = Math.min(W * 0.88, (H * 0.86 * 16) / 9),
+    [duzy, maly] = [d, w].map((x) => ({ x: (W - x) / 2, y: (H - (x * 9) / 16) / 2, w: x }));
+  duze = duzy;
+  male = maly;
+  $('.skala').style.setProperty('--szer', `${w}px`);
+  $('.skala').style.setProperty('--wys', `${(w * 9) / 16}px`);
+  const szer = strona.classList.contains('ruch') ? d : w;
+  Object.assign(okno.style, { width: `${szer}px`, height: `${(szer * 9) / 16}px` });
+};
+const MB = ['przegladarka', 'zenith'].map((b) => +$(`.ile-${b}`).dataset.mb);
+if (!spokoj) {
+  strona.classList.add('ruch');
+  // link w ramce jest przezroczysty aż do końca otwarcia, a klawisz Tab może tam trafić wcześniej
+  ramka.addEventListener('focusin', () => scrollTo(0, otwarcie.offsetHeight - H));
+}
+
+const plotno = document.createElement('canvas');
+let rysuj = null,
+  ostrosc = 1,
+  wolne = 0;
+const rozmiar = () => {
+  // więcej niż 1600 punktów nie widać, bo zdjęcie ma 2048, a układ graficzny liczy je co klatkę
+  const szer = Math.min(plotno.clientWidth * Math.min(devicePixelRatio, 1.5), 1700) * ostrosc,
+    [w, h] = [szer, (szer * plotno.clientHeight) / plotno.clientWidth].map(Math.round);
+  if (plotno.width === w && plotno.height === h) return;
+  Object.assign(plotno, { width: w, height: h });
+  rysowane = 0; // zmiana rozmiaru czyści płótno, więc ta sama klatka musi je narysować od nowa
+};
+const n = {
+  x: 0,
+  y: 0,
+  r: 1,
+  rozmycie: 0,
+  jasnosc: 1,
+  energia: 0,
+  obrot: 2.2,
+  barwy: OGIEN.slice(),
+};
+const korona = new Float32Array(15);
+n.korona = korona;
+n.pasma = [0, 1];
+// kursor nad pierwszym ekranem podnosi koronę tam, gdzie jest
+const kursor = { x: 0, sila: 0 };
+if (!spokoj)
+  hero.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse') Object.assign(kursor, { x: e.clientX, sila: 1 });
   });
-  // klik w linijkę przewija jak w aplikacji, a dźwięk włącza tylko przycisk
-  lines.forEach((l) =>
-    l.li.querySelector('button').addEventListener('click', () => {
-      clock = l.start;
-      if (sound) playFrom(clock);
-      else {
-        if (!moving) clock += LINE - 0.01;
-        paint();
-      }
-    })
-  );
-  // bez ruchu pierwsza linijka stoi zaśpiewana w całości, jak w HTML bez skryptu
-  if (!moving) clock = LINE - 0.01;
-  paint();
-  onMotion.push(() => !sound && run());
-  run();
-  watch.observe(box);
+let q = 0,
+  przed = 0,
+  dawneQ = 0,
+  rysowane = 0,
+  czas = 20;
 
-  // słupki w miejscu numeru i paski pamięci grają raz, przy pierwszym pokazaniu
-  const once = new IntersectionObserver(
-    (entries) =>
-      entries.forEach((e) => {
-        if (!e.isIntersecting) return;
-        e.target.classList.add('on');
-        once.unobserve(e.target);
-      }),
-    { threshold: 0.6 }
-  );
-  document.querySelectorAll('.tracks li, .ram').forEach((n) => once.observe(n));
-})();
+const heroS = () => {
+  const r = Math.max(0.62 * W, 0.55 * H);
+  return { x: W / 2, y: rabek - r, r };
+};
+/** Dokąd zmierza niebo w sekcji, która właśnie jest na środku ekranu. */
+const cel = () => {
+  const srodek = H / 2,
+    jest = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.top < srodek && r.bottom > srodek && r;
+    };
+  if (pobierz.getBoundingClientRect().top < srodek) {
+    const ziemia = $('.horyzont').getBoundingClientRect().top,
+      p = Math.min(0.4 * W, 0.42 * H);
+    return {
+      x: W / 2,
+      y: Math.max(ziemia + p * 0.12, p * 0.4),
+      r: p,
+      rozmycie: 0,
+      jasnosc: 1,
+      barwy: OGIEN,
+    };
+  }
+  // tarcza gaśnie, zanim wjedzie na nią biały nagłówek spod korektora
+  if (jest(dzwiek) && wyglad.getBoundingClientRect().top > H * 0.92) {
+    const p = Math.max(1.05 * W, 0.8 * H),
+      s = pasma.getBoundingClientRect();
+    return {
+      x: W / 2,
+      y: s.bottom - s.height * 0.35 + p,
+      r: p,
+      rozmycie: 0,
+      jasnosc: 1,
+      barwy: ZLOTO,
+    };
+  }
+  const dol = wyglad.getBoundingClientRect();
+  if (dol.top < srodek)
+    return {
+      rozmycie: 1,
+      jasnosc: 1,
+      barwy: dol.bottom > srodek ? STYLE[$('[name="styl"]:checked').value] : STYLE.brut,
+    };
+  return { rozmycie: 1, jasnosc: 0.82, barwy: OGIEN };
+};
+
+/** Otwarcie: Słońce maleje do okładki w oknie, a okno maleje do 30 MB na ekranie o 410 MB. */
+const otworz = () => {
+  const start = heroS(),
+    a = etap(0.04, 0.42, q),
+    b = etap(0.2, 0.4, q),
+    c = etap(0.5, 0.86, q),
+    ln = Math.log;
+  hero.style.opacity = 1 - etap(0.02, 0.16, q);
+  hero.style.transform = `translateY(${-H * 0.16 * etap(0, 0.22, q)}px)`;
+  hero.style.visibility = q > 0.17 ? 'hidden' : '';
+  const skala = Math.exp(ln(male.w / duze.w) * c),
+    ile = (1 - skala) / (1 - male.w / duze.w);
+  okno.style.opacity = b;
+  ramka.style.opacity = etap(0.6, 0.78, q);
+  podpisOkna.style.opacity = etap(0.76, 0.9, q);
+  // okładka na zrzucie okna: środek i promień tarczy w ułamkach szerokości
+  const o = { x: duze.x + duze.w * 0.1843, y: duze.y + duze.w * 0.1994, r: duze.w * 0.1005 };
+  const r = Math.exp(ln(start.r) + (ln(o.r) - ln(start.r)) * a),
+    t = (start.r - r) / (start.r - o.r),
+    x = start.x + (o.x - start.x) * t,
+    y = start.y + (o.y - start.y) * t;
+  // okno trzyma się Słońca okładką, więc jedno i drugie oddala się jednym ruchem
+  const blisko = r / o.r,
+    [dx, dy] = [x - (o.x - duze.x) * blisko, y - (o.y - duze.y) * blisko];
+  okno.style.transform = `translate(${dx + (male.x - duze.x) * ile}px,${dy + (male.y - duze.y) * ile}px) scale(${blisko * skala})`;
+  return {
+    x,
+    y,
+    r,
+    rozmycie: etap(0.44, 0.6, q),
+    jasnosc: 1 - 0.3 * etap(0.44, 0.6, q),
+    barwy: OGIEN,
+  };
+};
+
+const klatka = (teraz) => {
+  const dt = Math.min(0.1, (teraz - przed) / 1000 || 0.016);
+  przed = teraz;
+  const goni = (tempo) => 1 - Math.exp(-dt * tempo);
+  if (!spokoj) czas += dt;
+
+  const rO = otwarcie.getBoundingClientRect(),
+    wOtwarciu = rO.bottom > H * 0.5;
+  let c;
+  if (!spokoj) {
+    const dokad = mniej(0, -rO.top / (rO.height - H), 1);
+    q += (dokad - q) * (Math.abs(dokad - q) > 0.5 ? 1 : goni(11));
+    if (wOtwarciu || rO.bottom > 0) c = otworz();
+    puszczaj(film, q > 0.16 && rO.bottom > 0);
+    const rT = tekst.getBoundingClientRect();
+    puszczaj(zblizenie, rT.top < H && rT.bottom > 0);
+  } else if (wOtwarciu && rO.top > -H * 0.6)
+    c = { ...heroS(), y: heroS().y + rO.top, rozmycie: 0, jasnosc: 1, barwy: OGIEN };
+
+  if (rysuj) {
+    const prosto = c && (wOtwarciu || spokoj);
+    c = prosto ? c : cel();
+    strona.classList.toggle('zloto', c.barwy === ZLOTO);
+    if (c.r) {
+      // tarcza, której i tak nie widać, zmienia miejsce od razu
+      const g = prosto || n.rozmycie > 0.97 || spokoj ? 1 : goni(9);
+      for (const k of ['x', 'y', 'r']) n[k] += (c[k] - n[k]) * g;
+    }
+    const g = spokoj ? 1 : prosto && q < 0.44 ? goni(14) : goni(3.2);
+    n.rozmycie += (c.rozmycie - n.rozmycie) * (spokoj ? 1 : Math.max(g, goni(6)));
+    if (Math.abs(c.rozmycie - n.rozmycie) < 0.004) n.rozmycie = c.rozmycie;
+    n.jasnosc += (c.jasnosc - n.jasnosc) * g;
+    for (let i = 0; i < 15; i++) n.barwy[i] += (c.barwy[i] - n.barwy[i]) * g;
+
+    let suma = 0;
+    if (gra) widmo.getByteFrequencyData(probki);
+    const wDzwieku = c.barwy === ZLOTO && c.r > W;
+    for (let i = 0; i < 15; i++) {
+      const hz = Math.min(1023, Math.round((PASMA[i] / ctx?.sampleRate) * 2048)) || 1,
+        sila = gra ? probki[Math.max(1, hz)] / 255 : 0;
+      suma += sila;
+      const db = suwaki[i].value / 12;
+      const f = wDzwieku
+        ? (db > 0 ? db * 0.75 : db * 0.65) + sila * 0.8
+        : 0.75 *
+          kursor.sila *
+          Math.exp(-(((i / 14 - kursor.x / W) * 9) ** 2)) *
+          (1 - etap(0, 0.1, q));
+      korona[i] += (f - korona[i]) * (spokoj ? 1 : goni(wDzwieku ? 12 : 5));
+    }
+    n.energia += (suma / 15 - n.energia) * goni(9);
+    kursor.sila *= Math.exp(-dt * 0.7);
+    n.pasma = wDzwieku
+      ? [suwaki[0], suwaki[14]].map((s) => {
+          const r = s.parentElement.getBoundingClientRect();
+          return r.left + r.width / 2;
+        })
+      : [0, W];
+    // gdy karta graficzna nie nadąża, płótno maleje, a strona zostaje płynna
+    if (!spokoj && document.visibilityState === 'visible') {
+      wolne = dt > 0.024 ? wolne + 1 : Math.max(0, wolne - 0.5);
+      if (wolne > 24 && ostrosc > 0.35) {
+        ostrosc *= 0.72;
+        wolne = 0;
+        rozmiar();
+      }
+    }
+    // samym plamom wystarcza 30 klatek, spokojnej tarczy 60, choćby ekran miał 200 Hz
+    const jedzie = prosto && Math.abs(q - dawneQ) > 1e-5;
+    dawneQ = q;
+    if (spokoj || jedzie || teraz - rysowane > (n.rozmycie === 1 ? 31 : 14)) {
+      rysowane = teraz;
+      rysuj({ ...n, t: czas, obrot: 2.2 + (czas - 20) * 0.006 });
+    }
+  }
+  if (!spokoj) requestAnimationFrame(klatka);
+};
+let czeka = false;
+/** Bez animacji strona rysuje niebo tylko wtedy, gdy coś się zmieniło. */
+function rusz() {
+  if (!spokoj || czeka) return;
+  czeka = true;
+  requestAnimationFrame((t) => {
+    czeka = false;
+    klatka(t);
+  });
+}
+
+mierz();
+PRESETY[0].forEach((db, i) => pasmo(i, db));
+{
+  const s = heroS();
+  Object.assign(n, s);
+}
+addEventListener('resize', () => {
+  mierz();
+  if (rysuj) rozmiar();
+  rusz();
+});
+// pismo i obrazki dochodzą później i przesuwają sekcje
+new ResizeObserver(() => {
+  mierz();
+  rusz();
+}).observe(document.body);
+if (spokoj) addEventListener('scroll', rusz, { passive: true });
+requestAnimationFrame(klatka);
+
+const obraz = new Image();
+obraz.src = `/img/slonce-${Math.max(innerWidth, innerHeight) * devicePixelRatio > 1300 ? 2048 : 1024}.webp`;
+obraz.decode().then(
+  () => {
+    $('.niebo').append(plotno);
+    rozmiar();
+    const bezWebGL = () => {
+      plotno.remove();
+      return sloncePlaskie($('.niebo'));
+    };
+    rysuj = slonce(plotno, obraz) ?? bezWebGL();
+    if (!rysuj) return;
+    plotno.addEventListener('webglcontextlost', () => {
+      rysuj = bezWebGL();
+    });
+    rusz();
+    requestAnimationFrame(() => strona.classList.add('zywe'));
+  },
+  () => {}
+);
+
+/* style okna: pozostałe wczytują się, gdy ktoś sięga do szafy, a stary zsuwa się z nowego */
+const szafa = $('.wyglad'),
+  lustro = $('.lustro');
+const wczytaj = () =>
+  $$('[name="styl"]').forEach((r) => {
+    new Image().src = `/img/style/${r.value}-${$('[name="pora"]:checked').value}.webp`;
+  });
+szafa.addEventListener('pointerover', wczytaj, { once: true });
+szafa.addEventListener('focusin', wczytaj, { once: true });
+let tlo = getComputedStyle(lustro).backgroundImage;
+szafa.addEventListener('change', async (e) => {
+  if (e.target.name === 'pora') wczytaj();
+  rusz();
+  const stare = document.createElement('i');
+  stare.style.backgroundImage = tlo;
+  tlo = getComputedStyle(lustro).backgroundImage;
+  if (spokoj) return;
+  lustro.append(stare);
+  const nowe = new Image();
+  nowe.src = tlo.slice(5, -2);
+  await nowe.decode().catch(() => {});
+  await stare.animate(
+    { clipPath: ['circle(120% at 50% 100%)', 'circle(0% at 50% 100%)'] },
+    { duration: 800, easing: 'cubic-bezier(.65,0,.15,1)', fill: 'forwards' }
+  ).finished;
+  stare.remove();
+});

@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { html, layout, LANGS, REPO } from './layout.mjs';
+import { layout, LANGS, links, REPO, subpage } from './layout.mjs';
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const slug = (s) =>
@@ -23,7 +23,8 @@ function inline(text, file, pages) {
     .split(/(`[^`]+`)/)
     .map((part) =>
       part.startsWith('`')
-        ? `<code>${esc(part.slice(1, -1))}</code>`
+        ? // na telefonie ścieżka łamie się po ukośniku, a nie w środku nazwy
+          `<code>${esc(part.slice(1, -1)).replace(/[\\/]/g, '$&<wbr>')}</code>`
         : esc(part)
             .replace(
               /\[([^\]]+)\]\(([^)]+)\)/g,
@@ -55,7 +56,7 @@ export function markdown(source, file, pages = {}) {
       const rows = lines.map((l) => l.replace(/^\||\|$/g, '').split('|'));
       const [head, , ...body] = rows;
       out.push(
-        `<div class="scroll"><table><thead><tr>${head.map((h) => `<th scope="col">${put(h)}</th>`).join('')}</tr></thead><tbody>${body
+        `<div class="przewin" tabindex="0"><table><thead><tr>${head.map((h) => `<th scope="col">${put(h)}</th>`).join('')}</tr></thead><tbody>${body
           .map((r) => `<tr>${r.map((c) => `<td>${put(c)}</td>`).join('')}</tr>`)
           .join('')}</tbody></table></div>`
       );
@@ -71,52 +72,63 @@ export function markdown(source, file, pages = {}) {
 
 /** Strona z dokumentu w repo, tylko po angielsku, żeby nie powstała druga wersja polityki albo pomocy. */
 export function doc({ t, page, title, description, source, file, pages }) {
-  const body = html`<article class="panel front doc">
-    ${markdown(source, file, pages).replace('<h1 ', () => '<h1 class="doc-title" ')}
-  </article>`;
-  return layout({ t, lang: 'en', page, langs: ['en'], title, description, body });
+  const [, heading, content] = /^<h1[^>]*>(.+?)<\/h1>\n([\s\S]+)$/.exec(
+    markdown(source, file, pages)
+  );
+  return subpage({
+    t,
+    lang: 'en',
+    page,
+    langs: ['en'],
+    title,
+    description,
+    heading,
+    intro: description,
+    content,
+    inside: 'dokument',
+  });
 }
 
-/** GitHub Pages podaje ją dla każdego nieznanego adresu; język bierze z początku ścieżki. */
+/**
+ * GitHub Pages podaje tę stronę dla każdego nieznanego adresu, więc język wybiera przeglądarka:
+ * najpierw z początku ścieżki, potem z ustawień. Menu i stopkę bierze ze strony głównej w tym języku.
+ */
+async function localize(texts) {
+  const codes = Object.keys(texts);
+  const match = (x) =>
+    codes.find((l) => l.toLowerCase() === x) ??
+    (/^zh-(tw|hk|mo|hant)/.test(x)
+      ? 'zh-TW'
+      : codes.find((l) => l.split('-')[0] === x.split('-')[0]));
+  const lang =
+    codes.find((l) => location.pathname.startsWith(`/${l.toLowerCase()}/`)) ??
+    navigator.languages.map((x) => match(x.toLowerCase())).find(Boolean);
+  if (!lang || lang === 'en') return;
+  const $ = (s, from = document) => from.querySelector(s);
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  [$('h1').textContent, $('.wstep').innerHTML] = texts[lang];
+  document.title = `${texts[lang][0]} | Zenith`;
+  const html = await (await fetch(`/${lang.toLowerCase()}/`)).text();
+  const home = new DOMParser().parseFromString(html, 'text/html');
+  for (const s of ['.pomin', '.gora', '.stopka']) $(s).replaceWith($(s, home));
+}
+
 export function notFound({ texts }) {
-  const t = texts.en;
   const strings = Object.fromEntries(
-    Object.entries(texts).map(([l, x]) => [l, { ...x.lost, path: LANGS[l] }])
+    Object.entries(texts).map(([l, { zgubiona: z }]) => [l, [z.h1, links(z.p, LANGS[l])]])
   );
-  const body = html`
-    <section class="panel front doc" id="lost">
-      <p class="spec">404</p>
-      <h1 class="doc-title">${t.lost.heading}</h1>
-      <p class="lead">${t.lost.text}</p>
-      <p><a class="btn" href="/">${t.lost.home}</a></p>
-    </section>
-    <script>
-      (() => {
-        const texts = ${JSON.stringify(strings).replaceAll('<', '\\u003c')};
-        const lang = Object.keys(texts).find(
-          (l) => texts[l].path !== '/' && location.pathname.startsWith(texts[l].path)
-        );
-        if (!lang) return;
-        const { title, heading, text, home, path } = texts[lang];
-        document.documentElement.lang = lang;
-        document.title = title;
-        const box = document.getElementById('lost');
-        box.querySelector('h1').textContent = heading;
-        box.querySelector('.lead').textContent = text;
-        Object.assign(box.querySelector('.btn'), { textContent: home, href: path });
-      })();
-    </script>
-  `;
+  const [heading, text] = strings.en;
   return layout({
-    t,
+    t: texts.en,
     lang: 'en',
     page: '404.html',
     langs: ['en'],
-    title: t.lost.title,
-    description: t.lost.text,
-    body,
-  }).replace(
-    '<link rel="canonical"',
-    () => '<meta name="robots" content="noindex" />\n<link rel="canonical"'
-  );
+    title: `${heading} | Zenith`,
+    description: heading,
+    kind: 'pod blad',
+    head: '<meta name="robots" content="noindex">\n',
+    body: `<main id="tresc" class="podstrona zgubiona"><div class="szczyt"><h1>${heading}</h1><p class="wstep">${text}</p></div></main>`,
+    script: `<script type="module">(${localize})(${JSON.stringify(strings).replaceAll('<', '\\u003c')})</script>\n`,
+  });
 }

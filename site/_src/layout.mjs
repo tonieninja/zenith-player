@@ -1,179 +1,159 @@
-const REPO = 'https://github.com/tonieninja/zenith-player';
-const ORIGIN = 'https://zenithplayer.me';
+export const ORIGIN = 'https://zenithplayer.me';
+export const REPO = 'https://github.com/tonieninja/zenith-player';
+export const DISCORD = 'https://discord.gg/b5raDnbFQY';
 
-/** Języki strony i ich adresy; kolejność jak w menu aplikacji. */
-export const LANGS = {
-  en: '/',
-  pl: '/pl/',
-  de: '/de/',
-  es: '/es/',
-  fr: '/fr/',
-  'pt-BR': '/pt-br/',
-  it: '/it/',
-};
-
-export const html = (strings, ...values) =>
-  String.raw(
-    { raw: strings },
-    ...values.map((v) => (Array.isArray(v) ? v.join('') : v === false ? '' : (v ?? '')))
-  );
+/** Języki aplikacji i początki ich adresów, w kolejności z menu programu. */
+export const LANGS = Object.fromEntries(
+  'en pl de es fr pt-BR it vi ko hi ja zh-CN zh-TW ru uk tr id th ar nl'
+    .split(' ')
+    .map((l) => [l, l === 'en' ? '/' : `/${l.toLowerCase()}/`])
+);
 
 /** Kolejne `<a>` z tekstu dostają kolejne adresy, więc tłumacz nie widzi linków. */
-export function links(text, ...attrs) {
-  const out = text.replace(/<a>/g, () => `<a ${attrs.shift()}>`);
-  if (attrs.length || out.includes('<a undefined>')) throw new Error(`liczba linków: ${text}`);
+export function links(text, ...hrefs) {
+  const out = text.replace(/<a>/g, () => `<a href="${hrefs.shift()}">`);
+  if (hrefs.length || out.includes('"undefined"')) throw new Error(`liczba linków: ${text}`);
   return out;
 }
 
-export const repo = (path = '') => `href="${REPO}${path}"`;
-export const english = (lang) => (lang === 'en' ? '' : ' hreflang="en"');
-export const day = (lang, date) =>
-  new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : lang, {
-    dateStyle: 'long',
-    timeZone: 'UTC',
-  }).format(new Date(date));
+/** Dane dla wyszukiwarek; `<` w tekście nie może zamknąć skryptu. */
+export const ld = (data) =>
+  `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...data }).replace(/</g, '\\u003c')}</script>\n`;
 
-/** Rozmiar zapisany po swojemu w każdym języku: 11.7 MB, 11,7 MB, 11,7 Mo. */
+export const plain = (html) => html.replace(/<[^>]+>/g, '').replaceAll('&nbsp;', ' ');
+
+// arabski też z cyframi 0-9, tak jak w tekstach strony
+const latin = (lang) => `${lang === 'en' ? 'en-GB' : lang}-u-ca-gregory-nu-latn`;
+export const number = (lang, n) => n.toLocaleString(latin(lang));
+export const day = (lang, date) =>
+  new Intl.DateTimeFormat(latin(lang), { dateStyle: 'long', timeZone: 'UTC' }).format(
+    new Date(date)
+  );
+
+/** Rozmiar zapisany po swojemu w każdym języku: 11.7 MB, 11,7 MB, 11,7 Mo; po arabsku MB, jak w programie. */
 export const megabytes = (lang, n, digits = 0) =>
-  new Intl.NumberFormat(lang, {
+  new Intl.NumberFormat(latin(lang), {
     style: 'unit',
     unit: 'megabyte',
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
-  }).format(n);
+  })
+    .format(n)
+    .replace('م.ب', 'MB')
+    .replace(/\s/, '\u00a0');
 
-const FONTS = [
-  'newsreader-normal-300_700',
-  'newsreader-italic-300_700',
-  'ibm-plex-mono-normal-400',
-];
+const ZNAKI = {
+  graj: '<path fill="currentColor" d="M7 3.6v16.8a1 1 0 0 0 1.5.9l14-8.4a1 1 0 0 0 0-1.8l-14-8.4A1 1 0 0 0 7 3.6Z"/>',
+  pauza: '<path fill="currentColor" d="M5 3h5v18H5zM14 3h5v18h-5z"/>',
+  pobierz:
+    '<path fill="none" stroke="currentColor" stroke-width="2.4" d="M12 2v14M5.5 10 12 16.5 18.5 10M3 21.5h18"/>',
+  lupa: '<g fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5.5 5.5"/></g>',
+};
+export const icon = (id) =>
+  `<svg class="ikona i-${id}" viewBox="0 0 24 24" aria-hidden="true">${ZNAKI[id]}</svg>`;
 
-// system z UA ustalony przed pierwszym malowaniem, żeby przycisk pobierania nie przeskakiwał
-const OS_SCRIPT = `(() => {
-        const ua = navigator.userAgent;
-        // iPadOS przedstawia się jako Macintosh, zdradza go dopiero ekran dotykowy
-        const phone =
-          /Android|iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-        const arm = /aarch64|arm64/i.test(ua + navigator.platform);
-        const os = phone
-          ? 'phone'
-          : /Mac OS X|Macintosh/.test(ua)
-            ? 'mac'
-            : /Linux|X11|CrOS/.test(ua)
-              ? arm
-                ? 'linux-arm'
-                : 'linux'
-              : /Windows/.test(ua)
-                ? /Win64|WOW64|x64/.test(ua)
-                  ? 'windows-x64'
-                  : 'windows-x86'
-                : '';
-        if (os) document.documentElement.dataset.os = os;
-      })();`;
-
-/**
- * Wspólna rama strony. `page` to ścieżka pod katalogiem języka, a `langs` języki, w których ta strona istnieje.
- */
-export function layout({ t, lang, page = '', langs, title, description, schema, os, body }) {
-  const all = langs ?? Object.keys(LANGS);
-  const url = (l) => `${ORIGIN}${LANGS[l]}${page}`;
-  const home = LANGS[lang];
-  // strony tylko po angielsku odsyłają z listy języków na stronę główną w tym języku
-  const other = (l) => LANGS[l] + (all.includes(l) ? page : '');
-  const fonts = FONTS.map((f) => `${f}-latin`);
-  if (lang === 'pl') fonts.push(...FONTS.slice(0, 2).map((f) => `${f}-latin-ext`));
-  const alternates = all.length > 1 ? [...all, 'x-default'] : [];
-
-  return html`<!doctype html>
-    <html lang="${lang}">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>${title}</title>
-        <meta name="description" content="${description}" />
-        <meta name="theme-color" content="#f7f5ef" media="(prefers-color-scheme: light)" />
-        <meta name="theme-color" content="#0b0c0f" />
-        <meta
-          name="google-site-verification"
-          content="5AWFCaBZgKb8H4aiF2zcZ9exa351zLVVjMM5OSNMlU8"
-        />
-        <link rel="icon" href="/img/icon.png" />
-        <link rel="canonical" href="${url(lang)}" />
-        ${alternates.map(
-          (l) =>
-            `<link rel="alternate" hreflang="${l}" href="${url(l === 'x-default' ? 'en' : l)}" />\n`
-        )}
-        <meta property="og:type" content="website" />
-        <meta property="og:site_name" content="Zenith Player" />
-        <meta property="og:locale" content="${t.locale}" />
-        <meta property="og:title" content="${title}" />
-        <meta property="og:description" content="${page ? description : t.ogDescription}" />
-        <meta property="og:url" content="${url(lang)}" />
-        <meta property="og:image" content="${ORIGIN}/img/social.png" />
-        <meta name="twitter:card" content="summary_large_image" />
-        ${schema && `<script type="application/ld+json">${JSON.stringify(schema)}</script>`}
-        ${
-          os &&
-          `<script>
-      ${OS_SCRIPT}
-    </script>`
-        }
-        ${fonts.map(
-          (f) =>
-            `<link rel="preload" href="/fonts/${f}.woff2" as="font" type="font/woff2" crossorigin />\n`
-        )}
-        <link rel="stylesheet" href="/fonts/fonts.css" />
-        <link rel="stylesheet" href="/style.css" />
-      </head>
-      <body>
-        <a class="skip" href="${home}#download">${t.skip}</a>
-        <div class="sheet">
-          <header class="top">
-            <a class="mark" href="${home}"
-              ><img src="/img/icon.png" alt="" width="28" height="28" />Zenith Player</a
-            >
-            <nav aria-label="${t.nav}">
-              <a class="hide-s" href="${home}#tracks">${t.navTracks}</a>
-              <a href="${home}#download">${t.navDownload}</a>
-              <a class="hide-s" href="${home}compare/">${t.navCompare}</a>
-              <a class="hide-s" href="/help/" ${english(lang)}>${t.navHelp}</a>
-              <a class="hide-m" ${repo()}>GitHub</a>
-              <details class="langs">
-                <summary aria-label="${t.language}: ${t.name}">
-                  ${lang.slice(0, 2).toUpperCase()}
-                </summary>
-                <ul>
-                  ${Object.entries(t.names).map(
-                    ([l, name]) =>
-                      `<li><a href="${other(l)}" hreflang="${l}" lang="${l}"${l === lang ? ' aria-current="true"' : ''}>${name}</a></li>`
-                  )}
-                </ul>
-              </details>
-            </nav>
-          </header>
-
-          <main>${body}</main>
-
-          <footer class="back">
-            <div class="cat">ZENITH <span data-version></span><br />AGPL-3.0</div>
-            <div>
-              <p>
-                <a ${repo()}>GitHub</a> · <a ${repo('/releases')}>${t.footReleases}</a> ·
-                <a href="${home}compare/">${t.navCompare}</a> ·
-                <a href="/help/" ${english(lang)}>${t.navHelp}</a> ·
-                <a ${repo('/discussions')}>${t.footDiscussions}</a> ·
-                <a href="https://discord.gg/b5raDnbFQY">Discord</a> ·
-                <a href="/privacy/" ${english(lang)}>${t.footPrivacy}</a> ·
-                <a href="https://buymeacoffee.com/tonieninja">${t.footCoffee}</a>
-              </p>
-              <p>${t.disclaimer}</p>
-              ${lang !== 'en' && `<p lang="en">${t.disclaimerEn}</p>`}
-            </div>
-          </footer>
-        </div>
-        <script src="/main.js" defer></script>
-      </body>
-    </html>`;
+/** Szkielet strony; `langs` to języki, w których istnieje. Menu w pozostałych prowadzi na ich stronę główną. */
+export function layout({
+  t,
+  lang,
+  page,
+  title,
+  description,
+  body,
+  kind,
+  langs = Object.keys(LANGS),
+  head = '',
+  script = '',
+}) {
+  const root = LANGS[lang];
+  const url = (l) => ORIGIN + LANGS[l] + page;
+  const english = lang === 'en' ? '' : ' hreflang="en"';
+  const { nawig, stopka } = t;
+  const menu = [
+    [`${root}features/`, nawig.funkcje, 'features/'],
+    [`${root}compare/`, nawig.porownanie, 'compare/'],
+    [`${root}spotify/`, nawig.spotify, 'spotify/'],
+    ['/help/', nawig.pomoc, 'help/', english],
+    [REPO, 'GitHub'],
+  ]
+    .map(
+      ([href, name, p, more = '']) =>
+        `<li><a href="${href}"${more}${p === page ? ' aria-current="page"' : ''}>${name}</a></li>`
+    )
+    .join('');
+  const languages = Object.entries(LANGS)
+    .map(
+      ([l, r]) =>
+        `<li><a href="${r}${langs.includes(l) ? page : ''}" hreflang="${l}" lang="${l}"${l === lang ? ' aria-current="true"' : ''}>${t.names[l]}</a></li>`
+    )
+    .join('');
+  return `<!doctype html>
+<html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<meta name="description" content="${description}">
+<meta name="robots" content="max-image-preview:large">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#03040d">
+<link rel="canonical" href="${url(lang)}">
+${langs.map((l) => `<link rel="alternate" hreflang="${l}" href="${url(l)}">`).join('\n')}
+<link rel="alternate" hreflang="x-default" href="${url('en')}">
+<link rel="alternate" type="text/markdown" href="/llms.txt">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Zenith">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${description}">
+<meta property="og:url" content="${url(lang)}">
+<meta property="og:image" content="${ORIGIN}/img/social.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/img/icon.png" type="image/png">
+<link rel="preload" href="/fonts/tiktok-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/img/slonce.webp" as="image" type="image/webp">
+<link rel="stylesheet" href="/style.css">
+${head}</head>
+<body class="${kind}">
+<a class="pomin" href="#tresc">${t.pomin}</a>
+<div class="niebo" aria-hidden="true"><img src="/img/slonce.webp" width="1600" height="1600" alt=""></div>
+<header class="gora">
+<a class="znak" href="${root}" aria-label="Zenith"><img src="/img/icon.png" width="32" height="32" alt=""><span>Zenith</span></a>
+<nav aria-label="${t.menu}"><ul class="linki">${menu}</ul><details class="menu" name="gora"><summary>${t.menu}</summary><ul>${menu}</ul></details></nav>
+<details class="jezyki" name="gora"><summary><span class="tylko-czytnik">${t.jezyk}: </span><span class="nazwa">${t.name}</span></summary><ul>${languages}</ul></details>
+<a class="przycisk maly" href="${root}#pobierz">${nawig.pobierz}</a>
+</header>
+${body}
+<footer class="stopka">
+<ul><li><a href="${REPO}">${stopka.kod}</a></li><li><a href="${REPO}/discussions">${stopka.rozmowy}</a></li><li><a href="${DISCORD}">Discord</a></li><li><a href="/privacy/"${english}>${stopka.prywatnosc}</a></li><li><a href="/help/"${english}>${nawig.pomoc}</a></li><li><a href="https://buymeacoffee.com/tonieninja">${stopka.kawa}</a></li><li><a href="${REPO}/blob/main/LICENSE">${stopka.licencja}</a></li><li><a href="${REPO}/blob/main/CODE_SIGNING.md"${english}>Code signing policy</a></li></ul>
+<p>${stopka.zastrzezenie}</p>
+<p>${stopka.zmyslone} ${stopka.zdjecie}</p>
+</footer>
+${script}</body>
+</html>
+`;
 }
 
-export { ORIGIN, REPO };
+/** Podstrona: Słońce nad nagłówkiem, a pod nim treść. */
+export const subpage = ({ title, description, heading, intro, content, inside = '', ...rest }) =>
+  layout({
+    ...rest,
+    title: title ?? `${plain(heading)} | Zenith`,
+    description: description ?? plain(intro),
+    head: ld({
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        ['Zenith', LANGS[rest.lang]],
+        [plain(heading), LANGS[rest.lang] + rest.page],
+      ].map(([name, path], i) => ({
+        '@type': 'ListItem',
+        position: i + 1,
+        name,
+        item: ORIGIN + path,
+      })),
+    }),
+    kind: 'pod',
+    body: `<main id="tresc" class="podstrona ${inside}"><div class="szczyt"><h1>${heading}</h1><p class="wstep">${intro}</p></div>
+<div class="kartka">${content}</div></main>`,
+  });

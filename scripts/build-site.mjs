@@ -7,8 +7,10 @@ import { pathToFileURL } from 'node:url';
 import { compare } from '../site/_src/compare.mjs';
 import { doc, notFound } from '../site/_src/docs.mjs';
 import { moving } from '../site/_src/moving.mjs';
+import { features } from '../site/_src/features.mjs';
 import { home } from '../site/_src/home.mjs';
 import { LANGS, megabytes, ORIGIN } from '../site/_src/layout.mjs';
+import { llms } from '../site/_src/llms.mjs';
 
 const REPO = 'https://api.github.com/repos/tonieninja/zenith-player';
 
@@ -89,33 +91,39 @@ const source = (file) => JSON.parse(read(`site/_src/${file}`));
 
 /** Teksty wszystkich języków z wpisanymi liczbami z wydania i z facts.json. */
 export function loadTexts(release) {
-  const { ramMb, speed, features, sources } = source('facts.json');
+  const { ramMb, draft, heights, features, themes, sources, compared } = source('facts.json');
+  const version = release.tag_name.replace(/^v/, '');
   const values = {
-    installer: sizeMb(release, 'x64-setup.exe'),
-    deb: sizeMb(release, 'amd64.deb'),
-    appimage: sizeMb(release, 'amd64.AppImage'),
-    window: ramMb[1],
-    tray: ramMb[3],
-    ...speed,
-    features,
-    sources: sources.length,
-    languages: Object.keys(LANGS).length,
+    ram: ramMb[1],
+    wersja: version,
+    zrodel: sources.length,
+    zrodla: sources.join(', '),
+    dodatki: features,
+    motywy: themes,
+    jezyki: Object.keys(LANGS).length,
   };
   const fill = (v) =>
     typeof v === 'string'
       ? v
           .replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all)
           // liczba nie może zostać na końcu linii bez jednostki
-          .replace(/(\d) (?=(?:MB|Mo|ms)\b)/g, '$1\u00a0')
+          .replace(/(\d) (?=(?:MB|Mo|МБ)(?!\p{L}))/gu, '$1\u00a0')
       : Array.isArray(v)
         ? v.map(fill)
         : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)]));
   const raw = Object.fromEntries(Object.keys(LANGS).map((l) => [l, source(`text/${l}.json`)]));
+  // po polsku jednoliterowe słowo nie może zostać na końcu linii
+  raw.pl = JSON.parse(JSON.stringify(raw.pl).replace(/(?<![\p{L}&;])([awziou]) /giu, '$1\u00a0'));
   const shared = {
     names: Object.fromEntries(Object.entries(raw).map(([l, t]) => [l, t.name])),
-    sourceNames: sources.join(', '),
-    ramMb,
-    disclaimerEn: raw.en.disclaimer,
+    // wyszukiwarka funkcji rozumie angielskie nazwy w każdym języku
+    enItems: fill(raw.en.lista.grupy),
+    heights: { ...heights, zenith: ramMb[1] },
+    version,
+    draft,
+    compared,
+    ram: ramMb,
+    sources: sources.length,
   };
   return Object.fromEntries(Object.entries(raw).map(([l, t]) => [l, { ...fill(t), ...shared }]));
 }
@@ -146,6 +154,7 @@ export function renderPages(release, checked) {
     out[`${root}index.html`] = home({ t, lang, release, checked });
     out[`${root}compare/index.html`] = compare({ t, lang });
     out[`${root}spotify/index.html`] = moving({ t, lang });
+    out[`${root}features/index.html`] = features({ t, lang });
   }
   const pages = Object.fromEntries(DOCS.map((d) => [d.file, `/${d.page}`]));
   for (const d of DOCS) {
@@ -156,6 +165,9 @@ export function renderPages(release, checked) {
     Object.entries(out).map(([k, v]) => [k.slice(1), fillRelease(v, release)])
   );
 }
+
+/** Pliki dla asystentów AI, zawsze z liczbami i adresami tego wydania. */
+export const renderTexts = (release) => llms({ t: loadTexts(release).en, release });
 
 /** Mapa strony; `changed(ścieżki)` podaje datę ostatniej zmiany plików, z których powstała strona. */
 export function sitemap(release, changed) {
@@ -174,7 +186,7 @@ export function sitemap(release, changed) {
   };
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-${all('', last('site'))}${['compare/', 'spotify/'].map((p) => all(p, changed('site/_src'))).join('')}${DOCS.map((d) => url(`/${d.page}`, changed(d.file))).join('')}</urlset>
+${all('', last('site'))}${['compare/', 'spotify/', 'features/'].map((p) => all(p, changed('site/_src'))).join('')}${DOCS.map((d) => url(`/${d.page}`, changed(d.file))).join('')}</urlset>
 `;
 }
 
@@ -241,6 +253,8 @@ async function main() {
     mkdirSync(dirname(join(out, page)), { recursive: true });
     writeFileSync(join(out, page), html);
   }
+  for (const [file, text] of Object.entries(renderTexts(release)))
+    writeFileSync(join(out, file), text);
   // data ostatniego commita, który ruszył te pliki; workflow pobiera w tym celu całą historię
   const changed = (...paths) =>
     execFileSync('git', ['log', '-1', '--format=%cs', '--', ...paths], { encoding: 'utf8' }).trim();
