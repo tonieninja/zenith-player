@@ -1,6 +1,4 @@
 //! Karta utworu zapisana w Pobranych: gotowy PNG albo GIF złożony z klatek narysowanych w oknie.
-use std::collections::HashMap;
-use tauri::ipc::{InvokeBody, Request};
 
 const MAX_SIDE: usize = 1080;
 const MAX_FRAMES: usize = 120;
@@ -66,26 +64,6 @@ pub fn save(name: &str, body: &[u8], gif_shape: Option<&Shape>) -> Result<String
         return Err("not a png".into());
     }
     crate::export_file::save(name, "png", body)
-}
-
-/// Nagłówek `card` niesie nazwę i wymiary, treść żądania surowe bajty.
-#[tauri::command(async)]
-pub fn save_share_card(request: Request<'_>) -> Result<String, String> {
-    let InvokeBody::Raw(body) = request.body() else {
-        return Err("bad body".into());
-    };
-    let head = request.headers().get("card").ok_or("no header")?;
-    let head: HashMap<_, _> = url::form_urlencoded::parse(head.as_bytes()).collect();
-    let num = |k: &str| head.get(k).and_then(|v| v.parse::<u16>().ok()).unwrap_or(0);
-    let side = |k: &str| usize::from(num(k));
-    let name = head.get("name").map_or("Zenith", |n| n);
-    let shape = head.get("kind").is_some_and(|k| k == "gif").then(|| Shape {
-        w: side("w"),
-        h: side("h"),
-        band: (side("y"), side("band")),
-        delay_cs: num("delay"),
-    });
-    save(name, body, shape.as_ref())
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-// Karta udostępniania (plugins/shareCard.ts) i karta podsumowania (utils/recapCard.ts).
+// Karta udostępniania i karta podsumowania.
 // Napisy rysuje Slint, bo tylko on ma czcionki zapasowe; tło, okładkę i falę składa tiny-skia poza wątkiem okna.
 use crate::covers;
 use crate::paint::{Painter, Tile};
@@ -16,6 +16,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp, cover_cache, share_card};
+
+pub mod receipt;
 
 const CARD: f32 = 1080.0;
 const RECAP_H: f32 = 1350.0;
@@ -36,8 +38,6 @@ fn tr(key: &str) -> String {
 fn white(a: f32) -> slint::Color {
     slint::Color::from_argb_f32(a, 1.0, 1.0, 1.0)
 }
-
-// ---------- napisy ----------
 
 /// Napis już narysowany: lewy górny róg w pikselach obrazu.
 struct Ink {
@@ -70,11 +70,13 @@ impl Pen {
     }
 
     fn width(&self, text: &str) -> f32 {
+        let family = if crate::appearance::vietnamese(text) { "Be Vietnam Pro" } else { "Outfit" };
+        self.p.tile.set_family(family.into());
         self.p.tile.set_text(text.into());
         self.p.tile.get_text_width()
     }
 
-    /// fillText: `y` to linia bazowa, `at` udział szerokości po lewej (0, 0.5 albo 1 jak textAlign).
+    /// `y` to linia bazowa, `at` udział szerokości po lewej (0, 0.5 albo 1).
     fn put(&mut self, text: &str, x: f32, y: f32, at: f32) {
         let w = self.width(text).ceil();
         if w <= 0.0 {
@@ -93,7 +95,7 @@ impl Pen {
     }
 }
 
-/// fitLine: napis skrócony wielokropkiem do `max`.
+/// Napis skrócony wielokropkiem do `max`.
 fn fit_line(width: &dyn Fn(&str) -> f32, text: &str, max: f32) -> String {
     if width(text) <= max {
         return text.to_string();
@@ -103,7 +105,7 @@ fn fit_line(width: &dyn Fn(&str) -> f32, text: &str, max: f32) -> String {
     format!("{}…", text[..ends[n.saturating_sub(1)]].trim_end())
 }
 
-/// wrapText: najwyżej `rows` wierszy, reszta zostaje w ostatnim i skraca ją fit_line.
+/// Najwyżej `rows` wierszy, reszta zostaje w ostatnim i skraca ją fit_line.
 fn wrap(width: &dyn Fn(&str) -> f32, text: &str, max: f32, rows: usize) -> Vec<String> {
     let mut lines = vec![String::new()];
     for word in text.split_whitespace() {
@@ -147,8 +149,6 @@ fn card_text(k: f32, title: &str, artist: &str, quote: &str) -> Result<Vec<Ink>,
     Ok(pen.out)
 }
 
-// ---------- obraz ----------
-
 fn tone(c: slint::Color) -> Color {
     Color::from_rgba8(c.red(), c.green(), c.blue(), c.alpha())
 }
@@ -164,7 +164,7 @@ fn ink(shader: Shader) -> Paint {
     Paint { shader, anti_alias: true, ..Paint::default() }
 }
 
-/// roundRect: prostokąt z narożnikami z łuków kwadratowych.
+/// Prostokąt z narożnikami z łuków kwadratowych.
 fn round_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
     let mut p = PathBuilder::new();
     p.move_to(x + r, y);
@@ -211,7 +211,7 @@ fn stamp(map: &mut Pixmap, inks: &[Ink]) {
     }
 }
 
-/// drawImage z blur(60px) i kryciem 0,35: liczone w ćwierci rozdzielczości, bo rozmycie i tak gubi szczegóły.
+/// Rozmycie 60 px z kryciem 0,35: liczone w ćwierci rozdzielczości, bo i tak gubi szczegóły.
 fn shine(map: &mut Pixmap, cover: &RgbImage, x: f32, y: f32, size: f32) {
     let q = 0.25;
     let n = (map.width() as f32 * q).ceil() as usize;
@@ -243,7 +243,7 @@ fn shine(map: &mut Pixmap, cover: &RgbImage, x: f32, y: f32, size: f32) {
     map.draw_pixmap(0, 0, soft.as_ref(), &up, Transform::from_scale(1.0 / q, 1.0 / q), None);
 }
 
-/// drawCardBase: cała karta poza falą, w boku `side`; `radius` zaokrągla podgląd w oknie.
+/// Cała karta poza falą, w boku `side`; `radius` zaokrągla podgląd w oknie.
 fn base(side: u32, radius: f32, cover: Option<&RgbImage>, said: bool, inks: &[Ink]) -> Option<Pixmap> {
     let mut map = Pixmap::new(side, side)?;
     let k = side as f32 / CARD;
@@ -275,7 +275,7 @@ fn base(side: u32, radius: f32, cover: Option<&RgbImage>, said: bool, inks: &[In
     Some(map)
 }
 
-/// waveLevels: wysokości słupków 0–1; ten sam utwór ma zawsze tę samą falę, a faza 1 wraca dokładnie do 0.
+/// wysokości słupków 0–1; ten sam utwór ma zawsze tę samą falę, a faza 1 wraca dokładnie do 0.
 fn levels(id: &str, phase: f64) -> [f64; BARS] {
     let mut seed = id.chars().fold(7u32, |s, c| s.wrapping_mul(31).wrapping_add(c as u32));
     let mut random = || {
@@ -330,7 +330,7 @@ fn to_clipboard(map: Pixmap) -> bool {
     arboard::Clipboard::new().and_then(|mut c| c.set_image(img)).is_ok()
 }
 
-/// saveCardGif: pierwsza klatka cała, następne to sam pas fali.
+/// Pierwsza klatka cała, następne to sam pas fali.
 fn gif(name: &str, still: Pixmap, wave: &Wave) -> Result<String, String> {
     let k = GIF_SIDE as f32 / CARD;
     let (top, band) = ((WAVE_Y * k) as usize, (WAVE_H * k) as usize);
@@ -349,8 +349,6 @@ fn gif(name: &str, still: Pixmap, wave: &Wave) -> Result<String, String> {
 fn image(map: &Pixmap) -> slint::Image {
     slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(map.data(), map.width(), map.height()))
 }
-
-// ---------- okno karty ----------
 
 struct St {
     title: String,
@@ -458,7 +456,7 @@ fn inks(side: u32) -> Option<(Vec<Ink>, bool)> {
     match card_text(side as f32 / CARD, &title, &artist, &quote) {
         Ok(v) => Some((v, !quote.is_empty())),
         Err(e) => {
-            zp::diag::warn(format!("[native] karta: {e}"));
+            zp::diag::warn(format!("[app] card: {e}"));
             None
         }
     }
@@ -576,9 +574,7 @@ pub fn export(w: &AppWindow, out: Out) {
     });
 }
 
-// ---------- karta podsumowania ----------
-
-/// Napisy generateRecapCard; `r` to odpowiedź listening_recap, `title` nagłówek widoku (np. „Twój 2026”).
+/// `r` to odpowiedź listening_recap, `title` nagłówek widoku (np. „Twój 2026”).
 fn recap_text(r: &Value, title: &str, accent: slint::Color) -> Result<Vec<Ink>, String> {
     let lang = zp::innertube::native_lang();
     let num = |k: &str| crate::icu::grouped(r[k].as_u64().unwrap_or(0), &lang);
@@ -689,7 +685,7 @@ mod tests {
 
     #[test]
     fn the_wave_matches_the_web_and_loops() {
-        // wartości z waveLevels('abcdefghijk', 0.3) w przeglądarce
+        // wzorcowe poziomy fali dla „abcdefghijk” i 0,3
         let l = levels("abcdefghijk", 0.3);
         for (i, web) in [(0, 0.806_515_289_633_793_2), (1, 0.206_417_134_449_982_97), (59, 0.541_841_519_214_149)] {
             assert!((l[i] - web).abs() < 1e-9, "{i}: {}", l[i]);

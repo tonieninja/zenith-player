@@ -1,4 +1,4 @@
-// „3 dni temu”, „wczoraj” jak utils/ago.ts (Intl.RelativeTimeFormat, style short, numeric auto).
+// „3 dni temu”, „wczoraj” (Intl.RelativeTimeFormat, style short, numeric auto).
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 use zenith_player_lib as zp;
@@ -42,12 +42,20 @@ fn tr(key: &str) -> String {
 
 /// „21 трек”, „3 utwory”, „5 utworów”: liczba utworów odmieniona jak w języku aplikacji.
 pub fn tracks_label(n: usize) -> String {
+    counted(n, ["pmTracksOne", "pmTracksFew", "pmTracks"])
+}
+
+pub fn episodes_label(n: usize) -> String {
+    counted(n, ["episodesOne", "episodesFew", "episodesMany"])
+}
+
+fn counted(n: usize, [one, few, many]: [&str; 3]) -> String {
     let count = n.to_string();
     match plural(&zp::innertube::native_lang(), n as i64) {
         // napis dla jednego ma w sobie „1”, a rosyjski i ukraiński odmieniają tak też 21
-        1 if n > 0 => tr("pmTracksOne").replace('1', &count),
-        3 => tr("pmTracksFew").replace("{n}", &count),
-        _ => tr("pmTracks").replace("{n}", &count),
+        1 if n > 0 => tr(one).replace('1', &count),
+        3 => tr(few).replace("{n}", &count),
+        _ => tr(many).replace("{n}", &count),
     }
 }
 
@@ -131,6 +139,11 @@ pub fn weekday(y: i32, m: u32, d: u32, lang: &str) -> &'static str {
     cell(lang, 11).split('|').nth(i as usize).unwrap_or("")
 }
 
+/// Sama nazwa miesiąca od 1 do 12.
+pub fn month(lang: &str, m: u32) -> &'static str {
+    cell(lang, 10).split('|').nth(m.clamp(1, 12) as usize - 1).unwrap_or("")
+}
+
 /// { month: 'long', year: 'numeric' }.
 pub fn month_year(y: i32, m: u32, lang: &str) -> String {
     dated(lang, 8, y, m, 1)
@@ -151,7 +164,7 @@ mod tests {
         assert_eq!(all, want);
     }
 
-    // te same przypadki co __tests__/ownPlays.test.tsx: 13 grudnia 2026, 9:00 czasu lokalnego (tu UTC)
+    // 13 grudnia 2026, 9:00 czasu lokalnego (tu UTC)
     fn at(d: i64, h: i64) -> i64 {
         (1_797_120_000 + (d - 13) * 86_400 + h * 3600) * 1000
     }

@@ -1,8 +1,11 @@
-// Podsumowanie słuchania (RecapView.tsx) i jego baner na Głównej (RecapBanner.tsx).
+// Podsumowanie słuchania i jego baner na Głównej.
 import { Theme } from "theme.slint";
+import { KeyArea } from "press.slint";
 import { Tr, Nav } from "shell.slint";
 import { PageScroll, Icon } from "feed.slint";
-import { SkinButton } from "skin.slint";
+import { SkinButton, SkinCard } from "skin.slint";
+import { WithTip } from "tip.slint";
+import { RecapHour, Rhythm, DayGrid, WeekChart } from "rhythm.slint";
 
 export struct RecapTile {
     value: string,
@@ -19,12 +22,6 @@ export struct RecapRow {
     has-cover: bool,
 }
 
-export struct RecapHour {
-    // część najwyższego słupka
-    part: float,
-    tip: string,
-}
-
 export global Recap {
     in property <[string]> periods;
     in property <int> period;
@@ -34,6 +31,7 @@ export global Recap {
     in property <[RecapTile]> tiles;
     in property <[RecapRow]> artists;
     in property <[RecapRow]> tracks;
+    in property <[RecapRow]> albums;
     in property <[RecapHour]> hours;
     in property <string> save-label;
     in property <bool> can-save;
@@ -42,11 +40,15 @@ export global Recap {
     in property <string> banner-sub;
     callback pick(int);
     callback save();
+    in-out property <bool> copying;
+    callback copy();
     callback play(int);
+    callback artist(int);
+    callback album(int);
     callback hide-banner();
 }
 
-// .mood-chip z paska okresów i akcji; [aria-pressed] ma kolor akcentu, a nie --primary
+// chip okresu i akcji; wybrany ma kolor akcentu
 component RecapChip inherits Rectangle {
     in property <string> text;
     in property <image> icon;
@@ -60,14 +62,16 @@ component RecapChip inherits Rectangle {
     opacity: root.enabled ? 1 : 0.6;
     Rectangle {
         property <length> lift: root.hover && Theme.lifts ? -2px : 0;
-        animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.25, 1, 0.5, 1); }
+        animate lift { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         y: lift;
         border-radius: 10px * Theme.round;
         background: Theme.face(root.pressed ? Theme.accent-fill
             : root.hover ? @linear-gradient(135deg, Theme.ink-a(0.14) 0%, Theme.ink-a(0.06) 100%)
             : @linear-gradient(135deg, Theme.ink-a(0.08) 0%, Theme.ink-a(0.03) 100%));
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-width: 1px;
         border-color: Theme.face(root.pressed ? transparent : root.hover ? Theme.ink-a(0.15) : Theme.ink-a(0.08));
+        animate border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         SkinButton {
             hover: root.hover;
             on: root.pressed;
@@ -88,10 +92,11 @@ component RecapChip inherits Rectangle {
             font-size: 13px;
             font-weight: Theme.fw-semi;
             color: Theme.btn-ink(root.pressed ? #ffffff : Theme.ink-a(min(1, 0.9 + Theme.text-boost)), root.pressed);
+            animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
+    ta := KeyArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
         accessible-role: button;
@@ -103,12 +108,13 @@ component RecapChip inherits Rectangle {
     }
 }
 
-// .recap-tile i .recap-card
 component Panel inherits Rectangle {
-    border-radius: 14px * Theme.round;
-    background: #ffffff.with-alpha(0.05 * Theme.lift);
+    property <bool> fjord: Theme.skin == "fjord";
+    border-radius: fjord ? 6px : 14px * Theme.round;
+    background: fjord ? Theme.fill : Theme.face(#ffffff.with-alpha(0.05 * Theme.lift));
     border-width: 1px;
-    border-color: Theme.ink-a(0.06);
+    border-color: fjord ? Theme.line : Theme.face(Theme.ink-a(0.06));
+    SkinCard { }
 }
 
 component PanelTitle inherits Text {
@@ -118,7 +124,7 @@ component PanelTitle inherits Text {
     overflow: elide;
 }
 
-// .recap-list li: numer, okładka 40 px przy utworze, nazwa z wykonawcą i liczba po prawej
+// numer, okładka 40 px przy utworze, nazwa z wykonawcą i liczba po prawej
 component RecapLine inherits Rectangle {
     in property <RecapRow> item;
     in property <int> num;
@@ -147,6 +153,18 @@ component RecapLine inherits Rectangle {
             height: parent.height;
             source: root.item.cover;
         }
+        if !root.item.has-cover: Icon {
+            // okładka zwykle zdąży przed pół sekundy, więc nuta nie miga przed nią
+            property <bool> late;
+            opacity: late ? 1 : 0;
+            animate opacity { delay: 500ms; duration: Theme.dur(200ms); easing: Theme.ease-out; }
+            init => { late = true; }
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            size: 16px;
+            source: @image-url("icons/eighth-notes.svg");
+            colorize: Theme.ink-a(0.35);
+        }
     }
     VerticalLayout {
         x: root.track ? 78px : 28px;
@@ -157,7 +175,7 @@ component RecapLine inherits Rectangle {
             font-size: root.track ? 13.33px : 16px;
             color: Theme.text-primary;
             overflow: elide;
-            // Slint nie ma text-decoration, więc podkreślenie to kreska pod linią bazową
+            // Slint nie podkreśla tekstu, więc to kreska pod linią bazową
             if ta.has-hover: Rectangle {
                 x: 0;
                 y: Math.round(name.font-size / 1px * 2210 / 2048) * 1px + 2px;
@@ -181,9 +199,7 @@ component RecapLine inherits Rectangle {
         color: Theme.text-muted;
         vertical-alignment: center;
     }
-    ta := TouchArea {
-        enabled: root.track;
-        mouse-cursor: root.track ? pointer : default;
+    ta := KeyArea {
         accessible-role: list-item;
         accessible-label: root.item.name + (root.track ? ", " + root.item.sub : "") + ", " + root.item.meta;
         accessible-action-default => { root.clicked(); }
@@ -210,7 +226,7 @@ component RecapList inherits Panel {
     }
 }
 
-// .recap-hours: 24 słupki, a dymek godziny pod wskaźnikiem nie wychodzi poza kartę
+// 24 słupki, a dymek godziny pod wskaźnikiem nie wychodzi poza kartę
 component HourChart inherits Rectangle {
     height: 140px + 1px + 18px;
     property <length> bar: (self.width - 23 * 2px) / 24;
@@ -261,12 +277,12 @@ export component RecapView inherits Rectangle {
     in property <length> vw;
     scroll := PageScroll {
         vw: root.vw;
-        property <length> w: self.inner - 8px;
+        property <length> w: self.inner - 2 * self.gutter;
         VerticalLayout {
             padding-top: 8px;
             padding-bottom: 32px;
-            padding-left: 4px;
-            padding-right: 4px;
+            padding-left: scroll.gutter;
+            padding-right: scroll.gutter;
             spacing: 20px;
             // nagłówek i okresy w jednym wierszu, a w wąskim oknie jedno pod drugim
             head := Rectangle {
@@ -304,42 +320,66 @@ export component RecapView inherits Rectangle {
             }
             if Recap.state == 1: VerticalLayout {
                 spacing: 20px;
-                // .recap-actions ma margin-top -8 px
-                // shortcut: bez „Skopiuj jako obraz” (recapCopyCard); przycisk staje przed zapisem razem z portem recapCard.ts
+                // przyciski 8 px bliżej treści
                 Rectangle {
-                    height: Theme.lh(13px) + 16px + 2px - 8px;
-                    RecapChip {
+                    // „Paragon” w wąskim oknie schodzi pod dwa pierwsze
+                    property <bool> one: card.width + save.width + bill.width + 20px <= self.width;
+                    height: (Theme.lh(13px) + 16px + 2px) * (self.one ? 1 : 2) + (self.one ? 0px : 10px) - 8px;
+                    card := RecapChip {
                         x: 0;
+                        y: -8px;
+                        icon: @image-url("icons/copy.svg");
+                        text: Tr.get("recapCopyCard", Tr.rev);
+                        enabled: !Recap.copying;
+                        clicked => { Recap.copy(); }
+                    }
+                    save := RecapChip {
+                        x: card.width + 10px;
                         y: -8px;
                         icon: @image-url("icons/list-plus.svg");
                         text: Recap.save-label;
                         enabled: Recap.can-save;
                         clicked => { Recap.save(); }
                     }
+                    bill := RecapChip {
+                        x: parent.one ? save.x + save.width + 10px : 0;
+                        y: parent.one ? -8px : card.height + 2px;
+                        icon: @image-url("icons/ticket.svg");
+                        text: Tr.get("recapReceipt", Tr.rev);
+                        clicked => { Rhythm.receipt(bill.absolute-position.x, bill.absolute-position.y, bill.width, bill.height); }
+                    }
                 }
                 HorizontalLayout {
                     alignment: start;
                     tiles := GridLayout {
-                        property <int> cols: max(2, floor((scroll.w + 12px) / 162px));
+                        // równe rzędy: sam jeden kafel w ostatnim rozciągałby się na całą szerokość
+                        property <int> slots: Recap.tiles.length + 1;
+                        property <int> fit: max(2, floor((scroll.w + 12px) / 162px));
+                        property <int> cols: max(2, ceil(slots / ceil(slots / fit)));
                         property <length> cell: (scroll.w - (cols - 1) * 12px) / cols;
                         spacing: 12px;
                         for t[i] in Recap.tiles: Panel {
-                            // pierwszy kafel zajmuje dwie kolumny
+                            // pierwszy kafel zajmuje dwie kolumny, ostatni resztę wiersza, żeby nie zostawała dziura
                             property <int> at: i == 0 ? 0 : i + 1;
+                            property <int> span: i == 0 ? 2 : i == Recap.tiles.length - 1 ? tiles.cols - mod(self.at, tiles.cols) : 1;
                             row: floor(self.at / tiles.cols);
                             col: mod(self.at, tiles.cols);
-                            colspan: i == 0 ? 2 : 1;
-                            width: i == 0 ? 2 * tiles.cell + 12px : tiles.cell;
+                            colspan: self.span;
+                            width: self.span * tiles.cell + (self.span - 1) * 12px;
                             VerticalLayout {
                                 alignment: start;
                                 padding: 17px;
                                 spacing: 4px;
                                 Text {
+                                    // długi tytuł utworu rozciągał cały rząd kafli
+                                    width: parent.width - 34px;
+                                    height: min(self.preferred-height, 3 * Theme.lh(self.font-size));
                                     text: t.value;
                                     font-size: i == 0 ? 44px : t.small ? 20px : 30px;
                                     font-weight: Theme.fw-bold;
                                     color: Theme.text-primary;
                                     wrap: word-wrap;
+                                    overflow: elide;
                                 }
                                 Text {
                                     text: t.label;
@@ -351,7 +391,15 @@ export component RecapView inherits Rectangle {
                         }
                     }
                 }
-                // auto-fit z minmax(280px, 1fr): dwie karty obok siebie albo jedna pod drugą
+                Panel {
+                    VerticalLayout {
+                        padding: 17px;
+                        PanelTitle { text: Tr.get("recapCalendar", Tr.rev); }
+                        Rectangle { height: 12px; }
+                        DayGrid { }
+                    }
+                }
+                // dwie karty od 280 px obok siebie albo jedna pod drugą
                 columns := GridLayout {
                     property <bool> two: scroll.w >= 572px;
                     property <length> cell: two ? (scroll.w - 12px) / 2 : scroll.w;
@@ -362,6 +410,7 @@ export component RecapView inherits Rectangle {
                         width: columns.cell;
                         title: Tr.get("recapTopArtists", Tr.rev);
                         rows: Recap.artists;
+                        clicked(i) => { Recap.artist(i); }
                     }
                     RecapList {
                         row: columns.two ? 0 : 1;
@@ -373,12 +422,26 @@ export component RecapView inherits Rectangle {
                         clicked(i) => { Recap.play(i); }
                     }
                 }
+                if Recap.albums.length > 0: RecapList {
+                    title: Tr.get("recapTopAlbums", Tr.rev);
+                    rows: Recap.albums;
+                    track: true;
+                    clicked(i) => { Recap.album(i); }
+                }
                 Panel {
                     VerticalLayout {
                         padding: 17px;
                         PanelTitle { text: Tr.get("recapHours", Tr.rev); }
                         Rectangle { height: 12px; }
                         HourChart { }
+                    }
+                }
+                Panel {
+                    VerticalLayout {
+                        padding: 17px;
+                        PanelTitle { text: Tr.get("recapWeekdays", Tr.rev); }
+                        Rectangle { height: 12px; }
+                        WeekChart { }
                     }
                 }
             }
@@ -390,9 +453,10 @@ export component RecapBanner inherits Rectangle {
     height: 14px + max(30px, main.preferred-height) + 14px + 2px;
     border-radius: 16px * Theme.round;
     background: @linear-gradient(110deg, Theme.fade(Theme.accent-1, 0.26) 0%, Theme.ink-a(0.04) 70%);
-    border-width: 1px;
-    border-color: Theme.ink-a(0.08);
-    main-ta := TouchArea {
+    border-width: Theme.line-w;
+    border-color: Theme.skin == "contrast" ? Theme.line : Theme.ink-a(0.08);
+    main-ta := KeyArea {
+        radius: parent.border-radius;
         x: 59px;
         width: open.x - 14px - self.x;
         mouse-cursor: pointer;
@@ -433,15 +497,19 @@ export component RecapBanner inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: open-label.preferred-width + 28px;
         height: Theme.lh(13.33px) + 16px;
-        border-radius: Theme.pill == 999px ? self.height / 2 : Theme.pill;
-        background: Theme.accent-fill;
+        border-radius: min(Theme.pill, self.height / 2);
+        // na czarno-białym akcent przygaszony pod biały napis wychodził szary, jak wyłączony przycisk
+        property <color> fill: Theme.skin == "contrast" ? Theme.primary : Theme.accent-fill;
+        background: main-ta.has-hover || open-ta.has-hover ? self.fill.brighter(12%) : self.fill;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         open-label := Text {
             text: Tr.get("recapBannerOpen", Tr.rev);
             font-size: 13.33px;
             font-weight: Theme.fw-semi;
-            color: #ffffff;
+            color: Theme.btn-ink(#ffffff, Theme.skin == "contrast");
         }
-        TouchArea {
+        open-ta := KeyArea {
+            radius: parent.border-radius;
             mouse-cursor: pointer;
             accessible-role: button;
             accessible-label: open-label.text;
@@ -458,13 +526,18 @@ export component RecapBanner inherits Rectangle {
             size: 16px;
             source: @image-url("icons/x.svg");
             colorize: hide-ta.has-hover ? Theme.text-primary : Theme.text-muted;
+            animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         }
-        hide-ta := TouchArea {
+        hide-ta := KeyArea {
             mouse-cursor: pointer;
             accessible-role: button;
             accessible-label: Tr.get("recapBannerHide", Tr.rev);
             accessible-action-default => { Recap.hide-banner(); }
             clicked => { Recap.hide-banner(); }
+        }
+        WithTip {
+            text: hide-ta.accessible-label;
+            over: hide-ta.has-hover || hide-ta.focused;
         }
     }
 }

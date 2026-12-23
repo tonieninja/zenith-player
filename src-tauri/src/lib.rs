@@ -194,6 +194,7 @@ mod remux;
 mod renderer;
 mod report;
 mod resolve_plan;
+mod rhythm;
 mod romanize;
 mod room;
 pub mod rt;

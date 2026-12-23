@@ -4,12 +4,15 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 
 const TOP_ARTISTS: usize = 5;
+const TOP_ALBUMS: usize = 5;
 // okno pokazuje pięć, a pięćdziesiąt idzie do „zapisz jako playlistę”
 const TOP_TRACKS: usize = 50;
 
 #[derive(Serialize, Default, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RecapArtist {
+    // ostatni utwór wykonawcy: z niego okno zna jego stronę
+    id: String,
     name: String,
     plays: u32,
     minutes: u32,
@@ -41,6 +44,8 @@ pub struct Recap {
     new_artists: Option<u32>,
     top_artists: Vec<RecapArtist>,
     top_tracks: Vec<RecapTrack>,
+    // tytuł to album, a id należy do ostatnio granego utworu z niego
+    top_albums: Vec<RecapTrack>,
     hours: Vec<u32>,
     busiest_day: Option<RecapDay>,
     streak: u32,
@@ -52,11 +57,15 @@ struct Row {
     artist: String,
     title_key: String,
     artist_key: String,
+    album: String,
     secs: f64,
     date: String,
     day: i64,
     hour: usize,
 }
+
+/// Odsłuchy, czas, pierwszy odsłuch, ostatni utwór i czy album ma coś poza piosenką o tej samej nazwie.
+type Album<'a> = (u32, f64, usize, &'a Row, bool);
 
 /// Najczęstsze pozycje; remis rozstrzyga czas słuchania, a potem pierwsze odtworzenie w okresie.
 fn top<T>(mut v: Vec<(u32, f64, usize, T)>, n: usize) -> Vec<T> {
@@ -81,7 +90,8 @@ fn recap_in(c: &Connection, from: i64, to: i64) -> rusqlite::Result<Recap> {
                 CASE WHEN listened > 0 THEN listened ELSE COALESCE(duration, 0) END,
                 date(at / 1000, 'unixepoch', 'localtime'),
                 CAST(julianday(date(at / 1000, 'unixepoch', 'localtime')) AS INTEGER),
-                CAST(strftime('%H', at / 1000, 'unixepoch', 'localtime') AS INTEGER)
+                CAST(strftime('%H', at / 1000, 'unixepoch', 'localtime') AS INTEGER),
+                TRIM(COALESCE(album, ''))
          FROM plays WHERE skipped = 0 AND at >= ?1 AND at < ?2 ORDER BY at",
     )?;
     let rows: Vec<Row> = q
@@ -89,13 +99,15 @@ fn recap_in(c: &Connection, from: i64, to: i64) -> rusqlite::Result<Recap> {
             Ok(Row {
                 id: r.get(0)?,
                 title: r.get(1)?,
-                artist: r.get(2)?,
+                // starsze wpisy mają w tym polu cały podpis z albumem
+                artist: crate::scrobble_clean::credited_artist(&r.get::<_, String>(2)?).to_string(),
                 title_key: r.get(3)?,
                 artist_key: r.get(4)?,
                 secs: r.get::<_, f64>(5)?.max(0.0),
                 date: r.get(6)?,
                 day: r.get(7)?,
                 hour: r.get::<_, i64>(8)?.clamp(0, 23) as usize,
+                album: r.get(9)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -105,7 +117,8 @@ fn recap_in(c: &Connection, from: i64, to: i64) -> rusqlite::Result<Recap> {
         ..Recap::default()
     };
     let mut hour_secs = [0f64; 24];
-    let mut artists: HashMap<&str, (u32, f64, usize, &str)> = HashMap::new();
+    let mut artists: HashMap<&str, (u32, f64, usize, &str, &str)> = HashMap::new();
+    let mut albums: HashMap<(&str, String), Album> = HashMap::new();
     let mut tracks: HashMap<(&str, &str), (u32, f64, usize, &Row)> = HashMap::new();
     let mut days: HashMap<&str, f64> = HashMap::new();
     let mut day_set = BTreeSet::new();
@@ -117,10 +130,26 @@ fn recap_in(c: &Connection, from: i64, to: i64) -> rusqlite::Result<Recap> {
         day_set.insert(r.day);
         let a = artists
             .entry(&r.artist_key)
-            .or_insert((0, 0.0, i, &r.artist));
+            .or_insert((0, 0.0, i, &r.artist, ""));
         a.0 += 1;
         a.1 += r.secs;
         a.3 = &r.artist;
+        // import z Last.fm nie zna id
+        if !r.id.is_empty() {
+            a.4 = &r.id;
+        }
+        if !r.album.is_empty() && !r.id.is_empty() {
+            let key = crate::db::title_key(&r.album);
+            // singiel nazywa się jak swój jedyny utwór i jest już na liście utworów
+            let other = key != r.title_key;
+            let b = albums
+                .entry((&r.artist_key, r.album.to_lowercase()))
+                .or_insert((0, 0.0, i, r, false));
+            b.0 += 1;
+            b.1 += r.secs;
+            b.3 = r;
+            b.4 |= other;
+        }
         let t = tracks
             .entry((&r.artist_key, &r.title_key))
             .or_insert((0, 0.0, i, r));
@@ -147,12 +176,13 @@ fn recap_in(c: &Connection, from: i64, to: i64) -> rusqlite::Result<Recap> {
     out.top_artists = top(
         artists
             .into_values()
-            .map(|(n, s, i, name)| {
+            .map(|(n, s, i, name, id)| {
                 (
                     n,
                     s,
                     i,
                     RecapArtist {
+                        id: id.into(),
                         name: name.into(),
                         plays: n,
                         minutes: (s / 60.0).round() as u32,
@@ -181,6 +211,26 @@ fn recap_in(c: &Connection, from: i64, to: i64) -> rusqlite::Result<Recap> {
             .collect(),
         TOP_TRACKS,
     );
+    out.top_albums = top(
+        albums
+            .into_values()
+            .filter(|a| a.4)
+            .map(|(n, s, i, r, _)| {
+                (
+                    n,
+                    s,
+                    i,
+                    RecapTrack {
+                        id: r.id.clone(),
+                        title: r.album.clone(),
+                        artist: r.artist.clone(),
+                        plays: n,
+                    },
+                )
+            })
+            .collect(),
+        TOP_ALBUMS,
+    );
     // „cały czas” nie ma czego porównać, więc nowych wykonawców liczymy tylko w okresie z początkiem
     if from > 0 {
         out.new_artists = Some(c.query_row(
@@ -194,7 +244,6 @@ fn recap_in(c: &Connection, from: i64, to: i64) -> rusqlite::Result<Recap> {
 }
 
 /// Podsumowanie słuchania w okresie [from, to) w milisekundach; granice liczy okno w czasie lokalnym.
-#[tauri::command(async)]
 pub fn listening_recap(from: i64, to: i64) -> Result<Recap, String> {
     if to <= from {
         return Err("empty range".into());
@@ -244,7 +293,7 @@ mod tests {
                 &c,
                 "aaaaaaaaaaa",
                 "Hit",
-                "Band",
+                if d == 2 { "Band • Hits" } else { "Band" },
                 NOON + d * DAY,
                 180.0,
                 false,
@@ -318,5 +367,36 @@ mod tests {
         }
         let r = recap_in(&c, NOON - DAY, NOON + DAY).unwrap();
         assert_eq!((r.top_tracks.len(), r.top_artists.len()), (50, 5));
+    }
+
+    #[test]
+    fn top_albums_skip_singles_and_know_a_track() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(crate::db::SCHEMA).unwrap();
+        for (n, (id, title, album)) in [
+            ("aaaaaaaaaaa", "One", "Record"),
+            ("bbbbbbbbbbb", "Record", "record"),
+            ("ccccccccccc", "Single", "Single"),
+            ("ccccccccccc", "Single", "Single"),
+            ("ddddddddddd", "Loose", ""),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            add(&c, id, title, "Band", NOON + n as i64, 60.0, false);
+            c.execute(
+                "UPDATE plays SET album=?1 WHERE at=?2",
+                params![album, NOON + n as i64],
+            )
+            .unwrap();
+        }
+        let r = recap_in(&c, 0, NOON + DAY).unwrap();
+        assert_eq!(r.top_albums.len(), 1);
+        assert_eq!(
+            (r.top_albums[0].title.as_str(), r.top_albums[0].plays),
+            ("record", 2)
+        );
+        assert_eq!(r.top_albums[0].id, "bbbbbbbbbbb");
+        assert_eq!(r.top_artists[0].id, "ddddddddddd");
     }
 }

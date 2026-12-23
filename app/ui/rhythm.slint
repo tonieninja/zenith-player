@@ -1,0 +1,139 @@
+// Podsumowanie: kalendarz słuchania i dni tygodnia.
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+
+export struct RhythmDay {
+    // odcień 0–4, a -1 to dzień, którego jeszcze nie było
+    level: int,
+    // przed początkiem okresu
+    outside: bool,
+    tip: string,
+    date: string,
+}
+
+export struct RhythmMonth {
+    col: int,
+    name: string,
+}
+
+export struct RecapHour {
+    // część najwyższego słupka
+    part: float,
+    tip: string,
+}
+
+export global Rhythm {
+    in property <[RhythmDay]> days;
+    in property <[RhythmMonth]> months;
+    in property <[RecapHour]> week;
+    // zakres przeciągnięty po kalendarzu
+    callback pick(string, string);
+    callback receipt(length, length, length, length);
+}
+
+component Tip inherits Rectangle {
+    in property <string> text <=> label.text;
+    width: label.preferred-width + 18px;
+    height: Theme.lh(12px) + 10px;
+    border-radius: 6px * Theme.round;
+    background: Theme.bg.with-alpha(0.95);
+    border-width: 1px;
+    border-color: Theme.ink-a(0.12);
+    label := Text {
+        font-size: 12px;
+        color: Theme.text-primary;
+    }
+}
+
+// 53 tygodnie po 7 dni; kliknięcie wybiera dzień, a przeciągnięcie zakres
+export component DayGrid inherits Rectangle {
+    property <length> gap: self.width > 760px ? 3px : 2px;
+    property <length> cell: clamp(floor((self.width - 52 * gap) / 53 / 1px) * 1px, 4px, 16px);
+    property <length> step: cell + gap;
+    property <int> at: ta.has-hover || ta.pressed
+        ? clamp(floor(ta.mouse-x / step), 0, 52) * 7 + clamp(floor(ta.mouse-y / step), 0, 6) : -1;
+    property <int> from: -1;
+    property <bool> real: root.at >= 0 && root.at < Rhythm.days.length && Rhythm.days[root.at].level >= 0;
+    height: 18px + 7 * step - gap;
+    accessible-role: image;
+    accessible-label: Tr.get("recapCalendar", Tr.rev);
+    // miesiąc to co najmniej cztery kolumny; w wąskim oknie nazwa mieści się dopiero w ośmiu
+    for m[i] in Rhythm.months: Text {
+        property <bool> wide: root.step >= 15px;
+        visible: self.wide || mod(i, 2) == 0;
+        x: m.col * root.step;
+        y: 0;
+        width: min(self.preferred-width, (self.wide ? 4 : 8) * root.step - 4px);
+        text: m.name;
+        font-size: 11px;
+        color: Theme.text-muted;
+        overflow: elide;
+    }
+    for d[i] in Rhythm.days: Rectangle {
+        property <bool> chosen: root.at >= 0 && (root.from < 0 ? i == root.at : i >= min(root.from, root.at) && i <= max(root.from, root.at));
+        visible: d.level >= 0;
+        x: floor(i / 7) * root.step;
+        y: 18px + mod(i, 7) * root.step;
+        width: root.cell;
+        height: root.cell;
+        border-radius: Theme.skin == "pixel" ? 0 : min(3px, root.cell / 4);
+        background: d.level == 0 ? Theme.ink-a(0.08) : Theme.fade(Theme.accent-fill, d.level * 0.25);
+        opacity: d.outside && !self.chosen ? 0.4 : 1;
+        border-width: self.chosen ? 1px : 0;
+        border-color: Theme.text-primary;
+    }
+    ta := TouchArea {
+        y: 18px;
+        width: 53 * root.step;
+        height: 7 * root.step;
+        mouse-cursor: root.real ? pointer : default;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                root.from = root.real ? root.at : -1;
+            }
+            if e.kind == PointerEventKind.cancel {
+                root.from = -1;
+            }
+        }
+        clicked => {
+            if root.from >= 0 && root.real {
+                Rhythm.pick(Rhythm.days[root.from].date, Rhythm.days[root.at].date);
+            }
+            root.from = -1;
+        }
+    }
+    if root.real: Tip {
+        property <length> mid: (floor(root.at / 7) + 0.5) * root.step;
+        x: clamp(self.mid - self.width / 2, 0px, max(0px, root.width - self.width));
+        y: 18px + mod(root.at, 7) * root.step - self.height - 4px;
+        text: Rhythm.days[root.at].tip;
+    }
+}
+
+export component WeekChart inherits VerticalLayout {
+    spacing: 6px;
+    for d in Rhythm.week: Rectangle {
+        height: 24px;
+        accessible-role: text;
+        accessible-label: d.tip;
+        background: Theme.ink-a(0.05);
+        border-radius: 6px * Theme.round;
+        Rectangle {
+            x: 0;
+            width: max(parent.border-radius * 2, parent.width * d.part);
+            visible: d.part > 0;
+            border-radius: parent.border-radius;
+            background: Theme.fade(Theme.accent-fill, 0.55);
+        }
+        Text {
+            x: 10px;
+            width: parent.width - 20px;
+            text: d.tip;
+            font-size: 12px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
