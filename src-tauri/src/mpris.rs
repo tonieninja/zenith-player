@@ -339,7 +339,6 @@ fn conn() -> Option<&'static zbus::blocking::Connection> {
     .as_ref()
 }
 
-#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub fn mpris_update(
     title: Option<String>,

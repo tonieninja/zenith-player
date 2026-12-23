@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 
-use tauri_plugin_global_shortcut::{Modifiers, Shortcut};
+use global_hotkey::hotkey::{HotKey as Shortcut, Modifiers};
 use zbus::blocking::{Connection, MessageIterator};
 use zbus::message::Type;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
@@ -43,7 +43,7 @@ fn close_session(conn: &Connection, session: &str) {
 
 // wyłączenie w ustawieniach ma oddać kombinacje systemowi; ponowne włączenie tworzy sesję z tymi samymi id bez pytania
 // stary wątek run śpi dalej na iteratorze sygnałów (jeden na przełączenie); starcza przy rzadkim klikaniu
-pub fn close() {
+fn close() {
     let s = SESSION.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some((conn, session)) = s {
         std::thread::spawn(move || close_session(&conn, &session));
@@ -55,6 +55,9 @@ pub fn close() {
 
 // portal wiąże skróty raz na sesję, więc późniejsza zmiana w aplikacji otwiera systemowe ustawienia skrótów
 pub fn sync(bindings: Vec<(String, String)>) {
+    if bindings.is_empty() {
+        return close();
+    }
     if !STARTED.swap(true, Ordering::SeqCst) {
         *BOUND.lock().unwrap_or_else(|e| e.into_inner()) = bindings.clone();
         let gen = GEN.load(Ordering::SeqCst);
@@ -167,7 +170,7 @@ fn run(bindings: &[(String, String)]) -> Res<()> {
         conn.call_method(Some(DEST), PATH, Some(IFACE), "BindShortcuts", &body)
     })?;
     // użytkownik mógł wyłączyć skróty, zanim portal odpowiedział
-    if !crate::GLOBAL_HOTKEYS_ON.load(Ordering::SeqCst) || GEN.load(Ordering::SeqCst) != gen {
+    if GEN.load(Ordering::SeqCst) != gen {
         close_session(&conn, &session);
         return Ok(());
     }
@@ -185,7 +188,7 @@ fn run(bindings: &[(String, String)]) -> Res<()> {
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .is_some_and(|(_, s)| s == from.as_str());
-        if current && crate::GLOBAL_HOTKEYS_ON.load(Ordering::SeqCst) {
+        if current {
             crate::tray_action(&id);
         }
     }

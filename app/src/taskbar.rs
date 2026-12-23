@@ -19,7 +19,7 @@ use windows::Win32::UI::Shell::{
     TBPF_PAUSED, THBF_ENABLED, THBF_HIDDEN, THBN_CLICKED, THB_FLAGS, THB_ICON, THB_TOOLTIP, THUMBBUTTON,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateIcon, GetSystemMetrics, RegisterWindowMessageW, HICON, SM_CXSMICON, WM_COMMAND,
+    CreateIcon, GetSystemMetrics, IsWindowVisible, RegisterWindowMessageW, HICON, SM_CXSMICON, WM_COMMAND,
 };
 use zenith_player_lib as zp;
 
@@ -51,7 +51,12 @@ thread_local! {
 
 /// Z zegara odtwarzacza; do systemu idzie tylko zmiana stanu albo pełnej sekundy.
 pub fn tick(w: &AppWindow, playing: bool, t: f64, d: f64) {
-    if !crate::engine::visible() {
+    // zminimalizowane okno dalej ma przyciski pod podglądem, schowane do zasobnika już nie
+    let shown = crate::chrome::hwnd_of(w).is_some_and(|h| {
+        // SAFETY: uchwyt żywego okna, samo zapytanie o styl
+        unsafe { IsWindowVisible(h) }.as_bool()
+    });
+    if !shown {
         return;
     }
     let on = crate::settings::plugin_on("taskbar-buttons");
@@ -77,7 +82,7 @@ pub fn tick(w: &AppWindow, playing: bool, t: f64, d: f64) {
         (s.on, s.playing, s.progress) = (on, playing, progress);
         let done = if changed { apply(s) } else { show_progress(s) };
         if let Err(e) = done {
-            zp::diag::debug(format!("[native] taskbar: {e}"));
+            zp::diag::debug(format!("[app] taskbar: {e}"));
         }
     });
 }
@@ -115,7 +120,7 @@ fn jump_list_later(titles: Option<[String; 3]>) {
             r
         };
         if let Err(e) = done {
-            zp::diag::warn(format!("[native] jump list: {e}"));
+            zp::diag::warn(format!("[app] jump list: {e}"));
         }
     });
 }

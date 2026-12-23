@@ -8,9 +8,11 @@ pub fn init() {
     }
 }
 
-// silnik natywny pauzuje tu, bez czekania na okno, które może spać albo nie istnieć; WebView pauzuje okno
+// silnik pauzuje tu, bez czekania na okno, które może nie istnieć
 fn suspend() {
     crate::native_audio::headless::pause_local();
+    // utwór, który czeka na sieć, ruszyłby zaraz po wybudzeniu
+    crate::native_audio::headless::manual();
     crate::host::emit("zenith-suspend", ());
 }
 

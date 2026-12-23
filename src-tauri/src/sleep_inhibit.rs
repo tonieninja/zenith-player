@@ -23,12 +23,6 @@ pub fn hold_screen(on: bool) {
     }
 }
 
-/// Odtwarzanie przez WebView, gdy natywny silnik nie wystartował i jego pętla nie istnieje.
-#[tauri::command]
-pub fn sleep_inhibit_web(on: bool) {
-    hold(on);
-}
-
 #[cfg(windows)]
 mod imp {
     pub fn send(_screen: bool, _on: bool) {}

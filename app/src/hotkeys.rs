@@ -1,4 +1,4 @@
-// Skróty globalne okna natywnego: te same ustawienia i akcje co w oknie Tauri (zasobnikowe tray_action).
+// Skróty globalne: każda akcja idzie przez to samo tray_action co menu zasobnika.
 use crate::ui::SetRow;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use std::cell::{Cell, RefCell};
@@ -13,19 +13,25 @@ thread_local! {
     // akcje, których skrótu nie dało się zarejestrować (zajęte przez inny program)
     static TAKEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static LISTEN: Cell<Option<usize>> = const { Cell::new(None) };
+    static STOPPED: Cell<Option<usize>> = const { Cell::new(None) };
     static MODS: Cell<ModifiersState> = const { Cell::new(ModifiersState::empty()) };
     static ALT_GR: Cell<bool> = const { Cell::new(false) };
 }
 
-const STORE: &str = "zenith_global_hotkeys";
+pub const STORE: &str = "zenith_global_hotkeys";
 
 pub fn install(id: &str) {
     ID.with(|i| *i.borrow_mut() = id.to_string());
     TAKEN.with(|t| t.borrow_mut().clear());
     if !zp::hotkeys_enabled(id) {
+        #[cfg(target_os = "linux")]
+        if zp::native_wayland() {
+            zp::portal_hotkeys(Vec::new());
+        }
         return;
     }
-    let bindings = zp::saved_hotkey_bindings();
+    let mut bindings = zp::saved_hotkey_bindings();
+    bindings.retain(|(a, _)| offered(a));
     // global-hotkey łapie klawisze tylko przez X11; na Waylandzie rejestracja „udaje się”, a skrót nigdy nie działa
     #[cfg(target_os = "linux")]
     if zp::native_wayland() {
@@ -58,7 +64,11 @@ pub fn install(id: &str) {
             return;
         }
         if let Some((_, action)) = live.iter().find(|(id, _)| *id == e.id) {
-            zp::tray_action(action);
+            if action == crate::quick::ACTION {
+                crate::quick::toggle_search();
+            } else {
+                zp::tray_action(action);
+            }
         }
     }));
     MANAGER.with(|c| *c.borrow_mut() = Some(m));
@@ -76,6 +86,11 @@ fn tr(key: &str) -> String {
     zp::i18n::current().get(key).to_string()
 }
 
+/// Wayland nie pozwala postawić okna szukania na środku ekranu ani dać mu fokusu.
+fn offered(action: &str) -> bool {
+    action != crate::quick::ACTION || !zp::native_wayland()
+}
+
 fn name(action: &str) -> String {
     tr(&format!("hkAction_{}", action.replace('-', "_")))
 }
@@ -89,7 +104,7 @@ fn save(bindings: &[(String, String)]) {
     reinstall();
 }
 
-/// HotkeySettings: pole na akcję z „Wyczyść”, zajęte skróty i przywrócenie domyślnych.
+/// Pole na akcję z „Wyczyść”, zajęte skróty i przywrócenie domyślnych.
 pub fn rows() -> Vec<SetRow> {
     let row = |id: &str| SetRow {
         id: format!("global-hotkeys:{id}").into(),
@@ -108,7 +123,7 @@ pub fn rows() -> Vec<SetRow> {
         ..row("hint")
     });
     let listening = LISTEN.get();
-    for (i, (action, acc)) in zp::saved_hotkey_bindings().into_iter().enumerate() {
+    for (i, (action, acc)) in zp::saved_hotkey_bindings().into_iter().enumerate().filter(|(_, b)| offered(&b.0)) {
         let shown = if listening == Some(i) {
             tr("hkPress")
         } else if acc.is_empty() {
@@ -168,13 +183,20 @@ pub fn settings_press(w: &crate::ui::AppWindow, id: &str, which: i32) -> bool {
         save(&all);
         return true;
     }
-    LISTEN.set(if LISTEN.get() == Some(i) { None } else { Some(i) });
+    LISTEN.set((STOPPED.take() != Some(i)).then_some(i));
     let k = w.global::<crate::ui::Keys>();
     k.set_home_rev(k.get_home_rev() + 1);
     true
 }
 
-/// acceleratorFromEvent: fizyczny klawisz jak KeyboardEvent.code; bez modyfikatora tylko klawisze F.
+/// Klik gdziekolwiek kończy łapanie skrótu; inaczej okno połykałoby klawisze na każdej stronie.
+/// Zwraca, czy coś było łapane. Klik w ten sam przycisk dostaje jeszcze `press`, więc `STOPPED` pamięta numer.
+pub fn stop_listening() -> bool {
+    STOPPED.set(LISTEN.take());
+    STOPPED.get().is_some()
+}
+
+/// Fizyczny klawisz jak KeyboardEvent.code; bez modyfikatora tylko klawisze F.
 fn accelerator(key: KeyCode, m: ModifiersState) -> Option<String> {
     use KeyCode::*;
     if matches!(

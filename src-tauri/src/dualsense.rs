@@ -433,7 +433,6 @@ fn poll_loop() {
     crate::host::emit("zenith-dualsense-status", "stopped");
 }
 
-#[tauri::command(async)]
 pub fn dualsense_start() -> Result<(), String> {
     // jedna blokada na sprawdzenie i start: dwa równoległe wywołania uruchamiały dwa wątki czytające pada
     let mut guard = POLL_THREAD.lock().unwrap_or_else(|p| p.into_inner());
@@ -449,7 +448,6 @@ pub fn dualsense_start() -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command(async)]
 pub fn dualsense_stop() -> Result<(), String> {
     RUNNING.store(false, Ordering::SeqCst);
     kick();
@@ -464,13 +462,6 @@ pub fn dualsense_stop() -> Result<(), String> {
     Ok(())
 }
 
-/// Okno widzi pada w Gamepad API: wątek HID szuka go od razu, nie po upływie przerwy.
-#[tauri::command]
-pub fn dualsense_rescan() {
-    kick();
-}
-
-#[tauri::command(async)]
 pub fn dualsense_set_led(r: u8, g: u8, b: u8) -> Result<(), String> {
     if let Ok(mut rgb) = LED.lock() {
         *rgb = [r, g, b];

@@ -424,7 +424,6 @@ fn router() -> Router {
 }
 
 /// Zwraca token, którym klienci (np. serwer MCP w edytorze) się przedstawiają.
-#[tauri::command]
 pub async fn local_api_start() -> Result<String, String> {
     if let Some(s) = lock(&SERVER).as_ref() {
         return Ok(s.token.clone());
@@ -455,7 +454,6 @@ pub async fn local_api_start() -> Result<String, String> {
     Ok(token)
 }
 
-#[tauri::command]
 pub fn local_api_stop() {
     if let Some(s) = lock(&SERVER).take() {
         let _ = s.stop.send(());
@@ -463,7 +461,6 @@ pub fn local_api_stop() {
 }
 
 /// Nowy token od razu unieważnia stary, także w działającym serwerze.
-#[tauri::command(async)]
 pub fn local_api_new_token() -> Result<String, String> {
     let t = load_or_new_token(true)?;
     if let Some(s) = lock(&SERVER).as_mut() {
@@ -472,7 +469,6 @@ pub fn local_api_new_token() -> Result<String, String> {
     Ok(t)
 }
 
-#[tauri::command]
 pub fn local_api_widget() -> Result<String, String> {
     let token = token().ok_or("not running")?;
     Ok(format!(

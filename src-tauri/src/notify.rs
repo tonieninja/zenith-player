@@ -111,7 +111,6 @@ fn clicked(release: Option<String>) {
 }
 
 /// Wyłączone w systemie: przełącznik w ustawieniach sam z siebie nic by nie dał.
-#[tauri::command(async)]
 pub fn song_notify_blocked() -> bool {
     imp::blocked()
 }
