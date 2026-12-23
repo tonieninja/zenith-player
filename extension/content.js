@@ -1,4 +1,4 @@
-/* global zenithVideoId */
+/* global zenithVideoId, zenithOpen */
 const host = document.createElement('div');
 const root = host.attachShadow({ mode: 'open' });
 const style = document.createElement('style');
@@ -15,6 +15,10 @@ const link = document.createElement('a');
 link.append(document.createElement('span'), chrome.i18n.getMessage('openIn'));
 root.append(style, link);
 link.title = chrome.i18n.getMessage('openHint');
+link.addEventListener('click', (e) => {
+  e.preventDefault();
+  zenithOpen(shown);
+});
 if (location.hostname === 'www.youtube.com') link.style.bottom = '24px';
 
 let shown = null;

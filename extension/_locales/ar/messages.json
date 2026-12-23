@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "افتح في Zenith"
+  },
+  "extDescription": {
+    "message": "يرسل أغنية YouTube أو YouTube Music المفتوحة إلى مشغل Zenith على الكمبيوتر. فعّل في Zenith: روابط zenith://"
+  },
+  "openIn": {
+    "message": "افتح في Zenith"
+  },
+  "openHint": {
+    "message": "تُشغَّل تاليًا في Zenith. فعّل في Zenith: الإعدادات ← النظام والتحديثات ← روابط zenith://"
+  }
+}

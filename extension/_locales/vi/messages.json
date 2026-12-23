@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Mở trong Zenith"
+  },
+  "extDescription": {
+    "message": "Gửi bài hát YouTube hoặc YouTube Music bạn đang mở sang trình phát Zenith. Bật trong Zenith: Liên kết zenith://"
+  },
+  "openIn": {
+    "message": "Mở trong Zenith"
+  },
+  "openHint": {
+    "message": "Phát tiếp theo trong Zenith. Bật trong Zenith: Cài đặt → Hệ thống và cập nhật → Liên kết zenith://"
+  }
+}

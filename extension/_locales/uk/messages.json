@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Відкрити в Zenith"
+  },
+  "extDescription": {
+    "message": "Надсилає відкриту пісню з YouTube або YouTube Music до програвача Zenith. Увімкніть у Zenith: Посилання zenith://"
+  },
+  "openIn": {
+    "message": "Відкрити в Zenith"
+  },
+  "openHint": {
+    "message": "Зіграє наступною в Zenith. Увімкніть у Zenith: Налаштування → Система й оновлення → Посилання zenith://"
+  }
+}

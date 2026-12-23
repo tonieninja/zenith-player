@@ -1,15 +1,27 @@
 # Building Zenith
 
-Node 20.19+ or 22.12+ (what Vite 8 needs), pnpm 10, Rust (rustup picks the version from `rust-toolchain.toml`).
+Rust (rustup picks the version from `rust-toolchain.toml`) and Node 22.13+, which writes the list of library licenses
+during the build. pnpm 10 is only needed for the scripts and the installers.
 
 ```bash
-pnpm install
-pnpm tauri dev
-pnpm test && pnpm typecheck && pnpm lint
-pnpm tauri build
+cargo run --manifest-path app/Cargo.toml
+pnpm install && pnpm test && pnpm typecheck && pnpm lint
 ```
 
-`cargo test`, `cargo clippy` and `cargo fmt` run in `src-tauri`.
+The window is `app` (Slint), the engine it links is `src-tauri`; `cargo test` and `cargo clippy` run in both, `cargo fmt`
+only in `src-tauri`. Tauri isn't in the program any more, only its command line tool, which makes the installers from
+`src-tauri/tauri.conf.json`.
+
+A debug build uses its own empty profile (`com.zenithplayer.qa`). A release build stops without `ZENITH_APP_ID`:
+
+```bash
+. scripts/release-flags.sh
+ZENITH_APP_ID=com.zenithplayer.desktop cargo build --release --locked --manifest-path app/Cargo.toml \
+  --target-dir src-tauri/target
+pnpm tauri bundle --bundles nsis,msi    # or deb,rpm / app,dmg; it packs the program built above
+```
+
+On Windows `pnpm dist:win` does all of it.
 
 Some Rust tests are `#[ignore]`d because they need the network, a device or a file of yours. Run them with
 `cargo test -- --ignored <name>` and these variables:
@@ -25,9 +37,7 @@ Some Rust tests are `#[ignore]`d because they need the network, a device or a fi
 
 ```bash
 sudo apt install build-essential cmake pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
-  libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf libudev-dev libunwind-dev \
-  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base \
-  gstreamer1.0-plugins-good gstreamer1.0-libav libasound2-dev
+  libfontconfig1-dev libxkbcommon-dev libwayland-dev libudev-dev libasound2-dev nasm
 ```
 
 Add `rpm` if you want the rpm; CI builds the deb and rpm on Ubuntu 22.04. The AppImage is built in an Arch Linux
@@ -38,35 +48,34 @@ because the official Arch image is x86_64 only.
 
 ## CI
 
-`.github/workflows/build.yml` runs the tests and lint on Linux and Windows, and drives the built app in WebView2, on
-every push to `main` and every pull request. For a tag it also builds Windows x64, x86 and ARM64
+`.github/workflows/build.yml` runs the tests and lint on Linux, Windows and macOS on every push to `main` and every pull
+request. It also builds the x64 setup and msi each time, installs them on the runner, starts Zenith and checks that
+uninstalling leaves nothing behind (`scripts/installer-smoke.ps1`). For a tag it also builds Windows x64, x86 and ARM64
 (setup, msi and portable), Linux deb, rpm and AppImage for x86_64 and ARM64 (on GitHub's `-arm` runners), and
 the mac dmg.
 
 `dependencies.yml` runs `node scripts/dependencies.mjs audit` every Monday and whenever a lock file changes. It asks
 [OSV](https://osv.dev) about every crate and npm package. A vulnerability in something that ships, or a license
 that doesn't fit AGPL-3.0, fails the run; abandoned libraries and build tools only give a warning. It also
-warns when there's a newer wry, tauri-plugin-http or QuickJS, because the first two are changed copies in
-`src-tauri/vendor` and the third is hidden inside a crate, so `cargo update` won't mention them.
+warns when there's a newer wry, Slint or QuickJS, because the first two are changed copies in `src-tauri/vendor` and
+`app/vendor` and the third is hidden inside a crate, so `cargo update` won't mention them.
 
 ## Where things are
 
-- `src-tauri/src/native_audio`: the audio engine (decoding, crossfade, EQ, limiter, output). It also runs the
-  queue when the window is gone.
-- `src-tauri/src/innertube`: YouTube Music pages and the Google session; `src/api/ytm` calls it from the UI,
-  and everything else imports `src/api/youtube.ts`.
-- `src/App.tsx` puts the window together from the hooks in `src/app`, the screens in `src/views` and the parts
-  in `src/components`. `src/app/PlaybackEffects.ts` holds what reacts to play, pause and song length, so those
-  don't redraw the whole window.
-- `src/styles`: one stylesheet per area of the window, imported in order by `src/App.css`.
+- `app/ui`: the windows in Slint. `app.slint` puts the main one together, `theme.slint` has the colors and sizes.
+- `app/src`: one Rust file per view or feature of the window; `main.rs` starts everything, `settings.rs` has the list of
+  settings and `plugins-table.txt` the optional features from [PLUGINS.md](PLUGINS.md).
+- `app/vendor`: changed copies of Slint's core, compiler, software renderer and winit backend, described in `PATCHES.md`.
+- `src-tauri/src/native_audio`: the audio engine (decoding, crossfade, EQ, limiter, output). `headless` in it owns the
+  queue, so the music doesn't depend on any window.
+- `src-tauri/src/innertube`: YouTube Music pages and the Google session.
+- `src-tauri/src/stream.rs`, `player.rs`, `sabr.rs`: finding and reading the audio, see [YOUTUBE.md](YOUTUBE.md).
+- `src-tauri/src/media_server`: Plex, Jellyfin, OpenSubsonic, archive.org and lossless copies.
 - `src-tauri/src/lyrics`: the lyrics sources and matching; `src-tauri/src/romanize`: romanization, furigana and
-  translation; `src/lyrics` keeps the lyrics settings.
-- `src-tauri/src/i18n.rs`: the interface text in every language, for the windows and for what the system draws.
+  translation.
+- `src-tauri/src/i18n.rs` with `src/i18n/locales`: the interface text in every language.
 - `src-tauri/src/relay.rs`: the phone remote over the internet and Play Anywhere. `src-tauri/src/renderer`: DLNA
   and AirPlay.
 - `src-tauri/src/karaoke.rs` with `karaoke/`, `src-tauri/src/user_plugins.rs` and `src-tauri/src/local_api.rs`: karaoke, your own
   plugins and the local API.
 - `src-tauri/src/js_box`: the locked-down process that runs scripts we didn't write.
-- `src/plugins`: one file per optional feature, listed in [PLUGINS.md](PLUGINS.md).
-- `src/App.tsx`: puts the main window together. The state and logic sit in the hooks in `src/app`, the pages in
-  `src/views`.

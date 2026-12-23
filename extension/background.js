@@ -1,5 +1,5 @@
-/* global zenithVideoId */
-globalThis.importScripts?.('video-id.js');
+/* global zenithVideoId, zenithOpen */
+globalThis.importScripts?.('video-id.js', 'open.js');
 
 const MENU = 'open-in-zenith';
 
@@ -14,7 +14,15 @@ chrome.runtime.onInstalled.addListener(() => {
 
 function openLink(info, tab) {
   const id = info.menuItemId === MENU && zenithVideoId(info.linkUrl);
-  if (id && tab?.id !== undefined) chrome.tabs.update(tab.id, { url: `zenith://play?v=${id}` });
+  if (!id || tab?.id === undefined) return;
+  chrome.scripting
+    .executeScript({ target: { tabId: tab.id }, func: zenithOpen, args: [id] })
+    .catch(() => chrome.tabs.update(tab.id, { url: `zenith://play?v=${id}` }));
 }
 
 chrome.contextMenus?.onClicked.addListener(openLink);
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (message === 'missing')
+    chrome.tabs.create({ url: 'https://github.com/tonieninja/zenith-player' });
+});

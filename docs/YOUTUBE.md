@@ -16,7 +16,7 @@ on, how a break shows up, and what to do about it.
 player script, and 64 KB of audio from four songs, as a guest. A failed run e-mails the repository owner. It tries
 three times, four minutes apart, so one dropped connection isn't an alarm.
 
-YouTube often refuses addresses of data centres. Then the check stays green, but the `playback-works` job is
+YouTube often refuses addresses of data centers. Then the check stays green, but the `playback-works` job is
 skipped and the website doesn't claim that playback was checked. The badge in the README follows the whole run.
 
 Run the same locally with `cargo test --lib daily_ -- --ignored --nocapture` in `src-tauri`.
@@ -33,7 +33,7 @@ The solver is [yt-dlp/ejs](https://github.com/yt-dlp/ejs). The daily check warns
 
 It runs in QuickJS, which has no `require` and no `structuredClone`. `HOST` in `jsc.rs` fills those in, and a new
 release may need more of them. The player script is code from the internet, so it runs in a separate process
-without files or network (`js_box`), which ends 90 s after the last use.
+without files or network (`js_box`), which ends 10 s after the last use.
 
 ## Rules between releases
 
@@ -62,10 +62,18 @@ engine (`ZENITH_QJS`), so the script runs in the same sandbox as everywhere else
 
 ## PO tokens
 
-`src-tauri/src/potoken.rs` keeps one token for the guest and one for the account. YouTube accepts them for about
-12 hours and for every song, so a few entries on disk are enough. `zenith --po-token` makes them: a separate process
-with a hidden web view that opens YouTube's embedded player, asks it for the tokens and ends after a few seconds.
-It runs shortly after start and then every six hours of listening.
+`src-tauri/src/potoken.rs` makes and keeps the tokens that stream addresses and SABR need. A token is good for about
+12 hours and belongs to one identifier. Which one depends on the session: when its page has
+`html5_generate_content_po_token=true` in `serializedExperimentFlags`, it's the video ID, otherwise the visitor data
+(guest) or the data sync ID (account). With a token for the wrong one, the start of the song plays and the rest is 403.
+
+The flag comes from the `music.youtube.com` pages that Zenith loads anyway: the guest's at start, the account's together
+with its data sync ID. When it isn't known, Zenith tries the video ID first. A refused token spoils its
+URL, so after a refusal the other identifier goes with a new one.
+
+`zenith --po-token` makes the tokens: a separate process with a hidden web view that opens YouTube's embedded player,
+asks it for them and ends after a few seconds. Tokens for a visitor or an account work for every song, so they are made
+shortly after start and then every six hours of listening. A token for a video is made when the song needs it.
 
 A fake browser environment in QuickJS doesn't work. Every BotGuard challenge reads a few random properties of a real
 page, and one missing property makes YouTube refuse the result.
@@ -76,19 +84,17 @@ SABR is YouTube's streaming protocol that replaces direct audio addresses. The `
 for a long time, and since September 2026 `mweb` and `web_embedded` lose their addresses in some sessions
 ([yt-dlp #17666](https://github.com/yt-dlp/yt-dlp/issues/17666)). `VISIONOS` and `tv_samsung` still give them.
 
-Zenith doesn't speak SABR yet. The signal to start is either of these:
+`sabr.rs` turns such a stream into an ordinary file with byte ranges, so the engine, downloads and casting read it
+through `stream_proxy.rs` like any other address.
 
-- the daily check reports no direct streams while search still works,
-- users' logs show the reason `sabr` for songs that play in the browser.
+- `fill` gives an address to every audio format that came without one: YouTube's SABR address, and behind `#sabr&`
+  what the request needs. That part never leaves the computer. The choice between formats stays the usual one.
+- An answer is a UMP stream with protobuf messages inside and holds about two pieces of the song, each with its place in
+  the file. SABR is asked by time, so after a jump the time is worked out from the byte offset and corrected.
+- When YouTube allows only a trial minute, the song gets a PO token and a check that its later part opens too.
 
-What it takes:
-
-1. A reader for UMP, the framing of the response, and the protobuf messages inside. Only audio is needed, so one
-   format at a time and no switching of quality.
-2. A request loop that sends the player state, follows redirects and back-off answers, and asks again before the
-   buffer runs out. It belongs in `stream_proxy.rs`: the engine, downloads and casting already read from there and
-   wouldn't notice.
-3. A PO token for the clients that want one, which `potoken.rs` already makes.
+A client whose SABR streams can't be opened is skipped, and the reason is in the log after `[sabr]`. The test
+`live_sabr_gives_the_whole_file` downloads a song this way.
 
 References: [LuanRT/googlevideo](https://github.com/LuanRT/googlevideo) (MIT) and the yt-dlp downloader in
 [#13515](https://github.com/yt-dlp/yt-dlp/pull/13515).

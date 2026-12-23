@@ -3,12 +3,12 @@
     "message": "In Zenith öffnen"
   },
   "extDescription": {
-    "message": "Schickt den Song von YouTube oder YouTube Music an den Zenith-Player. Braucht das Plugin „zenith://-Links“ in Zenith."
+    "message": "Schickt den Song von YouTube oder YouTube Music an den Zenith-Player. In Zenith einschalten: zenith://-Links"
   },
   "openIn": {
     "message": "In Zenith öffnen"
   },
   "openHint": {
-    "message": "Läuft in Zenith als Nächstes. Braucht das aktivierte Plugin „zenith://-Links“."
+    "message": "Läuft in Zenith als Nächstes. In Zenith einschalten: Einstellungen → System und Updates → zenith://-Links"
   }
 }

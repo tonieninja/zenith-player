@@ -3,12 +3,12 @@
     "message": "Abrir en Zenith"
   },
   "extDescription": {
-    "message": "Envía la canción de YouTube o YouTube Music al reproductor Zenith. Necesita el plugin «Enlaces zenith://» en Zenith."
+    "message": "Envía la canción de YouTube o YouTube Music al reproductor Zenith. Actívalo en Zenith: Enlaces zenith://"
   },
   "openIn": {
     "message": "Abrir en Zenith"
   },
   "openHint": {
-    "message": "Suena a continuación en Zenith. Necesita el plugin «Enlaces zenith://» activado."
+    "message": "Suena a continuación en Zenith. Actívalo en Zenith: Ajustes → Sistema y actualizaciones → Enlaces zenith://"
   }
 }

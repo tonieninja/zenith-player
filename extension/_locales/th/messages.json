@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "เปิดใน Zenith"
+  },
+  "extDescription": {
+    "message": "ส่งเพลงจาก YouTube หรือ YouTube Music ที่เปิดอยู่ไปยังเครื่องเล่น Zenith เปิดใน Zenith: ลิงก์ zenith://"
+  },
+  "openIn": {
+    "message": "เปิดใน Zenith"
+  },
+  "openHint": {
+    "message": "เล่นเป็นเพลงถัดไปใน Zenith เปิดใน Zenith: การตั้งค่า → ระบบและการอัปเดต → ลิงก์ zenith://"
+  }
+}

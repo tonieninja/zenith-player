@@ -3,12 +3,12 @@
     "message": "Apri in Zenith"
   },
   "extDescription": {
-    "message": "Invia il brano di YouTube o YouTube Music al lettore Zenith. Serve il plugin «Link zenith://» attivo in Zenith."
+    "message": "Invia il brano di YouTube o YouTube Music al lettore Zenith. Da attivare in Zenith: Link zenith://"
   },
   "openIn": {
     "message": "Apri in Zenith"
   },
   "openHint": {
-    "message": "Parte subito dopo in Zenith. Serve il plugin «Link zenith://» attivo."
+    "message": "Parte subito dopo in Zenith. Da attivare in Zenith: Impostazioni → Sistema e aggiornamenti → Link zenith://"
   }
 }

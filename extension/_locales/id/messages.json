@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Buka di Zenith"
+  },
+  "extDescription": {
+    "message": "Mengirim lagu YouTube atau YouTube Music yang sedang kamu buka ke pemutar Zenith. Aktifkan di Zenith: Link zenith://"
+  },
+  "openIn": {
+    "message": "Buka di Zenith"
+  },
+  "openHint": {
+    "message": "Diputar berikutnya di Zenith. Aktifkan di Zenith: Setelan → Sistem dan update → Link zenith://"
+  }
+}

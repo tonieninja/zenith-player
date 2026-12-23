@@ -25,14 +25,12 @@ goes back to the previous candidate or the latest release.
    and `src-tauri/linux/zenith.metainfo.xml`, add a CHANGELOG entry headed `## X.Y.Z (YYYY-MM-DD)` with the same date
    as the metainfo release, which gets a one-line description and the release link like the ones below it. Run everything CI runs first: `pnpm test`,
    `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, and `cargo fmt --check`, `cargo clippy --all-targets -- -D
-warnings` and `cargo test` in `src-tauri`. On Windows also `pnpm qa:build` and `pnpm qa`, which check the built
-   app ([scripts/qa](../scripts/qa/README.md)).
-2. Create the draft yourself first, so the release shows up under your name and not the bot's:
+warnings` and `cargo test` in `src-tauri` and in `app`.
+2. Create the draft first, CI uploads the files into it:
    `gh release create vX.Y.Z --draft --title X.Y.Z --notes-file notes.md`. Start the notes with the Discord
    invite from the README, end them with thanks by name to
-   everyone whose PR, translation or bug report made it in; `git log vPREV..HEAD --format='%aN' | sort -u` lists
-   the authors.
-3. Tag and push. CI uploads everything into that draft.
+   everyone whose bug report made it in and the line that Zenith isn't affiliated with Google or YouTube.
+3. Tag and push.
 4. Check that the `dependencies` workflow is green, check the files, give `latest.json` the current date and publish. Zenith installs a release by itself only a day
    after that date, so a bad one can be pulled before it spreads; "Check for updates" offers it right away.
 
@@ -50,10 +48,14 @@ warnings` and `cargo test` in `src-tauri`. On Windows also `pnpm qa:build` and `
 6. The website takes its download links and sizes from the latest release. If the `site` workflow didn't deploy
    after publishing, run it from `main`: `gh workflow run site.yml --ref main`.
 7. If `extension/` changed, raise `version` in `extension/manifest.json` before tagging, then upload
-   `open-in-zenith-<version>.zip` from the release to the Chrome Web Store and Firefox Add-ons.
+   `open-in-zenith-<version>.zip` from the release to Firefox Add-ons.
    Raise `Version` in the `manifest.json` under `streamdeck/` the same way when that plugin changed.
-8. Refresh the two pinned posts in Discussions: Roadmap (drop what shipped, move the next items up to P1)
-   and Known issues (remove what this release fixed, add what's still open, with a workaround).
+8. Update the Known issues post in Discussions: remove what this release fixed, add what's still open, with a
+   workaround. Create it the first time.
+
+The plugin store and the YouTube fixes live in two prereleases, `plugin-store` and `youtube-rules`. Their workflows
+only replace files, so each one has to be created by hand once, with `--prerelease`: otherwise it could become the
+latest release and stop updates.
 
 ## Pulling a bad release
 
@@ -68,6 +70,25 @@ warnings` and `cargo test` in `src-tauri`. On Windows also `pnpm qa:build` and `
 4. Fix it and release X.Y.Z+1 the usual way. People who already have X.Y.Z can't be moved back, since the updater only
    goes up, so don't reuse the number.
 5. Run the `site` workflow from `main`, so the download links go back to the good version until then.
+
+## The update signing key
+
+One minisign key signs every update and the YouTube rules. The public half is built into Zenith in two places, `PUBKEY`
+in `src-tauri/src/updater.rs` and `pubkey` in `src-tauri/tauri.conf.json`. The private half is the
+`TAURI_SIGNING_PRIVATE_KEY` secret, and two copies are kept offline. A copy of Zenith trusts only the key it was built
+with, so losing the key means nobody can update by themselves any more.
+
+To move to a new key:
+
+1. `pnpm tauri signer generate -w zenith-updater-new.key`, then make two offline copies before anything else.
+2. Put the new public half in both places and release that version signed with the **old** key.
+3. Leave it as the latest release for a few weeks. Zenith only looks at the latest release, so whoever skips this one
+   has to download the next version by hand. Say so in the notes of both.
+4. Change both `TAURI_SIGNING_PRIVATE_KEY` secrets and sign everything from the next release on with the new key.
+
+If the key leaks, whoever has it still can't publish a release here, so change the GitHub password and tokens first and
+check the files of the latest release against their build provenance (`gh attestation verify`). Then do the steps above
+without the few weeks of waiting, and publish a security advisory that says which versions trust the old key.
 
 There's one update address on purpose. The installers are on GitHub as well, so a copy of `latest.json` elsewhere
 wouldn't help when GitHub is down, and it would have to be pulled separately.
