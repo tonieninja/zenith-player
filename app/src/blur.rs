@@ -41,14 +41,12 @@ fn box_rows(src: &[f32], dst: &mut [f32], w: usize, h: usize, size: usize) {
     }
 }
 
-fn transpose(src: &[f32], w: usize, h: usize) -> Vec<f32> {
-    let mut out = vec![0.0; w * h];
+fn transpose(src: &[f32], out: &mut [f32], w: usize, h: usize) {
     for y in 0..h {
         for x in 0..w {
             out[x * h + y] = src[y * w + x];
         }
     }
-    out
 }
 
 /// Rozmyty jeden wiersz; cień prostokąta bez zaokrągleń to iloczyn dwóch takich profili.
@@ -70,20 +68,18 @@ pub fn gauss(src: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
     if sigma < 0.5 {
         return src.to_vec();
     }
-    let sizes = boxes(sigma);
+    // dwa bufory na całość: z pięcioma jeden szeroki wiersz tekstu brał na chwilę 6 MB
     let mut a = src.to_vec();
     let mut b = vec![0.0; w * h];
-    for &s in &sizes {
-        box_rows(&a, &mut b, w, h, s);
+    for (w, h) in [(w, h), (h, w)] {
+        for s in boxes(sigma) {
+            box_rows(&a, &mut b, w, h, s);
+            std::mem::swap(&mut a, &mut b);
+        }
+        transpose(&a, &mut b, w, h);
         std::mem::swap(&mut a, &mut b);
     }
-    let mut a = transpose(&a, w, h);
-    let mut b = vec![0.0; w * h];
-    for &s in &sizes {
-        box_rows(&a, &mut b, h, w, s);
-        std::mem::swap(&mut a, &mut b);
-    }
-    transpose(&a, h, w)
+    a
 }
 
 /// Kanał alfa pomniejszony `f` razy (średnia z bloków f×f) i otoczony marginesem `pad` w nowej skali.

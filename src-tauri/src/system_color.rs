@@ -4,7 +4,6 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 /// `async`, bo na Linuksie pyta portal pulpitu, a na macOS uruchamia `defaults`.
-#[tauri::command(async)]
 pub fn system_accent() -> Option<String> {
     // plik z szablonu matugena albo wallusta wygrywa, bo ktoś zrobił go właśnie dla Zenitha
     let own = crate::host::config_dir()

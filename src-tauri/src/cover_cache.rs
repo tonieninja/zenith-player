@@ -1,15 +1,17 @@
-use image::imageops::FilterType;
+use image::RgbImage;
 use sha1::{Digest, Sha1};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
+// okładka z adresu, który podał ktoś obcy (wspólna lista, „Słuchaj razem”), nie może zapełnić pamięci
+const MAX_SOURCE: usize = 16 * 1024 * 1024;
 const TRIM_TO: u64 = 48 * 1024 * 1024;
 // 480 to karty przy skali 200% (176-240 px CSS); bez pliku w cache idą przekierowaniem, nie czekają jak 544
-const ALLOWED_PX: [u32; 5] = [BACKDROP_PX, THUMB_PX, 240, 480, 544];
+const ALLOWED_PX: [u32; 6] = [BACKDROP_PX, THUMB_PX, 240, 480, 544, 1080];
 /// Ten rozmiar to rozmyte tło strony, a nie okładka.
 pub const BACKDROP_PX: u32 = 40;
 const THUMB_PX: u32 = 120;
@@ -88,7 +90,10 @@ pub fn parse_path(path: &str) -> Option<(u32, String)> {
         return Some((px, url));
     }
     let parsed = url::Url::parse(&url).ok()?;
-    if parsed.scheme() != "https" || !ALLOWED_HOSTS.contains(&parsed.host_str()?) {
+    let host = parsed.host_str()?;
+    // Spotify trzyma okładki playlist na kilku adresach CDN o zmiennych nazwach
+    let spotify = host.ends_with(".scdn.co") || host.ends_with(".spotifycdn.com");
+    if parsed.scheme() != "https" || !(spotify || ALLOWED_HOSTS.contains(&host)) {
         return None;
     }
     Some((px, url))
@@ -159,20 +164,96 @@ fn unletterbox(img: image::DynamicImage) -> image::DynamicImage {
     img.crop_imm(0, bar, w, h - 2 * bar)
 }
 
+/// Udziały pikseli źródła w każdym z `to` pikseli wyniku: pierwszy piksel i wagi, jak w `FilterType::Triangle`.
+fn shares(from: u32, to: u32) -> Vec<(usize, Vec<f32>)> {
+    let ratio = from as f32 / to as f32;
+    let reach = ratio.max(1.0);
+    let share = |n| {
+        let mid = (n as f32 + 0.5) * ratio;
+        let first = ((mid - reach).floor().max(0.0) as u32).min(from - 1);
+        let end = ((mid + reach).ceil() as u32).clamp(first + 1, from);
+        let near = |i| (1.0 - ((i as f32 - mid + 0.5) / reach).abs()).max(0.0);
+        let sum: f32 = (first..end).map(near).sum();
+        (
+            first as usize,
+            (first..end).map(|i| near(i) / sum).collect(),
+        )
+    };
+    (0..to).map(share).collect()
+}
+
+/// Kadr (x, y, szerokość, wysokość) w rozmiarze `w`×`h`, liczony wiersz po wierszu. `image::imageops::resize` trzyma
+/// w tym czasie kopię obrazu w liczbach f32, przy banerze wykonawcy ok. 18 MB.
+pub fn scaled(img: &RgbImage, (x, y, cw, ch): (u32, u32, u32, u32), w: u32, h: u32) -> RgbImage {
+    let mut out = RgbImage::new(w, h);
+    if w == 0 || h == 0 || cw == 0 || ch == 0 {
+        return out;
+    }
+    let (cols, lines) = (shares(cw, w), shares(ch, h));
+    let line = |n: usize| -> Vec<f32> {
+        let at = ((y as usize + n) * img.width() as usize + x as usize) * 3;
+        let src = &img.as_raw()[at..at + cw as usize * 3];
+        let sum = |(first, part): &(usize, Vec<f32>)| {
+            let px = src[first * 3..].as_chunks::<3>().0.iter().zip(part);
+            px.fold([0.0; 3], |t: [f32; 3], (p, k)| {
+                std::array::from_fn(|c| t[c] + f32::from(p[c]) * k)
+            })
+        };
+        cols.iter().flat_map(sum).collect()
+    };
+    let mut ready: VecDeque<Vec<f32>> = VecDeque::new();
+    let mut top = 0;
+    let mut sum = vec![0f32; w as usize * 3];
+    for (row, (first, part)) in out.chunks_exact_mut(w as usize * 3).zip(&lines) {
+        while top < *first {
+            ready.pop_front();
+            top += 1;
+        }
+        while ready.len() < part.len() {
+            ready.push_back(line(top + ready.len()));
+        }
+        sum.fill(0.0);
+        for (src, k) in ready.iter().zip(part) {
+            sum.iter_mut().zip(src).for_each(|(t, v)| *t += v * k);
+        }
+        row.iter_mut()
+            .zip(&sum)
+            .for_each(|(p, v)| *p = v.round() as u8);
+    }
+    out
+}
+
 /// Rozmyte i mocniej nasycone, żeby okno nie musiało nakładać filtra przy każdym przewijaniu.
-fn backdrop(img: &image::DynamicImage) -> image::DynamicImage {
-    let small = img.resize_exact(BACKDROP_PX, BACKDROP_PX, FilterType::Triangle);
-    let mut px = image::imageops::blur(&small.to_rgb8(), 2.45);
+fn backdrop(img: &RgbImage) -> RgbImage {
+    let small = scaled(
+        img,
+        (0, 0, img.width(), img.height()),
+        BACKDROP_PX,
+        BACKDROP_PX,
+    );
+    let mut px = image::imageops::blur(&small, 2.45);
     for p in px.pixels_mut() {
         let [r, g, b] = p.0.map(f32::from);
         let l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
         p.0 = [r, g, b].map(|c| (l + (c - l) * 1.35) as u8);
     }
-    px.into()
+    px
+}
+
+// okładka z pliku albo z serwera bywa dowolna, a domyślny limit biblioteki pozwala małemu PNG zająć 512 MB
+fn decode(bytes: &[u8]) -> Option<image::DynamicImage> {
+    let mut r = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(96 << 20);
+    r.limits(limits);
+    r.decode().ok()
 }
 
 pub fn resize_to_jpeg(bytes: &[u8], px: u32) -> Option<Vec<u8>> {
-    let img = unletterbox(image::load_from_memory(bytes).ok()?);
+    let img = unletterbox(decode(bytes)?).into_rgb8();
+    let whole = (0, 0, img.width(), img.height());
     let img = if px == BACKDROP_PX {
         backdrop(&img)
     } else if px <= THUMB_PX {
@@ -182,21 +263,22 @@ pub fn resize_to_jpeg(bytes: &[u8], px: u32) -> Option<Vec<u8>> {
                 (img.width() as u64 * px as u64 / short as u64) as u32,
                 (img.height() as u64 * px as u64 / short as u64) as u32,
             );
-            img.resize_exact(w.max(1), h.max(1), FilterType::Triangle)
+            scaled(&img, whole, w.max(1), h.max(1))
         } else {
             img
         }
     } else if img.width() > px || img.height() > px {
-        img.resize(px, px, FilterType::Triangle)
+        let k = f64::from(px) / f64::from(img.width().max(img.height()));
+        let side = |v: u32| ((f64::from(v) * k).round() as u32).max(1);
+        scaled(&img, whole, side(img.width()), side(img.height()))
     } else {
         img
     };
-    let rgb = img.to_rgb8();
     let mut out = Vec::new();
     // tło jest rozciągane na całą szerokość okna, więc widać by było kratkę kompresji
     let quality = if px == BACKDROP_PX { 98 } else { 86 };
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
-    enc.encode_image(&rgb).ok()?;
+    enc.encode_image(&img).ok()?;
     Some(out)
 }
 
@@ -233,12 +315,24 @@ pub fn trim(dir: &Path, max: u64, to: u64) {
     }
 }
 
+/// Adres bywa z cudzej ręki (wspólny pokój, kopia ulubionych) i nie może kazać pytać routera ani urządzeń w domu.
+fn public(url: &url::Url) -> bool {
+    url.scheme() == "https" && url.domain().is_some() && !crate::in_home_network(url)
+}
+
 fn http() -> Option<&'static reqwest::Client> {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     crate::stream_proxy::cached_client(&C, || {
         crate::win_proxy::wait();
         reqwest::Client::builder()
             .timeout(Duration::from_secs(12))
+            .redirect(reqwest::redirect::Policy::custom(|to| {
+                if public(to.url()) && to.previous().len() < 5 {
+                    to.follow()
+                } else {
+                    to.stop()
+                }
+            }))
             .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
             .build()
     })
@@ -250,6 +344,9 @@ pub fn init() {
 
 pub async fn cached(px: u32, url: &str) -> Option<Vec<u8>> {
     let f = DIR.get()?.join(format!("{}.jpg", key(px, url)));
+    // strona pełna okładek czytała je wszystkie naraz, każdą na osobnym wątku, razem do 80 wątków
+    static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    let _one = READS.acquire().await;
     tokio::task::spawn_blocking(move || {
         let bytes = std::fs::read(&f).ok()?;
         touch(&f);
@@ -258,6 +355,16 @@ pub async fn cached(px: u32, url: &str) -> Option<Vec<u8>> {
     .await
     .ok()
     .flatten()
+}
+
+/// Bez sieci wystarczy ta sama okładka zapisana już w większym rozmiarze.
+async fn larger(px: u32, url: &str) -> Option<Vec<u8>> {
+    for p in ALLOWED_PX.into_iter().filter(|p| *p > px) {
+        if let Some(bytes) = cached(p, url).await {
+            return Some(bytes);
+        }
+    }
+    None
 }
 
 // ta sama okładka bywa naraz w kilku miejscach strony, a pobrać i przeskalować wystarczy ją raz
@@ -312,8 +419,16 @@ fn trim_sometimes() {
 }
 
 /// Adres okładki pliku z dysku dla panelu systemowego, który przyjmuje tylko adresy.
-#[tauri::command(async)]
 pub fn local_art(id: String) -> Option<String> {
+    if crate::media_server::is_server_id(&id) {
+        let url = format!(
+            "{}{}",
+            crate::media_server::COVER,
+            crate::media_server::cover_of(&id)?
+        );
+        let f = DIR.get()?.join(format!("{}.jpg", key(PANEL_PX, &url)));
+        return f.is_file().then(|| file_url(&f)).flatten();
+    }
     file_url(&local_file(PANEL_PX, &id)?)
 }
 
@@ -350,7 +465,51 @@ pub fn fetch_panel_art(url: &str, ready: impl FnOnce() + Send + 'static) {
     });
 }
 
+/// Obrazek z własnego serwera; w pamięci okładek leży pod swoim id, a nie pod adresem z kluczem.
+async fn from_server(px: u32, url: String) -> Result<Vec<u8>, u16> {
+    use crate::media_server::COVER;
+    let url = match url.strip_prefix(LOCAL).map(String::from) {
+        Some(id) => tokio::task::spawn_blocking(move || crate::media_server::cover_of(&id))
+            .await
+            .ok()
+            .flatten()
+            .map(|c| format!("{COVER}{c}"))
+            .ok_or(404u16)?,
+        None => url,
+    };
+    if let Some(bytes) = cached(px, &url).await {
+        return Ok(bytes);
+    }
+    if missing(&url) {
+        return Err(404);
+    }
+    let sid = url.strip_prefix(COVER).unwrap_or_default();
+    let src = crate::media_server::cover(sid, px.max(300))
+        .await
+        .ok_or(502u16)?;
+    let out = crate::rt::heavy(move || resize_to_jpeg(&src, px))
+        .await
+        .ok()
+        .flatten();
+    let Some(out) = out else {
+        mark_missing(&url);
+        return Err(415);
+    };
+    if let Some(f) = DIR.get().map(|d| d.join(format!("{}.jpg", key(px, &url)))) {
+        let body = out.clone();
+        let _ = tokio::task::spawn_blocking(move || crate::fsx::write_atomic(&f, body)).await;
+        tokio::task::spawn_blocking(trim_sometimes);
+    }
+    Ok(out)
+}
+
 pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
+    let ours = url.strip_prefix(LOCAL);
+    if url.starts_with(crate::media_server::COVER)
+        || ours.is_some_and(crate::media_server::is_server_id)
+    {
+        return from_server(px, url).await;
+    }
     if let Some(id) = url.strip_prefix(LOCAL).map(String::from) {
         return tokio::task::spawn_blocking(move || std::fs::read(local_file(px, &id)?).ok())
             .await
@@ -364,6 +523,9 @@ pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
     if missing(&url) {
         return Err(404);
     }
+    if !url::Url::parse(&url).is_ok_and(|u| public(&u)) {
+        return Err(403);
+    }
     let file = DIR.get().map(|d| d.join(format!("{}.jpg", key(px, &url))));
     let client = http().ok_or(502u16)?;
     let mut src = None;
@@ -371,7 +533,7 @@ pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
     for u in candidates(&url) {
         match client.get(&u).send().await {
             Ok(r) if r.status().is_success() => {
-                src = r.bytes().await.ok();
+                src = crate::rules::body(r, MAX_SOURCE).await.ok();
                 all_404 = false;
                 break;
             }
@@ -387,8 +549,11 @@ pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
         mark_missing(&url);
         return Err(404);
     }
-    let src = src.ok_or(502u16)?;
-    let out = tokio::task::spawn_blocking(move || resize_to_jpeg(&src, px))
+    let src = match src {
+        Some(s) => s,
+        None => larger(px, &url).await.ok_or(502u16)?,
+    };
+    let out = crate::rt::heavy(move || resize_to_jpeg(&src, px))
         .await
         .ok()
         .flatten()
@@ -422,6 +587,62 @@ mod tests {
             Some((120, format!("local:{id}")))
         );
         assert!(parse_path("/120/local%3A..%2Fsecret").is_none());
+    }
+
+    #[test]
+    fn covers_scale_like_the_image_library() {
+        let img = RgbImage::from_fn(97, 61, |x, y| {
+            image::Rgb([(x * 2) as u8, (y * 4) as u8, (x * y % 251) as u8])
+        });
+        for (crop, w, h) in [
+            ((0, 0, 97, 61), 40, 40),
+            ((18, 0, 61, 61), 24, 24),
+            ((5, 7, 30, 20), 90, 55),
+        ] {
+            let (x, y, cw, ch) = crop;
+            let part = image::imageops::crop_imm(&img, x, y, cw, ch).to_image();
+            let want = image::imageops::resize(&part, w, h, image::imageops::FilterType::Triangle);
+            let got = scaled(&img, crop, w, h);
+            assert!(
+                got.iter()
+                    .zip(want.iter())
+                    .all(|(a, b)| a.abs_diff(*b) <= 1),
+                "{crop:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cover_address_cannot_reach_into_the_home_network() {
+        let public = |u: &str| public(&url::Url::parse(u).unwrap());
+        assert!(public("https://i.scdn.co/image/1"));
+        for u in [
+            "http://i.ytimg.com/x.jpg",
+            "https://192.168.1.1/x.jpg",
+            "https://[::1]/x.jpg",
+            "https://router/x.jpg",
+            "https://nas.lan/x.jpg",
+            "https://localhost./x.jpg",
+        ] {
+            assert!(!public(u), "{u}");
+        }
+    }
+
+    #[test]
+    #[ignore = "minutes of decoding; ZENITH_FUZZ_SECS makes it longer"]
+    fn a_broken_picture_never_panics() {
+        use image::ImageFormat::{Jpeg, Png, WebP};
+        let img = image::DynamicImage::new_rgb8(40, 30);
+        let seeds = [Jpeg, Png, WebP].map(|f| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut out, f).unwrap();
+            out.into_inner()
+        });
+        crate::mangled::bytes(&seeds, |b| {
+            for px in [BACKDROP_PX, THUMB_PX, 240] {
+                resize_to_jpeg(b, px);
+            }
+        });
     }
 
     #[test]
@@ -567,5 +788,13 @@ mod tests {
         mark_missing(url);
         assert!(missing(url));
         assert!(!missing("https://i.ytimg.com/vi/other000000/hq720.jpg"));
+    }
+
+    #[test]
+    fn a_tiny_file_with_a_giant_picture_is_refused() {
+        let big = image::DynamicImage::new_luma8(12_000, 12_000);
+        let mut png = std::io::Cursor::new(Vec::new());
+        big.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        assert!(resize_to_jpeg(png.get_ref(), 240).is_none());
     }
 }

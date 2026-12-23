@@ -1,8 +1,8 @@
-// Okładki dla okna natywnego: adres jak coverAttrs z utils/covers.ts i obraz już w rozmiarze miniatury.
-use image::imageops::FilterType;
+// Okładki: adres w potrzebnej wielkości i obraz już w rozmiarze miniatury.
 use image::RgbImage;
 use serde_json::Value;
 use slint::{Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer};
+use std::collections::{HashMap, HashSet};
 use zenith_player_lib::cover_cache;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -24,8 +24,9 @@ pub fn url(track: &Value, size: Size) -> String {
         .find_map(|k| track[k].as_str().filter(|s| !s.is_empty()));
     let url = match (own, track["id"].as_str()) {
         (Some(u), _) => u.to_string(),
-        // plik z dysku: id z „L” na końcu, okładkę czyta Rust z tagów
-        (None, Some(id)) if id.len() == 11 && id.ends_with('L') => {
+        (None, Some(id)) if zenith_player_lib::live::is_id(id) => String::new(),
+        // plik z dysku („L”) albo utwór z własnego serwera („S”): okładkę znajduje Rust
+        (None, Some(id)) if id.len() == 11 && id.ends_with(['L', 'S']) => {
             format!("{}{id}", cover_cache::LOCAL)
         }
         (None, Some(id)) if id.len() == 11 => {
@@ -38,6 +39,10 @@ pub fn url(track: &Value, size: Size) -> String {
         }
         _ => String::new(),
     };
+    // własne kolekcje pamiętają tylko miniaturę 120 px, a serwer Google poda ten sam obraz w większej
+    if let Some((base, _)) = url.split_once("=w120-h120").filter(|_| size != Size::Small) {
+        return format!("{base}=w544-h544-l90-rj");
+    }
     // hqdefault ma czarne pasy widoczne w kwadratowym kadrze, a hq720 to czyste 16:9
     if size == Size::Big && url.starts_with("https://i.ytimg.com/vi/") {
         if let Some(base) = url.strip_suffix("/hqdefault.jpg") {
@@ -45,6 +50,11 @@ pub fn url(track: &Value, size: Size) -> String {
         }
     }
     url
+}
+
+/// Ten sam obraz z serwera Google w 1080 px zamiast 544; inne adresy bez zmian.
+pub fn sharper(url: &str) -> String {
+    url.replace("=w544-h544", "=w1080-h1080")
 }
 
 /// Rozmiar z pamięci podręcznej okładek, który wystarczy na `px` pikseli ekranu.
@@ -57,7 +67,7 @@ pub fn cache_px(px: u32) -> u32 {
     }
 }
 
-/// object-fit: cover w pudełku w×h, powiększone `zoom` razy od środka; renderer Slinta skaluje bez wygładzania.
+/// Cover w pudełku w×h, powiększone `zoom` razy od środka; renderer Slinta skaluje bez wygładzania.
 pub fn fit(bytes: &[u8], w: u32, h: u32, zoom: f32) -> Option<SharedPixelBuffer<Rgb8Pixel>> {
     let out = fit_img(
         &image::load_from_memory(bytes).ok()?.into_rgb8(),
@@ -76,11 +86,34 @@ pub fn fit_img(img: &RgbImage, w: u32, h: u32, zoom: f32) -> Option<RgbImage> {
     let s = (w as f32 / iw as f32).max(h as f32 / ih as f32) * zoom.max(1.0);
     let cw = ((w as f32 / s).round() as u32).clamp(1, iw);
     let ch = ((h as f32 / s).round() as u32).clamp(1, ih);
-    let crop = image::imageops::crop_imm(img, (iw - cw) / 2, (ih - ch) / 2, cw, ch).to_image();
-    Some(image::imageops::resize(&crop, w, h, FilterType::Triangle))
+    Some(cover_cache::scaled(img, ((iw - cw) / 2, (ih - ch) / 2, cw, ch), w, h))
 }
 
-/// Okładka zastępcza z utils/covers.ts (nuta na #161821) w boku `px`.
+/// Adres, szerokość, wysokość i powiększenie w procentach.
+pub type CoverKey = (String, u32, u32, u32);
+
+fn same_shape(a: &CoverKey, b: &CoverKey) -> bool {
+    a.0 == b.0 && a.3 == b.3 && (a.1 > a.2) == (b.1 > b.2)
+}
+
+/// Okładka w żądanym rozmiarze albo ta sama w innym: po zmianie szerokości okna stoi, dopóki nie dojdzie dopasowana.
+pub fn sized<T: Clone>(all: &HashMap<CoverKey, T>, key: &CoverKey) -> Option<T> {
+    all.get(key).or_else(|| all.iter().find(|(k, _)| same_shape(k, key)).map(|(_, i)| i)).cloned()
+}
+
+/// Zostawia potrzebne okładki, a w innym rozmiarze tylko te, które jeszcze kogoś zastępują.
+pub fn keep<T>(all: &mut HashMap<CoverKey, T>, wanted: &HashSet<CoverKey>) {
+    let waiting: Vec<&CoverKey> = wanted.iter().filter(|k| !all.contains_key(*k)).collect();
+    all.retain(|k, _| wanted.contains(k) || waiting.iter().any(|w| same_shape(k, w)));
+}
+
+/// Kwadrat o boku `px` z już zdekodowanej okładki.
+pub fn square(img: &RgbImage, px: u32) -> Option<slint::Image> {
+    let out = fit_img(img, px, px, 1.0)?;
+    Some(slint::Image::from_rgb8(SharedPixelBuffer::clone_from_slice(out.as_raw(), px, px)))
+}
+
+/// Okładka zastępcza (nuta na #161821) w boku `px`.
 pub fn placeholder(px: u32) -> RgbImage {
     use resvg::{tiny_skia, usvg};
     const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#161821"/><g transform="translate(32 32) scale(1.5)" fill="none" stroke="#6b7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></g></svg>"##;
@@ -102,11 +135,22 @@ pub fn placeholder(px: u32) -> RgbImage {
     })
 }
 
-/// FALLBACK_AVATAR w kadrze w×h: okładki nie ma albo nie dała się pobrać (imgErr kończy na niej).
+/// Zastępczy awatar w kadrze w×h: okładki nie ma albo nie dała się pobrać.
 pub fn stub(w: u32, h: u32) -> SharedPixelBuffer<Rgb8Pixel> {
+    // lista bez okładek rysowała ten sam SVG i trzymała jego kopię w każdym wierszu; tyle rozmiarów ma jedna strona
+    static LAST: std::sync::Mutex<Vec<(u32, u32, SharedPixelBuffer<Rgb8Pixel>)>> = std::sync::Mutex::new(Vec::new());
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, _, px)) = last.iter().find(|s| (s.0, s.1) == (w, h)) {
+        return px.clone();
+    }
     let img = placeholder(w.max(h));
     let img = fit_img(&img, w, h, 1.0).unwrap_or(img);
-    SharedPixelBuffer::clone_from_slice(img.as_raw(), img.width(), img.height())
+    let px = SharedPixelBuffer::clone_from_slice(img.as_raw(), img.width(), img.height());
+    if last.len() == 4 {
+        last.remove(0);
+    }
+    last.push((w, h, px.clone()));
+    px
 }
 
 /// Okładka q×q rozmyta gaussem `sigma` (px w tej skali) jako tło plakietki głośności.
@@ -133,7 +177,43 @@ pub fn soft(img: &RgbImage, q: u32, sigma: f32) -> Option<SharedPixelBuffer<Rgb8
     Some(buf)
 }
 
-/// filter: blur(sigma) saturate(1.8) brightness(1.15) z .player-view-cover-glow na zaokrąglonym kadrze w×h,
+/// Tło „Kina”: okładka rozmyta na plamy barw, skręcona i przyciemniona, żeby biały tekst zawsze był czytelny.
+pub fn stage(img: &RgbImage) -> Option<SharedPixelBuffer<Rgb8Pixel>> {
+    // plamy są szersze niż piksel tej wielkości, a dwa razy większy obraz brał na chwilę 5 MB zamiast 1,3
+    const SIGMA: f32 = 12.0;
+    let (w, h, pad) = (240usize, 135usize, 36usize);
+    let (bw, bh) = (w + 2 * pad, h + 2 * pad);
+    let small = fit_img(img, 48, 48, 1.0)?;
+    let twisted = (0..bw * bh).map(|i| {
+        let at = |v: usize, all: usize| (v as f32 - all as f32 / 2.0) / (w as f32 / 2.0);
+        let (u, v) = (at(i % bw, bw), at(i / bw, bh));
+        // skręt słabnie ku brzegom: z równych plam robi smugi jak w dymie
+        let (sin, cos) = (0.6 + 1.9 * (1.0 - u.hypot(v) / 1.4).max(0.0)).sin_cos();
+        let px = |t: f32| ((t * 0.42 + 0.5).clamp(0.0, 1.0) * 47.0).round() as u32;
+        small.get_pixel(px(u * cos - v * sin), px(u * sin + v * cos)).0
+    });
+    let twisted: Vec<[u8; 3]> = twisted.collect();
+    let ch = [0, 1, 2].map(|c| {
+        let plane: Vec<f32> = twisted.iter().map(|p| f32::from(p[c])).collect();
+        crate::blur::gauss(&plane, bw, bh, SIGMA)
+    });
+    let luma = |i: usize| 0.213 * ch[0][i] + 0.715 * ch[1][i] + 0.072 * ch[2][i];
+    let inside = |i: usize| (i / w + pad) * bw + i % w + pad;
+    let (sum, top) = (0..w * h).map(|i| luma(inside(i))).fold((0.0, 1.0f32), |(s, m), l| (s + l, m.max(l)));
+    let mean = (sum / (w * h) as f32).max(1.0);
+    // średnio 62 z 255, najjaśniejsze miejsce do 100: biały tekst ma tam kontrast ponad 5,5
+    let k = (62.0 / mean).clamp(0.3, 1.5).min(100.0 / top);
+    let mut buf = SharedPixelBuffer::<Rgb8Pixel>::new(w as u32, h as u32);
+    for (i, o) in buf.make_mut_slice().iter_mut().enumerate() {
+        let (at, down) = (inside(i), (i / w) as f32 / h as f32);
+        let (l, dim) = (luma(at), k * (1.0 - 0.22 * down * down));
+        let v = |c: usize| ((l + (ch[c][at] - l) * 1.35) * dim).round().clamp(0.0, 255.0) as u8;
+        *o = Rgb8Pixel::new(v(0), v(1), v(2));
+    }
+    Some(buf)
+}
+
+/// Poświata okładki: rozmycie, nasycenie 1,8 i jasność 1,15 na zaokrąglonym kadrze w×h,
 /// z marginesem `pad` na rozmycie.
 /// Promień narożnika to `radius` szerokości i wysokości jak border-radius w procentach.
 pub fn glow(
@@ -183,8 +263,8 @@ pub fn glow(
         }
     }
     let ch: Vec<Vec<f32>> = ch
-        .iter()
-        .map(|c| crate::blur::gauss(c, bw, bh, sigma))
+        .into_iter()
+        .map(|c| crate::blur::gauss(&c, bw, bh, sigma))
         .collect();
     let mut out = SharedPixelBuffer::<Rgba8Pixel>::new(bw as u32, bh as u32);
     for (i, o) in out.make_mut_slice().iter_mut().enumerate() {
@@ -227,6 +307,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn white_text_stays_readable_on_any_stage() {
+        for c in [[255, 255, 255], [0, 0, 0], [230, 40, 30], [250, 240, 60]] {
+            let buf = stage(&RgbImage::from_pixel(300, 300, image::Rgb(c))).unwrap();
+            let top = buf.as_slice().iter().map(|p| 0.213 * p.r as f32 + 0.715 * p.g as f32 + 0.072 * p.b as f32);
+            assert!(top.fold(0.0, f32::max) <= 101.0, "{c:?}");
+        }
+        let red = stage(&RgbImage::from_pixel(300, 300, image::Rgb([230, 40, 30]))).unwrap();
+        assert!(red.as_slice().iter().all(|p| p.r > 2 * p.b), "barwa okładki zostaje");
+    }
+
+    #[test]
+    fn a_cover_of_another_size_stands_in_until_the_right_one_comes() {
+        let key = |px: u32| ("a".to_string(), px, px, 100);
+        let mut all = HashMap::from([(key(180), 180), (("b".to_string(), 180, 180, 100), 0)]);
+        let wanted = HashSet::from([key(160)]);
+        keep(&mut all, &wanted);
+        assert_eq!((all.len(), sized(&all, &key(160))), (1, Some(180)));
+        assert_eq!(sized(&all, &("a".to_string(), 160, 90, 100)), None, "kadr filmu to inny obrazek");
+        all.insert(key(160), 160);
+        keep(&mut all, &wanted);
+        assert_eq!((all.len(), sized(&all, &key(160))), (1, Some(160)));
+    }
+
+    #[test]
     fn picks_cover_like_cover_attrs() {
         let t = serde_json::json!({ "id": "abcdefghijk", "cover": "c", "coverLarge": "", "coverSmall": "s" });
         assert_eq!(url(&t, Size::Big), "c");
@@ -238,6 +342,9 @@ mod tests {
         );
         let hq = serde_json::json!({ "cover": "https://i.ytimg.com/vi/x/hqdefault.jpg" });
         assert_eq!(url(&hq, Size::Big), "https://i.ytimg.com/vi/x/hq720.jpg");
+        let own = serde_json::json!({ "cover": "https://lh3.googleusercontent.com/x=w120-h120-l90-rj" });
+        assert_eq!(url(&own, Size::Big), "https://lh3.googleusercontent.com/x=w544-h544-l90-rj");
+        assert!(url(&own, Size::Small).contains("w120"));
         assert_eq!(cache_px(173), 240);
         assert_eq!(cache_px(346), 480);
     }
