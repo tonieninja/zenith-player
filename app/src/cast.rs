@@ -1,4 +1,4 @@
-// Przycisk Cast w pasku jak CastButton.tsx: Chromecast, DLNA i AirPlay z wykrywania, prowadzi je silnik (headless).
+// Przycisk Cast w pasku: Chromecast, DLNA i AirPlay z wykrywania, prowadzi je silnik (headless).
 use crate::ui::{AppWindow, MenuItem, Now};
 use slint::ComponentHandle;
 use std::cell::RefCell;
@@ -11,6 +11,8 @@ struct St {
     scanning: bool,
     // urządzenie bieżącej sesji i stan sprzed ostatniego zdarzenia (komunikat błędu zależy od tego, czy już grało)
     device: Option<String>,
+    // id ostatnio wybranego: po podaniu kodu z ekranu łączymy się z nim jeszcze raz
+    tried: String,
     conn: &'static str,
     idle: String,
     anchor: [f32; 4],
@@ -21,12 +23,26 @@ struct St {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::default();
+    static ST: Box<RefCell<St>> = Box::default();
     static MAIN: RefCell<slint::Weak<AppWindow>> = RefCell::default();
 }
 
 pub fn install(w: &AppWindow) {
     MAIN.with(|m| *m.borrow_mut() = w.as_weak());
+    switched(w);
+}
+
+fn allowed() -> bool {
+    crate::sound::flag("zenith_cast", true)
+}
+
+/// Wyłączone przesyłanie chowa przycisk, chyba że w tym menu są jeszcze połączone komputery.
+pub fn switched(w: &AppWindow) {
+    let on = allowed();
+    w.global::<Now>().set_cast_on(on || !zp::relay::status().peers.is_empty());
+    if !on && zp::cast_live().is_some() {
+        zp::cast_disconnect();
+    }
 }
 
 fn window() -> Option<AppWindow> {
@@ -37,11 +53,12 @@ fn tr(key: &str) -> String {
     zp::i18n::current().get(key).to_string()
 }
 
-/// castDeviceLabel: ten sam telewizor bywa na liście jako Chromecast, DLNA i AirPlay.
+/// Ten sam telewizor bywa na liście jako Chromecast, DLNA i AirPlay.
 pub fn label(d: &CastDevice) -> String {
     match d.kind.as_str() {
         "dlna" => format!("{} · DLNA", d.name),
         "airplay" => format!("{} · AirPlay", d.name),
+        "fcast" => format!("{} · FCast", d.name),
         _ => d.name.clone(),
     }
 }
@@ -59,7 +76,7 @@ fn items() -> Vec<MenuItem> {
         if s.device.is_some() {
             out.push(MenuItem { danger: true, ..item("stop".into(), tr("castStop")) });
         }
-        if !s.scanning && s.devices.is_empty() {
+        if !s.scanning && s.devices.is_empty() && allowed() {
             let mut note = tr("castNoDevices");
             if cfg!(target_os = "macos") {
                 note = format!("{note} {}", tr("castMacPermission"));
@@ -95,13 +112,18 @@ pub fn menu(w: &AppWindow, anchor: [f32; 4]) {
     let peers = zp::relay::status().peers;
     ST.with(|s| {
         let mut s = s.borrow_mut();
-        s.scanning = true;
+        s.scanning = allowed();
+        if !s.scanning {
+            s.devices.clear();
+        }
         s.anchor = anchor;
         s.peers = peers;
     });
     crate::menu::open(w, "cast", anchor, items(), pick);
     header(w);
-    scan();
+    if allowed() {
+        scan();
+    }
 }
 
 fn scan() {
@@ -131,7 +153,7 @@ fn pick(w: &AppWindow, key: &str) {
         "phone" => w.global::<crate::ui::Nav>().invoke_go("settings:devices:remote-control".into()),
         "rescan" => {
             ST.with(|s| s.borrow_mut().scanning = true);
-            // keepOpen: menu zostaje i pokazuje wykrywanie
+            // menu zostaje i pokazuje wykrywanie
             let anchor = ST.with(|s| s.borrow().anchor);
             crate::menu::open(w, "cast", anchor, items(), pick);
             header(w);
@@ -168,6 +190,7 @@ fn pick(w: &AppWindow, key: &str) {
                     ST.with(|s| {
                         let mut s = s.borrow_mut();
                         s.device = Some(name);
+                        s.tried = id.to_string();
                         s.conn = "connecting";
                         s.idle.clear();
                         s.resume = back;
@@ -199,7 +222,58 @@ pub fn load_failed(error: &str) {
     crate::toast::push(&tr(key).replace("{device}", &device), crate::toast::Tone::Error);
 }
 
-/// Zdarzenie sesji (useCast i useCastControl): koniec z komunikatem, błąd wczytania raz na utwór.
+/// Telewizor z AirPlay 2 pokazuje kod, a okno o niego pyta.
+fn pair(id: String, name: String) {
+    let task = zp::rt::spawn(zp::cast_pair_start(id));
+    let _ = slint::spawn_local(async move {
+        let Some(w) = window() else { return };
+        if !matches!(task.await, Ok(Ok(()))) {
+            let msg = tr("castConnectFailed").replace("{device}", &name);
+            return crate::toast::push(&msg, crate::toast::Tone::Error);
+        }
+        let code = crate::form::field("phoneCastCode", String::new(), "0000".into(), false);
+        crate::form::show(&w, crate::form::Kind::TvCode, &serde_json::Value::Null, name.clone(), vec![code]);
+        let f = w.global::<crate::ui::Form>();
+        f.set_desc(tr("castNeedsPairing").replace("{device}", &name).into());
+        f.set_left(tr("npCancel").into());
+        f.set_ok(tr("lastfmConnect").into());
+        f.set_open(true);
+    });
+}
+
+/// Kod z ekranu; dobry od razu łączy, a po złym telewizor pokazuje nowy.
+pub fn pair_code(w: &AppWindow, code: String) {
+    if code.is_empty() {
+        return;
+    }
+    let f = w.global::<crate::ui::Form>();
+    f.set_failed(Default::default());
+    f.set_busy(true);
+    let id = ST.with(|s| s.borrow().tried.clone());
+    let dev = format!("dev:{id}");
+    let task = zp::rt::spawn(async move {
+        let done = zp::cast_pair_finish(code).await;
+        if done.is_err() {
+            let _ = zp::cast_pair_start(id).await;
+        }
+        done
+    });
+    let weak = w.as_weak();
+    let _ = slint::spawn_local(async move {
+        let ok = matches!(task.await, Ok(Ok(())));
+        let Some(w) = weak.upgrade() else { return };
+        let f = w.global::<crate::ui::Form>();
+        f.set_busy(false);
+        if ok {
+            crate::form::close(&w);
+            pick(&w, &dev);
+        } else {
+            f.set_failed(tr("handoffBadCode").into());
+        }
+    });
+}
+
+/// Zdarzenie sesji: koniec z komunikatem, błąd wczytania raz na utwór.
 fn on_status(s: &CastStatus) {
     let Some(w) = window() else { return };
     if s.conn == "closed" {
@@ -212,8 +286,12 @@ fn on_status(s: &CastStatus) {
         }
         if !s.error.is_empty() {
             let base = if conn == "connecting" { tr("castConnectFailed") } else { tr("castLost") };
-            let msg = if s.error.contains("pairing required") { tr("castNeedsPairing") } else { base };
-            crate::toast::push(&msg.replace("{device}", &s.device), crate::toast::Tone::Error);
+            let id = ST.with(|st| st.borrow().tried.clone());
+            if s.error.contains("pairing required") && id.starts_with("airplay:") {
+                pair(id, s.device.clone());
+            } else {
+                crate::toast::push(&base.replace("{device}", &s.device), crate::toast::Tone::Error);
+            }
         }
         // telewizor, który nie odpowiedział, nie ma swojej pozycji; utwór wraca tam, gdzie był, i gra dalej
         let (t, play) = if conn == "connecting" { resume } else { (s.time, false) };

@@ -7,18 +7,39 @@ use std::time::{Duration, Instant};
 
 const ST: &str = "urn:schemas-upnp-org:device:MediaRenderer:1";
 const MAX_RENDERERS: usize = 32;
+const MAX_CARDS: usize = 8;
 
-// shortcut: zapytanie idzie tylko przez domyślną kartę sieciową, więc odbiornik w drugiej sieci komputera nie odpowie
+/// Gniazdo na każdą kartę sieciową: związane z jej adresem wysyła multicast właśnie nią, a nie domyślną.
+fn sockets() -> Vec<UdpSocket> {
+    let cards = if_addrs::get_if_addrs().unwrap_or_default();
+    let mut ips: Vec<Ipv4Addr> = cards
+        .iter()
+        .filter(|c| !c.is_loopback())
+        .filter_map(|c| match c.ip() {
+            IpAddr::V4(ip) => Some(ip),
+            IpAddr::V6(_) => None,
+        })
+        .take(MAX_CARDS)
+        .collect();
+    if ips.is_empty() {
+        ips.push(Ipv4Addr::UNSPECIFIED);
+    }
+    ips.into_iter()
+        .filter_map(|ip| {
+            let s = UdpSocket::bind((ip, 0)).ok()?;
+            s.set_nonblocking(true).ok()?;
+            Some(s)
+        })
+        .collect()
+}
+
 pub fn discover(wait: Duration) -> Vec<Device> {
-    let Ok(sock) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) else {
-        return Vec::new();
-    };
-    let _ = sock.set_read_timeout(Some(Duration::from_millis(200)));
+    let socks = sockets();
     let msg = format!(
         "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: {ST}\r\n\r\n"
     );
     // UDP gubi pakiety, a odbiornik odpowiada na każde zapytanie
-    for _ in 0..2 {
+    for sock in socks.iter().chain(&socks) {
         let _ = sock.send_to(msg.as_bytes(), (Ipv4Addr::new(239, 255, 255, 250), 1900));
     }
     // reszta czasu zostaje na pobranie opisów
@@ -26,7 +47,8 @@ pub fn discover(wait: Duration) -> Vec<Device> {
     let mut seen: Vec<(IpAddr, u16, String)> = Vec::new();
     let mut buf = [0u8; 2048];
     while Instant::now() < end {
-        let Ok((n, from)) = sock.recv_from(&mut buf) else {
+        let Some((n, from)) = socks.iter().find_map(|s| s.recv_from(&mut buf).ok()) else {
+            std::thread::sleep(Duration::from_millis(20));
             continue;
         };
         let Some((port, path)) = ssdp_location(&buf[..n], from.ip()) else {
@@ -80,7 +102,7 @@ fn path_of(url: &url::Url) -> String {
     }
 }
 
-struct Desc {
+pub(crate) struct Desc {
     name: String,
     udn: String,
     // (typ usługi, port, ścieżka sterowania)
@@ -90,7 +112,7 @@ struct Desc {
     rc_scpd: Option<(u16, String)>,
 }
 
-fn parse_desc(xml: &str, location: &url::Url) -> Option<Desc> {
+pub(crate) fn parse_desc(xml: &str, location: &url::Url) -> Option<Desc> {
     let base = xml_text(xml, "URLBase")
         .and_then(|b| url::Url::parse(&b).ok())
         .unwrap_or_else(|| location.clone());
