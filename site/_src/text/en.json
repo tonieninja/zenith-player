@@ -1,376 +1,454 @@
 {
   "name": "English",
-  "locale": "en_US",
-  "title": "Zenith Player, a desktop app for YouTube Music",
-  "description": "Free, open source desktop player for YouTube Music with synced lyrics and its own audio engine in Rust. {installer} MB installer, about {tray} MB of RAM in the tray on Windows. Windows, Linux and macOS.",
-  "ogDescription": "Synced lyrics, a Rust audio engine, {tray} MB in the tray on Windows. Windows, Linux, macOS.",
-  "skip": "Skip to download",
-  "nav": "Site",
-  "navTracks": "What's on it",
-  "navDownload": "Download",
-  "navCompare": "Comparison",
-  "navHelp": "Help",
-  "language": "Language",
-  "subtitle": "a desktop player for YouTube&nbsp;Music, with its own audio engine",
-  "numbersLabel": "Zenith in numbers",
-  "numbers": [
-    ["{installer} MB", "to download on Windows"],
-    ["~{tray} MB", "of RAM in the tray, with the music playing"],
-    ["{sources}", "places it looks for synced lyrics"],
-    ["0", "ads, trackers and Zenith accounts"]
-  ],
-  "demoLabel": "Synced lyrics, the way Zenith shows them",
-  "demoPlay": "Play it with sound",
-  "demoStop": "Stop the sound",
-  "demoLines": [
-    "Brother James, brother James",
-    "Are you sleeping? Are you sleeping?",
-    "Ring the bells for matins! Ring the bells for matins!",
-    ""
-  ],
-  "demoNote": "A French round from the 18th century, played note by note in your browser. Click a line to jump to it, as in the app.",
-  "os": {
-    "windows-x64": ["Download for Windows", "x64 installer", "Windows 10 and 11"],
-    "windows-arm": ["Download for Windows on ARM", "ARM64 installer", "Windows 11"],
-    "windows-x86": ["Download for 32-bit Windows", "32-bit installer", "Windows 10"],
-    "mac": ["Download for macOS", "universal .dmg", "macOS 11 or newer"]
+  "tytul": "Zenith, a lightweight desktop player for YouTube Music",
+  "opis": "Free, open source player for YouTube Music on Windows, Linux and macOS. Its own window and its own sound engine, about {ram} MB of memory with the window open, synced lyrics and no ads.",
+  "pomin": "Skip to the content",
+  "menu": "Menu",
+  "nawig": {
+    "funkcje": "Features",
+    "porownanie": "Compare",
+    "spotify": "From Spotify",
+    "pomoc": "Help",
+    "pobierz": "Download"
   },
-  "linuxSpec": ".deb for Debian and Ubuntu, .rpm for Fedora, AppImage for the rest",
-  "phone": "Zenith is for Windows, Linux and macOS. Open this page on your computer.",
-  "copyLink": "Copy link",
-  "copy": "Copy",
-  "copied": "Copied",
-  "pause": "Pause animations",
-  "play": "Play animations",
-  "trust": "Not signed yet, so SmartScreen will ask: click More info, then Run anyway.",
-  "trustMac": "Not signed yet, so open it once, then System Settings, Privacy &amp; Security, Open Anyway.",
-  "released": "Released on {date}. <a>What changed</a>",
-  "checked": "Songs played fine in the automatic check on {date}.",
-  "also": "<a>All files</a>: portable, ARM64 and 32-bit builds, Linux and macOS.",
-  "videoLabel": "Zenith playing On &amp; On while the window changes its look: Zenith's own style, Coral, Fjord, Pixel, then black and white",
-  "videoCaption": "The five styles of the window. Song: Cartoon, Jéja - On &amp; On (feat. Daniel Levi) [NCS Release], music provided by NoCopyrightSounds (<a>ncs.io/onandon</a>).",
-  "tracksTitle": "What's on it",
-  "tracks": [
-    [
-      "Synced lyrics",
-      "{sources} sources",
-      "Each line fills word by word as the song plays, in the window, as an overlay or on your second screen."
-    ],
-    [
-      "Audio engine in Rust",
-      "15 bands",
-      "An EQ, loudness normalization and a limiter, so loud EQ presets don't clip."
-    ],
-    [
-      "Crossfade and gapless",
-      "2 to 12 s",
-      "A crossfade of a few seconds, or songs that run into each other without a gap."
-    ],
-    [
-      "Out of the way in the tray",
-      "~{tray} MB",
-      "On Windows and Linux, close the window and the interface goes away completely. The music, scrobbling and Discord keep going."
-    ],
-    [
-      "Your phone is the remote",
-      "Wi-Fi or anywhere",
-      "Scan the code, pair once, then skip, like and search from the couch, or from anywhere through an encrypted relay. The lyrics are on the phone too."
-    ],
-    [
-      "Cast",
-      "Chromecast · DLNA · AirPlay",
-      "Send the music to a Chromecast, a Google TV, a DLNA receiver or an AirPlay TV straight from the player bar."
-    ],
-    [
-      "Offline, and your own files",
-      "FLAC · MP3 · Opus",
-      "Save songs for the train, or add a folder of your own files and matching songs play from the disk."
-    ],
-    [
-      "Speed and key",
-      "±6 semitones",
-      "Faster or slower with the pitch kept, or the key moved up or down while the tempo stays."
-    ],
-    [
-      "Karaoke",
-      "on your computer",
-      "The lead vocals come out right here, nothing is uploaded, and the next songs in the queue are ready before they play."
-    ],
-    [
-      "Play Anywhere",
-      "end-to-end encrypted",
-      "Move the song, at the same second, to Zenith on your other computer, or take it back from there."
-    ],
-    [
-      "Made for your headphones",
-      "AutoEq · bit-perfect",
-      "Correction for your headphone model, and on Windows exclusive output at the song's own sample rate."
-    ],
-    [
-      "Your listening recap",
-      "year · month · all time",
-      "Minutes, top artists and songs, streaks and the hours you listen, worked out on your computer."
-    ],
-    [
-      "Switch from Spotify",
-      "likes · playlists",
-      "Your liked songs come over in the same order, with all your playlists. Songs Zenith isn't sure about wait for your choice. <a>How it works</a>"
-    ],
-    [
-      "Optional features",
-      "{features}",
-      "Last.fm, ListenBrainz, Discord, crossfade, an equalizer, a mini player. Most stay off until you turn them on, and you can add plugins you write yourself."
+  "jezyk": "Language",
+  "hero": {
+    "h1": "YouTube&nbsp;Music in&nbsp;{ram}&nbsp;MB",
+    "lead": "A free player for Windows, Linux and macOS. No ads, no account needed.",
+    "okno": "Zenith playing the made-up song “Halfway to Noon”: the cover on the left, synced lyrics filling in word by word on the right",
+    "pobierz": "Download Zenith",
+    "inne": "Other systems, ARM and portable",
+    "podpis": "Not signed yet, so expect a warning. <a>What to click</a>"
+  },
+  "systemy": {
+    "windows-x64": ["Download for Windows", "For 64-bit Windows 10 and 11, version {wersja}"],
+    "windows-arm64": ["Download for Windows on ARM", "For Windows on ARM64, version {wersja}"],
+    "windows-x86": ["Download for 32-bit Windows", "For 32-bit Windows 10, version {wersja}"],
+    "mac": ["Download for macOS", "One .dmg for Apple silicon and Intel, version {wersja}"],
+    "linux": ["Download for Linux", "Pick deb, rpm, Arch or AppImage, version {wersja}"],
+    "telefon": [
+      "Get it on your computer",
+      "Share or copy the link"
     ]
-  ],
-  "creditsTitle": "Credits <em>and how it's made</em>",
-  "credits": {
-    "engine": [
-      "Engine",
-      "Rust, with symphonia and cpal, plus a resampler and time stretch I wrote"
-    ],
-    "window": ["Window", "Tauri 2 on WebView2 or WebKitGTK"],
-    "lyrics": "Lyrics",
-    "scrobbling": ["Scrobbling", "Last.fm and ListenBrainz"],
-    "languages": "Languages",
-    "linux": [
-      "Linux testing",
-      "melo, on Fedora KDE with Wayland, an RTX 3080 Ti and a 4K screen at 200%"
-    ],
-    "author": "Written by",
-    "license": ["License", "<a>source on GitHub</a>"]
   },
-  "ramTitle": "Measured on Windows 11",
-  "ram": [
-    "Main window and mini player",
-    "Main window",
-    "Tray and mini player",
-    "Tray, just the music"
-  ],
-  "ramNote": "A song playing with synced lyrics, every Zenith and WebView2 process in Task Manager added up.",
-  "helpersTitle": "No helper programs",
-  "helpers": "Audio is decoded and mixed inside Zenith itself. There's no yt&#8209;dlp, Node, mpv or ffmpeg running in the background.",
-  "compareLink": "Next to Pear Desktop and ytm-rs",
-  "filesTitle": "Every file",
-  "filesHead": ["System", "File", "Size"],
-  "files": {
-    "win": "Windows 10 and 11",
-    "winArm": "Windows on ARM",
-    "win32": "Old 32-bit Windows",
-    "anyLinux": "Any Linux",
-    "linuxArm": "Linux on ARM64",
-    "mac": "macOS 11 or newer",
-    "installer": "Installer, {arch}",
-    "portable": "Portable, {arch}",
-    "bit64": "64-bit",
-    "bit32": "32-bit",
-    "dmg": "Universal .dmg",
-    "installerNote": "Most PCs. Updates itself.",
-    "portableNote": "One exe, nothing to install.",
-    "appImageNote": "Bigger, because it carries its own libraries.",
-    "macNote": "Apple Silicon and Intel. Built by CI, I don't have a Mac to test it on."
-  },
-  "scoop": "Or with Scoop on Windows:",
-  "fine": [
-    "The builds aren't signed yet, so Windows SmartScreen will warn you: click More info, then Run anyway. I'm setting up free signing through SignPath (<a>code signing policy</a>).",
-    "On macOS open the app once, then go to System Settings, Privacy &amp; Security, and click Open Anyway.",
-    "Every release has a <a>SHA256SUMS</a> file, and the <a>changelog</a> lists what changed.",
-    "Releases after 4.10.2 also carry a build attestation. With the GitHub CLI, <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code> checks that GitHub Actions built the file from this repository and nobody changed it since."
-  ],
-  "faqTitle": "Questions",
-  "faq": [
-    [
-      "Do I need Premium or a Google account?",
-      "No. Without signing in you get everything except your own library, likes and playlists. Zenith plays the best free stream, Opus at about 160 kbps; signed in with Premium it picks 256 kbps when YouTube offers it, though nobody has confirmed that on a Premium account yet."
-    ],
-    [
-      "Is it allowed? Can my account get banned?",
-      "YouTube's terms don't allow unofficial clients, so using Zenith is your own risk. It talks to YouTube Music the way the website does, and your cookies only ever go to Google. If you'd rather not risk your main account, don't sign in."
-    ],
-    [
-      "Why does it feel lighter than other clients?",
-      "Most of them put the YouTube Music website in a browser window. Zenith draws its own interface and plays the audio in Rust, so on Windows and Linux there's no browser engine running at all once it has sat in the tray for ten minutes."
-    ],
-    [
-      "What doesn't work yet?",
-      [
-        "AirPlay only reaches receivers that take a link without pairing; newer Apple TVs ask for pairing, which Zenith doesn't do. The Listening room (listening together with friends) doesn't connect to other computers yet.",
-        "Flatpak, AUR and Homebrew packages are prepared but not published yet."
-      ]
-    ],
-    [
-      "What's coming next?",
-      "VST3 effects, Lyrics Studio for fixing lyrics together, a plugin store where every plugin is checked first, and later Android and iOS."
-    ]
-  ],
-  "faqMore": "Something doesn't work? <a>The help page</a> has the known problems and fixes.",
-  "privacyTitle": "Small print <em>on privacy</em>",
-  "privacy": [
-    "<strong>No ads, no analytics and no account to sign up for.</strong> Settings, history and your Google cookies stay on your computer.",
-    "Music, search and your library come from YouTube Music. The Google cookies only go to Google.",
-    "For lyrics, the title, artist and length of the song go to the lyrics sources you leave on.",
-    "On start and every 6 hours Zenith asks GitHub if there's a newer release.",
-    "When Zenith crashes or freezes, the next start sends a report to crash.zenithplayer.me: the version, system, graphics card, plugins you have on and the last lines of the log with paths, links and song ids taken out. Reports are kept for 30 days, without your IP address. Once per version it also counts the install: version, system and processor type, with no id. You can turn this off on the first screen or in Settings.",
-    "Only after you turn them on: Discord, Last.fm, ListenBrainz, Spotify, the webhook, the phone remote and Cast on your network, the internet remote and Play Anywhere (encrypted, through ntfy.sh or your own server), lyrics translation through Google Translate, Deezer for Similar artists, sorting by genre and playlist links, karaoke (one download of the model from GitHub and ONNX Runtime from NuGet) and headphone correction from the AutoEq index on GitHub.",
-    "SponsorBlock gets the first 4 characters of a hash of the video id, while Thumbs down count sends Return YouTube Dislike the id of each song you open in Now playing. Skip AI music downloads its signed list from ailist.flow-tube.org at most once a day, and Japanese romanization and furigana download a dictionary from jsDelivr once. The microphone is used only by Voice ducking while it's on, and nothing is recorded."
-  ],
-  "privacyFull": "<a>Full privacy policy</a>",
-  "footReleases": "Releases",
-  "footDiscussions": "Discussions",
-  "footPrivacy": "Privacy",
-  "footCoffee": "Buy me a coffee",
-  "disclaimer": "Zenith is an independent project, not affiliated with, endorsed by or sponsored by Google or YouTube. YouTube, YouTube Music and Google are trademarks of Google LLC.",
-  "compare": {
-    "title": "Zenith, Pear Desktop and ytm-rs compared",
-    "description": "How Zenith Player differs from Pear Desktop and ytm-rs: what each one is built on, download sizes, lyrics, sound, casting, themes and what Zenith doesn't have.",
-    "heading": "Next to Pear Desktop <em>and ytm-rs</em>",
-    "intro": "Three free, open source players for YouTube Music on Windows, Linux and macOS. I write one of them, so read this with that in mind: the rows where the others are ahead are here too.",
-    "dated": "Checked on {date} against Pear Desktop {pear} and ytm-rs {ytm}, from their READMEs, source code and release files.",
-    "feature": "What",
-    "yes": "Yes",
-    "no": "No",
-    "rows": {
-      "built": [
-        "Built on",
-        "Own interface in the system web view (Tauri), sound in Rust",
-        "The YouTube Music website in Electron",
-        "Own interface drawn natively (egui), sound in Rust"
-      ],
-      "installer": [
-        "Windows download",
-        "{installer} MB",
-        "about 127 MB, fetched by a small web installer",
-        "14 MB"
-      ],
-      "deb": ["Linux .deb", "{deb} MB", "110 MB", "17 MB"],
-      "appimage": [
-        "AppImage",
-        "{appimage} MB",
-        "135 MB",
-        "21 MB, uses the libraries of the system"
-      ],
-      "ram": [
-        "RAM with a song playing",
-        "~{window} MB with the window open, ~{tray} MB in the tray",
-        "not measured here",
-        "~130 MB according to its README"
-      ],
-      "start": [
-        "Start",
-        "ready to use after ~{ready} ms",
-        "not measured here",
-        "not measured here"
-      ],
-      "signed": ["Signed installer on Windows", "not yet", "{no}", "{yes}"],
-      "lyrics": [
-        "Synced lyrics",
-        "word by word, {sources} sources, overlay and second screen",
-        "a plugin, 3 sources",
-        "word by word, the sources of Better Lyrics"
-      ],
-      "sound": [
-        "Sound",
-        "15-band EQ, headphone correction, crossfade, gapless, bit-perfect on Windows",
-        "equalizer and crossfade as plugins",
-        "10-band EQ, crossfade, gapless"
-      ],
-      "cast": [
-        "Other speakers and TVs",
-        "Chromecast, DLNA, AirPlay TVs",
-        "{no}",
-        "AirPlay and Chromecast speakers"
-      ],
-      "remote": [
-        "Phone as a remote",
-        "{yes}, with lyrics, also over the internet",
-        "an API for your own tools",
-        "only a Stream Deck plugin"
-      ],
-      "karaoke": ["Removing the vocals", "{yes}, on your computer", "{no}", "{no}"],
-      "files": [
-        "Your music files",
-        "plays them from your disk, uploads them too",
-        "uploads to YouTube Music",
-        "uploads to YouTube Music"
-      ],
-      "together": [
-        "Listening together",
-        "not over the internet yet",
-        "{yes}, a plugin",
-        "{yes}, up to 16 people"
-      ],
-      "themes": [
-        "Themes",
-        "five styles and 22 color themes, dark or light, your own colors and CSS",
-        "your own CSS",
-        "30 ready themes, light and dark"
-      ],
-      "plugins": [
-        "Plugins",
-        "{features} optional features, and your own scripts in a sandbox",
-        "about 40 built in, your own after building the app",
-        "{no}"
-      ],
-      "languages": ["Interface languages", "{languages}", "over 60", "21"],
-      "license": ["License", "AGPL-3.0", "MIT", "GPL-3.0"]
+  "skopiowano": "Link copied",
+  "waga": {
+    "bloki": {
+      "przegladarka": "YouTube Music in a browser",
+      "zenith": "Zenith 5"
     },
-    "pickTitle": "Which one to pick",
-    "pick": [
+    "skala": "Rectangles as large as the memory each player takes",
+    "jak": "How I measured",
+    "pomiar": "Windows 11, window open, one song playing with lyrics on screen, all processes of the app added up. The browser was Chromium 159 with one tab, a new profile and no extensions.",
+    "robocze": "The number for Zenith 5 comes from a test build. I’ll measure it again on the release."
+  },
+  "muzyka": {
+    "h2": "All your music in one place",
+    "p": "Your YouTube Music library, the playlists you <a>bring over from Spotify</a>, and the FLAC and MP3 files on your disk.",
+    "okno": "Album covers in a grid, and the queue next to them if you pin it."
+  },
+  "tekst": {
+    "p": "Word by word if you like, with a translation underneath. A small window keeps them above everything else.",
+    "okna": ["Mini player", "Square cover"]
+  },
+  "wyglad": {
+    "h2": "Eight window styles",
+    "wybor": "Window style",
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Black and white", "Mono", "Gazette", "Brut"],
+    "alt": "Zenith’s player in the chosen style: the cover and the queue on the left, synced lyrics on the right",
+    "pora": ["Light", "Dark"],
+    "pokaz": "Theme of the window"
+  },
+  "dzwiek": {
+    "p": "Drag the flares while the tune plays.",
+    "graj": "Play",
+    "pauza": "Pause",
+    "ustawienia": "Equalizer presets",
+    "presety": ["Warm", "Flat", "More bass", "Voice up front", "Old radio"],
+    "pasmo": "{hz}, gain in decibels"
+  },
+  "pudelko": "What else it does",
+  "lista": {
+    "h2": "Does it also do that?",
+    "podpis": "Type a word or two",
+    "przyklad": "flac, sleep, discord",
+    "brak": "Nothing here matches. <a>Ask in Discussions</a>, maybe it goes by another name.",
+    "reszta": "{dodatki} features have a switch of their own, and most start switched off. <a>Every feature in detail</a>",
+    "grupy": [
+      [
+        "Listening",
+        [
+          ["Radio that keeps going", "similar songs after the last one in the queue"],
+          ["Forgiving search", "typos, missing accents and words written as you hear them"],
+          ["Song recognition", "names what plays in another app, on Windows and Linux"],
+          ["Charts", "by country, plus moods, genres and new releases"],
+          ["Podcasts", "episodes remember where you stopped"],
+          ["Live radio", "stations from all over the world, with the song on air"],
+          ["Concerts", "live recordings from archive.org"],
+          ["Chapters", "of long mixes and concerts"],
+          ["Waveform seek bar", "the shape of the whole song"],
+          ["Music videos", "in place of the cover, or a short silent loop"],
+          ["Sleep timer", "15 to 90 minutes, after this song or when the queue ends"],
+          ["A-B loop", "between any two points of a song"],
+          ["Comments", "from YouTube, next to the queue"],
+          ["Listening room", "the same song at the same time with friends, by a room code"]
+        ]
+      ],
+      [
+        "Lyrics",
+        [
+          ["Synced lyrics", "line by line or word by word"],
+          ["Translation", "under each line"],
+          ["Romanization and furigana", "to sing along in another script"],
+          ["Lyrics editor", "fix the timing or write your own"],
+          ["Lyrics overlay", "over your other windows"],
+          ["Second screen", "large lyrics in a window of their own"]
+        ]
+      ],
+      [
+        "Peace and quiet",
+        [
+          ["No ads", "and no Zenith account"],
+          ["SponsorBlock", "skips talking and sponsor breaks in music videos"],
+          ["Block artists", "they never play, also on the radio"],
+          ["Skip AI music", "by a community list of artists"],
+          ["Explicit songs", "hidden, or YouTube’s Restricted Mode"],
+          ["Private session", "nothing goes into the history"]
+        ]
+      ],
+      [
+        "Your music",
+        [
+          ["YouTube Music library", "likes, playlists and uploads, once you sign in"],
+          ["Works without an account", "what you save stays on your computer"],
+          ["FLAC, MP3 and Opus files", "from your disk, with .lrc lyrics"],
+          ["Downloads", "to play offline, or copies as MP3, FLAC and WAV"],
+          ["Smart playlists", "fill themselves by a rule, also by tempo and genre"],
+          ["Collections and tags", "your own folders for any song"],
+          ["Spotify", "liked songs and playlists move over, and back too"],
+          ["Apple Music, Deezer and TIDAL", "links turned into playlists"],
+          ["Aeri and limusic", "playlists and history move over on the same computer"],
+          ["Plex, Jellyfin and Navidrome", "songs from your own server"],
+          ["Recap", "minutes, top artists and streaks by month, year or all time"],
+          ["Play counts", "yours next to YouTube’s"]
+        ]
+      ],
+      [
+        "Sound",
+        [
+          ["15-band equalizer", "with presets, AutoEq and Equalizer APO profiles"],
+          ["Crossfade and gapless", "2 to 12 seconds, or no gap at all"],
+          ["Loudness normalization", "every song at the level you pick"],
+          ["Karaoke", "takes the vocals out on your computer"],
+          ["Practice mode", "turns down the vocals, the drums, the bass or the rest"],
+          ["VST3 effects", "up to four of your own, on Windows"],
+          ["Speed and key", "each on its own, plus reverb, Slowed and Nightcore"],
+          ["Bit-perfect", "at the song’s own sample rate, on Windows, experimental on Linux"],
+          ["Night mode", "quiet parts up, loud parts down"],
+          ["Skip silence", "longer than 0.3 seconds"],
+          ["Mono and balance", "the same sound in both ears, or more to one side"],
+          ["Voice ducking", "the music goes down while you talk"],
+          ["Audio output", "the device you pick, with a fallback when it’s unplugged"]
+        ]
+      ],
+      [
+        "Other devices and apps",
+        [
+          ["Phone remote", "in the phone’s browser, at home or over the internet"],
+          ["Chromecast, DLNA and AirPlay", "to a TV or a speaker"],
+          ["Cast from YouTube Music", "from the app on your phone to Zenith"],
+          ["Play Anywhere", "hands the song to Zenith on your other computer"],
+          ["Discord", "shows what you’re playing, with the cover"],
+          ["Last.fm, Libre.fm and ListenBrainz", "scrobbling, also for other apps"],
+          ["OBS and Stream Deck", "a now playing card for your stream, and keys"],
+          ["Home Assistant", "through a webhook"],
+          ["Local API and MCP server", "for your scripts, off until you turn it on"],
+          ["Browser extension", "opens YouTube links in Zenith"],
+          ["DualSense and OpenRGB", "swipe to skip, lights in the color of the cover"]
+        ]
+      ],
+      [
+        "Looks and control",
+        [
+          ["8 styles and 6 layouts", "light and dark"],
+          ["{motywy} color themes", "or colors from the cover or the wallpaper"],
+          ["Visualizer", "moves with the sound"],
+          ["Mini player", "always on top"],
+          ["Command palette", "Ctrl+K finds songs, commands and settings"],
+          ["Global hotkeys", "work in any window, and you can change them"],
+          ["Your own plugins", "scripts in a sandbox, and a store with ready ones"],
+          ["{jezyki} languages", "including Arabic from right to left"],
+          ["Updates", "download on their own and install when you close Zenith"]
+        ]
+      ],
+      [
+        "Not yet",
+        [
+          ["Android and iOS", "there is no phone version"],
+          ["Flathub and AUR", "packages are prepared, not published"],
+          ["A signed installer", "Windows and macOS will warn you"]
+        ]
+      ]
+    ]
+  },
+  "pytania": {
+    "h2": "Questions",
+    "lista": [
+      [
+        "Do I need Premium or a Google account?",
+        [
+          "No. Without signing in, the albums, playlists and songs you save stay on your computer. Signing in adds your YouTube Music library and likes.",
+          "Zenith plays the best free stream there is, Opus at about 130 kb/s. Signed in with Premium it picks 256 kb/s when YouTube offers it, though nobody has confirmed that on a Premium account yet."
+        ]
+      ],
+      [
+        "Is there really no browser inside?",
+        [
+          "The window and the sound are Zenith’s own code. The system’s web view (WebView2 on Windows) opens in two cases. You see it for a moment when you sign in to Google. It also runs hidden for a few seconds after the start, every few hours, and sometimes before a song, to get a token YouTube may ask for. Then it closes."
+        ]
+      ],
+      [
+        "Is it allowed? Can my account get banned?",
+        [
+          "YouTube’s terms don’t allow unofficial clients, so you use Zenith at your own risk. It talks to YouTube Music the way the website does, and your cookies only go to Google. If you’d rather not risk your main account, don’t sign in."
+        ]
+      ],
+      [
+        "What leaves my computer?",
+        [
+          "Requests for music to YouTube Music, the title, artist and length of a song to the lyrics sources you leave on, and a question to GitHub whether there’s a newer version or a fix for something YouTube changed. After a crash Zenith sends a report without your name or account, and once per version it counts the install. One switch turns both off. The rest happens only after you switch it on. <a>Privacy policy</a>"
+        ]
+      ],
+      [
+        "What doesn’t work yet?",
+        [
+          "Sending music to a TV or a speaker, AirPlay with a PIN and casting from YouTube Music on your phone have been tested only on simulated devices. On a real one they may fail.",
+          "I don’t have a Mac, so the macOS version is built and checked by GitHub, not by me. Flatpak and AUR packages are prepared but not published."
+        ]
+      ],
+      [
+        "Who makes it?",
+        [
+          "One person, tonieninja, with help from people who test it. The whole source is on <a>GitHub</a> under AGPL-3.0. It’s free and there is no paid version.",
+          "Questions, bugs and ideas are welcome on <a>Discord</a> and in <a>GitHub issues</a>."
+        ]
+      ]
+    ]
+  },
+  "pobierz": {
+    "h2": "Download",
+    "grupy": {
+      "windows": [
+        "Windows 10 and 11",
+        {
+          "win-x64": "Installer",
+          "win-x64-p": "Portable, one .exe",
+          "win-arm": "Installer for ARM",
+          "win-arm-p": "Portable for ARM",
+          "win-x86": "Installer, 32-bit",
+          "win-x86-p": "Portable, 32-bit"
+        }
+      ],
+      "linux": [
+        "Linux",
+        {
+          "deb": "Debian, Ubuntu, Mint (.deb)",
+          "rpm": "Fedora, openSUSE (.rpm)",
+          "arch": "Arch (.pkg.tar.zst)",
+          "appimage": "Any other (AppImage)",
+          "deb-arm": "ARM64 .deb",
+          "rpm-arm": "ARM64 .rpm",
+          "appimage-arm": "ARM64 AppImage"
+        }
+      ],
+      "mac": [
+        "macOS 11 or newer",
+        {
+          "dmg": "Apple silicon and Intel (.dmg)"
+        }
+      ]
+    },
+    "ostrzezenie": {
+      "p": "Zenith isn’t signed with a certificate yet, so Windows and macOS can’t tell who made it. Free signing through SignPath is being set up.",
+      "lista": [
+        ["Windows", "In the blue window click More info, then Run anyway."],
+        [
+          "macOS",
+          "Open it once, then go to System Settings, Privacy & Security, and click Open Anyway."
+        ]
+      ],
+      "sprawdz": "To check a file, compare it with <code>SHA256SUMS</code> from the same release, or run <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. It shows whether GitHub built the file from this source."
+    },
+    "scoop": "On Windows also with Scoop:",
+    "wszystkie": "All files and older versions",
+    "wydano": "Released on {data}. <a>What changed</a>",
+    "sprawdzone": "Songs played fine in the automatic check on {data}."
+  },
+  "stopka": {
+    "zastrzezenie": "Zenith is an independent project, not affiliated with, endorsed by or sponsored by Google or YouTube. YouTube, YouTube Music and Google are trademarks of Google LLC.",
+    "zmyslone": "The songs, covers and lyrics on this site are made up. The tune is synthesized in your browser.",
+    "kod": "Source code",
+    "rozmowy": "Discussions",
+    "prywatnosc": "Privacy",
+    "kawa": "Buy me a coffee",
+    "licencja": "License: AGPL-3.0",
+    "zdjecie": "The Sun on this site was photographed by NASA’s Solar Dynamics Observatory."
+  },
+  "porownanie": {
+    "h1": "Zenith next to the others",
+    "opis": "Zenith, Aeri, limusic and Pear Desktop side by side: memory, lyrics, sound, casting, themes, and what Zenith doesn’t have.",
+    "wstep": "Four free, open source players for YouTube Music on Windows, Linux and macOS. I make one of them, so the rows where the others are ahead are here too.",
+    "co": "What",
+    "wiersze": [
+      [
+        "Built with",
+        "Its own window and its own sound engine, in Rust",
+        "Its own window (egui) and sound in Rust",
+        "The system web view (Tauri), sound through libmpv. A native version is in beta",
+        "The YouTube Music website in Electron"
+      ],
+      [
+        "Memory with a song playing",
+        "about {ram} MB",
+        "about 130 MB, from its README",
+        "no number published",
+        "638 MB for 3.12.0, measured by the author of Aeri"
+      ],
+      [
+        "Synced lyrics",
+        "Word by word once you turn it on, from {zrodel} sources, also over other windows and on a second screen",
+        "Word by word, from the sources of Better Lyrics",
+        "Word by word where the source has it, 9 sources and an editor",
+        "A plugin"
+      ],
+      [
+        "Equalizer",
+        "15 bands and a correction for your headphones",
+        "10 bands with presets",
+        "Not in its README or its code",
+        "A plugin"
+      ],
+      [
+        "Between songs",
+        "Crossfade, gapless, a start on the beat",
+        "Crossfade and gapless",
+        "Crossfade and gapless",
+        "Crossfade as a plugin"
+      ],
+      [
+        "Taking the vocals out",
+        "Yes, on your computer",
+        "Yes, on your computer",
+        "Yes, on your computer",
+        "No"
+      ],
+      [
+        "TVs and speakers",
+        "Chromecast, DLNA and AirPlay, tested only on simulated devices",
+        "AirPlay and Chromecast speakers",
+        "No",
+        "No"
+      ],
+      [
+        "Your phone",
+        "Remote control in the phone’s browser, with lyrics",
+        "No remote",
+        "Its own Android app can take over the music",
+        "An API for your own tools"
+      ],
+      [
+        "Listening together",
+        "Yes, with a room code",
+        "Yes, up to 16 people, guests can add songs if the host lets them",
+        "Yes",
+        "Yes, a plugin"
+      ],
+      [
+        "Moving from Spotify",
+        "Liked songs and playlists",
+        "Liked songs and playlists",
+        "Playlists, from a link or your data file",
+        "No"
+      ],
+      [
+        "Your own files",
+        "Plays them from your disk and uploads them",
+        "Uploads them to YouTube Music",
+        "Plays them from your disk",
+        "Uploads them, as the website does"
+      ],
+      [
+        "Looks",
+        "8 window styles, 6 player layouts, {motywy} color themes",
+        "30 themes and a site where people share more",
+        "Color palettes, fonts, colors from the wallpaper",
+        "Your own CSS"
+      ],
+      [
+        "Plugins",
+        "{dodatki} features with a switch, a store, and your own in a sandbox",
+        "No",
+        "No",
+        "About 40 built in"
+      ],
+      ["Interface languages", "{jezyki}", "23", "26", "Over 60"],
+      ["Signed on Windows", "No, the system warns you", "Yes", "No", "No"],
+      ["License", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
+    ],
+    "data": "Checked on {data}, from the READMEs, the source code and the release notes of each program.",
+    "ktory": "Which one to pick",
+    "wybor": [
       [
         "Pear Desktop",
-        "if you want the YouTube Music website itself, with everything Google puts in it, and plugins on top."
+        "The YouTube Music website itself, with everything Google puts in it and plugins on top."
       ],
       [
-        "ytm-rs",
-        "if you want ready themes or listening together with friends, and no web view on your computer."
+        "Aeri",
+        "A signed installer, a large set of ready themes, or a room where friends add songs too."
+      ],
+      [
+        "limusic",
+        "If you also listen on Android and want the music to move between the phone and the computer."
       ],
       [
         "Zenith",
-        "if it should sit in the tray all day, play on your TV or speakers, take orders from your phone, or fit the sound to your headphones."
+        "If the player should take little memory all day, take orders from your phone, or fit its sound to your headphones."
       ]
     ],
-    "methodTitle": "How I measured",
-    "method": [
-      "RAM: Windows 11, a song playing with synced lyrics, every process of the app in Task Manager added up, web view included. I measured only Zenith. The number for ytm-rs comes from its README, so it was taken on another computer.",
-      "Speed: Zenith on Windows 11 and a Ryzen 5 3600, medians of {runs} runs. From starting the program to a window you can use: {ready} ms. From a click to the sound: {file} ms for a file on the disk, {known} ms for a song played before, {fresh} ms for a new one, which also depends on your connection. <a>The scripts</a> are in the repository. They measure start, memory and CPU of any player, so you can check all three on your own computer.",
-      "Sizes: files of the latest releases on GitHub, rounded, in MiB like GitHub shows them.",
-      "Something here is wrong or out of date? <a>Open an issue</a> and I'll fix it."
-    ],
-    "back": "Download Zenith"
+    "jak": "Where the numbers come from",
+    "blad": "Something here is wrong or out of date? <a>Open an issue</a> and I’ll fix it."
   },
-  "lost": {
-    "title": "Page not found",
-    "heading": "Nothing plays here",
-    "text": "This page doesn't exist, or it moved.",
-    "home": "Go to the start page"
-  },
-  "moving": {
-    "title": "Switch from Spotify to YouTube Music with Zenith Player",
-    "description": "Move liked songs and playlists from Spotify to YouTube Music for free: same order, unsure matches checked by you, and it goes on where it stopped.",
-    "heading": "Switch from Spotify <em>and keep your music</em>",
-    "intro": "In Zenith open Settings, Library and files, Move your music. It's free, there's no song limit, and the whole job runs on your computer.",
-    "waysTitle": "Three ways in",
-    "ways": [
+  "spotify": {
+    "h1": "Moving from Spotify to YouTube Music",
+    "opis": "Move liked songs and playlists from Spotify to YouTube Music for free: in the same order, with unsure matches checked by you.",
+    "wstep": "Open Settings, Library and filters, Move your music. It’s free, there is no limit on songs, and the work happens on your computer.",
+    "drogi": "Three ways in",
+    "sposoby": [
       [
         "Your data file",
-        "Ask for “Account data” on <a>Spotify's privacy page</a>. The ZIP comes by email within a few days and holds your liked songs and every playlist. Pick it in Zenith. CSV files from Exportify or TuneMyMusic work too."
+        "Ask for “Account data” on <a>Spotify’s privacy page</a>. A ZIP with your liked songs and every playlist comes by email within a few days. Pick it in Zenith. CSV files from Exportify and TuneMyMusic work too."
       ],
       [
         "A link",
-        "Public playlists and albums work right away: paste the link. Without a connected account Spotify shows only the first 100 songs of a list."
+        "Paste the link to a public playlist or album. Without a connected account Spotify shows only the first 100 songs of a list."
       ],
       [
         "Your account",
-        "Connect Spotify with the client ID of a free app you make on developer.spotify.com. Zenith then reads liked songs and playlists directly."
+        "Connect Spotify with the client ID of a free app you make on developer.spotify.com. Zenith then reads your liked songs and playlists directly."
       ]
     ],
-    "nextTitle": "What happens next",
-    "next": [
-      "Zenith looks up every song on YouTube Music. The same song in five playlists is looked up once.",
-      "If no result is a clear match, you see the closest ones and pick the right one or leave it out. Nothing disappears quietly: at the end there's a list of songs YouTube Music doesn't have.",
-      "Close the window or the whole app whenever you like. The job goes on from the same song.",
-      "Signed in, the songs land in your YouTube Music likes and playlists. Without an account they stay in Zenith on your computer."
+    "dalej": "What happens next",
+    "kroki": [
+      "Zenith looks up every song on YouTube Music. A song that sits in five playlists is looked up once.",
+      "When no result is a clear match, you see the closest ones and pick the right song or leave it out. At the end there is a list of songs that YouTube Music doesn’t have.",
+      "You can close the window or the whole app. The job goes on from the song where it stopped.",
+      "If you’re signed in, the songs land in your YouTube Music likes and playlists. Without an account they stay in Zenith on your computer."
     ],
-    "othersTitle": "Not only Spotify",
-    "others": "The same window takes links from Apple Music, Deezer and TIDAL, a pasted list of songs, your YouTube Music history from Google Takeout and folders with your own files."
+    "inne": "From other places",
+    "zrodla": "The same window takes links from Apple Music, Deezer and TIDAL, a pasted list of songs, your YouTube Music history from Google Takeout and folders with your own files."
+  },
+  "zgubiona": {
+    "h1": "It’s night here",
+    "p": "There is no page at this address. <a>Go to the main page</a>."
   }
 }

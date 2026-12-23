@@ -1,0 +1,457 @@
+{
+  "name": "Türkçe",
+  "tytul": "Zenith, bilgisayar için küçük bir YouTube Music oynatıcısı",
+  "opis": "Windows, Linux ve macOS için ücretsiz, açık kaynaklı YouTube Music oynatıcısı. Kendi penceresi ve kendi ses motoru, pencere açıkken yaklaşık {ram} MB bellek, eşzamanlı sözler ve sıfır reklam.",
+  "pomin": "İçeriğe geç",
+  "menu": "Menü",
+  "nawig": {
+    "funkcje": "Özellikler",
+    "porownanie": "Karşılaştır",
+    "spotify": "Spotify’dan",
+    "pomoc": "Yardım",
+    "pobierz": "İndir"
+  },
+  "jezyk": "Dil",
+  "hero": {
+    "h1": "YouTube&nbsp;Music, sadece&nbsp;{ram}&nbsp;MB",
+    "lead": "Windows, Linux ve macOS için ücretsiz bir çalar. Reklam yok, hesap gerekmez.",
+    "okno": "Zenith uydurma “Halfway to Noon” şarkısını çalıyor: solda kapak, sağda kelime kelime dolan eşzamanlı sözler",
+    "pobierz": "Zenith’i indir",
+    "inne": "Diğer sistemler, ARM ve taşınabilir sürüm",
+    "podpis": "Henüz imzalı değil, o yüzden bir uyarı çıkacak. <a>Neye tıklamalı</a>"
+  },
+  "systemy": {
+    "windows-x64": ["Windows için indir", "64 bit Windows 10 ve 11 için, sürüm {wersja}"],
+    "windows-arm64": ["ARM’li Windows için indir", "ARM64 üzerinde Windows için, sürüm {wersja}"],
+    "windows-x86": ["32 bit Windows için indir", "32 bit Windows 10 için, sürüm {wersja}"],
+    "mac": ["macOS için indir", "Apple silicon ve Intel için tek .dmg, sürüm {wersja}"],
+    "linux": ["Linux için indir", "deb, rpm, Arch veya AppImage, sürüm {wersja}"],
+    "telefon": [
+      "Bilgisayarına gönder",
+      "Bağlantıyı paylaş ya da kopyala"
+    ]
+  },
+  "skopiowano": "Bağlantı kopyalandı",
+  "waga": {
+    "bloki": {
+      "przegladarka": "Tarayıcıda YouTube Music",
+      "zenith": "Zenith 5"
+    },
+    "skala": "Her oynatıcının kapladığı bellek büyüklüğünde dikdörtgenler",
+    "jak": "Nasıl ölçtüm",
+    "pomiar": "Windows 11, pencere açık, sözler ekrandayken bir şarkı çalıyor, uygulamanın bütün süreçleri toplandı. Tarayıcı, tek sekmeli, yeni profilli ve eklentisiz Chromium 159’du.",
+    "robocze": "Zenith 5’in sayısı bir deneme sürümünden. Son sürümde yeniden ölçeceğim."
+  },
+  "muzyka": {
+    "h2": "Bütün müziğin tek yerde",
+    "p": "YouTube Music kitaplığın, <a>Spotify’dan taşıdığın</a> oynatma listeleri ve diskindeki FLAC ve MP3 dosyaları.",
+    "okno": "Albüm kapakları ızgarada, sabitlersen sıra da yanında."
+  },
+  "tekst": {
+    "p": "İstersen kelime kelime, altında çeviriyle. Küçük bir pencere sözleri her şeyin üstünde tutar.",
+    "okna": ["Mini oynatıcı", "Kare kapak"]
+  },
+  "wyglad": {
+    "h2": "Sekiz pencere stili",
+    "wybor": "Pencere stili",
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Siyah beyaz", "Mono", "Gazette", "Brut"],
+    "alt": "Seçilen stilde Zenith oynatıcısı: solda kapak ve sıra, sağda eşzamanlı sözler",
+    "pora": ["Açık", "Koyu"],
+    "pokaz": "Pencerenin teması"
+  },
+  "dzwiek": {
+    "p": "Melodi çalarken alevleri sürükle.",
+    "graj": "Çal",
+    "pauza": "Duraklat",
+    "ustawienia": "Ekolayzer hazır ayarları",
+    "presety": ["Sıcak", "Düz", "Daha çok bas", "Ses önde", "Eski radyo"],
+    "pasmo": "{hz}, desibel cinsinden kazanç"
+  },
+  "pudelko": "Zenith başka neler yapar",
+  "lista": {
+    "h2": "Bunu da yapıyor mu?",
+    "podpis": "Bir iki kelime yaz",
+    "przyklad": "flac, uyku, discord",
+    "brak": "Burada uyan bir şey yok. <a>Discussions’ta sor</a>, belki adı başkadır.",
+    "reszta": "{dodatki} özelliğin kendi anahtarı var ve çoğu başta kapalı. <a>Bütün özellikler ayrıntılı</a>",
+    "grupy": [
+      [
+        "Dinleme",
+        [
+          ["Hiç bitmeyen radyo", "sıradaki son şarkıdan sonra benzer şarkılar"],
+          [
+            "Hoşgörülü arama",
+            "yazım yanlışları, eksik işaretler ve duyulduğu gibi yazılan kelimeler"
+          ],
+          ["Şarkı tanıma", "başka bir uygulamada ne çaldığını söyler, Windows ve Linux’ta"],
+          ["Hit listeleri", "ülkeye göre, ayrıca ruh hâlleri, türler ve yeni çıkanlar"],
+          ["Podcast’ler", "bölümler nerede kaldığını hatırlar"],
+          ["Canlı radyo", "dünyanın her yerinden istasyonlar, çalan şarkının adıyla"],
+          ["Konserler", "archive.org’dan canlı kayıtlar"],
+          ["Bölümler", "uzun mikslerde ve konserlerde"],
+          ["Dalga biçimli ilerleme çubuğu", "bütün şarkının şekli"],
+          ["Müzik videoları", "kapağın yerinde ya da kısa sessiz döngü olarak"],
+          ["Uyku zamanlayıcısı", "15 ile 90 dakika arası, bu şarkıdan sonra ya da sıra bitince"],
+          ["A-B döngüsü", "şarkının istediğin iki noktası arasında"],
+          ["Yorumlar", "YouTube’dan, sıranın yanında"],
+          ["Dinleme odası", "arkadaşlarla aynı anda aynı şarkı, oda koduyla"]
+        ]
+      ],
+      [
+        "Sözler",
+        [
+          ["Eşzamanlı sözler", "satır satır ya da kelime kelime"],
+          ["Çeviri", "her satırın altında"],
+          ["Latin harfleri ve furigana", "başka bir yazıda eşlik etmek için"],
+          ["Söz düzenleyici", "zamanlamayı düzelt ya da kendininkini yaz"],
+          ["Yüzen söz penceresi", "diğer pencerelerinin üstünde"],
+          ["İkinci ekran", "kendi penceresinde büyük sözler"]
+        ]
+      ],
+      [
+        "Huzur ve sessizlik",
+        [
+          ["Reklam yok", "Zenith hesabı da yok"],
+          ["SponsorBlock", "müzik videolarındaki konuşmaları ve sponsorları atlar"],
+          ["Sanatçıları engelle", "hiç çalmazlar, radyoda bile"],
+          ["Yapay zekâ müziğini atla", "topluluğun sanatçı listesine göre"],
+          ["Müstehcen şarkılar", "gizli ya da YouTube’un Kısıtlı Modu"],
+          ["Gizli oturum", "geçmişe hiçbir şey yazılmaz"]
+        ]
+      ],
+      [
+        "Senin müziğin",
+        [
+          ["YouTube Music kitaplığı", "beğeniler, listeler ve yüklemeler, oturum açınca"],
+          ["Hesapsız çalışır", "kaydettiklerin bilgisayarında kalır"],
+          ["FLAC, MP3 ve Opus dosyaları", "diskinden, .lrc sözlerle"],
+          ["İndirilenler", "çevrimdışı dinlemek için ya da MP3, FLAC ve WAV kopyaları"],
+          ["Akıllı listeler", "bir kurala göre kendiliğinden dolar, tempo ve türe göre de"],
+          ["Koleksiyonlar ve etiketler", "her şarkı için kendi klasörlerin"],
+          ["Spotify", "beğeniler ve oynatma listeleri taşınır, geri de döner"],
+          ["Apple Music, Deezer ve TIDAL", "bağlantılar oynatma listesine dönüşür"],
+          ["Aeri ve limusic", "oynatma listeleri ve geçmiş aynı bilgisayarda taşınır"],
+          ["Plex, Jellyfin ve Navidrome", "kendi sunucundaki şarkılar"],
+          ["Özet", "aya, yıla ya da bütün zamana göre dakikalar, sanatçılar ve seriler"],
+          ["Çalma sayısı", "seninki YouTube’unkinin yanında"]
+        ]
+      ],
+      [
+        "Ses",
+        [
+          ["15 bantlı ekolayzer", "hazır ayarlar, AutoEq ve Equalizer APO profilleriyle"],
+          ["Geçiş ve boşluksuz çalma", "2 ile 12 saniye arası ya da hiç boşluk yok"],
+          ["Ses normalleştirme", "her şarkı seçtiğin düzeyde"],
+          ["Karaoke", "vokali kendi bilgisayarında ayırır"],
+          ["Alıştırma modu", "vokali, davulu, bası ya da kalanı kısar"],
+          ["VST3 efektleri", "kendi seçtiğin en çok dört efekt, Windows’ta"],
+          ["Hız ve ton", "her biri ayrı, ayrıca yankı, Slowed ve Nightcore"],
+          ["Bit-perfect", "şarkının kendi örnekleme hızıyla, Windows’ta, Linux’ta deneysel"],
+          ["Gece modu", "sessiz yerler yüksek, gürültülü yerler alçak"],
+          ["Sessizliği atla", "0,3 saniyeden uzun olanlar"],
+          ["Mono ve denge", "iki kulakta aynı ses ya da bir yana daha çok"],
+          ["Konuşurken kısma", "sen konuşurken müzik kısılır"],
+          ["Ses çıkışı", "seçtiğin aygıt, çıkarılırsa yedeği"]
+        ]
+      ],
+      [
+        "Diğer aygıtlar ve uygulamalar",
+        [
+          ["Telefondan kumanda", "telefonun tarayıcısında, evde ya da internet üzerinden"],
+          ["Chromecast, DLNA ve AirPlay", "televizyona ya da hoparlöre"],
+          ["YouTube Music’ten yayınla", "telefondaki uygulamadan Zenith’e"],
+          ["Play Anywhere", "şarkıyı diğer bilgisayarındaki Zenith’e geçirir"],
+          ["Discord", "ne dinlediğini kapağıyla gösterir"],
+          ["Last.fm, Libre.fm ve ListenBrainz", "scrobble, diğer uygulamalar için de"],
+          ["OBS ve Stream Deck", "yayının için “şimdi çalıyor” kartı ve tuşlar"],
+          ["Home Assistant", "webhook ile"],
+          ["Yerel API ve MCP sunucusu", "betiklerin için, sen açana kadar kapalı"],
+          ["Tarayıcı uzantısı", "YouTube bağlantılarını Zenith’te açar"],
+          ["DualSense ve OpenRGB", "kaydırarak geç, ışıklar kapağın renginde"]
+        ]
+      ],
+      [
+        "Görünüm ve kontrol",
+        [
+          ["8 stil ve 6 düzen", "açık ve koyu"],
+          ["{motywy} renk teması", "ya da kapaktan veya duvar kâğıdından renkler"],
+          ["Görselleştirici", "sesle birlikte hareket eder"],
+          ["Mini oynatıcı", "her zaman üstte"],
+          ["Komut paleti", "Ctrl+K şarkıları, komutları ve ayarları bulur"],
+          ["Genel kısayollar", "her pencerede çalışır ve değiştirilebilir"],
+          ["Kendi eklentilerin", "korumalı alanda betikler ve hazır olanlarla bir mağaza"],
+          ["{jezyki} dil", "sağdan sola Arapça da var"],
+          ["Güncellemeler", "kendiliğinden iner, Zenith’i kapatınca kurulur"]
+        ]
+      ],
+      [
+        "Henüz yok",
+        [
+          ["Android ve iOS", "telefon sürümü yok"],
+          ["Flathub ve AUR", "paketler hazır ama yayımlanmadı"],
+          ["İmzalı kurulum dosyası", "Windows ve macOS seni uyaracak"]
+        ]
+      ]
+    ]
+  },
+  "pytania": {
+    "h2": "Sorular",
+    "lista": [
+      [
+        "Premium ya da Google hesabı gerekir mi?",
+        [
+          "Hayır. Oturum açmadan kaydettiğin albümler, listeler ve şarkılar bilgisayarında kalır. Oturum açınca YouTube Music kitaplığın ve beğenilerin de gelir.",
+          "Zenith ücretsiz akışların en iyisini çalar: yaklaşık 130 kb/sn Opus. Premium ile, YouTube sunduğunda 256 kb/sn seçer. Ama bunu Premium hesabıyla henüz kimse doğrulamadı."
+        ]
+      ],
+      [
+        "İçinde gerçekten tarayıcı yok mu?",
+        [
+          "Pencere ve ses Zenith’in kendi kodu. Sistemin WebView’ü (Windows’ta WebView2) iki durumda açılır. Google’da oturum açarken onu kısa süre görürsün. Ayrıca başlangıçtan sonra, birkaç saatte bir ve bazen bir şarkıdan önce birkaç saniye gizlice çalışır; YouTube’un isteyebileceği bir belirteci alır. Ardından kapanır."
+        ]
+      ],
+      [
+        "Buna izin var mı? Hesabım kapanır mı?",
+        [
+          "YouTube’un koşulları resmî olmayan istemcilere izin vermez, yani Zenith’i kendi sorumluluğunla kullanırsın. YouTube Music ile web sitesi gibi konuşur ve çerezlerin yalnızca Google’a gider. Ana hesabını riske atmak istemiyorsan onunla oturum açma."
+        ]
+      ],
+      [
+        "Bilgisayarımdan neler çıkar?",
+        [
+          "YouTube Music’e müzik istekleri, açık bıraktığın söz kaynaklarına şarkının adı, sanatçısı ve süresi, GitHub’a da yeni sürüm ya da YouTube’daki bir değişiklik için düzeltme var mı sorusu. Çökmeden sonra Zenith adın ve hesabın olmadan bir rapor gönderir, her sürümde bir kez de kurulumu sayar. Tek bir anahtar ikisini de kapatır. Kalanı ancak sen açınca olur. <a>Gizlilik politikası</a>"
+        ]
+      ],
+      [
+        "Henüz ne çalışmıyor?",
+        [
+          "Televizyona ya da hoparlöre müzik gönderme, PIN’li AirPlay ve telefondaki YouTube Music’ten yayınlama yalnızca sanal aygıtlarla denendi. Gerçek aygıtta çalışmayabilir.",
+          "Mac’im yok, bu yüzden macOS sürümünü ben değil GitHub derleyip deniyor. Flatpak ve AUR paketleri hazır ama yayımlanmadı."
+        ]
+      ],
+      [
+        "Kim yapıyor?",
+        [
+          "Tek kişi, tonieninja, deneyen insanların yardımıyla. Bütün kaynak kodu AGPL-3.0 ile <a>GitHub</a>’da. Ücretsiz, ücretli sürümü de yok.",
+          "Sorular, hatalar ve fikirler için <a>Discord</a> ve <a>GitHub issues</a> açık."
+        ]
+      ]
+    ]
+  },
+  "pobierz": {
+    "h2": "İndir",
+    "grupy": {
+      "windows": [
+        "Windows 10 ve 11",
+        {
+          "win-x64": "Kurulum dosyası",
+          "win-x64-p": "Taşınabilir, tek .exe",
+          "win-arm": "ARM için kurulum",
+          "win-arm-p": "ARM için taşınabilir",
+          "win-x86": "Kurulum, 32 bit",
+          "win-x86-p": "Taşınabilir, 32 bit"
+        }
+      ],
+      "linux": [
+        "Linux",
+        {
+          "deb": "Debian, Ubuntu, Mint (.deb)",
+          "rpm": "Fedora, openSUSE (.rpm)",
+          "arch": "Arch (.pkg.tar.zst)",
+          "appimage": "Diğerleri (AppImage)",
+          "deb-arm": "ARM64 için .deb",
+          "rpm-arm": "ARM64 için .rpm",
+          "appimage-arm": "ARM64 için AppImage"
+        }
+      ],
+      "mac": [
+        "macOS 11 veya üstü",
+        {
+          "dmg": "Apple silicon ve Intel (.dmg)"
+        }
+      ]
+    },
+    "ostrzezenie": {
+      "p": "Zenith henüz bir sertifikayla imzalı değil, bu yüzden Windows ve macOS onu kimin yaptığını bilemez. SignPath ile ücretsiz imza hazırlanıyor.",
+      "lista": [
+        ["Windows", "Mavi pencerede önce Ek bilgi’ye, sonra Yine de çalıştır’a tıkla."],
+        [
+          "macOS",
+          "Bir kez aç, sonra Sistem Ayarları, Gizlilik ve Güvenlik bölümüne git ve Yine de Aç’a tıkla."
+        ]
+      ],
+      "sprawdz": "Dosyayı denetleyebilirsin: aynı sürümdeki <code>SHA256SUMS</code> ile karşılaştır ya da <code>gh attestation verify &lt;dosya&gt; --repo tonieninja/zenith-player</code> komutunu çalıştır. GitHub’ın onu bu koddan derleyip derlemediğini gösterir."
+    },
+    "scoop": "Windows’ta Scoop ile de olur:",
+    "wszystkie": "Bütün dosyalar ve eski sürümler",
+    "wydano": "Çıkış tarihi: {data}. <a>Neler değişti</a>",
+    "sprawdzone": "{data} tarihli otomatik denemede şarkılar sorunsuz çaldı."
+  },
+  "stopka": {
+    "zastrzezenie": "Zenith bağımsız bir projedir. Google veya YouTube ile bağlantısı yoktur, onlar tarafından onaylanmaz ve desteklenmez. YouTube, YouTube Music ve Google, Google LLC’nin ticari markalarıdır.",
+    "zmyslone": "Bu sitedeki şarkılar, kapaklar ve sözler uydurmadır. Ezgi tarayıcında üretilir.",
+    "kod": "Kaynak kodu",
+    "rozmowy": "Discussions",
+    "prywatnosc": "Gizlilik",
+    "kawa": "Bana bir kahve ısmarla",
+    "licencja": "Lisans: AGPL-3.0",
+    "zdjecie": "Bu sitedeki Güneş’i NASA’nın Güneş Dinamikleri Gözlemevi fotoğrafladı."
+  },
+  "porownanie": {
+    "h1": "Zenith diğerlerinin yanında",
+    "opis": "Zenith, Aeri, limusic ve Pear Desktop yan yana: bellek, sözler, ses, yayınlama, temalar ve Zenith’te olmayanlar.",
+    "wstep": "Windows, Linux ve macOS için dört ücretsiz, açık kaynaklı YouTube Music oynatıcısı. Birini ben yapıyorum, o yüzden diğerlerinin önde olduğu satırlar da burada.",
+    "co": "Ne",
+    "wiersze": [
+      [
+        "Yapıldığı araç",
+        "Kendi penceresi ve kendi ses motoru, Rust ile",
+        "Kendi penceresi (egui) ve Rust ile ses",
+        "Sistemin WebView’ü (Tauri), libmpv ile ses. Yerel sürümü betada",
+        "Electron içinde YouTube Music sitesi"
+      ],
+      [
+        "Şarkı çalarken bellek",
+        "yaklaşık {ram} MB",
+        "README’sine göre yaklaşık 130 MB",
+        "yayımlanmış bir sayı yok",
+        "3.12.0 için 638 MB, Aeri’nin yazarı ölçmüş"
+      ],
+      [
+        "Eşzamanlı sözler",
+        "Açınca kelime kelime, {zrodel} kaynaktan, diğer pencerelerin üstünde ve ikinci ekranda da",
+        "Kelime kelime, Better Lyrics kaynaklarından",
+        "Kaynakta varsa kelime kelime, 9 kaynak ve bir düzenleyici",
+        "Eklentiyle"
+      ],
+      [
+        "Ekolayzer",
+        "15 bant ve kulaklığın için düzeltme",
+        "10 bant ve hazır ayarlar",
+        "README’sinde de kodunda da yok",
+        "Eklentiyle"
+      ],
+      [
+        "Şarkılar arasında",
+        "Geçiş, boşluksuz çalma, ritimde başlangıç",
+        "Geçiş ve boşluksuz çalma",
+        "Geçiş ve boşluksuz çalma",
+        "Geçiş, eklentiyle"
+      ],
+      [
+        "Vokali ayırma",
+        "Evet, kendi bilgisayarında",
+        "Evet, kendi bilgisayarında",
+        "Evet, kendi bilgisayarında",
+        "Hayır"
+      ],
+      [
+        "Televizyonlar ve hoparlörler",
+        "Chromecast, DLNA ve AirPlay, yalnızca sanal aygıtlarla denendi",
+        "AirPlay ve Chromecast hoparlörleri",
+        "Hayır",
+        "Hayır"
+      ],
+      [
+        "Telefonun",
+        "Telefonun tarayıcısında kumanda, sözlerle",
+        "Kumanda yok",
+        "Kendi Android uygulaması müziği devralabilir",
+        "Kendi araçların için bir API"
+      ],
+      [
+        "Birlikte dinleme",
+        "Evet, oda koduyla",
+        "Evet, 16 kişiye kadar; ev sahibi izin verirse konuklar şarkı ekler",
+        "Evet",
+        "Evet, eklentiyle"
+      ],
+      [
+        "Spotify’dan taşınma",
+        "Beğeniler ve oynatma listeleri",
+        "Beğeniler ve oynatma listeleri",
+        "Oynatma listeleri, bağlantıyla ya da veri dosyanla",
+        "Hayır"
+      ],
+      [
+        "Kendi dosyaların",
+        "Diskinden çalar ve yükler",
+        "YouTube Music’e yükler",
+        "Diskinden çalar",
+        "Yükler, web sitesi gibi"
+      ],
+      [
+        "Görünüm",
+        "8 pencere stili, 6 düzen, {motywy} renk teması",
+        "30 tema ve insanların yenilerini paylaştığı bir site",
+        "Renk paletleri, yazı tipleri, duvar kâğıdından renkler",
+        "Kendi CSS’in"
+      ],
+      [
+        "Eklentiler",
+        "Anahtarlı {dodatki} özellik, bir mağaza ve korumalı alanda kendi eklentilerin",
+        "Hayır",
+        "Hayır",
+        "Yaklaşık 40 tane yerleşik"
+      ],
+      ["Arayüz dilleri", "{jezyki}", "23", "26", "60’tan fazla"],
+      ["Windows’ta imzalı", "Hayır, sistem seni uyarır", "Evet", "Hayır", "Hayır"],
+      ["Lisans", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
+    ],
+    "data": "{data} tarihinde her programın README’sinden, kaynak kodundan ve sürüm notlarından denetlendi.",
+    "ktory": "Hangisini seçmeli",
+    "wybor": [
+      [
+        "Pear Desktop",
+        "YouTube Music sitesinin kendisi, Google’ın koyduğu her şeyle ve üstüne eklentilerle."
+      ],
+      [
+        "Aeri",
+        "İmzalı kurulum, çok sayıda hazır tema ya da arkadaşların da şarkı eklediği bir oda."
+      ],
+      [
+        "limusic",
+        "Android’de de dinliyorsan ve müziğin telefonla bilgisayar arasında geçmesini istiyorsan."
+      ],
+      [
+        "Zenith",
+        "Oynatıcı bütün gün az bellek kullansın, telefonunu dinlesin ya da sesi kulaklığına uydursun istiyorsan."
+      ]
+    ],
+    "jak": "Sayılar nereden geliyor",
+    "blad": "Yanlış ya da eski bir şey mi var? <a>Issue aç</a>, düzelteyim."
+  },
+  "spotify": {
+    "h1": "Spotify’dan YouTube Music’e taşınma",
+    "opis": "Beğenilerini ve oynatma listelerini Spotify’dan YouTube Music’e ücretsiz taşı: aynı sırayla, emin olunmayan eşleşmeleri sen denetlersin.",
+    "wstep": "Ayarlar, Kitaplık ve filtreler, Müziğinizi taşıyın yolunu aç. Ücretsizdir, şarkı sınırı yoktur ve bütün iş bilgisayarında yapılır.",
+    "drogi": "Üç yol",
+    "sposoby": [
+      [
+        "Veri dosyan",
+        "<a>Spotify’ın gizlilik sayfasında</a> “Hesap verileri”ni iste. Birkaç gün içinde beğenilerin ve bütün listelerinle bir ZIP e-postayla gelir. Onu Zenith’te seç. Exportify ve TuneMyMusic CSV dosyaları da olur."
+      ],
+      [
+        "Bağlantı",
+        "Herkese açık bir oynatma listesinin ya da albümün bağlantısını yapıştır. Hesap bağlı değilse Spotify bir listenin yalnızca ilk 100 şarkısını gösterir."
+      ],
+      [
+        "Hesabın",
+        "Spotify’ı, developer.spotify.com’da açacağın ücretsiz bir uygulamanın Client ID’siyle bağla. Zenith o zaman beğenilerini ve listelerini doğrudan okur."
+      ]
+    ],
+    "dalej": "Sonra ne olur",
+    "kroki": [
+      "Zenith her şarkıyı YouTube Music’te arar. Beş listede geçen bir şarkı yalnızca bir kez aranır.",
+      "Tam uyan bir sonuç yoksa en yakınlarını görür, doğru şarkıyı seçer ya da onu atlarsın. Sonunda YouTube Music’te olmayan şarkıların listesi kalır.",
+      "Pencereyi ya da bütün uygulamayı kapatabilirsin. İş, kaldığı şarkıdan sürer.",
+      "Oturum açtıysan şarkılar YouTube Music beğenilerine ve listelerine gider. Hesapsızken Zenith’te, bilgisayarında kalır."
+    ],
+    "inne": "Başka yerlerden",
+    "zrodla": "Aynı pencere Apple Music, Deezer ve TIDAL bağlantılarını, yapıştırılmış bir şarkı listesini, Google Takeout’taki YouTube Music geçmişini ve kendi dosyalarının klasörlerini de alır."
+  },
+  "zgubiona": {
+    "h1": "Burada şu an gece",
+    "p": "Bu adreste sayfa yok. <a>Ana sayfaya git</a>."
+  }
+}
