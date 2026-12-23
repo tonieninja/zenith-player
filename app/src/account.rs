@@ -1,5 +1,4 @@
-// Konto Google w oknie natywnym (useAccount, useAccountSwitch, BrowserImport): okno logowania wry
-// to jedyny WebView w 5.0; ciasteczka z niego idą do sesji silnika jak w open_google_login.
+// Konto Google w oknie: ciasteczka z okna logowania (WebView, tak jak przy tokenach w potoken.rs) idą do sesji silnika.
 use crate::toast::Tone;
 use crate::ui::{SetItem, SetRow};
 use serde_json::Value;
@@ -36,7 +35,7 @@ thread_local! {
     static CAPTURE: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
     static PROFILE: RefCell<Option<Profile>> = const { RefCell::new(None) };
     static AVATAR: RefCell<Image> = RefCell::default();
-    // BrowserImport: None = lista zamknięta, Some = profile przeglądarek
+    // None = lista zamknięta, Some = profile przeglądarek
     static BROWSERS: RefCell<Option<Vec<zp::BrowserProfile>>> = const { RefCell::new(None) };
     // sesja zaczęła się bez konta, więc po zalogowaniu pytamy o bibliotekę z tego komputera
     static GUEST: Cell<bool> = const { Cell::new(false) };
@@ -44,7 +43,7 @@ thread_local! {
     #[cfg(not(target_os = "linux"))]
     static OPENING: Cell<bool> = const { Cell::new(false) };
     static ERROR: RefCell<String> = RefCell::default();
-    // ChannelDialog jako lista pod wierszem „Zmień kanał”; None, dopóki nikt jej nie otworzył
+    // lista kanałów pod wierszem „Zmień kanał”; None, dopóki nikt jej nie otworzył
     static CHANNELS: RefCell<Option<Channels>> = const { RefCell::new(None) };
     // awatary w kolejności CHANNELS; znikają razem z listą
     static FACES: RefCell<Vec<Image>> = const { RefCell::new(Vec::new()) };
@@ -71,8 +70,9 @@ pub fn boot() {
                 crate::toast::push_for(&tr("keyringLocked"), Tone::Error, 12_000)
             });
         }
-        Err(e) => zp::diag::warn(format!("[native] restoring the sign-in: {e}")),
+        Err(e) => zp::diag::warn(format!("[app] restoring the sign-in: {e}")),
     }
+    zp::session_keep();
     if signed_in() {
         load_profile();
     } else {
@@ -80,10 +80,31 @@ pub fn boot() {
     }
 }
 
-/// refreshAccountProfile: nazwa, e-mail i awatar; konto trafia na listę do przełączania.
+thread_local! {
+    // rośnie z każdą zmianą konta: spóźniony profil zapisałby cudzą sesję pod swoją nazwą
+    static GEN: Cell<u64> = const { Cell::new(0) };
+    static EXPIRED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Ciasteczka są, ale Google ich już nie uznaje.
+pub fn expired() -> bool {
+    EXPIRED.get()
+}
+
+/// Nazwa, e-mail i awatar; konto trafia na listę do przełączania.
 fn load_profile() {
-    zp::rt::spawn(async {
-        let got = zp::innertube::account_native().await;
+    let gen = GEN.get();
+    zp::rt::spawn(async move {
+        let ask = || async {
+            let got = zp::innertube::account_native().await;
+            let out = got.is_none() && zp::innertube::session_native().await == "out";
+            (got, out)
+        };
+        let (mut got, mut out) = ask().await;
+        // świeże ciasteczka potrafią przywrócić sesję, którą YouTube przed chwilą odrzucił
+        if out && zp::session_rotate().await {
+            (got, out) = ask().await;
+        }
         let profile = got.map(|v: Value| Profile {
             name: v["name"].as_str().unwrap_or_default().to_string(),
             email: v["email"].as_str().unwrap_or_default().to_string(),
@@ -95,10 +116,17 @@ fn load_profile() {
         };
         let pixels = bytes.and_then(|b| crate::covers::fit(&b, 72, 72, 1.0));
         let _ = slint::invoke_from_event_loop(move || {
+            if GEN.get() != gen {
+                return;
+            }
+            if out && !EXPIRED.replace(true) {
+                crate::toast::push(&tr("sessionExpired"), Tone::Error);
+                crate::library::session_expired();
+            }
             if let Some(p) = &profile {
                 let saved = zp::account_remember(&p.name, &p.email, &p.avatar_url, remember());
                 if let Err(e) = saved {
-                    zp::diag::warn(format!("[native] remembering the account: {e}"));
+                    zp::diag::warn(format!("[app] remembering the account: {e}"));
                 }
             }
             PROFILE.with(|s| *s.borrow_mut() = profile);
@@ -111,14 +139,20 @@ fn load_profile() {
 
 /// Po zmianie konta wszystko, co pochodzi z konta, wczytuje się od nowa.
 fn changed() {
+    GEN.set(GEN.get() + 1);
+    EXPIRED.set(false);
     PROFILE.with(|s| *s.borrow_mut() = None);
     CHANNELS.with(|c| *c.borrow_mut() = None);
     FACES.with(|f| f.borrow_mut().clear());
     AVATAR.with(|a| *a.borrow_mut() = Image::default());
     zp::stream::clear_stream_cache();
     crate::home::load();
+    crate::sidebar::drop_user();
     crate::sidebar::load_user();
+    crate::library::forget_likes();
     crate::library::account_changed();
+    crate::autodl::account_changed();
+    crate::explore::watch_releases();
     crate::settings::refresh();
     crate::topbar::refresh();
     if signed_in() {
@@ -139,7 +173,7 @@ pub fn online() {
     }
 }
 
-/// .account-menu-current: „nazwa · e-mail” bieżącego konta.
+/// „nazwa · e-mail” bieżącego konta.
 pub fn line() -> Option<String> {
     PROFILE.with(|p| {
         let p = p.borrow();
@@ -167,10 +201,19 @@ pub fn open(fresh: bool) {
         let _ = std::fs::remove_dir_all(&dir);
     }
     if let Err(e) = std::fs::create_dir_all(&dir) {
-        zp::diag::warn(format!("[native] login profile: {e}"));
+        zp::diag::warn(format!("[app] login profile: {e}"));
         return;
     }
     crate::topbar::login_busy(true);
+    #[cfg(windows)]
+    let _ = slint::spawn_local(async move {
+        // instalator nie przerywa się bez WebView2, więc brakujący dochodzi dopiero tutaj
+        match zp::rt::spawn_blocking(zp::webview2_ready).await {
+            Ok(true) => build(dir),
+            _ => settle(Err("no WebView2".into())),
+        }
+    });
+    #[cfg(not(windows))]
     build(dir);
 }
 
@@ -184,7 +227,7 @@ fn settle(made: Result<Login, String>) {
         Ok(login) => LOGIN.with(|l| *l.borrow_mut() = Some(login)),
         Err(e) => {
             crate::topbar::login_busy(false);
-            zp::diag::warn(format!("[native] login window: {e}"));
+            zp::diag::warn(format!("[app] login window: {e}"));
             crate::toast::push(&tr("loginFailed"), Tone::Error);
         }
     }
@@ -213,12 +256,26 @@ fn builder(context: &mut wry::WebContext) -> wry::WebViewBuilder<'_> {
             }
             wry::NewWindowResponse::Deny
         })
+        .with_download_started_handler(|_, _| false)
         .with_on_page_load_handler(|event, url| {
             if matches!(event, wry::PageLoadEvent::Finished) && zp::login_finished(&url) {
                 let _ = slint::invoke_from_event_loop(|| schedule_capture(0));
             }
         });
-    with_proxy(b, zp::proxy_url().as_deref())
+    let proxy = zp::proxy_url();
+    // bez własnych argumentów wry wyłącza SmartScreen, a z nimi pomija proxy, więc idzie ono tędy
+    #[cfg(windows)]
+    let b = wry::WebViewBuilderExtWindows::with_additional_browser_args(b, browser_args(proxy.as_deref()));
+    with_proxy(b, proxy.as_deref())
+}
+
+#[cfg(windows)]
+fn browser_args(proxy: Option<&str>) -> String {
+    match proxy.and_then(proxy_config) {
+        Some(wry::ProxyConfig::Http(e)) => format!("--proxy-server=http://{}:{}", e.host, e.port),
+        Some(wry::ProxyConfig::Socks5(e)) => format!("--proxy-server=socks5://{}:{}", e.host, e.port),
+        None => String::new(),
+    }
 }
 
 // macOS przyjmuje proxy w WebView dopiero od wersji 14, więc tam działa proxy systemu (proxy::through)
@@ -409,16 +466,20 @@ fn capture(attempt: u32) {
     }
 }
 
+fn save_session() {
+    if let Err(e) = zp::session_persist() {
+        zp::diag::warn(format!("[app] saving the sign-in: {e}"));
+        // bez zapisu po restarcie trzeba się zalogować od nowa, więc mówimy o tym od razu
+        if !e.contains("no auth cookies") {
+            crate::toast::push(&tr("sessionSaveFailed"), Tone::Error);
+        }
+    }
+}
+
 /// Nowa sesja: zapis do pliku tylko z „zapamiętaj logowanie”, potem wszystko z konta od nowa.
 fn signed(from_window: bool) {
     if remember() {
-        if let Err(e) = zp::session_persist() {
-            zp::diag::warn(format!("[native] saving the sign-in: {e}"));
-            // bez zapisu po restarcie trzeba się zalogować od nowa, więc mówimy o tym od razu
-            if !e.contains("no auth cookies") {
-                crate::toast::push(&tr("sessionSaveFailed"), Tone::Error);
-            }
-        }
+        save_session();
     }
     if from_window {
         close();
@@ -444,7 +505,6 @@ fn ask_history() {
     });
 }
 
-// --- ChannelDialog ---
 
 #[derive(Clone)]
 enum Channels {
@@ -459,9 +519,14 @@ pub fn channels_load(offer: bool) {
         CHANNELS.with(|c| *c.borrow_mut() = Some(Channels::Loading));
         crate::settings::refresh();
     }
+    let gen = GEN.get();
     let task = zp::rt::spawn(zp::innertube::channels::account_channels_native());
     let _ = slint::spawn_local(async move {
         let got = task.await.map_err(|e| e.to_string()).and_then(|r| r);
+        // po zmianie konta byłyby to kanały poprzedniego
+        if GEN.get() != gen {
+            return;
+        }
         let list: Vec<Value> = got
             .ok()
             .and_then(|v| v.as_array().cloned())
@@ -549,7 +614,7 @@ fn s(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or_default().to_string()
 }
 
-/// switchToChannel: kanał, którego Google nie przyjmie, wraca do poprzedniego.
+/// Kanał, którego Google nie przyjmie, wraca do poprzedniego.
 fn channel_pick(i: usize) {
     let Some(Channels::Ready(list)) = CHANNELS.with(|c| c.borrow().clone()) else {
         return;
@@ -586,7 +651,7 @@ fn channel_pick(i: usize) {
                 crate::toast::push(&tr("accountSwitched").replace("{name}", &name), Tone::Success);
             }
             Err(e) => {
-                zp::diag::warn(format!("[native] switching channels: {e}"));
+                zp::diag::warn(format!("[app] switching channels: {e}"));
                 crate::toast::push(&tr("accountChannelFailed"), Tone::Error);
                 crate::settings::refresh();
             }
@@ -602,7 +667,7 @@ pub fn channel_item(id: &str, i: usize) -> bool {
     true
 }
 
-/// logoutAsk: wylogowanie zawsze po potwierdzeniu.
+/// Wylogowanie zawsze po potwierdzeniu.
 pub fn ask_sign_out() {
     let ask = crate::library::Ask {
         title: tr("logoutConfirm"),
@@ -618,10 +683,11 @@ pub fn ask_sign_out() {
     });
 }
 
-/// signOut: lista innych kont zostaje, profil okna logowania znika.
+/// Lista innych kont zostaje, profil okna logowania znika.
 fn sign_out() {
     close();
     zp::logout(remember());
+    zp::kept::forget_all();
     changed();
     crate::toast::push(&tr("loggedOut"), Tone::Info);
 }
@@ -629,7 +695,7 @@ fn sign_out() {
 /// Usuwa zapamiętane konto z listy.
 pub fn forget(id: &str) {
     if let Err(e) = zp::account_forget(id, remember()) {
-        zp::diag::warn(format!("[native] forgetting the account: {e}"));
+        zp::diag::warn(format!("[app] forgetting the account: {e}"));
     }
     crate::settings::refresh();
     crate::topbar::refresh();
@@ -647,13 +713,12 @@ pub fn switch(id: &str) {
             crate::toast::push(&tr("accountSwitched").replace("{name}", &name), Tone::Success);
         }
         Err(e) => {
-            zp::diag::warn(format!("[native] switching accounts: {e}"));
+            zp::diag::warn(format!("[app] switching accounts: {e}"));
             crate::toast::push(&tr("accountSwitchFailed"), Tone::Error);
         }
     }
 }
 
-// --- BrowserImport ---
 
 fn browsers_open() {
     ERROR.with(|e| e.borrow_mut().clear());
@@ -668,7 +733,7 @@ fn browsers_open() {
     });
 }
 
-/// BrowserImport z pustej biblioteki: profile przeglądarek w menu przy przycisku, błąd w toaście.
+/// Pusta biblioteka: profile przeglądarek w menu przy przycisku, błąd w toaście.
 pub fn browser_menu(w: &crate::ui::AppWindow, anchor: [f32; 4]) {
     let weak = w.as_weak();
     ERROR.with(|e| e.borrow_mut().clear());
@@ -750,7 +815,7 @@ fn browser_pick(i: usize, toast: bool) {
 
 // --- ustawienia ---
 
-/// Wiersz „Konto Google” (SettingBody google-account): awatar, nazwa i e-mail, zaloguj albo wyloguj.
+/// Wiersz „Konto Google”: awatar, nazwa i e-mail, zaloguj albo wyloguj.
 pub fn fill(r: &mut SetRow) {
     let profile = PROFILE.with(|p| p.borrow().clone());
     let on = signed_in();
@@ -772,13 +837,13 @@ pub fn fill(r: &mut SetRow) {
             r.desc = tr("settingAccountDesc").into();
         }
         (false, _) => {
-            r.name = tr("signIn").into();
+            r.name = tr("accounts").into();
             r.desc = tr("libraryEmptyDesc").into();
         }
     }
     r.button = tr(if on { "logout" } else { "signIn" }).into();
     r.primary = !on;
-    // .settings-logout-btn jest czerwony
+    // czerwony przycisk
     r.armed = on;
 }
 
@@ -797,7 +862,7 @@ pub fn others(on: bool) -> Vec<zp::AccountInfo> {
         .collect()
 }
 
-/// Nazwa konta z profilu: menedżer playlist rozpoznaje po niej własne listy (ownerName).
+/// Nazwa konta z profilu: menedżer playlist rozpoznaje po niej własne listy.
 pub fn owner_name() -> Option<String> {
     PROFILE.with(|p| p.borrow().as_ref().map(|p| p.name.clone())).filter(|n| !n.is_empty())
 }
@@ -841,7 +906,7 @@ pub fn rows() -> Vec<SetRow> {
     rows
 }
 
-/// Wiersz „Zapamiętaj logowanie” (RememberLogin).
+/// Wiersz „Zapamiętaj logowanie”.
 pub fn fill_remember(r: &mut SetRow) {
     r.kind = 1;
     r.on = remember();
@@ -850,7 +915,7 @@ pub fn fill_remember(r: &mut SetRow) {
     }
 }
 
-/// Wiersz „Sesja z przeglądarki” i lista profili pod nim (BrowserImport bez okna dialogowego).
+/// Wiersz „Sesja z przeglądarki” i lista profili pod nim.
 pub fn fill_browser(r: &mut SetRow) {
     r.kind = 3;
     let busy = BUSY.get();
@@ -912,12 +977,15 @@ pub fn toggle(id: &str) -> bool {
     }
     let on = !remember();
     prefs::put(REMEMBER, if on { "1" } else { "0" });
+    if !on {
+        zp::kept::forget_all();
+    }
     if on {
         if signed_in() {
-            let _ = zp::session_persist();
+            save_session();
         }
     } else if let Err(e) = zp::forget_session_file() {
-        zp::diag::warn(format!("[native] forgetting the saved sign-in: {e}"));
+        zp::diag::warn(format!("[app] forgetting the saved sign-in: {e}"));
     }
     true
 }
@@ -931,5 +999,13 @@ mod tests {
         let socks = super::proxy_config("socks5h://proxy.lan:1080").unwrap();
         assert!(matches!(socks, wry::ProxyConfig::Socks5(e) if e.host == "proxy.lan"));
         assert!(super::proxy_config("ftp://x:1").is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_login_window_keeps_smartscreen_and_the_proxy() {
+        let args = super::browser_args(Some("http://127.0.0.1:18999"));
+        assert_eq!(args, "--proxy-server=http://127.0.0.1:18999");
+        assert_eq!(super::browser_args(None), "");
     }
 }

@@ -1,18 +1,12 @@
+use cookie::Cookie;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use tauri::webview::Cookie;
-use tauri::{AppHandle, Manager, WebviewWindow};
 
-static LOGIN_POPUP_SYNC_READY: AtomicBool = AtomicBool::new(false);
 // ostatnia sesja z logowania, importu albo pliku; słoik webview jej nie dostaje, więc nic jej nie rotuje
 static SESSION: Mutex<Vec<StoredCookie>> = Mutex::new(Vec::new());
-// sesja została w słoiku okna, bo zapis przy starcie padł; po pierwszym udanym zapisie musi zniknąć,
-// inaczej przy następnym starcie przykryłaby nowszą sesję z pliku
-static JAR_KEPT: AtomicBool = AtomicBool::new(false);
 
 /// W czyim imieniu idą podpisane zapytania: które konto Google z ciasteczek i który jego kanał.
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
@@ -60,31 +54,148 @@ fn adopt(cookies: Vec<StoredCookie>, who: Identity) {
     *SESSION.lock().unwrap_or_else(|e| e.into_inner()) = cookies;
 }
 
-fn session() -> Vec<StoredCookie> {
-    SESSION.lock().unwrap_or_else(|e| e.into_inner()).clone()
+/// Ciasteczka sesji z nowymi wartościami z `Set-Cookie`; drugie pole mówi, czy warto je od razu zapisać.
+fn renewed(old: &[StoredCookie], lines: &[&str], now: i64) -> Option<(Vec<StoredCookie>, bool)> {
+    let (mut all, mut changed, mut save) = (old.to_vec(), false, false);
+    for line in lines {
+        let Ok(c) = Cookie::parse(*line) else {
+            continue;
+        };
+        let past = |c: &Cookie| {
+            c.max_age().is_some_and(|a| a.whole_seconds() <= 0)
+                || c.expires_datetime()
+                    .is_some_and(|e| e.unix_timestamp() <= now)
+        };
+        // skasowanie pomijamy: o wylogowaniu i tak mówią odpowiedzi, a pomyłka Google odebrałaby konto
+        if c.domain().map(|d| d.trim_start_matches('.')) != Some("youtube.com")
+            || c.value().is_empty()
+            || past(&c)
+        {
+            continue;
+        }
+        let stamp = ["SIDTS", "SIDRTS"].iter().any(|s| c.name().ends_with(s));
+        let same =
+            |o: &&mut StoredCookie| o.name == c.name() && is_youtube_domain(o.domain.as_deref());
+        match all.iter_mut().find(same) {
+            Some(o) if o.value == c.value() => continue,
+            Some(o) => o.value = c.value().into(),
+            None if stamp || c.name().ends_with("SIDCC") => all.push(cookie_to_stored(&c)),
+            None => continue,
+        }
+        changed = true;
+        // SIDCC zmienia się przy każdej odpowiedzi, a do odzyskania sesji po restarcie nie jest potrzebne
+        save |= !c.name().ends_with("SIDCC");
+    }
+    changed.then_some((all, save))
 }
 
-pub fn set_login_popup_sync_ready(ready: bool) {
-    LOGIN_POPUP_SYNC_READY.store(ready, Ordering::SeqCst);
-}
-
-// mini-player i okna tekstu nie potrzebują sesji ani serwerów; błąd XSS w nich nie sięgnie dalej
-pub(crate) fn main_window_only(webview: &tauri::Webview) -> Result<(), String> {
-    if webview.label() == "main" {
-        Ok(())
-    } else {
-        Err("main window only".into())
+/// Bierze z odpowiedzi Google nowe ciasteczka konta, z którym poszło zapytanie (`sent` to jego nagłówek).
+pub fn take_in(sent: &str, headers: &reqwest::header::HeaderMap) {
+    let lines: Vec<&str> = headers
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .collect();
+    if lines.is_empty() {
+        return;
+    }
+    let save = {
+        let mut s = SESSION.lock().unwrap_or_else(|e| e.into_inner());
+        // odpowiedź dla konta, które ktoś zdążył już zmienić, nadpisałaby nowe
+        if sapisid(&s).is_none_or(|id| !sent.contains(&format!("={id}"))) {
+            return;
+        }
+        let Some((all, save)) = renewed(&s, &lines, crate::now_secs() as i64) else {
+            return;
+        };
+        crate::ytm_api::replace_cookie_cache(stored_to_header(&all));
+        *s = all;
+        save
+    };
+    if save && crate::prefs::value("zenith_remember_login").as_deref() != Some("0") {
+        crate::rt::spawn_blocking(save_renewed);
     }
 }
 
-const AUTH_URLS: &[&str] = &[
-    "https://music.youtube.com/",
-    "https://www.youtube.com/",
-    "https://youtube.com/",
-    "https://accounts.google.com/",
-    "https://www.google.com/",
-    "https://google.com/",
-];
+fn save_renewed() {
+    let cookies = session();
+    let done = persist_native().and_then(|()| {
+        with_accounts(|acc| {
+            let login = sapisid(&cookies).map(str::to_string);
+            for a in acc
+                .list
+                .iter_mut()
+                .filter(|a| sapisid(&a.cookies) == login.as_deref())
+            {
+                a.cookies.clone_from(&cookies);
+            }
+            save_accounts(acc, true)
+        })?
+    });
+    if let Err(e) = done {
+        crate::diag::warn(format!("[zenith] saving the renewed sign-in: {e}"));
+    }
+    // wylogowanie w trakcie zapisu skasowało plik wcześniej, niż powstał
+    if session().is_empty() {
+        let _ = forget_ytm_session_file();
+    }
+}
+
+/// Prosi Google o świeże ciasteczka, jak otwarta karta YouTube; najwyżej raz na minutę.
+pub async fn rotate() -> bool {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let sent = crate::ytm_api::resolve_cookies_public();
+    let now = crate::now_secs();
+    if crate::player::Auth::from_cookie_header(&sent).is_none()
+        || now.saturating_sub(LAST.swap(now, Ordering::SeqCst)) < 60
+    {
+        return false;
+    }
+    const FROM: &str = "https://accounts.youtube.com";
+    let Some(http) = crate::player::client(crate::login_nav::user_agent(), 15, false) else {
+        return false;
+    };
+    let got = http
+        .post(format!("{FROM}/RotateCookies"))
+        .header("Origin", FROM)
+        .header("Content-Type", "application/json")
+        .header("Cookie", sent.as_str())
+        .body(r#"[000,"-0000000000000000000"]"#)
+        .send()
+        .await;
+    match got {
+        Ok(r) if r.status().is_success() => {
+            take_in(&sent, r.headers());
+            true
+        }
+        Ok(r) => {
+            crate::diag::warn(format!(
+                "[zenith] sign-in not renewed: http {}",
+                r.status().as_u16()
+            ));
+            false
+        }
+        Err(e) => {
+            crate::diag::log(format!("[zenith] sign-in not renewed: {}", e.without_url()));
+            false
+        }
+    }
+}
+
+/// Kopia sesji, która nie bierze nowych ciasteczek, po pewnym czasie zostaje przez Google wylogowana.
+pub fn keep_signed_in() {
+    crate::rt::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        loop {
+            rotate().await;
+            tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+        }
+    });
+}
+
+fn session() -> Vec<StoredCookie> {
+    SESSION.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
 
 #[derive(Serialize, Deserialize, Clone)]
 struct StoredCookie {
@@ -116,10 +227,6 @@ fn legacy_session_path() -> Option<PathBuf> {
     None
 }
 
-fn cookie_key(c: &Cookie<'_>) -> String {
-    format!("{}@{}", c.name(), c.domain().unwrap_or_default())
-}
-
 fn cookie_to_stored(c: &Cookie<'_>) -> StoredCookie {
     StoredCookie {
         name: c.name().to_string(),
@@ -129,72 +236,6 @@ fn cookie_to_stored(c: &Cookie<'_>) -> StoredCookie {
         secure: c.secure().unwrap_or(false),
         http_only: c.http_only().unwrap_or(false),
     }
-}
-
-fn collect_cookies_for_webview(wv: &WebviewWindow) -> Vec<StoredCookie> {
-    let mut out = Vec::new();
-    let mut seen = HashSet::new();
-    let mut push_cookie = |c: Cookie<'_>| {
-        let key = cookie_key(&c);
-        if seen.insert(key) {
-            out.push(cookie_to_stored(&c));
-        }
-    };
-    let mut full_jar = false;
-    if let Ok(all) = wv.cookies() {
-        full_jar = !all.is_empty();
-        for c in all {
-            push_cookie(c);
-        }
-    }
-    for url_str in AUTH_URLS.iter().filter(|_| !full_jar) {
-        let Ok(url) = url_str.parse::<tauri::Url>() else {
-            continue;
-        };
-        let Ok(cookies) = wv.cookies_for_url(url) else {
-            continue;
-        };
-        for c in cookies {
-            push_cookie(c);
-        }
-    }
-    out
-}
-
-fn collect_all_cookies(app: &AppHandle) -> Vec<StoredCookie> {
-    let mut out = Vec::new();
-    let mut seen = HashSet::new();
-    for wv in app.webview_windows().values() {
-        for stored in collect_cookies_for_webview(wv) {
-            let key = format!("{}@{}", stored.name, stored.domain.as_deref().unwrap_or(""));
-            if seen.insert(key) {
-                out.push(stored);
-            }
-        }
-    }
-    out
-}
-
-fn collect_login_popup_cookies(app: &AppHandle) -> Vec<StoredCookie> {
-    let Some(login) = app.get_webview_window("google-login") else {
-        return Vec::new();
-    };
-    let mut out = collect_cookies_for_webview(&login);
-    if let Ok(current) = login.url() {
-        if let Ok(cookies) = login.cookies_for_url(current) {
-            let mut seen: HashSet<String> = out
-                .iter()
-                .map(|c| format!("{}@{}", c.name, c.domain.as_deref().unwrap_or("")))
-                .collect();
-            for c in cookies {
-                let key = cookie_key(&c);
-                if seen.insert(key) {
-                    out.push(cookie_to_stored(&c));
-                }
-            }
-        }
-    }
-    out
 }
 
 fn is_session_cookie(c: &StoredCookie) -> bool {
@@ -244,52 +285,6 @@ fn has_auth_marker(cookies: &[StoredCookie]) -> bool {
         .any(|c| is_auth_marker(c.domain.as_deref(), &c.name))
 }
 
-pub fn with_webview_on_main<T, F>(app: &AppHandle, f: F) -> Result<T, String>
-where
-    T: Send + 'static,
-    F: FnOnce(&AppHandle) -> Result<T, String> + Send + 'static,
-{
-    let app = app.clone();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let app_main = app.clone();
-    app.run_on_main_thread(move || {
-        let result = f(&app_main);
-        let _ = tx.send(result);
-    })
-    .map_err(|e| e.to_string())?;
-    rx.recv_timeout(std::time::Duration::from_secs(8))
-        .map_err(|_| "webview cookie op timed out".to_string())?
-}
-
-pub fn capture_login_session(app: &AppHandle) -> Result<bool, String> {
-    let Some(login) = app.get_webview_window("google-login") else {
-        return Ok(false);
-    };
-    if !login
-        .url()
-        .map(|u| crate::login_nav::is_finish_page(&u))
-        .unwrap_or(false)
-    {
-        return Ok(false);
-    }
-    if !LOGIN_POPUP_SYNC_READY.load(Ordering::SeqCst) {
-        return Ok(false);
-    }
-    let all = collect_login_popup_cookies(app);
-    let total = all.len();
-    let cookies: Vec<StoredCookie> = all.into_iter().filter(is_session_cookie).collect();
-    let marker = has_auth_marker(&cookies);
-    crate::diag::log(format!(
-        "[zenith] login capture: {total} cookies, {} google/youtube, auth marker: {marker}",
-        cookies.len()
-    ));
-    if cookies.is_empty() || !marker {
-        return Ok(false);
-    }
-    adopt(cookies, Identity::default());
-    Ok(true)
-}
-
 // ciasteczka z profilu przeglądarki idą tą samą drogą co przechwycone z okna logowania
 pub fn import_cookies(raw: Vec<crate::browser_cookies::RawCookie>) -> Result<bool, String> {
     let cookies: Vec<StoredCookie> = raw
@@ -311,59 +306,7 @@ pub fn import_cookies(raw: Vec<crate::browser_cookies::RawCookie>) -> Result<boo
     Ok(true)
 }
 
-pub fn sync_auth_from_login_popup(app: &AppHandle) -> Result<bool, String> {
-    capture_login_session(app)
-}
-
-#[tauri::command]
-pub async fn capture_ytm_login_session(app: AppHandle) -> Result<bool, String> {
-    let app2 = app.clone();
-    crate::rt::spawn_blocking(move || {
-        with_webview_on_main(&app2, |app| {
-            if app.get_webview_window("google-login").is_none() {
-                return Ok(false);
-            }
-            set_login_popup_sync_ready(true);
-            capture_login_session(app)
-        })
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub async fn sync_ytm_auth_to_main(app: AppHandle) -> Result<bool, String> {
-    let app2 = app.clone();
-    crate::rt::spawn_blocking(move || {
-        with_webview_on_main(&app2, |app| {
-            if app.get_webview_window("google-login").is_some() {
-                return sync_auth_from_login_popup(app);
-            }
-            Ok(has_auth_marker(&session()))
-        })
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub async fn persist_ytm_session(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
-    main_window_only(&webview)?;
-    persist_native()?;
-    if JAR_KEPT.swap(false, Ordering::SeqCst) {
-        let app2 = app.clone();
-        let _ = crate::rt::spawn_blocking(move || {
-            with_webview_on_main(&app2, |app| {
-                wipe_webview_auth_cookies(app);
-                Ok(())
-            })
-        })
-        .await;
-    }
-    Ok(())
-}
-
-/// Zapis bieżącej sesji do pliku (persist_ytm_session bez słoika WebView).
+/// Zapis bieżącej sesji do pliku.
 pub fn persist_native() -> Result<(), String> {
     let cookies = session();
     if !has_auth_marker(&cookies) {
@@ -384,60 +327,7 @@ pub fn persist_native() -> Result<(), String> {
     Ok(())
 }
 
-/// Do 4.10 sesja leżała w słoiku głównego okna, gdzie okno tokenów PO ją rotowało; najnowsza kopia
-/// przechodzi raz do pliku i znika ze słoika.
-async fn take_session_from_webview(
-    app: &AppHandle,
-    save_to: Option<&std::path::Path>,
-) -> Result<Vec<StoredCookie>, String> {
-    let app2 = app.clone();
-    let save_to = save_to.map(|p| p.to_path_buf());
-    crate::rt::spawn_blocking(move || {
-        with_webview_on_main(&app2, move |app| {
-            let live: Vec<StoredCookie> = collect_all_cookies(app)
-                .into_iter()
-                .filter(is_session_cookie)
-                .collect();
-            let Some(path) = save_to.filter(|_| has_auth_marker(&live)) else {
-                if !live.is_empty() {
-                    wipe_webview_auth_cookies(app);
-                }
-                return Ok(live);
-            };
-            // słoik czyścimy dopiero po zapisie, inaczej nieudany zapis wylogowałby po restarcie
-            let saved = serde_json::to_string(&live)
-                .map_err(|e| e.to_string())
-                .and_then(|json| crate::secret_store::write_session(&path, &json));
-            match saved {
-                Ok(()) => wipe_webview_auth_cookies(app),
-                Err(e) => {
-                    JAR_KEPT.store(true, Ordering::SeqCst);
-                    crate::diag::warn(format!(
-                        "[zenith] saving the sign-in failed, it stays in the webview for now: {e}"
-                    ));
-                }
-            }
-            Ok(live)
-        })
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub async fn restore_ytm_session(app: AppHandle, webview: tauri::Webview) -> Result<bool, String> {
-    main_window_only(&webview)?;
-    let path = session_path()?;
-    let live = take_session_from_webview(&app, Some(&path)).await?;
-    if has_auth_marker(&live) {
-        let who = saved_identity(&live);
-        adopt(live, who);
-        return Ok(true);
-    }
-    restore_from_file(&path)
-}
-
-/// restore_ytm_session bez WebView; bez „zapamiętaj logowanie” plik znika jak w clear_ytm_session_store.
+/// Sesja z pliku przy starcie; bez „zapamiętaj logowanie” plik znika.
 pub fn restore_native(remember: bool) -> Result<bool, String> {
     let path = session_path()?;
     if !remember {
@@ -495,55 +385,18 @@ fn restore_from_file(path: &std::path::Path) -> Result<bool, String> {
     Ok(true)
 }
 
-// bez „zapamiętaj” sesja żyje tylko w pamięci, więc i stara kopia ze słoika (sprzed 4.11) znika
-#[tauri::command]
-pub async fn clear_ytm_session_store(app: AppHandle) -> Result<(), String> {
-    take_session_from_webview(&app, None).await?;
-    let path = session_path()?;
-    if path.exists() {
-        fs::remove_file(path).map_err(|e| e.to_string())?;
-    }
-    forget_session();
-    Ok(())
-}
-
 pub fn forget_session() {
     act_as(Identity::default());
     SESSION.lock().unwrap_or_else(|e| e.into_inner()).clear();
     crate::ytm_api::clear_cookie_cache();
 }
 
-#[tauri::command(async)]
 pub fn forget_ytm_session_file() -> Result<(), String> {
     let path = session_path()?;
     if path.exists() {
         fs::remove_file(path).map_err(|e| e.to_string())?;
     }
     Ok(())
-}
-
-pub fn wipe_webview_auth_cookies(app: &AppHandle) {
-    for (_, wv) in app.webview_windows() {
-        if let Ok(all) = wv.cookies() {
-            for cookie in all {
-                let stored = cookie_to_stored(&cookie);
-                if is_session_cookie(&stored) {
-                    let _ = wv.delete_cookie(cookie);
-                }
-            }
-        }
-        for url_str in AUTH_URLS {
-            let Ok(url) = url_str.parse::<tauri::Url>() else {
-                continue;
-            };
-            let Ok(cookies) = wv.cookies_for_url(url) else {
-                continue;
-            };
-            for cookie in cookies {
-                let _ = wv.delete_cookie(cookie);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -563,6 +416,33 @@ mod tests {
 
     fn c(name: &str, domain: &str) -> StoredCookie {
         cv(name, "x", domain)
+    }
+
+    #[test]
+    fn a_renewed_cookie_replaces_the_old_one_and_a_deletion_does_not() {
+        let old = vec![
+            cv("SAPISID", "s", ".youtube.com"),
+            cv("__Secure-1PSIDTS", "old", ".youtube.com"),
+            cv("__Secure-1PSIDTS", "google", ".google.com"),
+        ];
+        let yt = "; Domain=.youtube.com; Path=/; Secure; HttpOnly";
+        let line = |s: &str| format!("{s}{yt}");
+        let all = [
+            line("__Secure-1PSIDTS=new; Expires=Tue, 22-Dec-2037 10:00:00 GMT"),
+            line("__Secure-3PSIDTS=three; Max-Age=600"),
+            line("SAPISID=; Max-Age=0"),
+            line("SAPISID=gone; Expires=Thu, 01-Jan-1970 00:00:00 GMT"),
+            line("YSC=tracker"),
+            "SAPISID=other; Domain=.example.com".to_string(),
+        ];
+        let lines: Vec<&str> = all.iter().map(String::as_str).collect();
+        let (got, save) = renewed(&old, &lines, 1_800_000_000).unwrap();
+        let values: Vec<&str> = got.iter().map(|c| c.value.as_str()).collect();
+        assert_eq!(values, ["s", "new", "google", "three"]);
+        assert!(save);
+        let cc = line("__Secure-1PSIDCC=x");
+        assert!(!renewed(&got, &[&cc], 0).unwrap().1);
+        assert!(renewed(&got, &lines, 1_800_000_000).is_none());
     }
 
     #[test]
@@ -748,27 +628,8 @@ fn infos(acc: &Accounts) -> Vec<AccountInfo> {
         .collect()
 }
 
-#[tauri::command(async)]
-pub fn accounts_list(webview: tauri::Webview) -> Result<Vec<AccountInfo>, String> {
-    main_window_only(&webview)?;
-    with_accounts(|acc| infos(acc))
-}
-
 pub fn accounts_native() -> Vec<AccountInfo> {
     with_accounts(|acc| infos(acc)).unwrap_or_default()
-}
-
-/// Zapisuje bieżącą sesję pod kontem z profilu; wołane po każdym wczytaniu profilu.
-#[tauri::command(async)]
-pub fn accounts_remember(
-    webview: tauri::Webview,
-    name: String,
-    email: String,
-    avatar: String,
-    persist: bool,
-) -> Result<String, String> {
-    main_window_only(&webview)?;
-    remember_native(&name, &email, &avatar, persist)
 }
 
 pub fn remember_native(
@@ -786,29 +647,6 @@ pub fn remember_native(
         let id = remember_in(acc, name.trim(), email.trim(), avatar.trim(), cookies, who);
         save_accounts(acc, persist).map(|()| id)
     })?
-}
-
-#[tauri::command(async)]
-pub fn accounts_switch(
-    app: AppHandle,
-    webview: tauri::Webview,
-    id: String,
-    persist: bool,
-) -> Result<(), String> {
-    main_window_only(&webview)?;
-    switch_native(&id, persist)?;
-    // nieudane czyszczenie słoika nie cofa przełączenia; spróbuje go następny zapis sesji
-    let wipe = |app: &AppHandle| {
-        wipe_webview_auth_cookies(app);
-        Ok(())
-    };
-    if persist
-        && JAR_KEPT.swap(false, Ordering::SeqCst)
-        && with_webview_on_main(&app, wipe).is_err()
-    {
-        JAR_KEPT.store(true, Ordering::SeqCst);
-    }
-    Ok(())
 }
 
 pub fn switch_native(id: &str, persist: bool) -> Result<(), String> {
@@ -831,17 +669,6 @@ pub fn switch_native(id: &str, persist: bool) -> Result<(), String> {
     with_accounts(|acc| save_accounts(acc, persist))?
 }
 
-/// Kanał albo drugie konto Google z tych samych ciasteczek.
-#[tauri::command(async)]
-pub fn accounts_use_channel(
-    webview: tauri::Webview,
-    channel: Identity,
-    persist: bool,
-) -> Result<(), String> {
-    main_window_only(&webview)?;
-    use_channel_native(channel, persist)
-}
-
 pub fn use_channel_native(channel: Identity, persist: bool) -> Result<(), String> {
     if !channel.valid() {
         return Err("bad channel".into());
@@ -854,13 +681,6 @@ pub fn use_channel_native(channel: Identity, persist: bool) -> Result<(), String
         }
         save_accounts(acc, persist)
     })?
-}
-
-/// Usuwa konto z listy; sesja bieżąca zostaje, wylogowanie to osobny krok.
-#[tauri::command(async)]
-pub fn accounts_forget(webview: tauri::Webview, id: String, persist: bool) -> Result<(), String> {
-    main_window_only(&webview)?;
-    forget_native(&id, persist)
 }
 
 pub fn forget_native(id: &str, persist: bool) -> Result<(), String> {
@@ -993,7 +813,7 @@ mod account_tests {
     }
 }
 
-/// Wylogowanie okna natywnego jak signOut: bieżące konto znika z listy, sesja z pamięci i pliku,
+/// Wylogowanie: bieżące konto znika z listy, sesja z pamięci i pliku,
 /// a profil okna logowania z dysku, żeby następne logowanie nie wpuściło od razu tego samego konta.
 pub fn logout_native(persist: bool) {
     let active = accounts_native().into_iter().find(|a| a.active);

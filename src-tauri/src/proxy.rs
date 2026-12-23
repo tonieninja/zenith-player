@@ -1,5 +1,5 @@
 //! Własne proxy użytkownika. Rust i okna idą przez lokalny przekaźnik, a tylko on zna adres i hasło serwera:
-//! WebView nie umie zalogować się do SOCKS5, a klienci HTTP czytają proxy raz, przy tworzeniu.
+//! Okno logowania nie umie zalogować się do SOCKS5, a klienci HTTP czytają proxy raz, przy tworzeniu.
 use std::io;
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -27,7 +27,7 @@ enum Kind {
 }
 
 #[derive(Clone, PartialEq, Debug)]
-struct Upstream {
+pub(crate) struct Upstream {
     kind: Kind,
     host: String,
     port: u16,
@@ -46,7 +46,7 @@ fn set_upstream(up: Option<Upstream>) {
     *UPSTREAM.write().unwrap_or_else(|p| p.into_inner()) = up;
 }
 
-fn parse(text: &str) -> Option<Upstream> {
+pub(crate) fn parse(text: &str) -> Option<Upstream> {
     let text = text.trim();
     let full = match text.contains("://") {
         true => text.to_string(),
@@ -362,25 +362,15 @@ pub fn init(identifier: &str) {
     }
 }
 
-/// Adres przekaźnika dla okien; None bez własnego proxy.
-pub fn url() -> Option<tauri::Url> {
+/// Adres przekaźnika; None bez własnego proxy.
+pub fn url() -> Option<url::Url> {
     PORT.get()
         .and_then(|p| format!("http://127.0.0.1:{p}").parse().ok())
 }
 
-/// Adres proxy dla WebView okna natywnego (bez Tauri).
+/// To samo dla okna logowania do Google.
 pub fn url_text() -> Option<String> {
     url().map(|u| u.to_string())
-}
-
-/// Na macOS WebView przyjmuje proxy dopiero od wersji 14, więc tam okna idą ustawieniami systemu.
-pub fn through<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
-    b: tauri::WebviewWindowBuilder<'a, R, M>,
-) -> tauri::WebviewWindowBuilder<'a, R, M> {
-    match url().filter(|_| !cfg!(target_os = "macos")) {
-        Some(u) => b.proxy_url(u),
-        None => b,
-    }
 }
 
 fn saved() -> Result<Option<String>, String> {
@@ -417,14 +407,7 @@ fn unmasked(address: &str, saved: Option<&str>) -> String {
     out
 }
 
-/// Zapisany adres z zakrytym hasłem; pusty przy wyłączonym proxy, błąd „unreadable” przy zapisie nie do odczytania.
-#[tauri::command(async)]
-pub fn proxy_get(webview: tauri::Webview) -> Result<String, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    get_native()
-}
-
-/// `proxy_get` dla okna natywnego, które nie ma widoku do sprawdzenia.
+/// Zapisane proxy i to, czy działa.
 pub fn get_native() -> Result<String, String> {
     let a = saved().map_err(|_| "unreadable")?;
     Ok(a.map(|a| masked(&a)).unwrap_or_default())
@@ -437,14 +420,7 @@ pub struct Applied {
     pub restart: bool,
 }
 
-/// Zapisuje dopiero działające proxy; pusty adres je wyłącza. Błąd to „address”, „login” albo „connect”.
-#[tauri::command]
-pub async fn proxy_set(webview: tauri::Webview, address: String) -> Result<Applied, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    set_native(address).await
-}
-
-/// `proxy_set` dla okna natywnego.
+/// Zapis proxy z ustawień.
 pub async fn set_native(address: String) -> Result<Applied, String> {
     let file = FILE.get().ok_or("no data dir")?;
     let address =
@@ -479,14 +455,6 @@ pub async fn set_native(address: String) -> Result<Applied, String> {
         address: shown,
         restart: PORT.get().is_none(),
     })
-}
-
-#[tauri::command]
-pub fn app_restart(webview: tauri::Webview) -> Result<(), String> {
-    use tauri::Manager;
-    crate::auth_store::main_window_only(&webview)?;
-    webview.app_handle().request_restart();
-    Ok(())
 }
 
 #[cfg(test)]

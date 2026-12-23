@@ -635,27 +635,6 @@ pub fn read_profile(path: &str) -> Result<Vec<RawCookie>, ImportError> {
     Ok(cookies)
 }
 
-#[tauri::command]
-pub async fn browser_profiles() -> Vec<BrowserProfile> {
-    crate::rt::spawn_blocking(list_profiles)
-        .await
-        .unwrap_or_default()
-}
-
-#[tauri::command]
-pub async fn browser_import_session(path: String) -> Result<bool, String> {
-    let cookies = crate::rt::spawn_blocking(move || read_profile(&path))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.code())?;
-    let total = cookies.len();
-    let ok = crate::auth_store::import_cookies(cookies)?;
-    crate::diag::log(format!(
-        "[zenith] browser import: {total} google cookies, signed in: {ok}"
-    ));
-    Ok(ok)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

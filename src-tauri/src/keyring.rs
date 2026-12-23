@@ -1,5 +1,5 @@
 // Pęk kluczy wprost przez D-Bus, bo `secret-tool` na Debianie i pochodnych siedzi w osobnej paczce.
-// shortcut: hasła Chrome na starszym KDE leżą w KWallet poza tym API, dodać po pierwszym zgłoszeniu
+// hasła Chrome na starszym KDE leżą w KWallet poza tym API, dodać po pierwszym zgłoszeniu
 use std::collections::HashMap;
 
 use zbus::blocking::{Connection, Proxy};
