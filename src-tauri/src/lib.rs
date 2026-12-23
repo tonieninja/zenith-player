@@ -50,6 +50,7 @@ mod keyring;
 mod known;
 mod lastfm;
 mod library;
+mod openrgb;
 pub mod release_check;
 pub mod votes;
 pub use audio_export::{downloads_export, Format as ExportFormat};
