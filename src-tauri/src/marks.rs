@@ -73,6 +73,7 @@ pub async fn next(fields: Value, lang: &str, mask: &str) -> Result<Value, String
     }
     let spec = player::spec(Client::Web);
     let http = player::client(spec.user_agent, 12, true).ok_or("http client")?;
+    crate::pace::turn().await?;
     let lang = crate::lyrics::Lang::of(lang);
     let mut body = json!({
         "context": crate::innertube::context(json!({ "clientName": spec.name, "clientVersion": spec.version, "hl": lang.hl, "gl": lang.gl })),
@@ -91,13 +92,13 @@ pub async fn next(fields: Value, lang: &str, mask: &str) -> Result<Value, String
         .send()
         .await
         .map_err(|e| e.to_string())?;
+    crate::pace::seen(res.status().as_u16());
     if !res.status().is_success() {
         return Err(format!("next http {}", res.status().as_u16()));
     }
     res.json().await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub async fn track_marks(video_id: String) -> Result<Marks, String> {
     crate::stream::validate_video_id(&video_id)?;
     let mask = format!(

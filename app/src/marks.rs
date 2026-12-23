@@ -1,4 +1,4 @@
-// Rozdziały z opisu i „najczęściej odtwarzane” w pasku postępu: marks.ts, ProgressMarks.tsx i chapterJump.
+// Rozdziały z opisu i „najczęściej odtwarzane” w pasku postępu.
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Now};
 use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
@@ -27,7 +27,7 @@ thread_local! {
     static ST: RefCell<St> = RefCell::default();
 }
 
-/// heatPath w pikselach: gładka linia z zerem na dole jako biała maska; kolor i krycie nadaje Slint.
+/// Gładka linia z zerem na dole jako biała maska; kolor i krycie nadaje Slint.
 fn heat_mask(heat: &[(f64, f64)], d: f64, pw: u32, ph: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     use resvg::tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
     let p: Vec<(f32, f32)> = heat.iter().map(|(t, v)| ((t / d * 100.0) as f32, (100.0 - v * 100.0) as f32)).collect();
@@ -109,7 +109,7 @@ fn show(w: &AppWindow, m: &Marks, d: f64, pw: u32) {
 fn ask(id: String) {
     let task = zp::rt::spawn(zp::marks::track_marks(id.clone()));
     let _ = slint::spawn_local(async move {
-        // bez rozdziałów (plik lokalny, błąd sieci) pasek zostaje czysty, jak w wersji webowej
+        // bez rozdziałów (plik lokalny, błąd sieci) pasek zostaje czysty
         let Ok(Ok(m)) = task.await else { return };
         ST.with(|st| {
             let mut st = st.borrow_mut();
@@ -129,12 +129,12 @@ fn chapters() -> Option<Rc<Marks>> {
     })
 }
 
-/// chapterAt: rozdział, w którym leży sekunda `t`.
+/// Rozdział, w którym leży sekunda `t`.
 fn title_at(m: &Marks, t: f64) -> String {
     m.chapters.iter().rfind(|c| c.t <= t + 0.05).map(|c| c.title.clone()).unwrap_or_default()
 }
 
-/// chapterJump: dalej to pierwszy rozdział po chwili obecnej; wstecz w trakcie rozdziału wraca na jego początek.
+/// Dalej to pierwszy rozdział po chwili obecnej; wstecz w trakcie rozdziału wraca na jego początek.
 fn target(m: &Marks, t: f64, next: bool) -> Option<(f64, String)> {
     let c = if next {
         m.chapters.iter().find(|c| c.t > t + 0.5)
