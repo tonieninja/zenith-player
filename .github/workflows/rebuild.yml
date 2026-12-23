@@ -1,0 +1,40 @@
+name: rebuild
+# drugi build z tego samego tagu musi dać ten sam program, inaczej wydanie nie pochodzi z tego kodu
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, e.g. v5.0.0'
+        required: true
+permissions:
+  contents: read
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+jobs:
+  windows:
+    # podpis Authenticode zmienia plik, więc po włączeniu SignPath nie ma z czym porównać
+    # wydania plugin-store i youtube-rules nie mają programu
+    if: vars.SIGNPATH_PROJECT_SLUG == '' && startsWith(github.event.release.tag_name || inputs.tag, 'v')
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: '${{ env.TAG }}' }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with: { toolchain: 1.100.0 }
+      - name: build again and compare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZENITH_APP_ID: com.zenithplayer.desktop
+        run: |
+          . scripts/release-flags.sh
+          cargo build --release --locked --manifest-path app/Cargo.toml --target-dir src-tauri/target \
+            --target x86_64-pc-windows-msvc
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*_x64_portable.exe' --output released.exe
+          sha256sum released.exe src-tauri/target/x86_64-pc-windows-msvc/release/zenith-player.exe
+          node scripts/same-build.mjs released.exe src-tauri/target/x86_64-pc-windows-msvc/release/zenith-player.exe
