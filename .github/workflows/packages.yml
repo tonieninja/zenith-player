@@ -25,6 +25,12 @@ jobs:
         env:
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
         run: |
+          $known = 'https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/z/ZenithPlayer/Zenith'
+          $auth = @{ Authorization = "Bearer $env:WINGET_TOKEN" }
+          if ((Invoke-WebRequest $known -Headers $auth -SkipHttpErrorCheck).StatusCode -eq 404) {
+            echo '::warning::ZenithPlayer.Zenith is not in winget-pkgs yet, update the open pull request by hand'
+            exit 0
+          }
           $v = $env:TAG -replace '^v'
           $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$v"
           $exe = 'https://github.com/microsoft/winget-create/releases/download/v1.28.1.0/wingetcreate.exe'

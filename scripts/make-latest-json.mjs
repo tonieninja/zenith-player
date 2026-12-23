@@ -16,6 +16,14 @@ export const REQUIRED = [
 
 export const missingPlatforms = (platforms) => REQUIRED.filter((k) => !platforms[k]);
 
+export const signedVersion = (signature) =>
+  /^trusted comment:.*\tversion:([^\t\n]+)/m.exec(
+    Buffer.from(signature, 'base64').toString('utf8')
+  )?.[1];
+
+export const wrongVersion = (platforms, version) =>
+  Object.keys(platforms).filter((k) => signedVersion(platforms[k].signature) !== version);
+
 export function changelogNotes(md, version, max = 8) {
   const lines = md.split(/\r?\n/);
   const head = `## ${version.split('-')[0]}`;
@@ -102,6 +110,14 @@ function main() {
   const missing = missingPlatforms(platforms);
   if (missing.length) {
     console.error('no signed updater file for:', missing.join(', '));
+    process.exit(1);
+  }
+  const wrong = wrongVersion(platforms, version);
+  if (wrong.length) {
+    console.error(
+      `signature without version ${version} (signer sign --app-version):`,
+      wrong.join(', ')
+    );
     process.exit(1);
   }
   process.stdout.write(
