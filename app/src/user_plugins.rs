@@ -12,10 +12,12 @@ struct St {
     loading: bool,
     armed: Option<(String, u64)>,
     seq: u64,
+    store: Option<Result<Vec<zp::store::Item>, String>>,
+    asked: Option<std::time::Instant>,
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::default();
+    static ST: Box<RefCell<St>> = Box::default();
 }
 
 fn tr(key: &str) -> String {
@@ -120,6 +122,63 @@ fn row(p: &Value, armed: Option<&str>) -> SetRow {
     }
 }
 
+fn shop(mine: &[Value]) -> Vec<SetRow> {
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        if st.asked.is_none_or(|t| t.elapsed() > Duration::from_secs(600)) {
+            st.asked = Some(std::time::Instant::now());
+            zp::rt::spawn(async {
+                let got = zp::store::file().await;
+                let _ = slint::invoke_from_event_loop(move || {
+                    ST.with(|st| st.borrow_mut().store = Some(got.map(|f| f.map(|f| f.plugins).unwrap_or_default())));
+                    crate::settings::refresh();
+                });
+            });
+        }
+    });
+    let store = ST.with(|st| st.borrow().store.clone());
+    let head = |note: String| SetRow {
+        id: "plugin-store".into(),
+        name: tr("pluginStore").into(),
+        desc: tr("pluginStoreDesc").into(),
+        note: note.into(),
+        tone: 2,
+        ..Default::default()
+    };
+    let items = match store {
+        None => return Vec::new(),
+        Some(Err(e)) => {
+            let mut again = head(tr("pluginStoreFailed").replace("{detail}", &crate::toast::error_text(&e)));
+            (again.kind, again.button) = (3, tr("retry").into());
+            return vec![again];
+        }
+        Some(Ok(items)) if items.is_empty() => {
+            return vec![SetRow { tone: 0, ..head(tr("pluginStoreNone")) }];
+        }
+        Some(Ok(items)) => items,
+    };
+    let fresh: Vec<SetRow> = items
+        .iter()
+        .filter_map(|i| {
+            let p = serde_json::to_value(&i.plugin).ok()?;
+            let had = mine.iter().find(|m| m["id"] == p["id"]);
+            if had.is_some_and(|m| !zp::user_plugins::newer(&s(&p, "version"), &s(m, "version"))) {
+                return None;
+            }
+            let mut r = row(&p, None);
+            r.id = format!("plugin-store:{}", i.plugin.id).into();
+            r.kind = 3;
+            r.button = tr(if had.is_some() { "pluginStoreUpdate" } else { "pluginStoreInstall" }).into();
+            r.value = format!("{}: {}", r.button, r.name).into();
+            Some(r)
+        })
+        .collect();
+    let mut out = vec![head(if fresh.is_empty() { tr("pluginStoreEmpty") } else { String::new() })];
+    out[0].tone = 0;
+    out.extend(fresh);
+    out
+}
+
 pub fn rows(header: Option<SetRow>, only_on: bool) -> Vec<SetRow> {
     let all = list();
     let armed = ST.with(|st| st.borrow().armed.as_ref().map(|a| a.0.clone()));
@@ -136,6 +195,9 @@ pub fn rows(header: Option<SetRow>, only_on: bool) -> Vec<SetRow> {
             .filter(|p| !only_on || p["enabled"].as_bool() == Some(true))
             .map(|p| row(p, armed.as_deref())),
     );
+    if !only_on {
+        out.extend(shop(&all));
+    }
     out
 }
 
@@ -161,6 +223,19 @@ pub fn press(id: &str) -> bool {
                 let _ = slint::invoke_from_event_loop(move || run(true, move || zp::user_plugins::install(dir)));
             }
         });
+        return true;
+    }
+    if id == "plugin-store" {
+        ST.with(|st| {
+            let mut st = st.borrow_mut();
+            (st.asked, st.store) = (None, None);
+        });
+        crate::settings::refresh();
+        return true;
+    }
+    if let Some(plugin) = id.strip_prefix("plugin-store:") {
+        let plugin = plugin.to_string();
+        run(true, move || zp::rt::block_on(zp::store::install(plugin)));
         return true;
     }
     let Some(plugin) = id.strip_prefix("user-plugin:") else {

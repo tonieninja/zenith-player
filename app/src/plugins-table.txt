@@ -1,43 +1,45 @@
-ab-loop	A-B loop	Mark two points in a track and loop between them.	true	true		
-skip-disliked	Skip disliked songs	Disliking the song that's playing skips it right away, and songs you disliked are skipped in every queue.	true			
-hide-explicit	Hide explicit songs	Songs and albums that YouTube Music marks with an E disappear from lists, search, the queue and radio.	false			
-restricted-mode	Restricted Mode	YouTube's own filter for mature content, for kids and for work. It covers search, lists and playback, and hides explicit songs too. No filter catches everything.	false			
-block-artists	Block artists	Skips tracks by artists you block.	false			
-skip-ai-music	Skip AI music	Skips tracks by artists that mainly publish AI-generated music.	false			
-ambient-glow	Ambient cover glow	Tints the player backdrop with colors sampled from the current album art.	false			
-animated-cover	Animated covers	Plays a short silent loop from the music video in place of the cover art, cut from its most replayed moment.	false			
-music-video	Music video	Plays the music video in place of the cover art, up to 1440p in full screen. The Audio and Video buttons under the cover switch it for any song; when the song itself has no picture, Zenith plays its music video instead.	false			
-auto-pause-blur	Pause when unfocused	Pauses playback when you switch to another app or minimize Zenith.	false			
-crossfade	Crossfade	Equal-power blends between tracks near the end and on manual skips. Albums can play gapless instead.	false			
-discord-rpc	Discord Rich Presence	Shows the currently playing track, artist, cover art and a live progress bar on your Discord profile.	false			
-dualsense-pad	DualSense pad	Control Zenith with a DualSense: touchpad swipe (next/prev/play) + face buttons. LED follows cover art while playing.	false		control	
-duck-on-voice	Voice ducking	Lowers music volume when your microphone detects speech (Discord, calls).	false		sound	
-equalizer	Equalizer	15-band graphic equalizer with a clean bass boost and presets (treble, vocal, rock, electronic...). A limiter keeps it from clipping instead of turning everything down.	false			
-fade-on-pause	Fade on pause	Smooth volume fade when pausing and a gentle fade-in when resuming.	false			
-global-hotkeys	Global hotkeys	Play/pause, next, previous, volume, like, dislike and recognize a song from any app. Every combo can be changed.	!isLinuxDesktop()			
-keyboard-shortcuts	Keyboard shortcuts	Playback, search, pages and the queue from the keyboard. Every shortcut can be changed or turned off, and ? shows the whole list.	true	true		
-play-history	Listening history	Saves what you play, only on this computer. The Recap and your recommendations are built from it.	true			
-listening-room	Listening room	Listen in sync with friends over the internet: create a room and send them the code.	false		integrations	
-loudness-normalization	Loudness Normalization	Evens out volume between tracks: every song plays at the level you pick, and the loud one also brings quiet songs up.	true			
-lastfm-scrobbler	Last.fm scrobbler	Scrobbles what you listen to to your Last.fm profile and shows "now playing" there.	false			
-listenbrainz-scrobbler	ListenBrainz	Sends what you listen to to your ListenBrainz profile.	false			
-lyrics-overlay	Lyrics overlay	Always-on-top transparent overlay with synced lyrics and automatic font size.	false			
-media-session	Media session	OS Now Playing / lock-screen controls and media keys integration.	true	true		
-mini-player	Mini player	Compact always-on-top player with cover, a seekable timeline, volume, like button and optional synced lyrics.	false			
-preload-next	Preload next	Prefetches stream URLs for the next 1-3 tracks in the queue.	true	true		
-remember-session	Remember player state	Brings back your queue, shuffle, repeat and volume when you reopen Zenith.	true	true		
-remote-control	Phone remote	Control Zenith from your phone or any device on your network: volume, play/pause, skip, seek, queue, like and search in a browser.	false			
-second-screen-lyrics	Second screen lyrics	Fullscreen lyrics on your second monitor with large, centered text.	false			
-smart-lyrics	Smart lyrics search	Cleans track titles before lyrics lookup (drops Artist - prefix and feat. credits). Turn off if a match is wrong.	true			
-smooth-volume	Smooth volume	Ramps volume changes smoothly instead of jumping instantly.	false			
-sponsorblock	SponsorBlock	Skips talking, skits and sponsor breaks in music videos.	false			
-system-tray	System tray	Closing the window keeps Zenith playing in the tray; its menu shows the track and has playback and Favorites controls.	true			
-taskbar-buttons	Taskbar buttons	Previous, play/pause and next under the window preview, song progress and a pause badge on the taskbar icon, and the same controls in its right-click menu.	true			windows
-track-notify	Song notifications	Shows the new song and its cover in a system notification while Zenith is in the tray or minimized.	false			windows,linux
-visualizer	Visualizer	Bars that move with the music at the bottom of the player view and in full screen.	false			
-webhook	Webhook / Stream Deck	POST JSON to a URL on every track change - works with Stream Deck, Home Assistant, n8n.	false			
-window-title	Dynamic window title	Updates the window title to show the current artist and track name.	true			
-discover	Discover	Adds a home row with artists close to the ones you play most, found through Deezer. Only the names of your top artists are sent.	false			
-dislike-count	Thumbs down count	Shows under the title in Now playing how many people liked and disliked the song on YouTube, as estimated by Return YouTube Dislike. Its server gets the id of each song you open there.	false			
-ytm-history	Send listening history to YouTube Music	After you hear half a song (4 minutes at most), Zenith reports the play to YouTube Music like the official app, so it lands in your account history.	false			
-zenith-links	zenith:// links	Opens zenith://play?v=<id> links from the browser or other apps in Zenith.	false			windows,linux
+ab-loop	A-B loop	Mark two points in a track and loop between them.	true	true	
+skip-disliked	Skip disliked songs	Disliking the song that's playing skips it right away, and songs you disliked are skipped in every queue.	true		
+hide-explicit	Hide explicit songs	Songs and albums that YouTube Music marks with an E disappear from lists, search, the queue and radio.	false		
+restricted-mode	Restricted Mode	YouTube's own filter for mature content, for kids and for work. It covers search, lists and playback, and hides explicit songs too. No filter catches everything.	false		
+block-artists	Block artists	Skips tracks by artists you block.	false		
+skip-ai-music	Skip AI music	Skips tracks by artists that mainly publish AI-generated music.	false		
+ambient-glow	Ambient cover glow	Tints the player backdrop with colors sampled from the current album art.	false		
+animated-cover	Animated covers	Plays a short silent loop from the music video in place of the cover art, cut from its most replayed moment.	false		
+music-video	Music video	Plays the music video in place of the cover art. The Audio and Video buttons under the cover switch it for any song; when the song itself has no picture, Zenith plays its music video instead.	false		
+auto-pause-blur	Pause when unfocused	Pauses playback when you switch to another app or minimize Zenith.	false		
+crossfade	Crossfade	Equal-power blends between tracks near the end and on manual skips. Albums can play gapless instead.	false		
+discord-rpc	Discord Rich Presence	Shows the currently playing track, artist, cover art and a live progress bar on your Discord profile.	false		
+dualsense-pad	DualSense pad	Control Zenith with a DualSense: touchpad swipe (next/prev/play) + face buttons. LED follows cover art while playing.	false		
+openrgb	OpenRGB lights	Keyboard, fans and other lights pulse to the music in the cover color.	false		
+duck-on-voice	Voice ducking	Lowers music volume when your microphone detects speech (Discord, calls).	false		
+equalizer	Equalizer	15-band graphic equalizer with a clean bass boost and presets (treble, vocal, rock, electronic...). A limiter keeps it from clipping instead of turning everything down.	false		
+fade-on-pause	Fade on pause	Smooth volume fade when pausing and a gentle fade-in when resuming.	false		
+global-hotkeys	Global hotkeys	Play/pause, next, previous, volume, like, dislike and recognize a song from any app. Every combo can be changed.	!isLinuxDesktop()		
+keyboard-shortcuts	Keyboard shortcuts	Playback, search, pages and the queue from the keyboard. Every shortcut can be changed or turned off, and ? shows the whole list.	true	true	
+play-history	Listening history	Saves what you play, only on this computer. The Recap and your recommendations are built from it.	true		
+listening-room	Listening room	Listen in sync with friends over the internet: create a room and send them the code.	false		
+loudness-normalization	Loudness Normalization	Evens out volume between tracks: every song plays at the level you pick, and the loud one also brings quiet songs up.	true		
+lastfm-scrobbler	Last.fm scrobbler	Scrobbles what you listen to to your Last.fm profile and shows "now playing" there.	false		
+listenbrainz-scrobbler	ListenBrainz	Sends what you listen to to your ListenBrainz profile.	false		
+lyrics-overlay	Lyrics overlay	Always-on-top transparent overlay with synced lyrics and automatic font size.	false		
+media-session	Media session	OS Now Playing / lock-screen controls and media keys integration.	true	true	
+mini-player	Mini player	Compact always-on-top player with cover, a seekable timeline, volume, like button and optional synced lyrics.	false		
+preload-next	Preload next	Prefetches stream URLs for the next 1-3 tracks in the queue.	true	true	
+remember-session	Remember player state	Brings back your queue, shuffle, repeat and volume when you reopen Zenith.	true	true	
+remote-control	Phone remote	Control Zenith from your phone or any device on your network: volume, play/pause, skip, seek, queue, like and search in a browser.	false		
+phone-cast	Cast from YouTube Music	Zenith shows up in YouTube Music on your phone, like a TV. You pick songs there and they play here.	false		
+second-screen-lyrics	Second screen lyrics	Fullscreen lyrics on your second monitor with large, centered text.	false		
+smart-lyrics	Smart lyrics search	Cleans track titles before lyrics lookup (drops Artist - prefix and feat. credits). Turn off if a match is wrong.	true		
+smooth-volume	Smooth volume	Ramps volume changes smoothly instead of jumping instantly.	false		
+sponsorblock	SponsorBlock	Skips talking, skits and sponsor breaks in music videos.	false		
+system-tray	System tray	Closing the window keeps Zenith playing in the tray; its menu shows the track and has playback and Favorites controls.	true		
+taskbar-buttons	Taskbar buttons	Previous, play/pause and next under the window preview, song progress and a pause badge on the taskbar icon, and the same controls in its right-click menu.	true		windows
+track-notify	Song notifications	Shows the new song and its cover in a system notification while Zenith is in the tray or minimized.	false		windows,linux
+visualizer	Visualizer	Bars that move with the music at the bottom of the player view and in full screen.	false		
+webhook	Webhook / Stream Deck	POST JSON to a URL on every track change - works with Stream Deck, Home Assistant, n8n.	false		
+window-title	Dynamic window title	Updates the window title to show the current artist and track name.	true		
+discover	Discover	Adds a home row with artists close to the ones you play most, found through Deezer. Only the names of your top artists are sent.	false		
+dislike-count	Thumbs down count	Shows under the title in Now playing how many people liked and disliked the song on YouTube, as estimated by Return YouTube Dislike. Its server gets the id of each song you open there.	false		
+ytm-history	Send listening history to YouTube Music	After you hear half a song (4 minutes at most), Zenith reports the play to YouTube Music like the official app, so it lands in your account history.	false		
+zenith-links	zenith:// links	Opens zenith://play?v=<id> links from the browser or other apps in Zenith.	false		windows,linux

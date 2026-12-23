@@ -63,6 +63,14 @@ const DISCORD_LISTS: &[(&str, &str)] = &[
     ("artist", "typeArtist"),
     ("app", "Zenith"),
 ];
+const HEARD_MB: &[(&str, &str)] = &[
+    ("0", "reverbOff"),
+    ("512", "512 MB"),
+    ("1024", "1 GB"),
+    ("2048", "2 GB"),
+    ("5120", "5 GB"),
+    ("10240", "10 GB"),
+];
 const MIX_SIZES: &[(&str, &str)] = &[
     ("0", "reverbOff"),
     ("25", "dlMixSongs"),
@@ -116,6 +124,12 @@ const SPECS: &[Spec] = &[
         opt: Opt::Flag { key: "zenith_remember_muted", default: false } },
     Spec { when: None, entry: "remember-session", id: "remaining", name: "rememberRemaining", desc: "",
         opt: Opt::Flag { key: "zenith_remember_remaining", default: true } },
+    Spec { when: None, entry: "podcasts", id: "back", name: "episodeBack", desc: "",
+        opt: Opt::Range { key: "zenith_episode_back", min: 5.0, max: 60.0, step: 5.0, default: 15.0, unit: Unit::Secs } },
+    Spec { when: None, entry: "podcasts", id: "forward", name: "episodeForward", desc: "",
+        opt: Opt::Range { key: "zenith_episode_forward", min: 5.0, max: 60.0, step: 5.0, default: 30.0, unit: Unit::Secs } },
+    Spec { when: None, entry: "podcasts", id: "silence", name: "episodeSilence", desc: "episodeSilenceDesc",
+        opt: Opt::Flag { key: "zenith_episode_silence", default: false } },
     Spec { when: None, entry: "crossfade", id: "secs", name: "crossfadeDuration", desc: "crossfadeDurationDesc",
         opt: Opt::Range { key: "zenith_crossfade_secs", min: 2.0, max: 12.0, step: 1.0, default: 6.0, unit: Unit::Secs } },
     Spec { when: None, entry: "crossfade", id: "automix", name: "automix", desc: "automixDesc",
@@ -173,20 +187,16 @@ const SPECS: &[Spec] = &[
         opt: Opt::Flag { key: "zenith_dl_liked", default: false } },
     Spec { when: None, entry: "downloads", id: "mix", name: "dlMix", desc: "dlMixDesc",
         opt: Opt::Select { key: "zenith_dl_mix", values: MIX_SIZES, default: "0" } },
+    Spec { when: None, entry: "downloads", id: "only", name: "dlOnly", desc: "dlOnlyDesc",
+        opt: Opt::Flag { key: zp::ONLY_SAVED, default: false } },
     Spec { when: None, entry: "downloads", id: "limit", name: "dlLimit", desc: "",
         opt: Opt::Select { key: "zenith_download_limit_gb", values: LIMITS_GB, default: "0" } },
+    Spec { when: None, entry: "downloads", id: "heard", name: "heardTitle", desc: "heardDesc",
+        opt: Opt::Select { key: "zenith_heard_mb", values: HEARD_MB, default: "1024" } },
     Spec { when: None, entry: "downloads", id: "list", name: "", desc: "", opt: Opt::Go { label: "openDownloads", view: "downloads" } },
     Spec { when: None, entry: "skip-ai-music", id: "note", name: "", desc: "aiListNote", opt: Opt::Note },
     Spec { when: None, entry: "dualsense-pad", id: "hint", name: "", desc: "dualSenseHint", opt: Opt::Note },
-];
-
-pub const NEEDS_SETUP: &[&str] = &[
-    "webhook",
-    "block-artists",
-    "lastfm-scrobbler",
-    "listenbrainz-scrobbler",
-    "remote-control",
-    "listening-room",
+    Spec { when: None, entry: "openrgb", id: "hint", name: "", desc: "openRgbHint", opt: Opt::Note },
 ];
 
 fn tr(key: &str) -> String {
@@ -416,12 +426,10 @@ fn read_files() {
     zp::rt::spawn_blocking(|| {
         let files = zp::downloads_list();
         let total = files.iter().map(|f| f.size).sum();
-        let marks: serde_json::Value = prefs::value("zenith_dl_auto")
-            .and_then(|v| serde_json::from_str(&v).ok())
-            .unwrap_or_default();
+        let marks = crate::autodl::marks();
         let mix = files
             .iter()
-            .filter(|f| marks[&f.id] == "mix")
+            .filter(|f| marks.get(&f.id).is_some_and(|m| m == "mix"))
             .map(crate::library::download_track)
             .collect();
         let _ = slint::invoke_from_event_loop(move || {
@@ -540,6 +548,11 @@ pub fn toggle(id: &str) -> Option<&'static str> {
     prefs::put(key, if flag(key, default) { "0" } else { "1" });
     if id == "downloads:liked" {
         crate::settings::set_plugin_on("offline-downloads", true);
+        crate::autodl::soon();
+    }
+    if id == "downloads:only" {
+        crate::topbar::refresh();
+        crate::autodl::soon();
     }
     Some(s.entry)
 }
@@ -553,8 +566,15 @@ pub fn choose(id: &str, value: &str) -> Option<&'static str> {
         .iter()
         .any(|o| o.0 == value)
         .then(|| prefs::put(key, value))?;
-    if id == "downloads:mix" && value != "0" {
-        crate::settings::set_plugin_on("offline-downloads", true);
+    if id == "downloads:mix" {
+        if value != "0" {
+            crate::settings::set_plugin_on("offline-downloads", true);
+        }
+        prefs::clear(crate::autodl::MIXED_AT);
+        crate::autodl::soon();
+    }
+    if id == "downloads:heard" {
+        zp::heard::limit_changed();
     }
     Some(s.entry)
 }
@@ -609,6 +629,11 @@ pub fn keys(entry: &str) -> impl Iterator<Item = &'static str> + '_ {
             | Opt::Text { key, .. } => Some(key),
             Opt::Note | Opt::Meter | Opt::Go { .. } => None,
         })
+}
+
+pub fn episode_steps() -> [i32; 2] {
+    let secs = |key, default| number(key, 5.0, 60.0, default) as i32;
+    [secs("zenith_episode_back", 15.0), secs("zenith_episode_forward", 30.0)]
 }
 
 pub fn crossfade_secs() -> f64 {

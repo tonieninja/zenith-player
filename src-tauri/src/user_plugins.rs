@@ -71,6 +71,31 @@ pub struct Manifest {
     pub permissions: Vec<String>,
     #[serde(default = "default_main")]
     pub main: String,
+    #[serde(default = "first_api")]
+    pub api_version: u32,
+    #[serde(default)]
+    pub min_zenith: String,
+}
+
+pub const API_VERSION: u32 = 1;
+
+fn first_api() -> u32 {
+    1
+}
+
+pub fn newer(a: &str, b: &str) -> bool {
+    let parts = |v: &str| -> Vec<u64> {
+        let core = v.split(['-', '+']).next().unwrap_or("");
+        let mut p: Vec<u64> = core
+            .split('.')
+            .map(|n| n.trim().parse().unwrap_or(0))
+            .collect();
+        while p.last() == Some(&0) {
+            p.pop();
+        }
+        p
+    };
+    parts(a) > parts(b)
 }
 
 fn default_main() -> String {
@@ -99,6 +124,9 @@ pub fn validate(m: &Manifest) -> Result<(), String> {
         .find(|p| !PERMISSIONS.contains(&p.as_str()))
     {
         return Err(format!("unknown permission: {p}"));
+    }
+    if m.api_version > API_VERSION || newer(&m.min_zenith, env!("CARGO_PKG_VERSION")) {
+        return Err("needs a newer Zenith".into());
     }
     let main_ok = m.main.ends_with(".js")
         && m.main.len() <= 60
@@ -552,29 +580,21 @@ fn infos(root: &Path) -> Vec<PluginInfo> {
         .collect()
 }
 
-#[tauri::command(async)]
-pub fn user_plugins_list(webview: tauri::Webview) -> Result<Vec<PluginInfo>, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    Ok(list())
-}
-
 pub fn list() -> Vec<PluginInfo> {
     root().map(|r| infos(&r)).unwrap_or_default()
-}
-
-#[tauri::command(async)]
-pub fn user_plugins_install(
-    webview: tauri::Webview,
-    path: String,
-) -> Result<Vec<PluginInfo>, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    install(path)
 }
 
 pub fn install(path: String) -> Result<Vec<PluginInfo>, String> {
     let src = PathBuf::from(path);
     let m = read_manifest(&src)?;
     let code = read_source(&src, &m)?;
+    put(m, code)
+}
+
+pub(crate) fn put(m: Manifest, code: String) -> Result<Vec<PluginInfo>, String> {
+    if code.len() as u64 > MAX_SOURCE {
+        return Err("over 512 KB".into());
+    }
     let root = root().ok_or("not ready")?;
     let _ops = lock(&OPS);
     let mut on = enabled(&root);
@@ -598,16 +618,6 @@ pub fn install(path: String) -> Result<Vec<PluginInfo>, String> {
     Ok(infos(&root))
 }
 
-#[tauri::command(async)]
-pub fn user_plugins_set_enabled(
-    webview: tauri::Webview,
-    id: String,
-    on: bool,
-) -> Result<Vec<PluginInfo>, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    set_enabled(id, on)
-}
-
 pub fn set_enabled(id: String, on: bool) -> Result<Vec<PluginInfo>, String> {
     let root = root().ok_or("not ready")?;
     let _ops = lock(&OPS);
@@ -623,12 +633,6 @@ pub fn set_enabled(id: String, on: bool) -> Result<Vec<PluginInfo>, String> {
     set_error(&id, None);
     wait_reloaded(reload(Some(&id)));
     Ok(infos(&root))
-}
-
-#[tauri::command(async)]
-pub fn user_plugins_remove(webview: tauri::Webview, id: String) -> Result<Vec<PluginInfo>, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    remove(id)
 }
 
 pub fn remove(id: String) -> Result<Vec<PluginInfo>, String> {
@@ -660,6 +664,8 @@ mod tests {
             description: String::new(),
             permissions: perms.iter().map(|p| p.to_string()).collect(),
             main: "main.js".into(),
+            api_version: 1,
+            min_zenith: String::new(),
         }
     }
 
@@ -670,6 +676,18 @@ mod tests {
 
     fn storage(p: &mut Loaded, key: &str) -> Option<String> {
         eval(p, &format!("JSON.stringify(zenith.storage.get('{key}'))"))
+    }
+
+    #[test]
+    fn versions_compare_by_number_and_a_newer_api_is_refused() {
+        assert!(newer("1.10", "1.9.4") && newer("5.0.1", "5.0.0"));
+        assert!(!newer("5.0.0", "5.0") && !newer("5.0.0-beta.2", "5.0.0") && !newer("", "5.0.0"));
+        let mut m = manifest(&[]);
+        assert!(validate(&m).is_ok());
+        m.min_zenith = "99.0.0".into();
+        assert!(validate(&m).is_err());
+        (m.min_zenith, m.api_version) = (String::new(), API_VERSION + 1);
+        assert!(validate(&m).is_err());
     }
 
     #[test]
