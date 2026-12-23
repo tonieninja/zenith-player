@@ -1,21 +1,24 @@
-// Teledysk w okładce jak CoverVideo.tsx i useMusicVideo.ts: nieme wideo idzie za zegarem silnika dźwięku.
-// Animowana okładka (CoverLoop.tsx) to ten sam obraz, tylko 8 s w pętli na własnym zegarze i bez proporcji 16:9.
-// Windows: plik z teledyskiem dekoduje Media Foundation na osobnym wątku, klatki trafiają do warstwy DWM nad okładką.
+// Teledysk idzie za zegarem dźwięku, a animowana okładka to 8 s w pętli na własnym zegarze.
+// Na Windows dekoduje Media Foundation do warstwy DWM nad okładką, dalej OpenH264 (video_soft.rs).
 use crate::ui::{AppWindow, Nav, Playing};
 use serde_json::Value;
 use slint::ComponentHandle;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use zenith_player_lib::native_audio as na;
 use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp};
 
 const HEIGHTS: [u32; 6] = [240, 360, 480, 720, 1080, 1440];
-// shortcut: kafelek i tryb kinowy biorą najwyżej 360p, bo 480p z programowym H.264 to ~70 MB (release, 21.12)
+// kafelek i tryb kinowy biorą najwyżej 360p, bo 480p z programowym H.264 to ~70 MB
 // przy limicie 60 MB; wyżej dopiero z dekodowaniem sprzętowym prosto do warstwy
 const CINEMA_HEIGHT: u32 = 360;
 const LOOP_S: f64 = 8.0;
 
-/// loopStart: najczęściej odtwarzany moment. Początek i koniec filmu to zwykle napisy, więc odpadają.
+/// Najczęściej odtwarzany moment. Początek i koniec filmu to zwykle napisy, więc odpadają.
 pub fn loop_start(heat: &[(f64, f64)], d: f64) -> f64 {
     let from = (d * 0.1).min(12.0);
     let to = (d - 12.0 - LOOP_S).max(from);
@@ -36,7 +39,7 @@ pub(crate) struct St {
     no_loop: String,
     shown: bool,
     // x, y, szerokość, wysokość i promień rogów okładki w px logicznych
-    area: [f32; 5],
+    pub(crate) area: [f32; 5],
     gen: u64,
     // pobrany teledysk bieżącego utworu; powrót do widoku nie pobiera go drugi raz
     file: Option<(String, PathBuf)>,
@@ -47,7 +50,7 @@ pub(crate) struct St {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::default();
+    pub(crate) static ST: Box<RefCell<St>> = Box::default();
     static MAIN: RefCell<slint::Weak<AppWindow>> = RefCell::default();
     // Media Foundation trzyma plik bez FILE_SHARE_DELETE, póki dekoder się nie zamknie
     static TRASH: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
@@ -63,7 +66,7 @@ fn tr(key: &str) -> String {
     zp::i18n::current().get(key).to_string()
 }
 
-fn window() -> Option<AppWindow> {
+pub(crate) fn window() -> Option<AppWindow> {
     MAIN.with(|m| m.borrow().upgrade())
 }
 
@@ -71,11 +74,12 @@ fn plugin_on() -> bool {
     crate::settings::plugin_on("music-video")
 }
 
+// „Plakat” zostaje bez pętli, bo warstwa nad oknem zakryłaby opis na okładce; poprawić kopią pikseli z cinema.rs
 fn loop_on() -> bool {
-    !plugin_on() && crate::settings::plugin_on("animated-cover")
+    !plugin_on() && crate::settings::plugin_on("animated-cover") && crate::playerview::layout() != "poster"
 }
 
-/// videoHeight: najmniejsza jakość, która wypełni obraz tej wysokości; 10% braku oko nie zauważy.
+/// Najmniejsza jakość, która wypełni obraz tej wysokości; 10% braku oko nie zauważy.
 pub fn video_height(px: f64) -> u32 {
     HEIGHTS.iter().copied().find(|h| *h as f64 >= px * 0.9).unwrap_or(HEIGHTS[HEIGHTS.len() - 1])
 }
@@ -109,7 +113,7 @@ fn track() -> Value {
     headless::current_track()
 }
 
-/// Przełącznik „Audio | Wideo” (chooseVideo / chooseAudio).
+/// Przełącznik „Audio | Wideo”.
 pub fn choose(video: bool) {
     let cur = track();
     let id = cur["id"].as_str().unwrap_or("").to_string();
@@ -117,8 +121,7 @@ pub fn choose(video: bool) {
         return;
     }
     if video {
-        // bez dekodera obrazu „Wideo” szukałoby teledysku i podmieniało grającą piosenkę na darmo
-        if !cfg!(windows) || ST.with(|s| plugin_on() && s.borrow().shown || s.borrow().wanted == id) {
+        if ST.with(|s| plugin_on() && s.borrow().shown || s.borrow().wanted == id) {
             return;
         }
         if !plugin_on() {
@@ -127,6 +130,8 @@ pub fn choose(video: bool) {
         let no_pic = ST.with(|s| {
             let mut s = s.borrow_mut();
             s.wanted = id.clone();
+            // po nieudanym pobraniu ten klik ma spróbować jeszcze raz
+            s.asked.clear();
             s.no_picture == id
         });
         if no_pic {
@@ -146,7 +151,7 @@ pub fn choose(video: bool) {
     sync();
 }
 
-/// swapVersion: teledysk ma zwykle własny wstęp, więc miejsce przenosi się tylko przy tej samej długości.
+/// Teledysk ma zwykle własny wstęp, więc miejsce przenosi się tylko przy tej samej długości.
 fn swap_version(to: Value) {
     let snap = headless::shown_snapshot();
     let d = snap.d.unwrap_or(0.0);
@@ -180,7 +185,7 @@ fn find_twin(song: Value) {
     });
 }
 
-/// onNoPicture: film bez ruchomego obrazu; ręcznie wybrane wideo szuka teledysku tej piosenki.
+/// Film bez ruchomego obrazu; ręcznie wybrane wideo szuka teledysku tej piosenki.
 fn no_picture(id: &str) {
     let cur = track();
     let wanted = ST.with(|s| {
@@ -201,7 +206,7 @@ fn no_picture(id: &str) {
     }
 }
 
-/// findLoop: obraz samego utworu, a gdy to samo zdjęcie, jego teledysku; None to utwór bez pętli.
+/// Obraz samego utworu, a gdy to samo zdjęcie, jego teledysku; None to utwór bez pętli.
 async fn find_loop(song: Value, height: u32, path: PathBuf) -> Result<Option<Vec<(f64, f64)>>, String> {
     let s = |k: &str| song[k].as_str().unwrap_or("").to_string();
     let mut id = s("id");
@@ -227,6 +232,14 @@ fn set_shown(on: bool) {
     let changed = ST.with(|s| std::mem::replace(&mut s.borrow_mut().shown, on) != on);
     if changed {
         paint();
+        // warstwa filmu pojawia się przez 0,4 s, a do tego czasu okładka ma być pod nią widoczna
+        let settle = Duration::from_millis(if on { 420 } else { 0 });
+        slint::Timer::single_shot(settle, || {
+            let shown = ST.with(|s| s.borrow().shown);
+            if let Some(w) = window() {
+                w.global::<Playing>().set_covered(shown);
+            }
+        });
     }
 }
 
@@ -252,15 +265,19 @@ pub fn sync() {
     let casting = zp::cast_live().is_some();
     let looping = loop_on();
     let key = if looping { format!("~{id}") } else { id.clone() };
-    let want = cfg!(windows)
-        && (looping || plugin_on())
+    let want = (looping || plugin_on())
         && crate::playerview::video_id(&id)
         && on_player
         && crate::engine::visible()
         && !casting;
     if !want || ST.with(|s| if looping { s.borrow().no_loop == id } else { s.borrow().no_picture == id }) {
         imp::stop();
-        ST.with(|s| s.borrow_mut().asked.clear());
+        ST.with(|s| {
+            let mut s = s.borrow_mut();
+            s.asked.clear();
+            // pobieranie w toku nie może pokazać filmu nad inną stroną
+            s.gen += 1;
+        });
         set_shown(false);
         paint();
         return;
@@ -274,13 +291,16 @@ pub fn sync() {
     if !asked {
         if !better {
             imp::stop();
+            ST.with(|s| s.borrow_mut().gen += 1);
             set_shown(false);
         }
         let stale = ST.with(|s| s.borrow_mut().file.take_if(|(f, _)| *f != key || better));
         if let Some((_, path)) = stale {
             discard(path);
         }
-        if !wanted && (snap.paused || snap.t < 4.0) {
+        // film już pobrany nic nie kosztuje, więc wraca też na pauzie
+        let ready = ST.with(|s| s.borrow().file.is_some());
+        if !wanted && !ready && (snap.paused || snap.t < 4.0) {
             paint();
             return;
         }
@@ -326,8 +346,11 @@ pub fn sync() {
                 Ok(None) => none(&key),
                 // sieć albo dysk, a nie film bez obrazu: bez szukania zamiennika; ponownie przy następnym wejściu
                 Err(e) => {
-                    zp::diag::warn(format!("[native] wideo: {e}"));
-                    ST.with(|s| s.borrow_mut().wanted.clear());
+                    zp::diag::warn(format!("[app] video: {e}"));
+                    let wanted = ST.with(|s| std::mem::take(&mut s.borrow_mut().wanted));
+                    if wanted == key {
+                        crate::toast::push(zp::i18n::current().get("loadFailed"), crate::toast::Tone::Error);
+                    }
                     paint();
                 }
             }
@@ -339,16 +362,16 @@ pub fn sync() {
 }
 
 /// Pierwsza klatka albo błąd dekodera (z jego wątku przez pętlę zdarzeń).
-fn on_event(gen: u64, ev: imp::Ev) {
+pub(crate) fn on_event(gen: u64, ev: Ev) {
     if ST.with(|s| s.borrow().gen != gen) {
         return;
     }
     match ev {
-        imp::Ev::Playing => {
+        Ev::Playing => {
             set_shown(true);
             imp::place();
         }
-        imp::Ev::Failed => {
+        Ev::Failed => {
             imp::stop();
             set_shown(false);
             let key = ST.with(|s| s.borrow().asked.clone());
@@ -358,9 +381,271 @@ fn on_event(gen: u64, ev: imp::Ev) {
     }
 }
 
+pub(crate) enum Ev {
+    Playing,
+    Failed,
+}
+
+// obraz spóźniony o więcej nie trafia na ekran; dalej niż SEEK_GAP taniej przewinąć niż dekodować po kolei
+const LATE: f64 = 0.1;
+const SEEK_GAP: f64 = 2.0;
+// obraz przed dźwiękiem o tyle znaczy, że dźwięk przewinięto wstecz
+const AHEAD: f64 = 0.5;
+
+// bit trybu kinowego w `Live::size`: cały obraz (contain) zamiast środka o proporcjach okładki (cover)
+pub(crate) const CONTAIN: u64 = 1 << 63;
+
+thread_local! {
+    // pętla okładki wypełnia kwadrat także w kinie, tylko teledysk ma tam czarne pasy
+    pub(crate) static LOOPS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Rozmiar klatki w px fizycznych (prostokąt okładki) i skala okna.
+pub(crate) fn frame_size() -> Option<(i32, i32, f32)> {
+    let k = window()?.window().scale_factor();
+    let [_, _, wd, h, _] = ST.with(|s| s.borrow().area);
+    let (pw, ph) = ((wd * k).round() as i32, (h * k).round() as i32);
+    (pw > 0 && ph > 0).then_some((pw, ph, k))
+}
+
+pub(crate) fn pack(w: i32, h: i32) -> u64 {
+    let fit = if crate::cinema::on() && !LOOPS.get() { CONTAIN } else { 0 };
+    fit | (w as u64) << 32 | h as u64
+}
+
+/// x, y, szerokość i wysokość w pikselach klatki.
+pub(crate) type Part = (usize, usize, usize, usize);
+
+pub(crate) enum Next<P> {
+    Pic(f64, P),
+    Nothing,
+    End,
+}
+
+/// Źródło klatek; żyje na wątku „zenith-video”.
+pub(crate) trait Film {
+    type Pic;
+    fn next(&mut self) -> Result<Next<Self::Pic>, String>;
+    fn seek(&mut self, t: f64) -> Result<(), String>;
+    fn secs(&mut self) -> Result<f64, String>;
+    /// Widoczna część klatki.
+    fn shown(&self) -> Part;
+    /// `out` to bufor poprzedniej klatki; pusty po wyjściu znaczy, że klatki nie da się odczytać.
+    fn pixels(&self, pic: &Self::Pic, part: Part, out: &mut Vec<u32>) -> Result<(), String>;
+}
+
+/// Zegar pętli: stoi razem z muzyką, a po LOOP_S wraca na początek.
+struct Cycle {
+    from: f64,
+    at: f64,
+    seen: Instant,
+    begun: bool,
+}
+
+impl Cycle {
+    fn now(&mut self, paused: bool) -> f64 {
+        let dt = self.seen.elapsed().as_secs_f64();
+        self.seen = Instant::now();
+        if self.begun && !paused {
+            self.at = (self.at + dt) % LOOP_S;
+        }
+        self.from + self.at
+    }
+}
+
+/// Dekoduje po kolei i oddaje klatkę do `show`, gdy dojdzie do niej zegar dźwięku.
+pub(crate) fn play<F: Film>(
+    film: &mut F,
+    gen: u64,
+    heat: Option<Vec<(f64, f64)>>,
+    stop: &AtomicBool,
+    size: &AtomicU64,
+    show: fn(u64, &mut [u32], i32, i32),
+) -> Result<(), String> {
+    let mut cycle = None;
+    if let Some(heat) = heat {
+        let from = loop_start(&heat, film.secs()?);
+        film.seek(from)?;
+        cycle = Some(Cycle { from, at: 0.0, seen: Instant::now(), begun: false });
+    }
+    let mut pending: Option<(f64, F::Pic)> = None;
+    let mut last = 0.0;
+    // cel ostatniego przewinięcia, póki dekoder do niego nie dojdzie: klatka kluczowa bywa 5 s wcześniej,
+    // a ponowne przewijanie do niej kręciłoby się w kółko
+    let mut aimed: Option<f64> = None;
+    // klatka czekająca w kolejce okna: póki jej nie narysuje, kolejne przepadają zamiast się piętrzyć
+    let queued = Arc::new(AtomicBool::new(false));
+    // jeden bufor na wszystkie klatki: nowy za każdym razem system musiałby najpierw wyzerować
+    let spare = Arc::new(Mutex::new(Vec::new()));
+    let draw = |film: &F, pic: &F::Pic, part: Part| -> Result<(), String> {
+        let take = |m: &Mutex<Vec<u32>>| std::mem::take(&mut *m.lock().unwrap_or_else(|p| p.into_inner()));
+        let mut px = take(&spare);
+        film.pixels(pic, part, &mut px)?;
+        if !px.is_empty() {
+            queued.store(true, Ordering::Release);
+            let (done, back) = (queued.clone(), spare.clone());
+            let _ = slint::invoke_from_event_loop(move || {
+                show(gen, &mut px, part.2 as i32, part.3 as i32);
+                *back.lock().unwrap_or_else(|p| p.into_inner()) = px;
+                done.store(false, Ordering::Release);
+            });
+        }
+        Ok(())
+    };
+    // ostatnia narysowana klatka: na pauzie nowej nie będzie, a miejsce na obraz może zmienić proporcje
+    let mut held: Option<(F::Pic, Part)> = None;
+    while !stop.load(Ordering::Relaxed) {
+        let snap = headless::shown_snapshot();
+        let a = cycle.as_mut().map_or(snap.t, |c| c.now(snap.paused));
+        let Some(t) = pending.as_ref().map(|p| p.0) else {
+            match film.next()? {
+                Next::Pic(t, pic) => {
+                    last = t;
+                    pending = Some((t, pic));
+                    // pętla rusza od klatki kluczowej, inaczej każdy powrót dekodowałby sekundy, których nie widać
+                    if let Some(c) = cycle.as_mut().filter(|c| !c.begun) {
+                        *c = Cycle { from: last, at: 0.0, seen: Instant::now(), begun: true };
+                    }
+                }
+                // koniec obrazu: dźwięk przewinięty wstecz zaczyna go od nowa, inaczej czeka
+                Next::End if a < last - AHEAD => {
+                    film.seek(a)?;
+                    aimed = Some(a);
+                    last = a;
+                }
+                Next::End => std::thread::sleep(Duration::from_millis(100)),
+                // pusta odpowiedź nie może kręcić pętli na pełnym rdzeniu
+                Next::Nothing => std::thread::sleep(Duration::from_millis(5)),
+            }
+            continue;
+        };
+        let behind = a - t > SEEK_GAP && aimed.is_none_or(|x| a - x > SEEK_GAP);
+        if behind || t - a > AHEAD {
+            film.seek(a)?;
+            aimed = Some(a);
+            last = a;
+            pending = None;
+            continue;
+        }
+        if t > a {
+            if let Some((pic, part)) = held.as_mut().filter(|_| snap.paused && !queued.load(Ordering::Acquire)) {
+                let now = fit(film.shown(), size.load(Ordering::Relaxed));
+                if now != *part {
+                    draw(film, pic, now)?;
+                    *part = now;
+                }
+            }
+            // klatka z przyszłości: w pauzie zegar stoi, więc wystarczy zaglądać rzadko
+            let rate = na::playback_rate().max(0.25);
+            // zegar dźwięku skacze co 10 ms, a sen poniżej mikrosekundy wraca od razu i pętla zajmowałaby rdzeń
+            let wait = if snap.paused { 0.1 } else { ((t - a) / rate).clamp(0.002, 0.03) };
+            std::thread::sleep(Duration::from_secs_f64(wait));
+            continue;
+        }
+        let Some((_, pic)) = pending.take() else { continue };
+        // po przewinięciu dekoder idzie od klatki kluczowej; tych sprzed zegara nie warto rysować
+        if a - t > LATE {
+            continue;
+        }
+        aimed = None;
+        if queued.load(Ordering::Acquire) {
+            continue;
+        }
+        let part = fit(film.shown(), size.load(Ordering::Relaxed));
+        draw(film, &pic, part)?;
+        held = Some((pic, part));
+    }
+    Ok(())
+}
+
+/// Część klatki dla miejsca zapisanego przez `pack`.
+fn fit(shown: Part, packed: u64) -> Part {
+    let target = match ((packed >> 32 & 0x7fff_ffff) as usize, (packed & 0xffff_ffff) as usize) {
+        _ if packed & CONTAIN != 0 => None,
+        (0, _) | (_, 0) => None,
+        s => Some(s),
+    };
+    crop(shown, target)
+}
+
+/// Współczynniki YUV → RGB w 1/4096: skala Y, V→R, U→G, V→G, U→B i przesunięcie Y.
+pub(crate) fn matrix(hd: bool, full: bool) -> [i32; 6] {
+    let (kr, kb) = if hd { (0.2126, 0.0722) } else { (0.299, 0.114) };
+    let kg = 1.0 - kr - kb;
+    // zakres ograniczony: Y 16–235, U i V 16–240
+    let (ys, cs, y0) = if full { (1.0, 1.0, 0) } else { (255.0 / 219.0, 255.0 / 224.0, 16) };
+    let q = |v: f64| (v * 4096.0).round() as i32;
+    [
+        q(ys),
+        q(2.0 * (1.0 - kr) * cs),
+        q(2.0 * kb * (1.0 - kb) / kg * cs),
+        q(2.0 * kr * (1.0 - kr) / kg * cs),
+        q(2.0 * (1.0 - kb) * cs),
+        y0,
+    ]
+}
+
+#[inline(always)]
+pub(crate) fn bgra(y: u8, u: u8, v: u8, m: &[i32; 6]) -> u32 {
+    let (y, u, v) = ((y as i32 - m[5]) * m[0], u as i32 - 128, v as i32 - 128);
+    let ch = |x: i32| ((x + 2048) >> 12).clamp(0, 255) as u32;
+    let (r, g, b) = (ch(y + m[1] * v), ch(y - m[2] * u - m[3] * v), ch(y + m[4] * u));
+    0xff00_0000 | r << 16 | g << 8 | b
+}
+
+type Row = unsafe fn(&mut [u32], &[u8], &[u8], usize, &[i32; 6]);
+
+/// Zamiana wiersza NV12 na BGRA, na procesorze z AVX2 po 16 pikseli naraz.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn nv12() -> Row {
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        return row_avx2;
+    }
+    row
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+fn row_avx2(out: &mut [u32], luma: &[u8], chroma: &[u8], left: usize, m: &[i32; 6]) {
+    row(out, luma, chroma, left, m);
+}
+
+/// Dwa piksele obok siebie mają wspólny kolor; `left` = 1, gdy wiersz zaczyna się od drugiego z pary.
+#[inline(always)]
+fn row(out: &mut [u32], luma: &[u8], chroma: &[u8], left: usize, m: &[i32; 6]) {
+    let m = *m;
+    let left = left.min(out.len());
+    for (o, y) in out.iter_mut().zip(luma).take(left) {
+        *o = bgra(*y, chroma[0], chroma[1], &m);
+    }
+    let (luma, chroma) = (&luma[left..], &chroma[2 * left..]);
+    let (pairs, last) = out[left..].as_chunks_mut::<2>();
+    let n = pairs.len();
+    let (ys, uvs) = (&luma.as_chunks::<2>().0[..n], &chroma.as_chunks::<2>().0[..n]);
+    // po indeksie: iterator par nie zawsze się wkleja, a wtedy pętla liczy po jednym pikselu
+    for i in 0..n {
+        let ([a, b], [u, v]) = (ys[i], uvs[i]);
+        pairs[i] = [bgra(a, u, v, &m), bgra(b, u, v, &m)];
+    }
+    if let [o] = last {
+        *o = bgra(luma[2 * n], chroma[2 * n], chroma[2 * n + 1], &m);
+    }
+}
+
+/// Środek widocznej części o proporcjach celu; bez celu cała widoczna część.
+pub(crate) fn crop(
+    (sx, sy, vw, vh): Part,
+    target: Option<(usize, usize)>,
+) -> Part {
+    let Some((w, h)) = target else { return (sx, sy, vw, vh) };
+    let (cw, ch) = if vw * h > vh * w { ((vh * w / h).max(1), vh) } else { (vw, (vw * h / w).max(1)) };
+    (sx + (vw - cw) / 2, sy + (vh - ch) / 2, cw, ch)
+}
+
 #[cfg(windows)]
 mod imp {
-    use super::{loop_start, on_event, window, LOOP_S, ST};
+    use super::{frame_size, matrix, nv12, on_event, pack, play, window, Ev, Film, Next, Part, CONTAIN, LOOPS, ST};
     use crate::layers::motion::{Ease, Step};
     use crate::layers::windows::{Compositor, Node};
     use slint::ComponentHandle;
@@ -368,28 +653,17 @@ mod imp {
     use std::rc::Rc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
     use windows::core::{Interface, Result, GUID, HSTRING};
+    use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO,
+        BITMAPINFOHEADER, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
+    };
     use windows::Win32::Media::MediaFoundation::*;
     use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
-    use windows::Win32::System::Variant::{VARIANT, VT_I8, VT_UI4};
-    use zenith_player_lib::native_audio::{self as na, headless};
-
-    // obraz spóźniony o więcej nie trafia na ekran; dalej niż SEEK_GAP taniej przewinąć niż dekodować po kolei
-    const LATE: f64 = 0.1;
-    const SEEK_GAP: f64 = 2.0;
-    // obraz przed dźwiękiem o tyle znaczy, że dźwięk przewinięto wstecz
-    const AHEAD: f64 = 0.5;
-
-    pub enum Ev {
-        Playing,
-        Failed,
-    }
-
-    // bit trybu kinowego w `Live::size`: cały obraz (contain) zamiast środka o proporcjach okładki (cover)
-    const CONTAIN: u64 = 1 << 63;
-
+    use windows::Win32::System::Variant::{VARIANT, VT_I4, VT_I8};
+    use windows::Win32::UI::WindowsAndMessaging::{UpdateLayeredWindow, ULW_ALPHA};
     struct Live {
         gen: u64,
         stop: Arc<AtomicBool>,
@@ -397,16 +671,21 @@ mod imp {
         size: Arc<AtomicU64>,
         comp: Rc<Compositor>,
         node: Option<Node>,
+        canvas: Option<Canvas>,
+        // ostatnia klatka gorszej wersji filmu stoi pod nową, aż ta się pojawi; inaczej pełny ekran czerniał na 0,15 s
+        last: Option<Node>,
         // klatka w px obrazu; do celu skaluje ją kompozytor
         frame: (i32, i32),
         // zanikanie okładki pod obrazem rusza raz, a `place` woła się przy każdej klatce
         on: bool,
+        // to samo miejsce nie idzie do kompozytora 25 razy na sekundę
+        placed: Option<([f32; 6], bool)>,
     }
 
     impl Drop for Live {
         fn drop(&mut self) {
             self.stop.store(true, Ordering::Relaxed);
-            self.node = None;
+            (self.node, self.last) = (None, None);
             let _ = self.comp.commit();
         }
     }
@@ -415,25 +694,18 @@ mod imp {
         static V: RefCell<Option<Live>> = const { RefCell::new(None) };
     }
 
-    /// Rozmiar klatki w px fizycznych (prostokąt okładki) i skala okna.
-    fn frame_size() -> Option<(i32, i32, f32)> {
-        let k = window()?.window().scale_factor();
-        let [_, _, wd, h, _] = ST.with(|s| s.borrow().area);
-        let (pw, ph) = ((wd * k).round() as i32, (h * k).round() as i32);
-        (pw > 0 && ph > 0).then_some((pw, ph, k))
-    }
-
     /// `heat` to pętla animowanej okładki, None teledysk w rytmie dźwięku.
     pub fn start(gen: u64, path: &str, heat: Option<Vec<(f64, f64)>>) {
-        stop();
+        let last = V.with(|v| v.borrow_mut().take()).and_then(|mut l| l.node.take());
         let comp = window()
             .and_then(|w| crate::chrome::hwnd_of(&w))
             .map(crate::layers::windows::shared);
         let comp = match comp {
             Some(Ok(c)) => c,
-            Some(Err(e)) => return zenith_player_lib::diag::warn(format!("[native] wideo: {e}")),
+            Some(Err(e)) => return zenith_player_lib::diag::warn(format!("[app] video: {e}")),
             None => return,
         };
+        LOOPS.set(heat.is_some());
         let packed = frame_size().map_or(0, |(w, h, _)| pack(w, h));
         let (stop, size) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(packed)));
         let (s, z, path) = (stop.clone(), size.clone(), path.to_string());
@@ -443,12 +715,75 @@ mod imp {
         if spawned.is_err() {
             return on_event(gen, Ev::Failed);
         }
-        V.with(|v| *v.borrow_mut() = Some(Live { gen, stop, size, comp, node: None, frame: (0, 0), on: false }));
+        V.with(|v| *v.borrow_mut() = Some(Live { gen, stop, size, comp, node: None, canvas: None, last, frame: (0, 0), on: false, placed: None }));
     }
 
-    fn pack(w: i32, h: i32) -> u64 {
-        let fit = if crate::cinema::on() { CONTAIN } else { 0 };
-        fit | (w as u64) << 32 | h as u64
+    /// Bitmapa trzymana między klatkami: strony nowej system zeruje przy każdym zapisie.
+    struct Canvas {
+        dc: HDC,
+        bmp: HBITMAP,
+        old: HGDIOBJ,
+        bits: *mut u32,
+        size: (i32, i32),
+    }
+
+    impl Canvas {
+        fn new((w, h): (i32, i32)) -> Result<Canvas> {
+            let bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: -h,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits = std::ptr::null_mut();
+            // SAFETY: bmi i bits żyją przez wywołania; DC i bitmapę zwalnia Drop, a przy błędzie DC wraca od razu
+            unsafe {
+                let dc = CreateCompatibleDC(None);
+                let bmp = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).inspect_err(|_| {
+                    let _ = DeleteDC(dc);
+                })?;
+                Ok(Canvas { dc, bmp, old: SelectObject(dc, bmp.into()), bits: bits.cast(), size: (w, h) })
+            }
+        }
+    }
+
+    impl Drop for Canvas {
+        fn drop(&mut self) {
+            // SAFETY: uchwyty z `new`, zwalniane raz; bitmapa wychodzi z DC, zanim zniknie
+            unsafe {
+                SelectObject(self.dc, self.old);
+                let _ = DeleteObject(self.bmp.into());
+                let _ = DeleteDC(self.dc);
+            }
+        }
+    }
+
+    fn paint(kept: &mut Option<Canvas>, to: HWND, px: &[u32], w: i32, h: i32) -> Result<()> {
+        assert_eq!(px.len(), (w * h) as usize);
+        let c = match kept.take().filter(|c| c.size == (w, h)) {
+            Some(c) => c,
+            None => Canvas::new((w, h))?,
+        };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+            BlendFlags: 0,
+        };
+        // SAFETY: bufor DIB ma w·h pikseli 32-bitowych i żyje razem z `c`
+        unsafe {
+            std::slice::from_raw_parts_mut(c.bits, px.len()).copy_from_slice(px);
+            let size = SIZE { cx: w, cy: h };
+            let at = POINT::default();
+            UpdateLayeredWindow(to, None, None, Some(&size), Some(c.dc), Some(&at), COLORREF(0), Some(&blend), ULW_ALPHA)?;
+        }
+        *kept = Some(c);
+        Ok(())
     }
 
     pub fn stop() {
@@ -457,24 +792,32 @@ mod imp {
     }
 
     /// Klatka z wątku dekodera; pierwsza tworzy warstwę nad okładką.
-    fn show(gen: u64, px: Vec<u32>, w: i32, h: i32) {
+    fn show(gen: u64, px: &mut [u32], w: i32, h: i32) {
         let first = V.with(|v| {
             let mut v = v.borrow_mut();
             let Some(l) = v.as_mut().filter(|l| l.gen == gen) else { return false };
             l.frame = (w, h);
             if let Some(node) = l.node.as_ref() {
-                let _ = node.update(&px, w, h);
+                let _ = node.hwnd().map_or(Ok(()), |to| paint(&mut l.canvas, to, px, w, h));
                 return false;
             }
             let owner = window().and_then(|win| crate::chrome::hwnd_of(&win));
-            match owner.map(|o| l.comp.layer(o, None, &px, w, h)) {
+            match owner.map(|o| l.comp.layer(o, None, px, w, h)) {
                 Some(Ok(n)) => l.node = Some(n),
-                Some(Err(e)) => zenith_player_lib::diag::warn(format!("[native] wideo: {e}")),
+                Some(Err(e)) => zenith_player_lib::diag::warn(format!("[app] video: {e}")),
                 None => {}
             }
             l.node.is_some()
         });
         if first {
+            slint::Timer::single_shot(std::time::Duration::from_millis(450), move || {
+                V.with(|v| {
+                    if let Some(l) = v.borrow_mut().as_mut().filter(|l| l.gen == gen && l.last.is_some()) {
+                        l.last = None;
+                        let _ = l.comp.commit();
+                    }
+                });
+            });
             on_event(gen, Ev::Playing);
         }
         place();
@@ -496,10 +839,14 @@ mod imp {
             let (pw, ph) = (pw as f32, ph as f32);
             // cover: klatka ma już proporcje okładki; contain: cała klatka na środku czarnego tła
             let s = if packed & CONTAIN != 0 { (pw / fw).min(ph / fh) } else { pw / fw };
+            let to = Some(([left + (pw - fw * s) / 2.0, y * k + (ph - fh * s) / 2.0, fw, fh, s, r * k / s], shown));
+            if std::mem::replace(&mut l.placed, to) == to {
+                return;
+            }
             let _ = l.comp.scale_fixed(node, s);
             let _ = node.place(left + (pw - fw * s) / 2.0, y * k + (ph - fh * s) / 2.0);
             let _ = l.comp.clip_round(node, fw, fh, r * k / s);
-            // .player-view-cover-video.is-shown: obraz dopiero, gdy naprawdę gra, przez 0,4 s ease
+            // obraz dopiero, gdy naprawdę gra, przez 0,4 s ease
             let fade = Step { at: 0.0, secs: 0.4, from: 0.0, to: 1.0, ease: Ease::Css(0.25, 0.1, 0.25, 1.0) };
             let _ = match shown {
                 true if l.on => Ok(()),
@@ -509,25 +856,6 @@ mod imp {
             l.on = shown;
             let _ = l.comp.commit();
         });
-    }
-
-    /// Zegar pętli: stoi razem z muzyką, a po LOOP_S wraca na początek.
-    struct Cycle {
-        from: f64,
-        at: f64,
-        seen: Instant,
-        begun: bool,
-    }
-
-    impl Cycle {
-        fn now(&mut self, paused: bool) -> f64 {
-            let dt = self.seen.elapsed().as_secs_f64();
-            self.seen = Instant::now();
-            if self.begun && !paused {
-                self.at = (self.at + dt) % LOOP_S;
-            }
-            self.from + self.at
-        }
     }
 
     fn decode(gen: u64, path: &str, heat: Option<Vec<(f64, f64)>>, stop: &AtomicBool, size: &AtomicU64) {
@@ -540,14 +868,14 @@ mod imp {
                     let _ = MFShutdown();
                     r
                 }
-                false => Err(windows::core::Error::from_thread()),
+                false => Err(windows::core::Error::from_thread().to_string()),
             };
             if com {
                 CoUninitialize();
             }
             if let Err(e) = result {
                 if !stop.load(Ordering::Relaxed) {
-                    zenith_player_lib::diag::warn(format!("[native] wideo: {e}"));
+                    zenith_player_lib::diag::warn(format!("[app] video: {e}"));
                     let _ = slint::invoke_from_event_loop(move || on_event(gen, Ev::Failed));
                 }
             }
@@ -577,151 +905,122 @@ mod imp {
             let Some(mft) = mft.filter(|_| cat == MFT_CATEGORY_VIDEO_DECODER) else { continue };
             let Ok(api) = mft.cast::<ICodecAPI>() else { return };
             let mut v = VARIANT::default();
-            // SAFETY: VT_UI4 w unii VARIANT to pole ulVal
+            // dekoder Microsoftu przyjmuje tylko VT_I4, choć dokumentacja podaje VT_UI4
+            // SAFETY: VT_I4 w unii VARIANT to pole lVal
             unsafe {
-                (*v.Anonymous.Anonymous).vt = VT_UI4;
-                (*v.Anonymous.Anonymous).Anonymous.ulVal = 1;
-                let _ = api.SetValue(&CODECAPI_AVDecNumWorkerThreads, &v);
+                (*v.Anonymous.Anonymous).vt = VT_I4;
+                (*v.Anonymous.Anonymous).Anonymous.lVal = 1;
+                if let Err(e) = api.SetValue(&CODECAPI_AVDecNumWorkerThreads, &v) {
+                    zenith_player_lib::diag::warn(format!("[Zenith] video decoder threads: {e}"));
+                }
             }
             return;
         }
     }
 
-    /// Dekoduje po kolei i oddaje klatkę, gdy dojdzie do niej zegar dźwięku.
     unsafe fn run(
         gen: u64,
         path: &str,
         heat: Option<Vec<(f64, f64)>>,
         stop: &AtomicBool,
         size: &AtomicU64,
-    ) -> Result<()> {
-        // SAFETY: obiekty Media Foundation żyją do końca tej funkcji, wywołania na wątku, który włączył MF
-        unsafe {
-            // NV12 prosto z dekodera: procesor wideo MF trzymałby własną pulę klatek RGB
-            let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path), None)?;
-            let vs = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
-            // teledysk z „formats” niesie też dźwięk, który tu nie jest potrzebny
-            reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
-            reader.SetStreamSelection(vs, true)?;
-            let mt = MFCreateMediaType()?;
-            mt.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
-            mt.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_NV12)?;
-            reader.SetCurrentMediaType(vs, None, &mt)?;
-            one_thread(&reader, vs);
-            // dekoder po pierwszej próbce podaje rozmiar wyrównany do 16 px; widoczna część to apertura
-            let format = || -> Result<Format> {
-                let cur = reader.GetCurrentMediaType(vs)?;
-                let fs = cur.GetUINT64(&MF_MT_FRAME_SIZE)?;
-                let (vw, vh) = ((fs >> 32) as usize, (fs & 0xffff_ffff) as usize);
-                let mut area = [0u8; size_of::<MFVideoArea>()];
-                let shown = cur
-                    .GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, &mut area, None)
-                    .ok()
-                    .map(|_| std::ptr::read_unaligned(area.as_ptr().cast::<MFVideoArea>()))
-                    .map(|a| (a.OffsetX.value.max(0) as usize, a.OffsetY.value.max(0) as usize, a.Area.cx as usize, a.Area.cy as usize))
-                    .filter(|(x, y, w, h)| {
-                        *w > 0 && *h > 0 && x.checked_add(*w).is_some_and(|e| e <= vw) && y.checked_add(*h).is_some_and(|e| e <= vh)
-                    })
-                    .unwrap_or((0, 0, vw, vh));
-                let stride = cur.GetUINT32(&MF_MT_DEFAULT_STRIDE).map_or(vw as i32, |s| s as i32);
-                // bez znacznika: HD to BT.709, mniejsze BT.601; zakres zwykle ograniczony 16–235
-                let hd = cur.GetUINT32(&MF_MT_YUV_MATRIX).map_or(vh >= 720, |m| m == MFVideoTransferMatrix_BT709.0 as u32);
-                let full = cur.GetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE).is_ok_and(|r| r == MFNominalRange_0_255.0 as u32);
-                Ok(Format { vh, stride, shown, matrix: matrix(hd, full) })
+    ) -> std::result::Result<(), String> {
+        // SAFETY: czytnik żyje do końca tej funkcji, na wątku, który włączył MF
+        let mut film = unsafe { Mf::open(path) }.map_err(|e| e.to_string())?;
+        play(&mut film, gen, heat, stop, size, show)
+    }
+
+    struct Mf {
+        reader: IMFSourceReader,
+        fmt: Format,
+    }
+
+    const VS: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+
+    impl Mf {
+        unsafe fn open(path: &str) -> Result<Mf> {
+            // SAFETY: wywołania na wątku, który włączył MF
+            unsafe {
+                // NV12 prosto z dekodera: procesor wideo MF trzymałby własną pulę klatek RGB
+                let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path), None)?;
+                // teledysk z „formats” niesie też dźwięk, który tu nie jest potrzebny
+                reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
+                reader.SetStreamSelection(VS, true)?;
+                let mt = MFCreateMediaType()?;
+                mt.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+                mt.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_NV12)?;
+                reader.SetCurrentMediaType(VS, None, &mt)?;
+                one_thread(&reader, VS);
+                let fmt = format(&reader)?;
+                Ok(Mf { reader, fmt })
+            }
+        }
+
+        unsafe fn read(&mut self) -> Result<Next<IMFSample>> {
+            let (mut flags, mut ts, mut sample) = (0u32, 0i64, None);
+            // SAFETY: wskaźniki na lokalne zmienne żyją do końca wywołania
+            unsafe {
+                self.reader.ReadSample(VS, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample))?;
+                if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
+                    self.fmt = format(&self.reader)?;
+                }
+            }
+            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                return Ok(Next::End);
+            }
+            Ok(sample.map_or(Next::Nothing, |s| Next::Pic(ts as f64 / 1e7, s)))
+        }
+    }
+
+    impl Film for Mf {
+        type Pic = IMFSample;
+        fn next(&mut self) -> std::result::Result<Next<IMFSample>, String> {
+            // SAFETY: jak w `open`
+            unsafe { self.read() }.map_err(|e| e.to_string())
+        }
+        fn seek(&mut self, t: f64) -> std::result::Result<(), String> {
+            // SAFETY: jak w `open`
+            unsafe { seek(&self.reader, t) }.map_err(|e| e.to_string())
+        }
+        fn secs(&mut self) -> std::result::Result<f64, String> {
+            // SAFETY: jak w `open`
+            let d = unsafe {
+                self.reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION)
             };
-            let mut fmt = format()?;
-            let mut cycle = None;
-            if let Some(heat) = heat {
-                let d = reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION)?;
-                let from = loop_start(&heat, u64::try_from(&d)? as f64 / 1e7);
-                seek(&reader, from)?;
-                cycle = Some(Cycle { from, at: 0.0, seen: Instant::now(), begun: false });
-            }
-            let mut pending: Option<(f64, IMFSample)> = None;
-            let mut last = 0.0;
-            // cel ostatniego przewinięcia, póki dekoder do niego nie dojdzie: klatka kluczowa bywa 5 s wcześniej,
-            // a ponowne przewijanie do niej kręciłoby się w kółko
-            let mut aimed: Option<f64> = None;
-            // klatka czekająca w kolejce okna: póki jej nie narysuje, kolejne przepadają zamiast się piętrzyć
-            let queued = Arc::new(AtomicBool::new(false));
-            while !stop.load(Ordering::Relaxed) {
-                let snap = headless::shown_snapshot();
-                let a = cycle.as_mut().map_or(snap.t, |c| c.now(snap.paused));
-                if pending.is_none() {
-                    let (mut flags, mut ts, mut sample) = (0u32, 0i64, None);
-                    reader.ReadSample(vs, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample))?;
-                    if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
-                        fmt = format()?;
-                    }
-                    if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
-                        // koniec obrazu: dźwięk przewinięty wstecz zaczyna go od nowa, inaczej czeka
-                        if a < last - AHEAD {
-                            seek(&reader, a)?;
-                            aimed = Some(a);
-                            last = a;
-                        } else {
-                            std::thread::sleep(Duration::from_millis(100));
-                        }
-                        continue;
-                    }
-                    match sample {
-                        Some(s) => {
-                            last = ts as f64 / 1e7;
-                            pending = Some((last, s));
-                            // pętla rusza od klatki kluczowej, inaczej każdy powrót dekodowałby sekundy, których nie widać
-                            if let Some(c) = cycle.as_mut().filter(|c| !c.begun) {
-                                *c = Cycle { from: last, at: 0.0, seen: Instant::now(), begun: true };
-                            }
-                        }
-                        // pusta odpowiedź bez flag nie może kręcić pętli na pełnym rdzeniu
-                        None => std::thread::sleep(Duration::from_millis(5)),
-                    }
-                    continue;
-                }
-                let t = pending.as_ref().map_or(0.0, |p| p.0);
-                let behind = a - t > SEEK_GAP && aimed.is_none_or(|x| a - x > SEEK_GAP);
-                if behind || t - a > AHEAD {
-                    seek(&reader, a)?;
-                    aimed = Some(a);
-                    last = a;
-                    pending = None;
-                    continue;
-                }
-                if t > a {
-                    // klatka z przyszłości: w pauzie zegar stoi, więc wystarczy zaglądać rzadko
-                    let rate = na::playback_rate().max(0.25);
-                    let wait = if snap.paused { 0.1 } else { ((t - a) / rate).min(0.03) };
-                    std::thread::sleep(Duration::from_secs_f64(wait));
-                    continue;
-                }
-                let Some((_, sample)) = pending.take() else { continue };
-                // po przewinięciu dekoder idzie od klatki kluczowej; tych sprzed zegara nie warto rysować
-                if a - t > LATE {
-                    continue;
-                }
-                aimed = None;
-                if queued.load(Ordering::Acquire) {
-                    continue;
-                }
-                let packed = size.load(Ordering::Relaxed);
-                let target = match ((packed >> 32 & 0x7fff_ffff) as usize, (packed & 0xffff_ffff) as usize) {
-                    _ if packed & CONTAIN != 0 => None,
-                    (0, _) | (_, 0) => None,
-                    s => Some(s),
-                };
-                let part = crop(fmt.shown, target);
-                let px = frame(&sample, &fmt, part)?;
-                if px.is_empty() {
-                    continue;
-                }
-                queued.store(true, Ordering::Release);
-                let done = queued.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    show(gen, px, part.2 as i32, part.3 as i32);
-                    done.store(false, Ordering::Release);
-                });
-            }
-            Ok(())
+            let d = d.and_then(|d| u64::try_from(&d)).map_err(|e| e.to_string())?;
+            Ok(d as f64 / 1e7)
+        }
+        fn shown(&self) -> Part {
+            self.fmt.shown
+        }
+        fn pixels(&self, pic: &IMFSample, part: Part, out: &mut Vec<u32>) -> std::result::Result<(), String> {
+            // SAFETY: próbka i czytnik są z tego wątku
+            unsafe { frame(pic, &self.fmt, part, out) }.map_err(|e| e.to_string())
+        }
+    }
+
+    /// Dekoder po pierwszej próbce podaje rozmiar wyrównany do 16 px; widoczna część to apertura.
+    unsafe fn format(reader: &IMFSourceReader) -> Result<Format> {
+        // SAFETY: jak w `open`
+        unsafe {
+            let cur = reader.GetCurrentMediaType(VS)?;
+            let fs = cur.GetUINT64(&MF_MT_FRAME_SIZE)?;
+            let (vw, vh) = ((fs >> 32) as usize, (fs & 0xffff_ffff) as usize);
+            let mut area = [0u8; size_of::<MFVideoArea>()];
+            let shown = cur
+                .GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, &mut area, None)
+                .ok()
+                .map(|_| std::ptr::read_unaligned(area.as_ptr().cast::<MFVideoArea>()))
+                .map(|a| (a.OffsetX.value.max(0) as usize, a.OffsetY.value.max(0) as usize, a.Area.cx as usize, a.Area.cy as usize))
+                .filter(|(x, y, w, h)| {
+                    *w > 0 && *h > 0 && x.checked_add(*w).is_some_and(|e| e <= vw) && y.checked_add(*h).is_some_and(|e| e <= vh)
+                })
+                .unwrap_or((0, 0, vw, vh));
+            let stride = cur.GetUINT32(&MF_MT_DEFAULT_STRIDE).map_or(vw as i32, |s| s as i32);
+            // bez znacznika: HD to BT.709, mniejsze BT.601; zakres zwykle ograniczony 16–235
+            let hd = cur.GetUINT32(&MF_MT_YUV_MATRIX).map_or(vh >= 720, |m| m == MFVideoTransferMatrix_BT709.0 as u32);
+            let full = cur.GetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE).is_ok_and(|r| r == MFNominalRange_0_255.0 as u32);
+            Ok(Format { vh, stride, shown, matrix: matrix(hd, full) })
         }
     }
 
@@ -729,12 +1028,11 @@ mod imp {
         vh: usize,
         stride: i32,
         matrix: [i32; 6],
-        // widoczny prostokąt klatki: x, y, szerokość, wysokość
-        shown: (usize, usize, usize, usize),
+        shown: Part,
     }
 
     /// Piksele prostokąta (x, y, szerokość, wysokość) klatki NV12 w jej rozdzielczości, jako BGRA.
-    unsafe fn frame(sample: &IMFSample, f: &Format, (cx, cy, cw, ch): (usize, usize, usize, usize)) -> Result<Vec<u32>> {
+    unsafe fn frame(sample: &IMFSample, f: &Format, (cx, cy, cw, ch): Part, out: &mut Vec<u32>) -> Result<()> {
         // SAFETY: bufor zablokowany na czas czytania; płaszczyzna Y ma vh wierszy, za nią UV o połowie wierszy
         unsafe {
             let buf = match sample.GetBufferCount()? {
@@ -758,74 +1056,27 @@ mod imp {
                 && cy + ch <= f.vh
                 && len.is_none_or(|n| n >= pitch as usize * f.vh * 3 / 2);
             let pitch = pitch as usize;
-            let mut out = Vec::with_capacity(if fits { cw * ch } else { 0 });
-            let rows = if fits { cy..cy + ch } else { 0..0 };
-            let uv = scan0.add(if fits { pitch * f.vh } else { 0 });
-            for y in rows {
-                let (luma, chroma) = (scan0.add(y * pitch), uv.add(y / 2 * pitch));
-                for x in cx..cx + cw {
-                    let c = chroma.add(x & !1);
-                    out.push(bgra(*luma.add(x), *c, *c.add(1), &f.matrix));
-                }
+            out.resize(if fits { cw * ch } else { 0 }, 0);
+            let row = nv12();
+            let (left, pair) = (cx % 2, cx - cx % 2);
+            for (i, to) in out.chunks_exact_mut(cw.max(1)).enumerate() {
+                let y = cy + i;
+                let luma = std::slice::from_raw_parts(scan0.add(y * pitch + cx), cw);
+                let chroma = std::slice::from_raw_parts(scan0.add(pitch * (f.vh + y / 2) + pair), pitch - pair);
+                row(to, luma, chroma, left, &f.matrix);
             }
             match &two {
                 Some(b) => b.Unlock2D()?,
                 None => buf.Unlock()?,
             }
-            Ok(out)
+            Ok(())
         }
     }
 
-    /// Współczynniki YUV → RGB w 1/4096: skala Y, V→R, U→G, V→G, U→B i przesunięcie Y.
-    pub(super) fn matrix(hd: bool, full: bool) -> [i32; 6] {
-        let (kr, kb) = if hd { (0.2126, 0.0722) } else { (0.299, 0.114) };
-        let kg = 1.0 - kr - kb;
-        // zakres ograniczony: Y 16–235, U i V 16–240
-        let (ys, cs, y0) = if full { (1.0, 1.0, 0) } else { (255.0 / 219.0, 255.0 / 224.0, 16) };
-        let q = |v: f64| (v * 4096.0).round() as i32;
-        [
-            q(ys),
-            q(2.0 * (1.0 - kr) * cs),
-            q(2.0 * kb * (1.0 - kb) / kg * cs),
-            q(2.0 * kr * (1.0 - kr) / kg * cs),
-            q(2.0 * (1.0 - kb) * cs),
-            y0,
-        ]
-    }
-
-    pub(super) fn bgra(y: u8, u: u8, v: u8, m: &[i32; 6]) -> u32 {
-        let (y, u, v) = ((y as i32 - m[5]) * m[0], u as i32 - 128, v as i32 - 128);
-        let ch = |x: i32| ((x + 2048) >> 12).clamp(0, 255) as u32;
-        let (r, g, b) = (ch(y + m[1] * v), ch(y - m[2] * u - m[3] * v), ch(y + m[4] * u));
-        0xff00_0000 | r << 16 | g << 8 | b
-    }
-
-    /// Środek widocznej części o proporcjach celu (object-fit: cover); bez celu cała widoczna część.
-    pub(super) fn crop(
-        (sx, sy, vw, vh): (usize, usize, usize, usize),
-        target: Option<(usize, usize)>,
-    ) -> (usize, usize, usize, usize) {
-        let Some((w, h)) = target else { return (sx, sy, vw, vh) };
-        let (cw, ch) = if vw * h > vh * w { ((vh * w / h).max(1), vh) } else { (vw, (vw * h / w).max(1)) };
-        (sx + (vw - cw) / 2, sy + (vh - ch) / 2, cw, ch)
-    }
 }
 
-// shortcut: obraz teledysku tylko na Windows; Linux (GStreamer + VA-API) i macOS (AVPlayerLayer) w etapie 5
 #[cfg(not(windows))]
-mod imp {
-    // on_event obsługuje oba zdarzenia, choć bez dekodera przychodzi tylko błąd
-    #[allow(dead_code)]
-    pub enum Ev {
-        Playing,
-        Failed,
-    }
-    pub fn start(gen: u64, _path: &str, _heat: Option<Vec<(f64, f64)>>) {
-        super::on_event(gen, Ev::Failed);
-    }
-    pub fn stop() {}
-    pub fn place() {}
-}
+use crate::video_soft as imp;
 
 #[cfg(test)]
 mod tests {
@@ -847,10 +1098,9 @@ mod tests {
         assert_eq!(super::video_height(5000.0), 1440);
     }
 
-    #[cfg(windows)]
     #[test]
     fn frames_are_cropped_like_object_fit_cover() {
-        use super::imp::crop;
+        use super::crop;
         // 4×2 do kwadratu: środkowe 2×2; do 2×1 całość; tryb kinowy (bez celu) całość
         assert_eq!(crop((0, 0, 4, 2), Some((1, 1))), (1, 0, 2, 2));
         assert_eq!(crop((0, 0, 4, 2), Some((2, 1))), (0, 0, 4, 2));
@@ -858,12 +1108,14 @@ mod tests {
         // apertura przesunięta o wyrównanie dekodera, cel wyższy niż obraz
         assert_eq!(crop((2, 4, 640, 360), Some((1, 1))), (142, 4, 360, 360));
         assert_eq!(crop((0, 0, 640, 360), Some((4, 3))), (80, 0, 480, 360));
+        let square = 90_u64 << 32 | 90;
+        assert_eq!(super::fit((0, 0, 640, 360), square), (140, 0, 360, 360));
+        assert_eq!(super::fit((0, 0, 640, 360), square | super::CONTAIN), (0, 0, 640, 360));
     }
 
-    #[cfg(windows)]
     #[test]
     fn nv12_turns_into_the_same_colors_as_media_foundation() {
-        use super::imp::{bgra, matrix};
+        use super::{bgra, matrix};
         let (sd, hd) = (matrix(false, false), matrix(true, false));
         assert_eq!(bgra(235, 128, 128, &hd), 0xffff_ffff);
         assert_eq!(bgra(16, 128, 128, &sd), 0xff00_0000);
@@ -872,5 +1124,22 @@ mod tests {
         assert!(near(bgra(63, 102, 240, &hd), [255, 0, 0]));
         assert!(near(bgra(81, 90, 240, &sd), [255, 0, 0]));
         assert_eq!(bgra(255, 128, 128, &matrix(true, true)), 0xffff_ffff);
+    }
+
+    #[test]
+    fn a_row_is_the_same_whichever_way_it_is_counted() {
+        use super::{bgra, matrix, nv12, row};
+        let m = matrix(false, false);
+        let luma: Vec<u8> = (0..99u32).map(|i| (i * 37) as u8).collect();
+        let chroma: Vec<u8> = (0..102u32).map(|i| (i * 91 + 5) as u8).collect();
+        for (from, len) in [(0, 98), (1, 98), (0, 97), (1, 1), (5, 40)] {
+            let want: Vec<_> = (from..from + len).map(|x| bgra(luma[x], chroma[x & !1], chroma[x & !1 | 1], &m)).collect();
+            for f in [row as super::Row, nv12()] {
+                let mut got = vec![0; len];
+                // SAFETY: `nv12` sprawdza, czy procesor zna AVX2
+                unsafe { f(&mut got, &luma[from..], &chroma[from & !1..], from % 2, &m) };
+                assert_eq!(got, want);
+            }
+        }
     }
 }
