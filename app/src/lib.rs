@@ -83,6 +83,9 @@ pub mod transfer;
 pub mod user_plugins;
 pub mod veil;
 pub mod video;
+#[cfg(any(not(windows), test))]
+#[cfg_attr(windows, allow(dead_code))]
+mod video_soft;
 pub mod own;
 pub mod paint;
 pub mod place;
