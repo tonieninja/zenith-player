@@ -1,4 +1,4 @@
-// Wymazywanie karaoke jak LyricKaraokeText.tsx: wspólna oś pikseli przez wiersze ekranu i klatki dla każdego z nich.
+// Wymazywanie karaoke: wspólna oś pikseli przez wiersze ekranu i klatki dla każdego z nich.
 use crate::layers::motion::Cubic;
 
 /// Wiersz ekranu: x i szerokość tekstu, pas pionowy na poświatę i miejsce na osi (piksele wierszy przed nim).
@@ -11,7 +11,7 @@ pub struct Row {
     pub at: f32,
 }
 
-/// Czasy wypełniania linii: początek, koniec (lyricLineEnd) i słowa (s od początku, znaki UTF-16 już zaśpiewane).
+/// Czasy wypełniania linii: początek, koniec i słowa (s od początku, znaki UTF-16 już zaśpiewane).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Timing {
     pub start: f64,
@@ -25,23 +25,56 @@ pub type Line = (f64, String, Vec<(f64, usize)>);
 /// Odcinki animacji, chwila ich końca i wartość od tej chwili.
 pub type Parts = (Vec<Cubic>, f64, f32);
 
+/// Przerwa instrumentalna: trzy kropki wypełniają się po kolei do wejścia następnej linii.
+pub const DOTS: &str = "● ● ●";
+/// Dłuższy wstęp też dostaje kropki; krótszy to tylko oddech przed pierwszą linią.
+const INTRO_MIN_S: f64 = 5.0;
+
+/// Znak przerwy z silnika jako kropki i kropki na długi wstęp.
+pub fn with_breaks(mut lines: Vec<Line>) -> Vec<Line> {
+    if lines.first().is_some_and(|l| l.0 >= INTRO_MIN_S && l.1 != "♪") {
+        lines.insert(0, (0.0, DOTS.into(), Vec::new()));
+    }
+    let next: Vec<f64> = lines.iter().skip(1).map(|l| l.0).collect();
+    for (i, l) in lines.iter_mut().enumerate().filter(|(_, l)| l.1 == "♪" || l.1 == DOTS) {
+        let third = (next.get(i).map_or(4.0, |n| n - l.0) / 3.0).max(0.1);
+        l.1 = DOTS.into();
+        l.2 = vec![(0.0, 0), (third, 2), (2.0 * third, 4), (3.0 * third, 5)];
+    }
+    lines
+}
+
 /// Czasy wszystkich linii tekstu w kolejności piosenki.
 pub fn timings(lines: &[Line]) -> Vec<Timing> {
+    let pace = pace(lines);
     lines
         .iter()
         .enumerate()
         .map(|(i, (time, text, words))| Timing {
             start: *time,
-            end: line_end(*time, lines.get(i + 1).map(|l| l.0), text),
+            end: match text == DOTS {
+                true => time + words.last().map_or(0.0, |w| w.0),
+                false => line_end(*time, lines.get(i + 1).map(|l| l.0), text)
+                    .min(time + (text.chars().count() as f64 * pace * 1.3).max(1.5)),
+            },
             words: words.clone(),
         })
         .collect()
 }
 
+/// Sekundy na znak w tej piosence (mediana), bo wiersz przed solówką śpiewa się tak samo szybko jak pozostałe.
+fn pace(lines: &[Line]) -> f64 {
+    let each = lines.windows(2).filter(|p| p[0].1 != DOTS && p[1].0 > p[0].0);
+    let mut each: Vec<f64> = each.map(|p| (p[1].0 - p[0].0) / p[0].1.chars().count().max(1) as f64).collect();
+    each.sort_by(f64::total_cmp);
+    // z kilku wierszy mediana nic nie mówi
+    each.get(each.len() / 2).copied().filter(|_| each.len() >= 5).unwrap_or(f64::INFINITY)
+}
+
 /// (sekunda od początku linii, piksel osi).
 pub type Mark = (f64, f32);
 
-/// measureRows: pasy dzielą odstęp między wierszami po połowie, skrajne wychodzą o `pad` poza tekst.
+/// Pasy dzielą odstęp między wierszami po połowie, skrajne wychodzą o `pad` poza tekst.
 pub fn rows(lines: &[[f32; 4]], w: f32, h: f32, pad: f32) -> Vec<Row> {
     let fallback = [[0.0, w, 0.0, h]];
     let lines = if lines.is_empty() {
@@ -54,10 +87,11 @@ pub fn rows(lines: &[[f32; 4]], w: f32, h: f32, pad: f32) -> Vec<Row> {
     for (i, l) in lines.iter().enumerate() {
         let y0 = match i {
             0 => l[2].min(0.0) - pad,
-            _ => (lines[i - 1][3] + l[2]) / 2.0,
+            _ => ((lines[i - 1][3] + l[2]) / 2.0).round(),
         };
         let y1 = match lines.get(i + 1) {
-            Some(n) => (l[3] + n[2]) / 2.0,
+            // ta sama granica co początek następnego pasa; wspólny piksel dawał jasną kreskę
+            Some(n) => ((l[3] + n[2]) / 2.0).round(),
             None => l[3].max(h) + pad,
         };
         let row = Row {
@@ -77,7 +111,7 @@ pub fn rows_end(rows: &[Row]) -> f32 {
     rows.last().map_or(0.0, |r| r.at + r.w)
 }
 
-/// pixels() z wordMarks: prawa krawędź znaku (wiersz i x kursora za nim) na osi wierszy.
+/// Prawa krawędź znaku (wiersz i x kursora za nim) na osi wierszy.
 pub fn axis_px(rows: &[Row], line: usize, x: f32) -> f32 {
     let Some(r) = rows.get(line).or(rows.last()) else {
         return 0.0;
@@ -111,7 +145,7 @@ pub fn probe_offsets(text: &str, words: &[(f64, usize)]) -> (Vec<usize>, Vec<Opt
     (offsets, refs)
 }
 
-/// lyricLineEnd: koniec wypełniania; bez znacznika przerwy linia przed solówką wypełniałaby się do następnej.
+/// Koniec wypełniania; bez znacznika przerwy linia przed solówką wypełniałaby się do następnej.
 pub fn line_end(time: f64, next: Option<f64>, text: &str) -> f64 {
     let next = next.unwrap_or(time + 4.0);
     next.min(time + (text.chars().count() as f64 * 0.25).max(5.0))
@@ -130,7 +164,7 @@ pub fn rtl_first(text: &str) -> bool {
         .is_some_and(|c| matches!(c as u32, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF))
 }
 
-/// rowFrames: klatki wiersza ekranu jako (część czasu linii 0–1, wypełniona część wiersza 0–1).
+/// Klatki wiersza ekranu jako (część czasu linii 0–1, wypełniona część wiersza 0–1).
 pub fn row_frames(marks: &[Mark], span: f64, at: f32, width: f32) -> Vec<(f64, f32)> {
     let width = width.max(1e-3);
     let mut out = Vec::new();
@@ -151,6 +185,71 @@ pub fn row_frames(marks: &[Mark], span: f64, at: f32, width: f32) -> Vec<(f64, f
         add(t, p);
         (t0, p0) = (t, p);
     }
+    out
+}
+
+/// Długa sylaba: kawałek wiersza ekranu (x od, x do), który rośnie i świeci, i jego klatki (0 spoczynek, 1 szczyt).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Swell {
+    pub x0: f32,
+    pub x1: f32,
+    pub frames: Vec<(f64, f32)>,
+    pub span: f64,
+}
+
+/// Od ilu sekund sylaba rośnie i jak długo opada po niej.
+const SWELL_MIN_S: f64 = 1.0;
+const SWELL_FALL_S: f64 = 0.35;
+/// Tyle trwa jeden oddech bardzo długiej sylaby albo kropki w przerwie.
+const BREATH_S: f64 = 3.0;
+
+/// O ile rośnie sylaba szeroka na `w` px: do 5%, a z boku najwyżej 0,045 em, bo odstęp słów ma ok. 0,22 em.
+pub fn lift(w: f32, em: f32) -> f32 {
+    (0.09 * em / w.max(1.0)).min(0.05)
+}
+
+/// Długie sylaby jednego wiersza ekranu, nie szersze niż `max` px; słowo złamane między wiersze zostaje bez ruchu.
+pub fn swells(marks: &[Mark], row: &Row, max: f32) -> Vec<Swell> {
+    let long = marks.windows(2).filter_map(|m| {
+        let ((t0, a), (t1, b)) = (m[0], m[1]);
+        let (secs, w) = (t1 - t0, b - a);
+        if secs < SWELL_MIN_S || w <= 1.0 || w > max || a < row.at || b > row.at + row.w {
+            return None;
+        }
+        let breaths = (secs / BREATH_S).round().max(1.0) as usize;
+        let span = t1 + SWELL_FALL_S;
+        let mut frames = vec![(0.0, 0.0), (t0 / span, 0.0)];
+        for k in 0..breaths {
+            let at = |part: f64| (t0 + secs * (k as f64 + part) / breaths as f64) / span;
+            frames.push((at(0.6), 1.0));
+            if k + 1 < breaths {
+                frames.push((at(1.0), 0.2));
+            }
+        }
+        frames.push((1.0, 0.0));
+        let x = row.x - row.at;
+        Some(Swell { x0: (x + a).round(), x1: (x + b).round(), frames, span })
+    });
+    long.collect()
+}
+
+/// Reszta kafelka `w`×`h` bez prostokątów [x0, y0, x1, y1] ułożonych wierszami z góry na dół i od lewej.
+pub fn outside(cuts: &[[f32; 4]], w: f32, h: f32) -> Vec<[f32; 4]> {
+    let mut out = Vec::new();
+    let mut y = 0.0;
+    for line in cuts.chunk_by(|a, b| a[1] == b[1]) {
+        let (y0, y1) = (line[0][1], line[0][3]);
+        out.push([0.0, y, w, y0]);
+        let mut x = 0.0;
+        for c in line {
+            out.push([x, y0, c[0], y1]);
+            x = c[2];
+        }
+        out.push([x, y0, w, y1]);
+        y = y1;
+    }
+    out.push([0.0, y, w, h]);
+    out.retain(|r| r[2] > r[0] && r[3] > r[1]);
     out
 }
 
@@ -328,6 +427,60 @@ mod tests {
             assert!((speed(t + 1e-3) - speed(t)).abs() < 3.0, "szarpie w {t}: {} {}", speed(t), speed(t + 1e-3));
         }
         assert!((at(2.3) - 80.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn long_syllables_swell_and_short_ones_stay() {
+        let row = Row { x: 4.0, w: 200.0, y0: 0.0, y1: 30.0, at: 100.0 };
+        let marks = [(0.0, 90.0), (1.5, 120.0), (2.0, 160.0), (3.5, 200.0), (9.5, 240.0)];
+        // pierwsza zaczyna się w poprzednim wierszu, druga jest za krótka, czwarta trwa dwa oddechy
+        let all = swells(&marks, &row, 60.0);
+        assert_eq!(all.iter().map(|s| (s.x0, s.x1)).collect::<Vec<_>>(), [(64.0, 104.0), (104.0, 144.0)]);
+        let at = |s: &Swell, t: f64| part_at(&s.frames, s.span, t);
+        assert_eq!((at(&all[0], 1.9), at(&all[0], 2.9), at(&all[0], 4.0)), (0.0, 1.0, 0.0));
+        assert_eq!(all[1].frames.iter().filter(|f| f.1 == 1.0).count(), 2);
+        assert!(swells(&marks, &row, 30.0).is_empty());
+    }
+
+    #[test]
+    fn a_growing_word_leaves_the_gaps_next_to_it() {
+        let side = |w: f32| lift(w, 40.0) * w / 2.0;
+        assert_eq!(lift(40.0, 40.0), 0.05);
+        assert!([40.0, 80.0, 160.0, 200.0].iter().all(|&w| side(w) <= 0.045 * 40.0 + 1e-3));
+    }
+
+    #[test]
+    fn the_rest_of_the_tile_covers_everything_but_the_cuts() {
+        let cuts = [[10.0, 0.0, 20.0, 30.0], [40.0, 0.0, 60.0, 30.0], [0.0, 30.0, 5.0, 60.0]];
+        let rest = outside(&cuts, 100.0, 80.0);
+        let area = |r: &[f32; 4]| (r[2] - r[0]) * (r[3] - r[1]);
+        assert_eq!(rest.iter().chain(&cuts).map(area).sum::<f32>(), 8000.0);
+        assert_eq!(outside(&[], 7.0, 5.0), [[0.0, 0.0, 7.0, 5.0]]);
+    }
+
+    #[test]
+    fn a_break_becomes_three_dots_until_the_next_line() {
+        let line = |t: f64, s: &str| (t, s.to_string(), Vec::new());
+        let all = with_breaks(vec![line(6.0, "raz"), line(9.0, "♪"), line(18.0, "dwa")]);
+        assert_eq!(all.iter().map(|l| (l.0, l.1.as_str())).collect::<Vec<_>>(), [
+            (0.0, DOTS),
+            (6.0, "raz"),
+            (9.0, DOTS),
+            (18.0, "dwa")
+        ]);
+        let t = &timings(&all)[2];
+        assert_eq!((t.end, t.words[1]), (18.0, (3.0, 2)));
+        assert_eq!(with_breaks(vec![line(1.0, "raz")]).len(), 1);
+    }
+
+    #[test]
+    fn a_line_before_a_solo_fills_at_the_pace_of_the_song() {
+        let at = [0.0, 2.0, 4.0, 6.0, 8.0, 30.0];
+        let lines: Vec<Line> = at.iter().map(|&t| (t, "dwadzieścia znaków!!".into(), Vec::new())).collect();
+        let t = timings(&lines);
+        assert_eq!(t[0].end, 2.0);
+        assert!((t[4].end - 10.6).abs() < 1e-6, "{}", t[4].end);
+        assert_eq!(timings(&lines[3..])[1].end, 13.0, "za mało wierszy na tempo");
     }
 
     #[test]

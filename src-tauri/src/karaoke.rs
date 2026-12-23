@@ -3,11 +3,12 @@
 
 mod job;
 mod net;
+pub mod parts;
 mod runtime;
 
 pub use job::run_child;
 use job::Worker;
-use net::{Net, NETS, SR};
+use net::{Net, NETS};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -26,6 +27,7 @@ const MAX_SECS: u32 = if cfg!(target_pointer_width = "32") {
 };
 /// Ten sam napis oddaje dekoder, gdy długość wyszła dopiero w trakcie czytania.
 const TOO_LONG: &str = "too long";
+const INSTALL: &str = "install";
 /// Po tylu sekundach bez pracy model znika z pamięci: duży zajmuje jej kilkaset MB.
 const IDLE: Duration = Duration::from_secs(30);
 
@@ -62,6 +64,10 @@ fn set_want(w: &mut Work, ids: Vec<String>, turned_on: bool) {
         w.failed.clear();
     } else {
         w.failed.retain(|id| ids.contains(id));
+        // błąd przygotowania na zapas przeszedł bez komunikatu, więc grający utwór próbuje jeszcze raz
+        if w.want.first() != ids.first() {
+            ids.first().map(|now| w.failed.remove(now));
+        }
     }
     w.want = ids;
 }
@@ -76,8 +82,17 @@ fn cache() -> Option<PathBuf> {
     Some(d.join("karaoke"))
 }
 
-fn chosen() -> &'static Net {
+fn picked() -> &'static Net {
     &NETS[NET.load(Ordering::Relaxed)]
+}
+
+/// Po awarii karty „Najlepsza” liczyłaby na procesorze dłużej, niż trwa utwór, więc zastępuje ją lekki model.
+fn chosen() -> &'static Net {
+    let too_slow = picked().id == "best" && GPU_FAILED.load(Ordering::Relaxed);
+    match too_slow && runtime::model_ready(&NETS[0]) {
+        true => &NETS[0],
+        false => picked(),
+    }
 }
 
 fn net_of(id: &str) -> Result<&'static Net, String> {
@@ -97,7 +112,9 @@ fn song_by(net: &Net, id: &str) -> Option<PathBuf> {
 }
 
 fn song(id: &str) -> Option<PathBuf> {
-    song_by(chosen(), id)
+    song_by(picked(), id)
+        .filter(|p| p.is_file())
+        .or_else(|| song_by(chosen(), id))
 }
 
 /// Sam wokal tego utworu, do podkładu z `song`; pliki sprzed suwaka wokalu go nie mają.
@@ -113,45 +130,61 @@ fn emit(v: Value) {
     crate::host::emit("zenith-karaoke", v);
 }
 
-/// Silnik pyta o każdy otwierany adres; przy włączonym karaoke wraca gotowy podkład i osobno wokal.
-pub(crate) fn swap(url: &str) -> Option<(String, Option<String>)> {
-    if !ON.load(Ordering::SeqCst) {
-        return None;
-    }
+/// Silnik pyta o każdy otwierany adres; w karaoke wraca podkład i wokal, w ćwiczeniach reszta i trzy ścieżki.
+pub(crate) fn swap(url: &str) -> Option<(String, Vec<String>)> {
+    let address = |p: &Path| format!("file://{}", p.display());
     let id = url
         .rsplit('/')
         .next()
         .filter(|id| crate::downloads::valid_id(id))?;
-    let p = song(id).filter(|p| p.is_file())?;
+    if let Some((rest, sides)) = parts::open(id) {
+        return Some((address(&rest), sides.iter().map(|p| address(p)).collect()));
+    }
+    if !ON.load(Ordering::SeqCst) {
+        return None;
+    }
+    let Some(p) = song(id).filter(|p| p.is_file()) else {
+        crate::diag::log(format!(
+            "[karaoke] {id} opens with vocals, no backing track yet"
+        ));
+        return None;
+    };
     // świeża data chroni słuchany utwór przed sprzątaniem najstarszych
     let _ = std::fs::File::options()
         .append(true)
         .open(&p)
         .and_then(|f| f.set_modified(SystemTime::now()));
-    let address = |p: &Path| format!("file://{}", p.display());
     let vocals = Some(vocals_of(&p)).filter(|v| v.is_file());
-    Some((address(&p), vocals.as_deref().map(address)))
+    Some((
+        address(&p),
+        vocals.as_deref().map(address).into_iter().collect(),
+    ))
 }
 
 pub fn init() {
     if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    let _ = std::thread::Builder::new()
+    let made = std::thread::Builder::new()
         .name("karaoke".into())
         .spawn(worker);
+    if let Err(e) = made {
+        crate::diag::error(format!("[karaoke] no worker thread: {e}"));
+    }
 }
 
-async fn install(net: Option<&Net>) -> Result<(), String> {
+/// `kind` to nazwa zdarzeń postępu, bo karaoke i tryb ćwiczeń pokazują go w innych miejscach.
+async fn install(nets: &[&Net], kind: &'static str) -> Result<(), String> {
     if INSTALLING.swap(true, Ordering::SeqCst) {
-        return Err("busy".into());
+        crate::diag::warn("[karaoke] a download is already running".into());
+        return Err("already downloading".into());
     }
-    let r = runtime::install(net).await;
+    let r = runtime::install(nets, kind).await;
     INSTALLING.store(false, Ordering::SeqCst);
     match &r {
         Ok(()) => work().1.notify_all(),
         // total 0 kończy pasek postępu w oknie także po błędzie
-        Err(_) => emit(json!({ "kind": "install", "done": 0, "total": 0 })),
+        Err(_) => emit(json!({ "kind": kind, "done": 0, "total": 0 })),
     }
     r
 }
@@ -206,6 +239,24 @@ fn on_gpu() -> bool {
     runtime::GPU && USE_GPU.load(Ordering::Relaxed) && !GPU_FAILED.load(Ordering::Relaxed)
 }
 
+/// Karta zawiodła: do końca sesji liczy procesor, a najwolniejszy model ustępuje lekkiemu.
+fn leave_gpu(why: &str) {
+    crate::diag::warn(format!("[Zenith] karaoke leaves the graphics card: {why}"));
+    GPU_FAILED.store(true, Ordering::Relaxed);
+    if picked().id != "best" {
+        return;
+    }
+    if !runtime::model_ready(&NETS[0]) {
+        if let Err(e) = crate::rt::block_on(install(&[&NETS[0]], INSTALL)) {
+            crate::diag::warn(format!("[Zenith] no light karaoke model: {e}"));
+            // bez lekkiego modelu zostaje ten sam na procesorze; użytkownik ma wiedzieć, czemu to trwa
+            emit(json!({ "kind": "slow" }));
+            return;
+        }
+    }
+    emit(json!({ "kind": "lighter" }));
+}
+
 fn separate(id: &str, engine: &mut Option<Worker>) -> Result<(), String> {
     STARTED
         .load(std::sync::atomic::Ordering::SeqCst)
@@ -214,7 +265,9 @@ fn separate(id: &str, engine: &mut Option<Worker>) -> Result<(), String> {
     let url = crate::rt::block_on(crate::stream::get_stream_url(id.to_string(), None))?
         .ok_or("no stream")?;
     let net = chosen();
-    let stop = || !wanted(id) || !std::ptr::eq(net, chosen());
+    let card = USE_GPU.load(Ordering::Relaxed);
+    let stop =
+        || !wanted(id) || !std::ptr::eq(net, chosen()) || USE_GPU.load(Ordering::Relaxed) != card;
     // adres źródłowy niesie długość, więc za długi utwór odpada bez pobierania
     let secs = crate::stream_proxy::current_upstream(id)
         .and_then(|u| crate::downloads::duration_from_url(&u.url));
@@ -222,46 +275,64 @@ fn separate(id: &str, engine: &mut Option<Worker>) -> Result<(), String> {
         return Err(TOO_LONG.into());
     }
     emit(json!({ "kind": "progress", "id": id, "value": 0.0 }));
-    let pcm = crate::native_audio::pcm(&url, SR, MAX_SECS, &stop)?;
-    let gpu = on_gpu();
     let out = song_by(net, id).ok_or("no cache dir")?;
+    let dir = out.parent().ok_or("no cache dir")?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let input = out.with_extension("in.part");
+    let r = job::decode_to(&url, &input, MAX_SECS, &stop)
+        .and_then(|()| split_with(id, net, engine, &input, &out, &stop));
+    let _ = std::fs::remove_file(&input);
+    r?;
+    prune(dir);
+    Ok(())
+}
+
+fn split_with(
+    id: &str,
+    net: &'static Net,
+    engine: &mut Option<Worker>,
+    input: &Path,
+    out: &Path,
+    stop: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    let gpu = on_gpu();
     let fits = |w: &Worker| std::ptr::eq(w.net, net) && w.gpu == gpu;
     if !engine.as_ref().is_some_and(fits) {
         // stary model najpierw znika, bo dwa naraz nie zmieściłyby się w pamięci słabszej karty
         *engine = None;
         if !runtime::runtime_ready() {
-            crate::rt::block_on(install(None))?;
+            crate::rt::block_on(install(&[], INSTALL))?;
         }
-        let opened = match Worker::start(net, gpu, &stop) {
+        // bez leave_gpu komputer bez pasującej karty wczytywałby model od nowa przy każdym utworze
+        *engine = match Worker::start(net, gpu, stop) {
             Err(e) if gpu && !e.starts_with("runtime") && e != "cancelled" => {
-                crate::diag::warn(format!("[Zenith] karaoke leaves the graphics card: {e}"));
-                Worker::start(net, false, &stop)?
+                leave_gpu(&e);
+                None
             }
-            other => other?,
+            Ok(w) if gpu && !w.gpu => {
+                leave_gpu("not supported");
+                std::ptr::eq(net, chosen()).then_some(w)
+            }
+            other => Some(other?),
         };
-        // bez tego komputer bez pasującej karty wczytywałby model od nowa przy każdym utworze
-        if gpu && !opened.gpu {
-            GPU_FAILED.store(true, Ordering::Relaxed);
+        if engine.is_none() {
+            return Err("cancelled".into());
         }
-        *engine = Some(opened);
     }
     let w = engine.as_mut().ok_or("no session")?;
-    let dir = out.parent().ok_or("no cache dir")?;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let (voc, back_tmp) = (vocals_of(&out), out.with_extension("part"));
+    let (voc, back_tmp) = (vocals_of(out), out.with_extension("part"));
     let voc_tmp = voc.with_extension("part");
     let progress = |v| emit(json!({ "kind": "progress", "id": id, "value": v }));
-    if let Err(e) = w.run(pcm, &back_tmp, &voc_tmp, &progress, &stop) {
+    if let Err(e) = w.run(&[input, &back_tmp, &voc_tmp], &progress, stop) {
         // przerwany proces liczy dalej stary utwór i jego odpowiedzi pomieszałyby się z następnym
         if e == "cancelled" {
             *engine = None;
         }
         return Err(e);
     }
-    for (tmp, to) in [(&voc_tmp, &voc), (&back_tmp, &out)] {
+    for (tmp, to) in [(&voc_tmp, voc.as_path()), (&back_tmp, out)] {
         std::fs::rename(tmp, to).map_err(|e| e.to_string())?;
     }
-    prune(dir);
     Ok(())
 }
 
@@ -295,25 +366,28 @@ fn prune(dir: &Path) -> u64 {
     kept
 }
 
-/// Nowy limit działa od razu; wraca miejsce zajęte przez przygotowane utwory, w bajtach.
-#[tauri::command(async)]
-pub fn karaoke_limit(webview: tauri::Webview, mb: u64) -> Result<u64, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    Ok(set_limit(mb))
-}
-
 pub fn set_limit(mb: u64) -> u64 {
     LIMIT_MB.store(mb, Ordering::Relaxed);
     cache().map_or(0, |d| prune(&d))
 }
 
-fn worker() {
-    if let Some(Ok(rd)) = cache().map(std::fs::read_dir) {
-        for e in rd.flatten() {
-            if e.path().extension().is_some_and(|x| x == "part") {
-                let _ = std::fs::remove_file(e.path());
-            }
+// na Windowsie modele leżą w tym samym folderze, a ich przerwane pobieranie ma iść dalej
+fn drop_unfinished_songs(dir: &Path) {
+    let model = |p: &Path| {
+        let mut nets = net::NETS.iter().chain(&net::PARTS);
+        nets.any(|n| p.file_stem() == Path::new(n.file).file_stem())
+    };
+    for p in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = p.path();
+        if p.extension().is_some_and(|x| x == "part") && !model(&p) {
+            let _ = std::fs::remove_file(p);
         }
+    }
+}
+
+fn worker() {
+    if let Some(d) = cache() {
+        drop_unfinished_songs(&d);
     }
     let mut engine: Option<Worker> = None;
     loop {
@@ -341,12 +415,13 @@ fn worker() {
             .unwrap_or_else(|_| Err("crashed".into()));
         match r {
             Ok(()) => emit(json!({ "kind": "ready", "id": id })),
-            Err(e) if e == "cancelled" => {}
+            Err(e) if e == "cancelled" => {
+                crate::diag::log(format!("[karaoke] {id} stopped before it was done"));
+            }
             // brak pamięci karty albo zawieszony sterownik: utwór zostaje w kolejce i idzie na procesor
             Err(e) if engine.as_ref().is_some_and(|x| x.gpu) && e.starts_with("model") => {
-                crate::diag::warn(format!("[Zenith] karaoke leaves the graphics card: {e}"));
-                GPU_FAILED.store(true, Ordering::Relaxed);
                 engine = None;
+                leave_gpu(&e);
             }
             Err(e) => {
                 engine = None;
@@ -374,12 +449,6 @@ pub struct KaraokeStatus {
     pub models: Vec<ModelStatus>,
 }
 
-#[tauri::command(async)]
-pub fn karaoke_status(webview: tauri::Webview) -> Result<KaraokeStatus, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    Ok(status())
-}
-
 pub fn status() -> KaraokeStatus {
     let models = NETS.iter().map(|n| ModelStatus {
         id: n.id,
@@ -394,14 +463,8 @@ pub fn status() -> KaraokeStatus {
     }
 }
 
-#[tauri::command]
-pub async fn karaoke_install(webview: tauri::Webview, model: String) -> Result<(), String> {
-    crate::auth_store::main_window_only(&webview)?;
-    install_model(&model).await
-}
-
 pub async fn install_model(model: &str) -> Result<(), String> {
-    install(Some(net_of(model)?)).await
+    install(&[net_of(model)?], INSTALL).await
 }
 
 #[derive(serde::Deserialize)]
@@ -412,17 +475,6 @@ pub struct Choice {
     pub limit_mb: u64,
     pub model: String,
     pub gpu: bool,
-}
-
-/// Okno podaje bieżący utwór i kilka następnych; wraca lista tych, które mają już wersję bez wokalu.
-#[tauri::command]
-pub fn karaoke_set(
-    webview: tauri::Webview,
-    ids: Vec<String>,
-    choice: Choice,
-) -> Result<Vec<String>, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    set(ids, choice)
 }
 
 pub fn set(ids: Vec<String>, choice: Choice) -> Result<Vec<String>, String> {
@@ -441,6 +493,18 @@ pub fn set(ids: Vec<String>, choice: Choice) -> Result<Vec<String>, String> {
         .take(4)
         .collect();
     let was_on = ON.swap(choice.on, Ordering::SeqCst);
+    if choice.on != was_on || other {
+        let state = |ok: bool| if ok { "ready" } else { "missing" };
+        crate::diag::log(format!(
+            "[karaoke] {}, model {} ({}), runtime {}, card {}, {} song(s)",
+            if choice.on { "on" } else { "off" },
+            net.id,
+            state(runtime::model_ready(net)),
+            state(runtime::runtime_ready()),
+            if on_gpu() { "yes" } else { "no" },
+            ids.len()
+        ));
+    }
     let done = ids.iter().filter(|id| ready(id)).cloned().collect();
     with_work(|w| set_want(w, ids, (choice.on && !was_on) || other));
     work().1.notify_all();
@@ -458,13 +522,6 @@ fn wipe(dir: &Path) {
         }
     }
     let _ = std::fs::remove_dir(dir);
-}
-
-#[tauri::command(async)]
-pub fn karaoke_remove(webview: tauri::Webview) -> Result<(), String> {
-    crate::auth_store::main_window_only(&webview)?;
-    remove_all();
-    Ok(())
 }
 
 pub fn remove_all() {
@@ -495,6 +552,27 @@ mod tests {
         if !cfg!(windows) {
             assert!(ev["vc"].is_null());
         }
+    }
+
+    #[test]
+    fn a_restart_keeps_a_half_downloaded_model() {
+        let dir = std::env::temp_dir().join(format!("zenith-kar-half-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let models = net::NETS.iter().chain(&net::PARTS);
+        let models: Vec<_> = models
+            .map(|n| dir.join(n.file).with_extension("part"))
+            .collect();
+        let songs = ["a.part", "a.voc.part", "a.in.part"].map(|n| dir.join(n));
+        for p in models.iter().chain(&songs) {
+            std::fs::write(p, b"x").unwrap();
+        }
+        drop_unfinished_songs(&dir);
+        let (kept, gone) = (
+            models.iter().all(|p| p.exists()),
+            !songs.iter().any(|p| p.exists()),
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(kept && gone);
     }
 
     #[test]
@@ -561,6 +639,18 @@ mod tests {
         w.failed.insert("c".into());
         set_want(&mut w, vec!["c".into()], true);
         assert!(w.failed.is_empty());
+    }
+
+    #[test]
+    fn a_song_that_failed_ahead_of_time_gets_one_more_try_when_it_plays() {
+        let mut w = Work::default();
+        set_want(&mut w, vec!["a".into(), "b".into(), "c".into()], true);
+        w.failed.extend(["b".into(), "c".into()]);
+        set_want(&mut w, vec!["b".into(), "c".into()], false);
+        assert!(!w.failed.contains("b") && w.failed.contains("c"));
+        w.failed.insert("b".into());
+        set_want(&mut w, vec!["b".into(), "c".into(), "d".into()], false);
+        assert!(w.failed.contains("b"), "only one more try");
     }
 
     #[test]

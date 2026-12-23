@@ -259,6 +259,7 @@ fn http() -> &'static reqwest::Client {
 }
 
 struct Progress {
+    kind: &'static str,
     total: u64,
     shown: AtomicU64,
 }
@@ -268,7 +269,7 @@ impl Progress {
         let step = (self.total / 100).max(1);
         if done >= self.shown.load(Ordering::Relaxed) + step || done == self.total {
             self.shown.store(done, Ordering::Relaxed);
-            super::emit(json!({ "kind": "install", "done": done, "total": self.total }));
+            super::emit(json!({ "kind": self.kind, "done": done, "total": self.total }));
         }
     }
 }
@@ -328,18 +329,27 @@ fn save(p: &Path, b: &[u8]) -> Result<(), String> {
     std::fs::rename(&tmp, p).map_err(|e| e.to_string())
 }
 
-/// Dociąga brakujące pliki: ONNX Runtime i, gdy podany, model.
-pub async fn install(net: Option<&Net>) -> Result<(), String> {
+/// Dociąga brakujące pliki: ONNX Runtime i podane modele, ze wspólnym postępem.
+pub async fn install(nets: &[&Net], kind: &'static str) -> Result<(), String> {
     let dir = dir().ok_or("unsupported")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let runtime: u64 = missing().map(|p| p.packed).sum();
+    let nets = || nets.iter().filter(|n| !model_ready(n));
     let p = Progress {
-        total: net.map_or(runtime, to_download),
+        kind,
+        total: missing().map(|p| p.packed).sum::<u64>() + nets().map(|n| n.size).sum::<u64>(),
         shown: AtomicU64::new(0),
     };
     let mut done = 0;
     for part in missing() {
-        let raw = inflate(&fetch(part, done, &p).await?, part.size)?;
+        let mut got = fetch(part, done, &p).await;
+        // kilka MB, więc po zerwaniu taniej zacząć ten plik od nowa niż przerwać całą instalację
+        for wait in [2, 8] {
+            if got.is_err() {
+                tokio::time::sleep(Duration::from_secs(wait)).await;
+                got = fetch(part, done, &p).await;
+            }
+        }
+        let raw = inflate(&got?, part.size)?;
         if !sha_ok(&raw, part.sha) {
             return Err("runtime checksum mismatch".into());
         }
@@ -347,23 +357,28 @@ pub async fn install(net: Option<&Net>) -> Result<(), String> {
         done += part.packed;
     }
     forget_old_runtime(&dir);
-    let Some(net) = net.filter(|n| !model_ready(n)) else {
-        return Ok(());
-    };
+    for net in nets() {
+        fetch_model(net, |got| p.tick(done + got)).await?;
+        done += net.size;
+    }
+    Ok(())
+}
+
+async fn fetch_model(net: &Net, mut progress: impl FnMut(u64)) -> Result<(), String> {
     let mp = model_path(net).ok_or("no data dir")?;
-    // prosto na dysk i z Range: zerwanie przy 400 MB wznawia od miejsca przerwania, a nie od zera
+    // prosto na dysk i z Range: po zerwaniu część zostaje i następna próba, też po restarcie, idzie dalej
     let part = mp.with_extension("part");
-    let got =
-        crate::downloads::fetch_part_with(http(), net.url, &part, |got, _| p.tick(done + got))
-            .await;
-    let checked = match got {
-        Ok(size) if size == net.size && file_sha_ok(&part, net.sha) => Ok(()),
-        Ok(_) => Err("model checksum mismatch".to_string()),
-        Err(e) => Err(e),
+    let have = std::fs::metadata(&part).map_or(0, |m| m.len());
+    let size = if have == net.size {
+        have
+    } else {
+        let from = if have < net.size { have } else { 0 };
+        let got = |got, _| progress(got);
+        crate::downloads::fetch_part_with(http(), net.url, &part, from, got).await?
     };
-    if let Err(e) = checked {
+    if size != net.size || !file_sha_ok(&part, net.sha) {
         let _ = std::fs::remove_file(&part);
-        return Err(e);
+        return Err("model checksum mismatch".into());
     }
     std::fs::rename(&part, &mp).map_err(|e| e.to_string())
 }

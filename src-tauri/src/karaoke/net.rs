@@ -25,7 +25,7 @@ pub struct Net {
     gives_vocals: bool,
 }
 
-pub const NETS: [Net; 3] = [
+pub static NETS: [Net; 3] = [
     Net {
         id: "light",
         file: "UVR_MDXNET_KARA_2.onnx",
@@ -75,6 +75,62 @@ pub const NETS: [Net; 3] = [
         gives_vocals: true,
     },
 ];
+
+/// Tryb ćwiczeń: każda sieć wycina jedną ścieżkę z tego, co zostawiła poprzednia, a reszta to pozostałe instrumenty.
+pub static PARTS: [Net; 3] = [
+    Net {
+        id: "vocals",
+        file: "kuielab_b_vocals.onnx",
+        url: "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/kuielab_b_vocals.onnx",
+        sha: "9b7dcb9d878acb0f3e64ff3fd27750faae96577013f6d50f5996875bf4250713",
+        size: 29_703_204,
+        n_fft: 6144,
+        hop: 1024,
+        dim_f: 2048,
+        dim_t: 256,
+        low: 0,
+        margin: 3072,
+        fade: 4096,
+        gain: 1.0,
+        gives_vocals: true,
+    },
+    Net {
+        id: "drums",
+        file: "kuielab_b_drums.onnx",
+        url: "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/kuielab_b_drums.onnx",
+        sha: "a6fecee758059b33ed99f6dabba297439b3e7cacfac4b1097bd324aff8052208",
+        size: 21_930_313,
+        n_fft: 4096,
+        hop: 1024,
+        dim_f: 2048,
+        dim_t: 128,
+        low: 0,
+        margin: 2048,
+        fade: 4096,
+        gain: 1.0,
+        gives_vocals: true,
+    },
+    Net {
+        id: "bass",
+        file: "kuielab_b_bass.onnx",
+        url: "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/kuielab_b_bass.onnx",
+        sha: "b4b7080fe501d0bece62076c5d4eda4d6590c5207ed78ec84a57bac0740a061d",
+        size: 29_703_204,
+        n_fft: 16384,
+        hop: 1024,
+        dim_f: 2048,
+        dim_t: 256,
+        low: 0,
+        margin: 8192,
+        fade: 4096,
+        gain: 1.0,
+        gives_vocals: true,
+    },
+];
+
+pub fn by_id(id: &str) -> Option<&'static Net> {
+    NETS.iter().chain(&PARTS).find(|n| n.id == id)
+}
 
 impl Net {
     fn chunk(&self) -> usize {
@@ -313,8 +369,10 @@ pub mod tests {
 
     #[test]
     fn a_model_that_changes_nothing_gives_the_song_back() {
-        for net in &NETS {
-            let pcm = sine(17.5, 1000.0);
+        let check = |net: &Net| {
+            // dwa kawałki, drugi niepełny; pełne okresy, bo koniec ucięty na szczycie fali traci wysokie pasma
+            let secs = (150.0 * net.step() as f32 / SR as f32).round() / 100.0;
+            let pcm = sine(secs, 1000.0);
             let mut calls = 0;
             let mut same = |x| {
                 calls += 1;
@@ -329,7 +387,7 @@ pub mod tests {
                 "{}: a join between two pieces is checked",
                 net.id
             );
-            // ostry początek i koniec tracą pasma spoza modelu, a w środku zgodność jest pełna, także na stykach
+            // odbicie na brzegu kawałka i ostry początek tracą pasma spoza modelu; najwięcej bas, który zna tylko 5,5 kHz
             let errs: Vec<f32> = out
                 .iter()
                 .zip(&pcm)
@@ -337,9 +395,14 @@ pub mod tests {
                 .collect();
             let max = |e: &[f32]| e.iter().fold(0f32, |m, v| m.max(*v));
             let inner = max(&errs[2 * net.n_fft..errs.len() - 2 * net.n_fft]);
-            assert!(inner < 2e-3, "{}: inner error {inner}", net.id);
-            assert!(max(&errs) < 0.02, "{}", net.id);
-        }
+            assert!(inner < 5e-3, "{}: inner error {inner}", net.id);
+            assert!(max(&errs) < 0.03, "{}", net.id);
+        };
+        std::thread::scope(|s| {
+            for net in NETS.iter().chain(&PARTS) {
+                s.spawn(move || check(net));
+            }
+        });
     }
 
     #[test]
