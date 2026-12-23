@@ -25,7 +25,7 @@ enum Kind {
 }
 
 #[derive(Clone, PartialEq, Debug)]
-struct Upstream {
+pub(crate) struct Upstream {
     kind: Kind,
     host: String,
     port: u16,
@@ -44,7 +44,7 @@ fn set_upstream(up: Option<Upstream>) {
     *UPSTREAM.write().unwrap_or_else(|p| p.into_inner()) = up;
 }
 
-fn parse(text: &str) -> Option<Upstream> {
+pub(crate) fn parse(text: &str) -> Option<Upstream> {
     let text = text.trim();
     let full = match text.contains("://") {
         true => text.to_string(),
@@ -352,22 +352,13 @@ pub fn init(identifier: &str) {
     }
 }
 
-pub fn url() -> Option<tauri::Url> {
+pub fn url() -> Option<url::Url> {
     PORT.get()
         .and_then(|p| format!("http://127.0.0.1:{p}").parse().ok())
 }
 
 pub fn url_text() -> Option<String> {
     url().map(|u| u.to_string())
-}
-
-pub fn through<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
-    b: tauri::WebviewWindowBuilder<'a, R, M>,
-) -> tauri::WebviewWindowBuilder<'a, R, M> {
-    match url().filter(|_| !cfg!(target_os = "macos")) {
-        Some(u) => b.proxy_url(u),
-        None => b,
-    }
 }
 
 fn saved() -> Result<Option<String>, String> {
@@ -403,12 +394,6 @@ fn unmasked(address: &str, saved: Option<&str>) -> String {
     out
 }
 
-#[tauri::command(async)]
-pub fn proxy_get(webview: tauri::Webview) -> Result<String, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    get_native()
-}
-
 pub fn get_native() -> Result<String, String> {
     let a = saved().map_err(|_| "unreadable")?;
     Ok(a.map(|a| masked(&a)).unwrap_or_default())
@@ -418,12 +403,6 @@ pub fn get_native() -> Result<String, String> {
 pub struct Applied {
     pub address: String,
     pub restart: bool,
-}
-
-#[tauri::command]
-pub async fn proxy_set(webview: tauri::Webview, address: String) -> Result<Applied, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    set_native(address).await
 }
 
 pub async fn set_native(address: String) -> Result<Applied, String> {
@@ -460,14 +439,6 @@ pub async fn set_native(address: String) -> Result<Applied, String> {
         address: shown,
         restart: PORT.get().is_none(),
     })
-}
-
-#[tauri::command]
-pub fn app_restart(webview: tauri::Webview) -> Result<(), String> {
-    use tauri::Manager;
-    crate::auth_store::main_window_only(&webview)?;
-    webview.app_handle().request_restart();
-    Ok(())
 }
 
 #[cfg(test)]

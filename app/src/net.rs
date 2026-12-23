@@ -3,10 +3,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static OFFLINE: AtomicBool = AtomicBool::new(false);
 
 pub fn offline() -> bool {
-    OFFLINE.load(Ordering::Relaxed)
+    OFFLINE.load(Ordering::Relaxed) || zenith_player_lib::only_saved()
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
 fn set(off: bool) {
     if OFFLINE.swap(off, Ordering::Relaxed) != off {
         let _ = slint::invoke_from_event_loop(move || {
@@ -22,6 +21,19 @@ fn set(off: bool) {
 pub fn watch() {
     #[cfg(windows)]
     os::watch();
+    #[cfg(not(windows))]
+    std::thread::spawn(|| loop {
+        set(!has_route());
+        std::thread::sleep(std::time::Duration::from_secs(5));
+    });
+}
+
+#[cfg(not(windows))]
+fn has_route() -> bool {
+    use std::net::{Ipv4Addr, Ipv6Addr, UdpSocket};
+    let v4 = || UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?.connect((Ipv4Addr::new(8, 8, 8, 8), 53));
+    let v6 = || UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0))?.connect(("2001:4860:4860::8888", 53));
+    v4().is_ok() || v6().is_ok()
 }
 
 #[cfg(windows)]
@@ -61,7 +73,7 @@ mod os {
             let mut handle = std::ptr::null_mut();
             let code = notify(changed, std::ptr::null(), 1, &mut handle);
             if code != 0 {
-                zenith_player_lib::diag::warn(format!("[native] network watch: {code}"));
+                zenith_player_lib::diag::warn(format!("[app] network watch: {code}"));
             }
         }
     }
