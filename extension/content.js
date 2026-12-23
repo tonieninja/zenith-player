@@ -1,5 +1,5 @@
-/* global zenithVideoId */
-// Cień DOM chroni przycisk przed stylami YouTube, a zwykły link do zenith:// sam prosi przeglądarkę o otwarcie Zenith
+/* global zenithVideoId, zenithOpen */
+// Cień DOM chroni przycisk przed stylami YouTube, a adres w linku widać po najechaniu
 const host = document.createElement('div');
 const root = host.attachShadow({ mode: 'open' });
 const style = document.createElement('style');
@@ -16,6 +16,10 @@ const link = document.createElement('a');
 link.append(document.createElement('span'), chrome.i18n.getMessage('openIn'));
 root.append(style, link);
 link.title = chrome.i18n.getMessage('openHint');
+link.addEventListener('click', (e) => {
+  e.preventDefault();
+  zenithOpen(shown);
+});
 // 88 px to miejsce nad paskiem odtwarzacza YouTube Music, a zwykły YouTube go nie ma
 if (location.hostname === 'www.youtube.com') link.style.bottom = '24px';
 

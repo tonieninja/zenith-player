@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "在 Zenith 中開啟"
+  },
+  "extDescription": {
+    "message": "把你正在看的 YouTube 或 YouTube Music 歌曲傳送到桌面播放器 Zenith。在 Zenith 中開啟：zenith:// 連結"
+  },
+  "openIn": {
+    "message": "在 Zenith 中開啟"
+  },
+  "openHint": {
+    "message": "在 Zenith 中作為下一首播放。在 Zenith 中開啟：設定 → 系統與更新 → zenith:// 連結"
+  }
+}

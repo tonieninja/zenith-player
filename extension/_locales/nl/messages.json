@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Openen in Zenith"
+  },
+  "extDescription": {
+    "message": "Stuurt het nummer dat je op YouTube of YouTube Music open hebt naar Zenith. Zet aan in Zenith: zenith://-links"
+  },
+  "openIn": {
+    "message": "Openen in Zenith"
+  },
+  "openHint": {
+    "message": "Speelt als volgende in Zenith. Zet aan in Zenith: Instellingen → Systeem en updates → zenith://-links"
+  }
+}

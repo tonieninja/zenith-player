@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Zenith에서 열기"
+  },
+  "extDescription": {
+    "message": "보고 있는 YouTube 또는 YouTube Music 노래를 데스크톱 플레이어 Zenith로 보냅니다. Zenith에서 켜기: zenith:// 링크"
+  },
+  "openIn": {
+    "message": "Zenith에서 열기"
+  },
+  "openHint": {
+    "message": "Zenith에서 다음에 재생합니다. Zenith에서 켜기: 설정 → 시스템 및 업데이트 → zenith:// 링크"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Zenith'te aç"
+  },
+  "extDescription": {
+    "message": "Açık olan YouTube ya da YouTube Music şarkısını Zenith'e gönderir. Zenith'te aç: zenith:// bağlantıları"
+  },
+  "openIn": {
+    "message": "Zenith'te aç"
+  },
+  "openHint": {
+    "message": "Zenith'te sıradaki şarkı olur. Zenith'te aç: Ayarlar → Sistem ve güncellemeler → zenith:// bağlantıları"
+  }
+}

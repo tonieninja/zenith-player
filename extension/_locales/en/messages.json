@@ -3,12 +3,12 @@
     "message": "Open in Zenith"
   },
   "extDescription": {
-    "message": "Sends the YouTube or YouTube Music song you're on to the Zenith desktop player. Needs the zenith:// links plugin in Zenith."
+    "message": "Sends the YouTube or YouTube Music song you're on to the Zenith desktop player. Turn on in Zenith: zenith:// links"
   },
   "openIn": {
     "message": "Open in Zenith"
   },
   "openHint": {
-    "message": "Plays next in Zenith. Needs the zenith:// links plugin turned on."
+    "message": "Plays next in Zenith. Turn on in Zenith: Settings → System and updates → zenith:// links"
   }
 }

@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Zenith में खोलें"
+  },
+  "extDescription": {
+    "message": "आप YouTube या YouTube Music पर जो गाना खोले हैं, उसे Zenith प्लेयर में भेजता है। Zenith में चालू करें: zenith:// लिंक"
+  },
+  "openIn": {
+    "message": "Zenith में खोलें"
+  },
+  "openHint": {
+    "message": "Zenith में अगला बजेगा। Zenith में चालू करें: सेटिंग → सिस्टम और अपडेट → zenith:// लिंक"
+  }
+}

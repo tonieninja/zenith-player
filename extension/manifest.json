@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "__MSG_extName__",
   "description": "__MSG_extDescription__",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "default_locale": "en",
   "homepage_url": "https://zenithplayer.me",
   "icons": {
@@ -11,15 +11,15 @@
     "48": "icons/48.png",
     "128": "icons/128.png"
   },
-  "permissions": ["contextMenus"],
+  "permissions": ["contextMenus", "activeTab", "scripting", "storage"],
   "background": {
     "service_worker": "background.js",
-    "scripts": ["video-id.js", "background.js"]
+    "scripts": ["video-id.js", "open.js", "background.js"]
   },
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*"],
-      "js": ["video-id.js", "content.js"]
+      "js": ["video-id.js", "open.js", "content.js"]
     }
   ],
   "browser_specific_settings": {

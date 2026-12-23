@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Zenith で開く"
+  },
+  "extDescription": {
+    "message": "開いている YouTube や YouTube Music の曲をデスクトッププレーヤー Zenith に送ります。Zenith でオンにしてください：zenith://リンク"
+  },
+  "openIn": {
+    "message": "Zenith で開く"
+  },
+  "openHint": {
+    "message": "Zenith で次に再生します。Zenith でオンにしてください：設定 → システムとアップデート → zenith://リンク"
+  }
+}

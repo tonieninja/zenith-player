@@ -1,6 +1,6 @@
-/* global zenithVideoId */
-// Chrome ładuje tu service worker, Firefox ma video-id.js wcześniej na liście skryptów tła
-globalThis.importScripts?.('video-id.js');
+/* global zenithVideoId, zenithOpen */
+// Chrome ładuje tu service worker, Firefox ma oba pliki wcześniej na liście skryptów tła
+globalThis.importScripts?.('video-id.js', 'open.js');
 
 const MENU = 'open-in-zenith';
 
@@ -16,8 +16,17 @@ chrome.runtime.onInstalled.addListener(() => {
 
 function openLink(info, tab) {
   const id = info.menuItemId === MENU && zenithVideoId(info.linkUrl);
-  // karta zostaje na swojej stronie, przeglądarka tylko pyta o otwarcie programu
-  if (id && tab?.id !== undefined) chrome.tabs.update(tab.id, { url: `zenith://play?v=${id}` });
+  if (!id || tab?.id === undefined) return;
+  // przeglądarka wysyła samą treść zenithOpen, więc ta funkcja nie może używać niczego spoza siebie
+  chrome.scripting
+    .executeScript({ target: { tabId: tab.id }, func: zenithOpen, args: [id] })
+    // strony przeglądarki i sklepu z dodatkami nie wpuszczają skryptów
+    .catch(() => chrome.tabs.update(tab.id, { url: `zenith://play?v=${id}` }));
 }
 
 chrome.contextMenus?.onClicked.addListener(openLink);
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (message === 'missing')
+    chrome.tabs.create({ url: 'https://github.com/tonieninja/zenith-player' });
+});
