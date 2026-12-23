@@ -10,11 +10,13 @@
   gtk3,
   libsoup_3,
   glib-networking,
-  libayatana-appindicator,
   libx11,
+  libxcursor,
+  libxi,
+  libxkbcommon,
+  wayland,
   alsa-lib,
   udev,
-  gst_all_1,
 }:
 
 let
@@ -54,18 +56,15 @@ stdenv.mkDerivation {
     glib-networking
     alsa-lib
     udev
-  ]
-  ++ (with gst_all_1; [
-    gstreamer
-    gst-plugins-base
-    gst-plugins-good
-    gst-libav
-  ]);
+  ];
 
-  # ikona w zasobniku i wykrywanie zasobnika XEmbed ładują je przez dlopen, więc autoPatchelf ich nie widzi
+  # okno ładuje te biblioteki przez dlopen, więc autoPatchelf ich nie widzi
   runtimeDependencies = [
-    libayatana-appindicator
     libx11
+    libxcursor
+    libxi
+    libxkbcommon
+    wayland
   ];
 
   installPhase = ''

@@ -4,10 +4,10 @@ ARG BASE=archlinux:base-devel
 FROM ${BASE}
 
 RUN pacman -Syu --noconfirm --needed \
-    base-devel git curl wget file patchelf cmake xorg-server-xvfb xorg-xauth dbus ttf-dejavu \
+    base-devel git curl wget file patchelf cmake nasm xorg-server-xvfb xorg-xauth dbus ttf-dejavu \
     rustup nodejs npm \
-    webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg openssl systemd-libs alsa-lib \
-    gstreamer gst-plugins-base gst-plugins-good gst-libav pipewire-alsa alsa-plugins \
+    webkit2gtk-4.1 gtk3 libxkbcommon-x11 libxcursor libxi wayland fontconfig librsvg openssl systemd-libs alsa-lib \
+    pipewire-alsa alsa-plugins \
   && rustup default stable \
   && npm install -g pnpm@10.18.3 \
   && rm -rf /var/cache/pacman/pkg/*
@@ -21,13 +21,8 @@ RUN curl -fsSL -o /tmp/gdp.sh \
   && ! ldd /usr/lib/libgallium-*.so | grep -q libLLVM \
   && rm -rf /tmp/gdp.sh /var/cache/pacman/pkg/*
 
-# quick-sharun pakuje wszystkie 188 wtyczek GStreamera z bibliotekami; WebKitGTK używa tych do odtwarzania
-RUN keep=" aiff alsa apetag app audioconvert audiofx audiomixer audioparsers audioresample autoconvert autodetect \
-    coreelements debugutilsbad deinterlace flac gio icydemux id3demux interleave isomp4 libav matroska mpg123 nvcodec \
-    ogg opengl opus pbtypes playback pulseaudio typefindfunctions v4l2codecs videoconvertscale videofilter \
-    videoparsersbad videorate volume vorbis vpx wavparse " \
-  && cd /usr/lib/gstreamer-1.0 \
-  && for f in libgst*.so; do p="${f#libgst}"; case "$keep" in *" ${p%.so} "*) ;; *) rm "$f" ;; esac; done
+# quick-sharun pakuje wszystkie wtyczki GStreamera z bibliotekami, a okno logowania nic nie odtwarza
+RUN find /usr/lib/gstreamer-1.0 -name 'libgst*.so' ! -name libgstcoreelements.so -delete
 
 WORKDIR /src
 COPY scripts/linux-build-inner.sh /usr/local/bin/zenith-linux-build

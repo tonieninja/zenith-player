@@ -31,27 +31,23 @@ for i in $(seq 1 90); do
     echo "FAIL: Zenith exited after ${i}s"
     break
   fi
-  # „ui ready” wysyła dopiero zamontowany interfejs, więc pusty albo wywrócony WebView nie przejdzie
-  if pgrep -f WebKitWebProcess >/dev/null && pgrep -f WebKitNetworkProcess >/dev/null \
-    && xwininfo -root -tree | grep '"Zenith"' >/dev/null && grep -q 'ui ready' "$log"; then
+  if xwininfo -root -tree | grep '"Zenith"' >/dev/null; then
     up=$i
     break
   fi
 done
-# okno i procesy WebKit muszą przetrwać jeszcze chwilę, sam start to za mało
+# okno musi przetrwać jeszcze chwilę, sam start to za mało
 if [ "$up" -gt 0 ]; then
   sleep 10
   kill -0 "$pid" 2>/dev/null || { echo "FAIL: Zenith exited within 10s after its window showed up"; up=0; }
 fi
 
 echo "--- processes"
-ps -eo pid,args | grep -E 'zenith|WebKit' | grep -v grep || true
+ps -eo pid,args | grep zenith | grep -v grep || true
 echo "--- windows"
 xwininfo -root -tree | grep -i zenith || true
 echo "--- log (last 60 lines)"
 tail -n 60 "$log"
-pgrep -f WebKitWebProcess >/dev/null || echo "FAIL: WebKitWebProcess is not running"
-pgrep -f WebKitNetworkProcess >/dev/null || echo "FAIL: WebKitNetworkProcess is not running"
 kill "$pid" 2>/dev/null || true
 
 bad=0
@@ -60,9 +56,9 @@ if grep -E "symbol lookup error|error while loading shared libraries|undefined s
   bad=1
 fi
 if [ "$up" -eq 0 ]; then
-  echo "FAIL: no live Zenith window with a mounted UI on $PRETTY_NAME"
+  echo "FAIL: no live Zenith window on $PRETTY_NAME"
   bad=1
 else
-  echo "OK: window, WebKit processes and UI up after ${up}s on $PRETTY_NAME"
+  echo "OK: window up after ${up}s on $PRETTY_NAME"
 fi
 exit "$bad"

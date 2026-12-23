@@ -17,33 +17,28 @@
     "--device=dri",
     "--filesystem=xdg-music:ro",
     "--filesystem=xdg-download",
-    "--filesystem=xdg-run/tray-icon:create",
     "--filesystem=xdg-config/autostart:create",
     "--talk-name=org.kde.StatusNotifierWatcher",
+    "--own-name=org.kde.StatusNotifierItem-2-1",
     "--talk-name=org.kde.KWin",
     "--talk-name=org.freedesktop.Notifications",
     "--talk-name=org.freedesktop.secrets",
     "--system-talk-name=org.freedesktop.login1",
-    "--own-name=org.mpris.MediaPlayer2.zenith",
-    "--own-name=com.zenithplayer.desktop.SingleInstance"
+    "--own-name=org.mpris.MediaPlayer2.zenith"
   ],
   "modules": [
-    "shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json",
     {
       "name": "zenith-player",
       "buildsystem": "simple",
       "build-options": {
-        "append-path": "/usr/lib/sdk/node22/bin:/usr/lib/sdk/rust-stable/bin:/run/build/zenith-player/pnpm/bin",
+        "append-path": "/usr/lib/sdk/node22/bin:/usr/lib/sdk/rust-stable/bin",
         "env": {
           "CARGO_HOME": "/run/build/zenith-player/cargo",
-          "CARGO_NET_OFFLINE": "true",
-          "XDG_CACHE_HOME": "/run/build/zenith-player/flatpak-node/cache"
+          "CARGO_NET_OFFLINE": "true"
         }
       },
       "build-commands": [
-        "chmod +x pnpm/bin/pnpm.cjs && ln -sf pnpm.cjs pnpm/bin/pnpm",
-        "pnpm install --offline --frozen-lockfile",
-        "pnpm exec tauri build --no-bundle --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}' -- --no-default-features --features dialog-portal",
+        "ZENITH_APP_ID=com.zenithplayer.desktop cargo build --release --locked --manifest-path app/Cargo.toml --target-dir src-tauri/target --no-default-features --features dialog-portal",
         "install -Dm755 src-tauri/target/release/zenith-player -t /app/bin",
         "install -Dm644 LICENSE NOTICE THIRD_PARTY_NOTICES.md -t /app/share/licenses/$FLATPAK_ID",
         "sed -e 's/{{name}}/Zenith/' -e 's/{{exec}}/zenith-player/' -e \"s/{{icon}}/$FLATPAK_ID/\" -e 's|^MimeType=|&x-scheme-handler/zenith;|' src-tauri/linux/zenith.desktop | install -Dm644 /dev/stdin /app/share/applications/$FLATPAK_ID.desktop",
@@ -59,14 +54,7 @@
           "url": "https://github.com/tonieninja/zenith-player.git",
           "tag": "v4.7.0"
         },
-        {
-          "type": "archive",
-          "url": "https://registry.npmjs.org/pnpm/-/pnpm-10.18.3.tgz",
-          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-          "dest": "pnpm"
-        },
-        "cargo-sources.json",
-        "node-sources.json"
+        "cargo-sources.json"
       ]
     }
   ]

@@ -23,10 +23,8 @@ export const assetUrls = (version) => ({
   dmg: `${RELEASES}/v${version}/Zenith_${version}_universal.dmg`,
 });
 
-export const pnpmUrl = (version) => `https://registry.npmjs.org/pnpm/-/pnpm-${version}.tgz`;
-
 // rzuca przy braku wzorca, bo cicho pominięta suma lub wersja dałaby paczkę ze starym plikiem
-export function fillPackaging(files, { version, deb, debArm, dmg, pnpm }) {
+export function fillPackaging(files, { version, deb, debArm, dmg }) {
   const urls = assetUrls(version);
   const rules = {
     pkgbuild: [
@@ -53,13 +51,7 @@ export function fillPackaging(files, { version, deb, debArm, dmg, pnpm }) {
       [/^ {2}version ".*"$/m, () => `  version "${version}"`],
       [/^ {2}sha256 ".*"$/m, () => `  sha256 "${dmg}"`],
     ],
-    flatpak: [
-      [/"tag": "v[^"]*"/, () => `"tag": "v${version}"`],
-      [
-        /"url": "[^"]*\/pnpm-[^"]*\.tgz",(\s*)"sha256": "[0-9a-f]*"/,
-        (_, gap) => `"url": "${pnpmUrl(pnpm.version)}",${gap}"sha256": "${pnpm.sha256}"`,
-      ],
-    ],
+    flatpak: [[/"tag": "v[^"]*"/, () => `"tag": "v${version}"`]],
     nix: [
       [/^ {2}version = ".*";$/m, () => `  version = "${version}";`],
       [/(_amd64\.deb";\s*hash = ")[^"]*"/, (_, head) => `${head}${sri(deb)}"`],
@@ -91,27 +83,15 @@ async function main() {
     process.exit(2);
   }
   const root = new URL('../', import.meta.url);
-  const pkg = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
-  const pnpmVersion = pkg.packageManager.replace(/^pnpm@/, '').split('+')[0];
   const urls = assetUrls(version);
-  const [deb, debArm, dmg, pnpmHash] = await Promise.all(
-    [urls.deb, urls.debArm, urls.dmg, pnpmUrl(pnpmVersion)].map(async (u) =>
-      sha256(await download(u))
-    )
+  const [deb, debArm, dmg] = await Promise.all(
+    [urls.deb, urls.debArm, urls.dmg].map(async (u) => sha256(await download(u)))
   );
   const read = (p) => readFileSync(new URL(p, root), 'utf8');
   const files = Object.fromEntries(Object.entries(FILES).map(([k, p]) => [k, read(p)]));
-  const filled = fillPackaging(files, {
-    version,
-    deb,
-    debArm,
-    dmg,
-    pnpm: { version: pnpmVersion, sha256: pnpmHash },
-  });
+  const filled = fillPackaging(files, { version, deb, debArm, dmg });
   for (const [k, p] of Object.entries(FILES)) writeFileSync(new URL(p, root), filled[k]);
-  process.stdout.write(
-    `deb ${deb}\ndeb arm64 ${debArm}\ndmg ${dmg}\npnpm ${pnpmVersion} ${pnpmHash}\n`
-  );
+  process.stdout.write(`deb ${deb}\ndeb arm64 ${debArm}\ndmg ${dmg}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

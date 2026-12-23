@@ -31,7 +31,9 @@ APP="$OUT/Zenith_${VERSION}_${PKG_ARCH}.AppImage"
 # bez bitu wykonywania AppImage nie otworzy żadnego linku; repo nie zawsze go przechowuje
 chmod +x src-tauri/linux/xdg-open
 
-pnpm tauri build --no-bundle
+. scripts/release-flags.sh
+ZENITH_APP_ID=com.zenithplayer.desktop cargo build --release --locked \
+  --manifest-path app/Cargo.toml --target-dir src-tauri/target
 
 rm -rf "$WORK" "$OUT"
 mkdir -p "$WORK/bin" "$OUT"
@@ -49,25 +51,18 @@ curl -fsSL -o quick-sharun \
 echo "$QS_SHA256  quick-sharun" | sha256sum -c -
 chmod +x quick-sharun
 
-# wtyczki i ffmpeg są okrojone w Dockerfile.linux, a brak dekodera to cisza w silniku przeglądarki bez żadnego błędu
-for f in tone.webm tone.m4a surround51.flac surround51.ogg; do
-  timeout 60 gst-launch-1.0 -q playbin3 uri="file://$ROOT/src-tauri/tests/fixtures/$f" audio-sink=fakesink
-done
-for e in avdec_h264 h264parse vp9dec mpg123audiodec wavparse scaletempo glupload; do
-  gst-inspect-1.0 --exists "$e" || { echo "GStreamer element missing: $e" >&2; exit 1; }
-done
-
 export APPDIR="$WORK/AppDir" OUTPATH="$OUT" OUTNAME="${APP##*/}" VERSION
 export DESKTOP="$WORK/Zenith.desktop" ICON="$WORK/zenith-player.png"
 # cpal gra przez ALSA; bez wtyczek PipeWire/Pulse w paczce trafiałby wprost na kartę zajętą przez serwer dźwięku
 export DEPLOY_PIPEWIRE=1
-# zasobnik systemowy Tauri ładuje appindicator przez dlopen, więc ldd go nie widzi
-./quick-sharun ./bin/zenith-player /usr/lib/libayatana-appindicator3.so.1
+# winit ładuje te biblioteki przez dlopen, więc ldd ich nie widzi, a bez nich okno na X11 nie powstaje
+./quick-sharun ./bin/zenith-player /usr/lib/libxkbcommon-x11.so.0 /usr/lib/libX11-xcb.so.1 \
+  /usr/lib/libXcursor.so.1 /usr/lib/libXi.so.6 /usr/lib/libwayland-client.so.0
 
 # restart po aktualizacji z 4.5.0 dziedziczy zmienne starego AppRun (linuxdeploy), a tych sharun sam nie nadpisuje
 echo 'unset GST_PLUGIN_PATH_1_0 GST_PLUGIN_SCANNER_1_0 GST_PTP_HELPER_1_0' >> "$APPDIR/.env"
 cp "$ROOT/src-tauri/linux/xdg-open" "$APPDIR/bin/xdg-open"
-# resource_dir Tauri to <katalog exe>/../lib/<productName>, a sharun uruchamia program z $APPDIR/bin
+# licencje w tym samym miejscu co w deb i rpm
 mkdir -p "$APPDIR/lib/Zenith"
 cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/THIRD_PARTY_NOTICES.md" "$APPDIR/lib/Zenith/"
 
@@ -80,6 +75,6 @@ fi
 
 if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
   cd "$ROOT"
-  pnpm tauri signer sign "$APP"
+  pnpm tauri signer sign --app-version "$VERSION" "$APP"
 fi
 ls -la "$OUT"

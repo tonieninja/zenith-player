@@ -11,7 +11,7 @@ Once the GitHub release is published (draft assets can't be downloaded without a
 node scripts/update-packaging.mjs 4.10.0
 ```
 
-It downloads both `.deb` files (amd64 and arm64), the universal `.dmg` and the pnpm tarball, then writes
+It downloads both `.deb` files (amd64 and arm64) and the universal `.dmg`, then writes
 the version and hashes into the AUR, Homebrew, Flatpak and Nix files. The hashes in git stay zeros until the
 first run.
 
@@ -21,27 +21,25 @@ first run.
 Run workflow, with the tag, v4.10.0 or newer: older releases have no arm64 `.deb` and no NOTICE files). It uploads the filled `packaging/` folder as an artifact, and each store step runs
 only when its secret is set in Settings → Secrets and variables → Actions:
 
-| Secret               | What it does                                                                | What it needs                                                                                                                                                                                                                                        |
-| -------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WINGET_TOKEN`       | `wingetcreate update ZenithPlayer.Zenith` with the three `-setup.exe` files | A classic PAT with `public_repo`, from the account that has the `winget-pkgs` fork. Works only once `ZenithPlayer.Zenith` is in winget-pkgs ([PR #493457](https://github.com/microsoft/winget-pkgs/pull/493457)); the first version goes in by hand. |
-| `AUR_SSH_KEY`        | pushes `PKGBUILD` and `.SRCINFO` to `zenith-player-bin` on the AUR          | The private half of an SSH key whose public half is in your AUR account (My Account → SSH Public Key). The first push creates the package.                                                                                                           |
-| `HOMEBREW_TAP_TOKEN` | puts `zenith-player.rb` into `Casks/` of `<owner>/homebrew-tap`             | The `homebrew-tap` repo must exist. A fine-grained PAT for that repo only, with Contents: read and write.                                                                                                                                            |
+| Secret               | What it does                                                                | What it needs                                                                                                                                                                                                                                                  |
+| -------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WINGET_TOKEN`       | `wingetcreate update ZenithPlayer.Zenith` with the three `-setup.exe` files | A classic PAT with `public_repo`, from the account that has the `winget-pkgs` fork. Until `ZenithPlayer.Zenith` is in winget-pkgs ([PR #493457](https://github.com/microsoft/winget-pkgs/pull/493457)) the step only warns; the first version goes in by hand. |
+| `AUR_SSH_KEY`        | pushes `PKGBUILD` and `.SRCINFO` to `zenith-player-bin` on the AUR          | The private half of an SSH key whose public half is in your AUR account (My Account → SSH Public Key). The first push creates the package.                                                                                                                     |
+| `HOMEBREW_TAP_TOKEN` | puts `zenith-player.rb` into `Casks/` of `<owner>/homebrew-tap`             | The `homebrew-tap` repo must exist. A fine-grained PAT for that repo only, with Contents: read and write.                                                                                                                                                      |
 
 Commits in the AUR and the tap are made as the repo owner with the GitHub noreply address. Flathub and
 nixpkgs stay manual: take the files from the artifact.
 
 ## Flatpak (Flathub)
 
-Flathub only takes open source apps built from source, so the manifest builds the git tag offline with
-pnpm and cargo instead of repackaging the `.deb`. In the Flathub repo, next to the manifest:
+Flathub only takes open source apps built from source, so the manifest builds `app/` from the git tag offline with
+cargo instead of repackaging the `.deb`. In the Flathub repo, next to the manifest, keep `cargo-sources.json`,
+regenerated from the tag for every release with
+[flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools):
 
-- `node-sources.json` and `cargo-sources.json`, regenerated from the tag for every release with
-  [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools):
-  ```
-  flatpak-node-generator pnpm pnpm-lock.yaml -o node-sources.json
-  python3 flatpak-cargo-generator.py src-tauri/Cargo.lock -o cargo-sources.json
-  ```
-- `shared-modules` as a git submodule (https://github.com/flathub/shared-modules), for the tray icon library.
+```
+python3 flatpak-cargo-generator.py app/Cargo.lock -o cargo-sources.json
+```
 
 Build and lint locally:
 
@@ -98,8 +96,13 @@ gpg --batch --passphrase '' --quick-generate-key 'Zenith packages' rsa4096 sign 
 gpg --armor --export-secret-keys 'Zenith packages' | gh secret set LINUX_REPO_KEY
 ```
 
-Keep a copy of the key outside GitHub: with a new one everybody has to add the repository again. It hasn't run yet,
-so try both commands below after the first release with the key, then put them in the main README.
+Keep a copy of the key outside GitHub: with a new one everybody has to add the repository again.
+
+A manual run of `build` makes the repositories too, without publishing them. After every such run and every tag
+`linux-packages-smoke` installs the packages from them in Ubuntu, Debian, Fedora and Arch containers
+(`scripts/linux-packages-smoke.sh`), together with the `tar.gz`. A red one means: don't publish the draft.
+
+The addresses below work once a release with the key is out. Try both, then put them in the main README.
 
 ```
 sudo curl -fsSLo /etc/apt/keyrings/zenith.asc https://github.com/tonieninja/zenith-player/releases/latest/download/zenith-repo.asc
@@ -122,8 +125,8 @@ macOS is untested; the caveats explain how to open the app the first time.
 
 ## Nix
 
-`nix/package.nix` repackages the release `.deb` for `x86_64-linux` and `aarch64-linux` (autoPatchelf and
-wrapGAppsHook3, like other prebuilt Tauri apps in nixpkgs). Build it from the repo root:
+`nix/package.nix` repackages the release `.deb` for `x86_64-linux` and `aarch64-linux` (autoPatchelf, and
+wrapGAppsHook3 for the sign-in window, which uses WebKitGTK). Build it from the repo root:
 
 ```
 nix-build -E 'with import <nixpkgs> {}; callPackage ./packaging/nix/package.nix {}'

@@ -47,13 +47,19 @@ echo "Zenith is in $prefix. Start it from the menu or with $prefix/bin/zenith-pl
 echo
 echo "It needs these packages:"
 if command -v apt-get >/dev/null; then
-  echo "  sudo apt install @APT@"
+  deps=
+  for name in @APT@; do
+    # od Ubuntu 24.04 i Debiana 13 libasound2 to pakiet wirtualny z dwoma dostawcami i apt odmawia
+    if apt-cache show "${name}t64" >/dev/null 2>&1; then name=${name}t64; fi
+    deps="$deps $name"
+  done
+  echo "  sudo apt install$deps"
 elif command -v dnf >/dev/null; then
-  echo "  sudo dnf install webkit2gtk4.1 gtk3 libayatana-appindicator-gtk3 alsa-lib gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugin-libav"
+  echo "  sudo dnf install webkit2gtk4.1 gtk3 libxkbcommon-x11 alsa-lib"
 elif command -v pacman >/dev/null; then
   echo "  sudo pacman -S --needed @PACMAN@"
 else
-  echo "  WebKitGTK 4.1, GTK 3, Ayatana AppIndicator, ALSA and the GStreamer plugins base, good and libav"
+  echo "  WebKitGTK 4.1 (for the Google sign-in), GTK 3, libxkbcommon-x11 and ALSA"
 fi
 missing=$(ldd "$prefix/bin/zenith-player" 2>/dev/null | sed -n 's/^[[:space:]]*\(.*\) => not found$/  \1/p') || :
 [ -z "$missing" ] || printf '\nMissing right now:\n%s\n' "$missing"
