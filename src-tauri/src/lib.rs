@@ -152,6 +152,8 @@ mod local_api;
 mod local_files;
 mod local_tags;
 mod login_nav;
+mod lounge;
+mod lounge_dial;
 pub mod lyrics;
 mod m3u;
 #[cfg(test)]
