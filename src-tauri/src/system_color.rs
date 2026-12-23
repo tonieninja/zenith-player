@@ -1,7 +1,6 @@
 use serde_json::Value;
 use std::path::PathBuf;
 
-#[tauri::command(async)]
 pub fn system_accent() -> Option<String> {
     let own = crate::host::config_dir()
         .ok()
