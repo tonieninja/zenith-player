@@ -1,4 +1,4 @@
-//! Strony YouTube Music dla okna natywnego: te same zapytania co komendy okna i obróbka, którą robił frontend.
+//! Strony YouTube Music: zapytania i obróbka odpowiedzi dla okna.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -11,7 +11,7 @@ use super::parse::{
 };
 use super::*;
 
-/// Sesja, teksty zastępcze i język okna natywnego, jak przy browse_native.
+/// Sesja, teksty zastępcze i język okna.
 pub(super) fn native() -> Result<(Ctx, Labels), String> {
     let lang = native_lang();
     let ctx = Ctx::with_cookie(&lang, crate::ytm_api::resolve_cookies_public())?;
@@ -28,7 +28,7 @@ fn text(ctx: &Ctx, key: &str) -> String {
 
 fn quiet<T: ?Sized>(_: &T) {}
 
-/// dedupeSections: półka o powtórzonym albo pustym tytule znika, a zdublowany utwór w półce zostaje raz.
+/// Półka o powtórzonym albo pustym tytule znika, a zdublowany utwór w półce zostaje raz.
 pub(super) fn dedupe_sections(sections: Vec<Section>) -> Vec<Section> {
     let mut titles = HashSet::new();
     sections
@@ -56,14 +56,19 @@ fn split_browse_id(raw: &str) -> (String, Option<String>) {
 static VISITORS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 pub(super) fn remember_visitor(sections: &[Section], visitor: &str) {
-    let mut all = VISITORS.lock().unwrap_or_else(|e| e.into_inner());
     for more in sections.iter().filter_map(|s| s.more.as_ref()) {
-        let Some(params) = &more.params else { continue };
-        let key = format!("{}{BROWSE_PARAMS_SEP}{params}", more.browse_id);
-        match all.iter_mut().find(|(k, _)| *k == key) {
-            Some(hit) => hit.1 = visitor.into(),
-            None => all.push((key, visitor.into())),
+        if let Some(params) = &more.params {
+            visitor_of_more(&more.browse_id, params, visitor);
         }
+    }
+}
+
+fn visitor_of_more(browse_id: &str, params: &str, visitor: &str) {
+    let key = format!("{browse_id}{BROWSE_PARAMS_SEP}{params}");
+    let mut all = VISITORS.lock().unwrap_or_else(|e| e.into_inner());
+    match all.iter_mut().find(|(k, _)| *k == key) {
+        Some(hit) => hit.1 = visitor.into(),
+        None => all.push((key, visitor.into())),
     }
     let over = all.len().saturating_sub(60);
     all.drain(..over);
@@ -74,7 +79,7 @@ pub(super) fn visitor_for(raw: &str) -> Option<String> {
     all.iter().find(|(k, _)| k == raw).map(|(_, v)| v.clone())
 }
 
-/// fetchBrowse: id z `::params`, błąd to pusta lista.
+/// Id z `::params`, błąd to pusta lista.
 async fn sections_of(ctx: &Ctx, l: &Labels, raw: &str) -> Vec<Section> {
     let (id, params) = split_browse_id(raw);
     let page = browse_page(ctx, l, Some(id), params, None, visitor_for(raw)).await;
@@ -114,7 +119,7 @@ async fn first_list(ctx: &Ctx, l: &Labels, id: &str) -> Vec<Track> {
     load_items(ctx, l, id, &mut quiet).await.items
 }
 
-/// getExplore: „Na czasie” wybranego kraju z list przebojów, nowości zamiast pustej strony i stała kolejność półek.
+/// „Na czasie” wybranego kraju z list przebojów, nowości zamiast pustej strony i stała kolejność półek.
 pub(super) async fn explore(ctx: &Ctx, l: &Labels, picked_country: bool) -> Vec<Section> {
     // „Na czasie” w Odkrywaj idzie za krajem łącza, więc wybrany kraj ma swoją listę ze strony przebojów
     let top = async {
@@ -153,7 +158,7 @@ pub(super) async fn explore(ctx: &Ctx, l: &Labels, picked_country: bool) -> Vec<
     merged
 }
 
-/// Odkrywaj (getExplore): tablica półek `[{title, items, more?, strapline?, layout?}]`.
+/// Odkrywaj: tablica półek `[{title, items, more?, strapline?, layout?}]`.
 pub async fn explore_native() -> Result<Value, String> {
     let (ctx, l) = native()?;
     to_json(explore(&ctx, &l, crate::region::picked()).await)
@@ -167,7 +172,7 @@ pub struct ChartsPage {
     country: String,
 }
 
-/// getCharts: pierwsza lista kraju rozłożona od razu na utwory nad resztą półek.
+/// Pierwsza lista kraju rozłożona od razu na utwory nad resztą półek.
 pub(super) async fn charts(ctx: &Ctx, l: &Labels, country: &str) -> Result<ChartsPage, String> {
     let id = Some("FEmusic_charts".to_string());
     let page = browse_page(ctx, l, id, Some(country.into()), None, None).await?;
@@ -197,19 +202,19 @@ pub(super) async fn charts(ctx: &Ctx, l: &Labels, country: &str) -> Result<Chart
     })
 }
 
-/// Listy przebojów (getCharts); pusty kraj to kraj z ustawień. `{sections, countries, country}`.
+/// Listy przebojów; pusty kraj to kraj z ustawień. `{sections, countries, country}`.
 pub async fn charts_native(country: String) -> Result<Value, String> {
     let (ctx, l) = native()?;
     to_json(charts(&ctx, &l, &country).await?)
 }
 
-/// Nowości (getNewReleases): tablica półek, błąd to pusta tablica.
+/// Nowości: tablica półek, błąd to pusta tablica.
 pub async fn new_releases_native() -> Result<Value, String> {
     let (ctx, l) = native()?;
     to_json(sections_of(&ctx, &l, "FEmusic_new_releases").await)
 }
 
-/// (id, nazwa angielska, params strony, kolor, nazwa polska gatunku) z moodList.ts i GENRE_PL.
+/// (id, nazwa angielska, params strony, kolor, nazwa polska gatunku)
 #[rustfmt::skip]
 type Mood = (&'static str, &'static str, &'static str, &'static str, &'static str);
 
@@ -263,7 +268,7 @@ fn mood_browse(params: &str) -> String {
     format!("{MOOD_BROWSE_ID}{BROWSE_PARAMS_SEP}{params}")
 }
 
-/// moodLabel: nastroje mają teksty w plikach języków, a gatunki tylko polskie nazwy.
+/// Nastroje mają teksty w plikach języków, a gatunki tylko polskie nazwy.
 fn mood_label(lang: &str, m: &Mood) -> String {
     if MOODS.iter().any(|x| x.0 == m.0) {
         let key = if m.0 == "feelgood" { "feelGood" } else { m.0 };
@@ -280,7 +285,7 @@ fn mood_label(lang: &str, m: &Mood) -> String {
     name.into()
 }
 
-/// Sztywna lista z MoodsGenresView, gdy YouTube nie oddał nastrojów.
+/// Sztywna lista, gdy YouTube nie oddał nastrojów.
 pub(super) fn fallback_mood_groups(lang: &str) -> Vec<MoodGroup> {
     let t = crate::i18n::texts(lang);
     let group = |title: &str, cats: &[Mood]| MoodGroup {
@@ -301,7 +306,7 @@ pub(super) fn fallback_mood_groups(lang: &str) -> Vec<MoodGroup> {
     ]
 }
 
-/// Nastroje i gatunki (getMoodGroups + sztywna lista po błędzie): `[{title, items: [{id, title, browseId, color}]}]`.
+/// Nastroje i gatunki, po błędzie ze sztywnej listy: `[{title, items: [{id, title, browseId, color}]}]`.
 pub async fn mood_groups_native() -> Result<Value, String> {
     let (ctx, _) = native()?;
     let groups = mood_groups_of(&ctx).await.unwrap_or_default();
@@ -311,7 +316,7 @@ pub async fn mood_groups_native() -> Result<Value, String> {
     to_json(groups)
 }
 
-/// moodBrowseIdFor: id kategorii ze sztywnej listy albo gotowe id z `::params`.
+/// Id kategorii ze sztywnej listy albo gotowe id z `::params`.
 pub fn mood_browse_id(category_id: &str) -> Option<String> {
     if category_id.contains(BROWSE_PARAMS_SEP) {
         return Some(category_id.into());
@@ -355,7 +360,7 @@ async fn mood_mixes(ctx: &Ctx, l: &Labels, name: &str) -> Vec<Track> {
         .unwrap_or_default()
 }
 
-/// getMoodPage: bez własnej półki miksów strona dostaje na górze miksy z chipu Głównej o tej nazwie.
+/// Bez własnej półki miksów strona dostaje na górze miksy z chipu Głównej o tej nazwie.
 pub(super) async fn mood_page(ctx: &Ctx, l: &Labels, browse_id: &str, name: &str) -> Vec<Section> {
     let with_mixes = !name.is_empty() && !browse_id.starts_with("FEmusic_home");
     let mixes = async {
@@ -377,13 +382,13 @@ pub(super) async fn mood_page(ctx: &Ctx, l: &Labels, browse_id: &str, name: &str
     dedupe_sections([vec![head], page].concat())
 }
 
-/// Strona nastroju lub gatunku (getMoodPage); `name` to nazwa kafelka. Tablica półek.
+/// Strona nastroju lub gatunku; `name` to nazwa kafelka. Tablica półek.
 pub async fn mood_page_native(browse_id: String, name: String) -> Result<Value, String> {
     let (ctx, l) = native()?;
     to_json(mood_page(&ctx, &l, &browse_id, &name).await)
 }
 
-/// openBrowsePage bez wykonawcy: siatka bez nagłówka nosi tytuł strony zamiast ogólnego „Odkrywaj”.
+/// Siatka bez nagłówka nosi tytuł strony zamiast ogólnego „Odkrywaj”.
 pub(super) fn retitled(mut sections: Vec<Section>, default: &str, title: &str) -> Vec<Section> {
     if let [only] = sections.as_mut_slice() {
         if only.title == default && !title.is_empty() {
@@ -393,7 +398,7 @@ pub(super) fn retitled(mut sections: Vec<Section>, default: &str, title: &str) -
     sections
 }
 
-/// Strona „Więcej” albo kanału z params (getMoodPlaylist); `title` to nazwa karty. Tablica półek.
+/// Strona „Więcej” albo kanału z params; `title` to nazwa karty. Tablica półek.
 pub async fn browse_sections_native(browse_id: String, title: String) -> Result<Value, String> {
     let (ctx, l) = native()?;
     let sections = sections_of(&ctx, &l, &browse_id).await;
@@ -404,15 +409,18 @@ pub async fn browse_sections_native(browse_id: String, title: String) -> Result<
 pub struct ArtistPage {
     header: Option<ArtistHeader>,
     sections: Vec<Section>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    visitor: Option<String>,
 }
 
-/// getArtistPage: błąd to pusta strona z „Ponów”, a nie wyjątek.
+/// Błąd to pusta strona z „Ponów”, a nie wyjątek.
 pub(super) async fn artist_page(ctx: &Ctx, l: &Labels, browse_id: &str) -> ArtistPage {
     let id = Some(browse_id.to_string());
     let Ok(page) = browse_page(ctx, l, id, None, None, None).await else {
         return ArtistPage {
             header: None,
             sections: Vec::new(),
+            visitor: None,
         };
     };
     let sections = dedupe_sections(page.sections);
@@ -422,19 +430,54 @@ pub(super) async fn artist_page(ctx: &Ctx, l: &Labels, browse_id: &str) -> Artis
     ArtistPage {
         header: page.header,
         sections,
+        visitor: page.visitor,
     }
 }
 
-/// Strona wykonawcy (getArtistPage): `{header: ArtistHeader | null, sections}`.
+/// Strona wykonawcy: `{header: ArtistHeader | null, sections}`.
 pub async fn artist_native(browse_id: String) -> Result<Value, String> {
     let (ctx, l) = native()?;
     to_json(artist_page(&ctx, &l, &browse_id).await)
 }
 
+/// To samo dla otwieranej strony: `shown` dostaje od razu tę z ostatniego razu, a sieć ją tylko odświeża.
+/// `copy: true` w wyniku znaczy, że sieć nie odpowiedziała.
+pub async fn artist_opened_native(
+    browse_id: String,
+    shown: impl FnOnce(Value) + Send,
+) -> Result<Value, String> {
+    let name = format!("artist:{browse_id}");
+    let place = crate::kept::place(&name);
+    let last = async {
+        let page = crate::kept::load(&name).await?;
+        let visitor = page["visitor"].as_str().unwrap_or_default();
+        for more in arr(&page["sections"]).iter().map(|s| &s["more"]) {
+            if let (Some(id), Some(params)) = (more["browseId"].as_str(), more["params"].as_str()) {
+                visitor_of_more(id, params, visitor);
+            }
+        }
+        shown(page.clone());
+        Some(page)
+    };
+    let (last, got) = join(last, artist_native(browse_id)).await;
+    let got = got?;
+    if got["header"].is_null() {
+        return Ok(match last {
+            Some(mut page) => {
+                page["copy"] = true.into();
+                page
+            }
+            None => got,
+        });
+    }
+    crate::kept::save(&place, &got);
+    Ok(got)
+}
+
 const MIX_PAGES: usize = 2;
 const PLAYLIST_PAGES: usize = 50;
 
-/// PlaylistLoad z playlist.ts; `status` to ok, empty albo failed.
+/// `status` to ok, empty albo failed.
 #[derive(Serialize, Default, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaylistLoad {
@@ -469,7 +512,7 @@ fn browse_candidates(id: &str) -> Vec<String> {
     }
 }
 
-/// loadPlaylistItems: kandydaci id, dwie próby, do 50 stron kontynuacji, a miks bez strony z kolejki „next”.
+/// Kandydaci id, dwie próby, do 50 stron kontynuacji, a miks bez strony z kolejki „next”.
 pub(super) async fn load_items(
     ctx: &Ctx,
     l: &Labels,
@@ -571,7 +614,7 @@ fn is_placeholder_cover(url: &str) -> bool {
     url.starts_with(LETTER_COVER) || url.contains("ui-avatars")
 }
 
-/// withCollectionMeta: album podaje wykonawcę „Różnych wykonawców”, swoją okładkę zamiast kadru wideo i swoje id.
+/// Album podaje wykonawcę „Różnych wykonawców”, swoją okładkę zamiast kadru wideo i swoje id.
 pub(super) fn with_collection_meta(card: &Value, items: &[Track], various: &str) -> Vec<Track> {
     let s = |k: &str| card[k].as_str().unwrap_or_default();
     let album = s("type") == "album";
@@ -604,7 +647,8 @@ pub(super) fn with_collection_meta(card: &Value, items: &[Track], various: &str)
         .iter()
         .map(|i| {
             let mut t = i.clone();
-            if !album_artist.is_empty() && t.artist == various {
+            if t.artist == various && (!album_artist.is_empty() || t.show.is_some()) {
+                // odcinek, którego audycja nie podaje autora, zostaje bez wykonawcy
                 t.artist = album_artist.into();
             }
             t.cover = swap(&i.cover, "cover");
@@ -648,7 +692,7 @@ pub async fn collection_native(
     Ok(collection_json(&card, &load, &various))
 }
 
-/// Pierwsza strona listy (loadPlaylistItems z `isStale` = true): radio z wykonawców nie potrzebuje 50 kolejnych.
+/// Pierwsza strona listy: radio z wykonawców nie potrzebuje 50 kolejnych.
 pub async fn playlist_first_native(id: String) -> Result<Value, String> {
     let (ctx, l) = native()?;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -662,7 +706,7 @@ pub async fn playlist_first_native(id: String) -> Result<Value, String> {
     }
 }
 
-/// newestEpisodes: pierwsze `n` odcinków z pierwszej strony audycji, z jej autorem jako wykonawcą.
+/// Pierwsze `n` odcinków z pierwszej strony audycji, z jej autorem jako wykonawcą.
 pub async fn newest_episodes_native(show: String, n: usize) -> Result<Vec<Value>, String> {
     let (ctx, l) = native()?;
     let head = playlist_page(&ctx, &l, &show, None).await?;
@@ -680,7 +724,7 @@ pub async fn newest_episodes_native(show: String, n: usize) -> Result<Vec<Value>
         .collect()
 }
 
-/// freshEpisodes: strony audycji nie podają daty, więc odcinki idą na przemian: najpierw najnowszy z każdej z 12.
+/// Strony audycji nie podają daty, więc odcinki idą na przemian: najpierw najnowszy z każdej z 12.
 pub async fn fresh_episodes_native(shows: Vec<String>) -> Vec<Value> {
     let lists = futures_util::future::join_all(
         shows
@@ -694,13 +738,13 @@ pub async fn fresh_episodes_native(shows: Vec<String>) -> Vec<Value> {
         .collect()
 }
 
-/// Propozycje pod własną playlistą (playlistSuggestions): `{tracks, next}`.
+/// Propozycje pod własną playlistą: `{tracks, next}`.
 pub async fn playlist_suggestions_native(token: String) -> Result<Value, String> {
     let (ctx, l) = native()?;
     to_json(suggested_page(&ctx, &l, token).await?)
 }
 
-/// loadPlaylistDetails: wpisy ze slotami do edycji ze wszystkich stron, najwyżej `max_pages` kontynuacji;
+/// Wpisy ze slotami do edycji ze wszystkich stron, najwyżej `max_pages` kontynuacji;
 /// `on_page` dostaje każdą stronę długiej listy osobno.
 pub(super) async fn playlist_details(
     ctx: &Ctx,
@@ -724,7 +768,7 @@ pub(super) async fn playlist_details(
     Ok(all)
 }
 
-/// Wpisy playlisty do edycji (loadPlaylistDetails): `{title, description, privacy, owned, entries, next: null}`.
+/// Wpisy playlisty do edycji: `{title, description, privacy, owned, entries, next: null}`.
 pub async fn playlist_details_native(
     id: String,
     mut on_page: impl FnMut(Value) + Send,
@@ -750,17 +794,17 @@ pub async fn credits_native(video_id: String) -> Result<Value, String> {
     to_json(credits_of(&native()?.0, &video_id).await?)
 }
 
-/// Kolejka radia, miksu lub strojenia (ytm_next_queue): `{tracks, chips}`.
-pub async fn next_queue_native(
-    video_id: Option<String>,
-    playlist_id: String,
-    params: Option<String>,
-) -> Result<Value, String> {
+/// Utwory po samych id, w tej samej kolejności; YouTube pomija te, których nie zna.
+pub async fn tracks_by_id_native(ids: Vec<String>) -> Result<Vec<Value>, String> {
     let (ctx, l) = native()?;
-    to_json(next_queue(&ctx, &l, video_id, playlist_id, params).await?)
+    let data = post_json(&ctx, "music/get_queue", json!({ "videoIds": ids }), 15).await?;
+    match to_json(extract_all_tracks(&data["queueDatas"], &l))? {
+        Value::Array(a) => Ok(a),
+        _ => Ok(Vec::new()),
+    }
 }
 
-/// getRadioTracks: same utwory, bez ziarna, chyba że `keep_seed`; `tune` to (playlistId, params) z chipu.
+/// Same utwory, bez ziarna, chyba że `keep_seed`; `tune` to (playlistId, params) z chipu.
 pub(super) async fn radio_tracks(
     ctx: &Ctx,
     l: &Labels,
@@ -774,10 +818,11 @@ pub(super) async fn radio_tracks(
     let (playlist, params) = tune.unwrap_or_else(|| (format!("RDAMVM{video_id}"), "wAEB".into()));
     let queue = next_queue(ctx, l, Some(video_id.into()), playlist, Some(params)).await?;
     let keep = |t: &Track| t.kind == "track" && (keep_seed || t.id != video_id);
-    Ok(queue.tracks.into_iter().filter(keep).collect())
+    let tracks = super::like_seed(queue.tracks, video_id);
+    Ok(tracks.into_iter().filter(keep).collect())
 }
 
-/// Radio od utworu (getRadioTracks): tablica utworów.
+/// Radio od utworu: tablica utworów.
 pub async fn radio_native(
     video_id: String,
     keep_seed: bool,
@@ -787,7 +832,7 @@ pub async fn radio_native(
     to_json(radio_tracks(&ctx, &l, &video_id, keep_seed, tune).await?)
 }
 
-/// Przełączniki nad „Następne” (getRadioChips): `[{label, playlistId, params, selected}]`.
+/// Przełączniki nad „Następne”: `[{label, playlistId, params, selected}]`.
 pub async fn radio_chips_native(video_id: String, playlist_id: String) -> Result<Value, String> {
     if !is_video_id(&video_id) {
         return Ok(json!([]));
@@ -801,7 +846,7 @@ pub async fn radio_chips_native(video_id: String, playlist_id: String) -> Result
     )
 }
 
-/// Wykonawca i album utworu bez tych id (getTrackRefs): `{artistId, albumId, album}`, brak to null.
+/// Wykonawca i album utworu bez tych id: `{artistId, albumId, album}`, brak to null.
 pub async fn track_refs_native(video_id: String) -> Result<Value, String> {
     let (ctx, l) = native()?;
     let list = radio_tracks(&ctx, &l, &video_id, true, None).await?;
@@ -834,10 +879,10 @@ const SHOW_EVERY: usize = 10;
 // YouTube jeszcze chwilę oddaje usuniętą albo przemianowaną playlistę po staremu
 const OVERRIDE_FOR: Duration = Duration::from_secs(600);
 
-/// Playlista usunięta (None) albo przemianowana z okna natywnego i kiedy.
+/// Playlista usunięta (None) albo przemianowana i kiedy.
 static OVERRIDES: Mutex<BTreeMap<String, (Option<String>, Instant)>> = Mutex::new(BTreeMap::new());
 
-/// rememberPlaylistDeleted / rememberPlaylistRenamed po udanej zmianie z action_native.
+/// Zapamiętuje usunięcie albo nową nazwę po udanej zmianie z action_native.
 pub(super) fn remember_override(endpoint: &str, body: &Value) {
     let Some(id) = body["playlistId"].as_str().map(to_plain_playlist_id) else {
         return;
@@ -863,7 +908,7 @@ pub(super) fn remember_override(endpoint: &str, body: &Value) {
     all.insert(id.into(), (change, Instant::now()));
 }
 
-/// applyPlaylistOverrides na każdej półce.
+/// Zmienione nazwy i usunięte playlisty na każdej półce.
 fn overridden(mut sections: Vec<Section>) -> Vec<Section> {
     let all = OVERRIDES.lock().unwrap_or_else(|e| e.into_inner());
     for s in &mut sections {
@@ -887,7 +932,7 @@ struct Shelf {
     next: Option<String>,
 }
 
-/// appendLibraryPage: kolejna strona dopisana do ostatniej półki bez powtórzeń; true, gdy coś doszło.
+/// Kolejna strona dopisana do ostatniej półki bez powtórzeń; true, gdy coś doszło.
 async fn append_page(ctx: &Ctx, l: &Labels, shelf: &mut Shelf) -> Result<bool, String> {
     let Some(token) = shelf.next.clone() else {
         return Ok(false);
@@ -969,7 +1014,7 @@ fn sharpen_uploads(sections: &mut [Section], albums: &[Section]) {
     }
 }
 
-/// getLibrary z kategorią z LIBRARY_BROWSE_IDS; bez konta pusto, wygasła sesja to „session expired”.
+/// Biblioteka z kategorią z LIBRARY_BROWSE_IDS; bez konta pusto, wygasła sesja to „session expired”.
 pub(super) async fn library(
     ctx: &Ctx,
     l: &Labels,
@@ -985,7 +1030,7 @@ pub(super) async fn library(
         return Ok(Vec::new());
     }
     let mut sections = match read_library(ctx, l, browse_id, whole, show).await {
-        // odmowa w treści odpowiedzi to dla Biblioteki pusta kategoria, a nie błąd sieci (failureStatus null)
+        // odmowa w treści odpowiedzi to dla Biblioteki pusta kategoria, a nie błąd sieci
         Err(e) if e.starts_with("ytm error") => Vec::new(),
         read => read?,
     };
@@ -997,8 +1042,8 @@ pub(super) async fn library(
     Ok(overridden(sections))
 }
 
-/// Kategoria biblioteki konta (getLibrary): landing, playlists, songs, albums, artists, subscriptions, history,
-/// podcasts, uploads, uploadAlbums. Bez `whole` dwie pierwsze strony. Tablica półek; `show` jak w getLibrary.
+/// Kategoria biblioteki konta: landing, playlists, songs, albums, artists, subscriptions, history,
+/// podcasts, uploads, uploadAlbums. Bez `whole` dwie pierwsze strony. Tablica półek; `show`.
 pub async fn library_native(
     category: String,
     whole: bool,
@@ -1009,10 +1054,10 @@ pub async fn library_native(
     to_json(library(&ctx, &l, &category, whole, &mut shown).await?)
 }
 
-/// getUserPlaylists: wszystkie playlisty konta z biblioteki i strony głównej biblioteki, każda raz.
-pub(super) async fn user_playlists(ctx: &Ctx, l: &Labels) -> Vec<Track> {
+/// Wszystkie playlisty konta z biblioteki i strony głównej biblioteki, każda raz.
+pub(super) async fn user_playlists(ctx: &Ctx, l: &Labels) -> Result<Vec<Track>, String> {
     if ctx.authorization().is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     // „Dodaj do playlisty” musi znać wszystkie playlisty, nie tylko pierwszą stronę biblioteki
     let (playlists, landing) = join(
@@ -1020,7 +1065,10 @@ pub(super) async fn user_playlists(ctx: &Ctx, l: &Labels) -> Vec<Track> {
         library(ctx, l, "landing", false, &mut quiet),
     )
     .await;
-    let (playlists, landing) = (playlists.unwrap_or_default(), landing.unwrap_or_default());
+    let (playlists, landing) = match (playlists, landing) {
+        (Err(e), Err(_)) => return Err(e),
+        (a, b) => (a.unwrap_or_default(), b.unwrap_or_default()),
+    };
     let mut seen = HashSet::new();
     let mut out: Vec<Track> = playlists
         .iter()
@@ -1041,16 +1089,16 @@ pub(super) async fn user_playlists(ctx: &Ctx, l: &Labels) -> Vec<Track> {
             }
         }
     }
-    out
+    Ok(out)
 }
 
-/// Playlisty konta do paska i „Dodaj do playlisty” (getUserPlaylists): tablica kart.
+/// Playlisty konta do paska i „Dodaj do playlisty”: tablica kart.
 pub async fn user_playlists_native() -> Result<Value, String> {
     let (ctx, l) = native()?;
-    to_json(user_playlists(&ctx, &l).await)
+    to_json(user_playlists(&ctx, &l).await?)
 }
 
-/// loadLikes: polubione z listy LM, a gdy pusta, z biblioteki utworów; same utwory.
+/// Polubione z listy LM, a gdy pusta, z biblioteki utworów; same utwory.
 pub(super) async fn account_likes(ctx: &Ctx, l: &Labels) -> Vec<Track> {
     if ctx.authorization().is_empty() {
         return Vec::new();
@@ -1071,13 +1119,13 @@ pub(super) async fn account_likes(ctx: &Ctx, l: &Labels) -> Vec<Track> {
     )
 }
 
-/// Polubione na koncie (loadLikes w useLibrary): tablica utworów, bez konta pusta.
+/// Polubione na koncie: tablica utworów, bez konta pusta.
 pub async fn account_likes_native() -> Result<Value, String> {
     let (ctx, l) = native()?;
     to_json(account_likes(&ctx, &l).await)
 }
 
-/// followArtists: obserwowani wykonawcy jako `{id, name}`, każdy kanał raz, ostatnia nazwa wygrywa.
+/// Obserwowani wykonawcy jako `{id, name}`, każdy kanał raz, ostatnia nazwa wygrywa.
 pub(super) fn followed<'a>(all: impl Iterator<Item = &'a Value>) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     for a in all.filter(|a| a["type"] == "artist") {
@@ -1094,7 +1142,7 @@ pub(super) fn followed<'a>(all: impl Iterator<Item = &'a Value>) -> Vec<Value> {
 }
 
 /// Oddaje silnikowi premier subskrypcje konta razem z `extra` (przypięci i zapisani bez konta, karty `{id, type,
-/// title}`); zwraca, ilu wykonawców obserwuje. Potem `releases_check` i `releases_list` jak w NewReleasesView.
+/// title}`); zwraca, ilu wykonawców obserwuje. Potem `releases_check` i `releases_list`.
 pub async fn follow_artists_native(extra: Vec<Value>) -> Result<usize, String> {
     let (ctx, l) = native()?;
     let subs = library(&ctx, &l, "subscriptions", true, &mut quiet).await?;
@@ -1132,19 +1180,23 @@ pub async fn taste_save_native(shown: Vec<String>, picked: Vec<String>) -> Resul
     taste_save(&native()?.0, shown, picked).await
 }
 
-/// checkExplicit: id utworów z „E” spośród kart `{id, title, artist}`, których lista nie oznaczyła.
-pub async fn explicit_native(tracks: Vec<Value>) -> Vec<String> {
+/// Id utworów z „E” spośród kart `{id, title, artist}`, których lista nie oznaczyła, i to,
+/// czy odpowiedź dotyczy wszystkich; bez sieci trzeba o resztę zapytać jeszcze raz.
+pub async fn explicit_native(tracks: Vec<Value>) -> (Vec<String>, bool) {
     let songs = tracks
         .into_iter()
         .filter(|t| t["id"].as_str().is_some_and(is_video_id))
         .filter_map(|t| serde_json::from_value(t).ok())
         .collect();
-    ytm_explicit(songs).await.unwrap_or_default()
+    match Ctx::with_cookie("en", String::new()) {
+        Ok(ctx) => explicit_among(&ctx, songs).await,
+        Err(_) => (Vec::new(), false),
+    }
 }
 
-/// isLoggedIn (ytm_signed_in): jest ciasteczko konta, z którego da się podpisać zapytanie.
+/// Jest ciasteczko konta, z którego da się podpisać zapytanie.
 pub fn signed_in_native() -> bool {
-    native().is_ok_and(|(ctx, _)| !ctx.authorization().is_empty())
+    super::native_signed_in()
 }
 
 /// Stan sesji Google (ytm_session): in, out, network albo inconclusive.
@@ -1167,5 +1219,10 @@ pub async fn action_native(endpoint: String, body: Value) -> Result<Option<Strin
     let (ctx, _) = native()?;
     let out = action(&ctx, &endpoint, body.clone()).await?;
     remember_override(&endpoint, &body);
+    if let Some(id) = body["playlistId"].as_str().map(to_plain_playlist_id) {
+        // otwarta zaraz po zmianie pokazałaby najpierw listę sprzed niej
+        crate::kept::forget(&format!("list:VL{id}"));
+        crate::kept::forget(&format!("list:{id}"));
+    }
     Ok(out)
 }

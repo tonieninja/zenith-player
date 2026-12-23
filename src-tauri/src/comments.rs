@@ -162,7 +162,7 @@ fn parse(data: &Value) -> Page {
     out
 }
 
-/// Komentarze dla okna natywnego, w jego języku; kształt taki sam, jaki dostaje JS.
+/// Komentarze w języku okna.
 pub async fn comments_native(
     video_id: String,
     token: Option<String>,
@@ -172,7 +172,6 @@ pub async fn comments_native(
 }
 
 /// Pierwsza strona komentarzy utworu albo ta, na którą wskazuje `token` z poprzedniej odpowiedzi.
-#[tauri::command]
 pub async fn track_comments(
     video_id: String,
     token: Option<String>,

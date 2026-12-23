@@ -1,4 +1,4 @@
-//! Obróbka stron okna natywnego przeniesiona z frontendu, sprawdzana na odpowiedziach w kształcie YouTube Music.
+//! Obróbka stron sprawdzana na odpowiedziach w kształcie YouTube Music.
 
 use super::*;
 
@@ -300,6 +300,15 @@ fn album_rows_get_the_album_artist_cover_and_id_from_the_card() {
         with_collection_meta(&list, std::slice::from_ref(&frame), "Various"),
         [frame]
     );
+    let episode = Track {
+        artist: "Various".into(),
+        show: Some(String::new()),
+        ..Default::default()
+    };
+    assert_eq!(
+        with_collection_meta(&list, &[episode], "Various")[0].artist,
+        ""
+    );
 }
 
 #[tokio::test]
@@ -369,8 +378,15 @@ async fn account_playlists_merge_the_library_and_its_landing_page_once_each() {
         ("FEmusic_liked_playlists", list_page(json!([own]))),
         ("FEmusic_library_landing", list_page(json!([landing]))),
     ]);
-    let out = user_playlists(&ctx(SIGNED, http, "en"), &l()).await;
+    let out = user_playlists(&ctx(SIGNED, http, "en"), &l())
+        .await
+        .unwrap();
     assert_eq!(ids(&out), ["VLPLu1", "VLLM"]);
+    // awaria to nie „brak playlist”: pasek zostawia wtedy te, które widać
+    let (http, _) = server(|_, _| fake::reply(500, ""));
+    assert!(user_playlists(&ctx(SIGNED, http, "en"), &l())
+        .await
+        .is_err());
 }
 
 #[tokio::test]

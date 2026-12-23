@@ -1,5 +1,6 @@
-// EpisodeAbout.tsx: opis odcinka podcastu w kolumnie tekstu „Co gra”.
+// Opis odcinka podcastu w kolumnie tekstu „Co gra”.
 import { Theme } from "theme.slint";
+import { Press } from "press.slint";
 import { Tr } from "shell.slint";
 import { Now } from "player.slint";
 import { SkinButton } from "skin.slint";
@@ -15,7 +16,7 @@ export global Episode {
     callback link(string);
 }
 
-// .np-cancel-btn: 10 px 22 px, obramowanie 14% i tło 5%, jaśniejsze pod kursorem
+// 10 px 22 px, obramowanie 14% i tło 5%, jaśniejsze pod kursorem
 component CancelButton inherits Rectangle {
     in property <string> text;
     callback clicked();
@@ -25,7 +26,7 @@ component CancelButton inherits Rectangle {
     border-width: 1px;
     border-color: Theme.face(Theme.ink-a(0.14));
     background: Theme.face(ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05));
-    animate background { duration: 200ms; }
+    animate background { duration: Theme.dur(200ms); }
     SkinButton {
         hover: ta.has-hover;
         pressed: ta.pressed;
@@ -36,9 +37,11 @@ component CancelButton inherits Rectangle {
         font-size: 13px;
         font-weight: Theme.fw-bold;
         color: Theme.btn-ink(ta.has-hover ? Theme.text-primary : Theme.text-secondary, false);
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.text;
+        radius: root.border-radius;
         clicked => { root.clicked(); }
     }
 }
@@ -48,7 +51,7 @@ export component EpisodeAbout inherits Rectangle {
     property <string> id: Now.track-id;
     changed id => { Episode.wanted(); }
     init => { Episode.wanted(); }
-    // .up-next-empty: 13 px, wyciszony; przy błędzie akapit i „Spróbuj ponownie”
+    // 13 px, wyciszony; przy błędzie akapit i „Spróbuj ponownie”
     if Episode.state != 1: VerticalLayout {
         alignment: start;
         spacing: 13px;
@@ -68,7 +71,7 @@ export component EpisodeAbout inherits Rectangle {
             }
         }
     }
-    // .episode-about: 15 px, interlinia 1,6, pre-line, 24 px zapasu pod tekstem; czasy i linki w kolorze akcentu
+    // 15 px, interlinia 1,6, 24 px zapasu pod tekstem; czasy i linki w kolorze akcentu
     if Episode.state == 1: Flickable {
         mouse-drag-pan-enabled: false;
         content-height: txt.preferred-height + 24px;

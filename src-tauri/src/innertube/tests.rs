@@ -20,7 +20,23 @@ pub const SIGNED: &str =
     "SAPISID=x; __Secure-1PSID=y1; __Secure-3PSID=y; __Secure-1PAPISID=one; __Secure-3PAPISID=three";
 
 fn load(raw: &str) -> Value {
-    serde_json::from_str(raw).unwrap()
+    let body = raw.to_string();
+    parse_json(&Reply { status: 200, body }).unwrap()
+}
+
+#[test]
+fn unread_fields_are_skipped_and_the_rest_stays_as_it_was() {
+    let raw = r#"{"a":[1,-2,1.5,true,null,"\u0105"],"trackingParams":{"x":[1]},
+        "b":{"queueAddEndpoint":{"videoId":"no"},"videoId":"yes"}}"#;
+    let kept = json!({ "a": [1, -2, 1.5, true, null, "ą"], "b": { "videoId": "yes" } });
+    assert_eq!(load(raw), kept);
+    let full: Value = serde_json::from_str(HOME).unwrap();
+    assert_eq!(
+        json!(parse_shelves(&load(HOME), &l())),
+        json!(parse_shelves(&full, &l()))
+    );
+    let body = "{} x".to_string();
+    assert!(parse_json(&Reply { status: 200, body }).is_err());
 }
 
 fn l() -> Labels {
@@ -550,7 +566,6 @@ fn covers_fall_back_to_the_video_frame_and_then_to_letters() {
         items[0].cover_small,
         "https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg"
     );
-    // ten sam wynik daje letterCover z covers.ts
     assert_eq!(
         items[1].cover,
         "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20fill%3D%22%231a1a2e%22%2F%3E%3Ctext%20x%3D%2250%22%20y%3D%2250%22%20dy%3D%22.35em%22%20text-anchor%3D%22middle%22%20font-family%3D%22Segoe%20UI%2CArial%2Csans-serif%22%20font-size%3D%2240%22%20font-weight%3D%22700%22%20fill%3D%22%23ffffff%22%3E%26amp%3B%C5%B9%3C%2Ftext%3E%3C%2Fsvg%3E"
@@ -689,6 +704,7 @@ fn bylines_join_credits_and_drop_type_words_and_lengths() {
     let joined = "Daft Punk, Pharrell Williams & Nile Rodgers";
     assert_eq!(byline_from_runs(&runs(&credits)), joined);
     assert_eq!(byline_from_runs(&runs(&["A", " / ", "B"])), "A / B");
+    assert_eq!(byline_from_runs(&runs(&["A", " و", "B"])), "A & B");
     assert_eq!(
         byline_from_runs(&runs(&["Singiel", " • ", "X", " • 2023"])),
         "X • 2023"
@@ -1058,7 +1074,8 @@ fn suggestions_split_into_bold_runs_and_quick_results() {
             "navigationEndpoint": { "searchEndpoint": { "query": "daft punk" } },
         }}]}},
         { "searchSuggestionsSectionRenderer": { "contents": [
-            row("bbbbbbbbbbb", "Get Lucky", &["Song", " • ", "Daft Punk"])
+            row("bbbbbbbbbbb", "Get Lucky", &["Song", " • ", "Daft Punk"]),
+            row("ccccccccccc", "Clair de Lune", &["Video", " • ", "71M views"])
         ]}},
     ]});
     let got = suggestions(&data, &l());
@@ -1068,7 +1085,9 @@ fn suggestions_split_into_bold_runs_and_quick_results() {
             { "text": "daft", "bold": true }, { "text": " punk", "bold": false }
         ]}])
     );
-    assert_eq!(ids(&got.items), ["bbbbbbbbbbb"]);
+    let artists: Vec<_> = got.items.iter().map(|i| i.artist.as_str()).collect();
+    assert_eq!(ids(&got.items), ["bbbbbbbbbbb", "ccccccccccc"]);
+    assert_eq!(artists, ["Daft Punk", ""]);
     assert_eq!(suggestions(&json!({}), &l()), Suggestions::default());
 }
 
@@ -1180,6 +1199,31 @@ async fn radio_queue_sends_the_tune_and_reads_tracks_and_chips() {
         .unwrap();
     assert!(!q.tracks.is_empty());
     assert_eq!(log.lock().unwrap()[0].body["params"], json!(popular.params));
+}
+
+#[test]
+fn a_radio_started_from_a_song_has_no_videos_in_it() {
+    let item = |id: &str, kind: &str| {
+        json!({ "playlistPanelVideoRenderer": { "videoId": id, "title": text(id),
+            "navigationEndpoint": { "watchEndpoint": { "watchEndpointMusicSupportedConfigs": {
+                "watchEndpointMusicConfig": { "musicVideoType": kind } } } } } })
+    };
+    let radio = |seed: &str| {
+        let list = json!([
+            item("aaaaaaaaaaa", "MUSIC_VIDEO_TYPE_ATV"),
+            item("bbbbbbbbbbb", "MUSIC_VIDEO_TYPE_OMV"),
+            item("ccccccccccc", "MUSIC_VIDEO_TYPE_ATV"),
+            item("ddddddddddd", "MUSIC_VIDEO_TYPE_UGC"),
+            item("eeeeeeeeeee", "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"),
+        ]);
+        let found = like_seed(extract_all_tracks(&list, &l()), seed);
+        found
+            .iter()
+            .map(|t| t.id[..1].to_string())
+            .collect::<String>()
+    };
+    assert_eq!(radio("aaaaaaaaaaa"), "ac");
+    assert_eq!(radio("bbbbbbbbbbb"), "abcde");
 }
 
 #[tokio::test]
@@ -1830,7 +1874,7 @@ async fn actions_map_a_lost_session_and_api_errors() {
         act(SIGNED, 200, json!({}), "like/removelike").await.0,
         Ok(None)
     );
-    // ciasteczko konta podpisuje tylko zmiany, o które prosi frontend
+    // ciasteczko konta podpisuje tylko zmiany, o które prosi okno
     assert_eq!(
         act(SIGNED, 200, json!({}), "account/set_setting").await,
         (Err("account/set_setting: not allowed".into()), 0)
@@ -2018,6 +2062,15 @@ async fn home_shelves_follow_the_requested_language() {
 }
 
 #[tokio::test]
+#[ignore = "talks to youtube"]
+async fn live_related_songs_stand_in_for_an_empty_radio() {
+    let got = songs_like("OPf0YbXqDm0", &json!({ "lang": "pl" })).await;
+    let got = got.unwrap();
+    println!("{} songs, first {}", got.len(), got[0]);
+    assert!(got.len() > 5 && got.iter().all(|t| t["id"] != "OPf0YbXqDm0"));
+}
+
+#[tokio::test]
 async fn related_tab_gives_shelves_and_the_about_text() {
     let tab =
         json!({ "tabRenderer": { "endpoint": { "browseEndpoint": { "browseId": "MPTRt_abc" } } } });
@@ -2087,12 +2140,6 @@ fn track_json_matches_the_frontend_shape() {
         "https://lh3.googleusercontent.com/x=s120"
     );
     assert!(v.get("more").is_none() && v.get("layout").is_none());
-}
-
-#[test]
-fn only_the_main_window_uses_the_account() {
-    assert!(signs_for("main"));
-    assert!(!signs_for("mini-player") && !signs_for("lyrics-overlay") && !signs_for(""));
 }
 
 #[test]
@@ -2219,12 +2266,12 @@ async fn unmarked_songs_are_looked_up_once_and_clean_versions_stay() {
         .into()
     };
     assert_eq!(
-        explicit_among(&c, ask()).await,
+        explicit_among(&c, ask()).await.0,
         ["xpl_video01", "xpl_video05"]
     );
     assert_eq!(log.lock().unwrap().len(), 4);
     assert_eq!(
-        explicit_among(&c, ask()).await,
+        explicit_among(&c, ask()).await.0,
         ["xpl_video01", "xpl_video05"]
     );
     assert_eq!(

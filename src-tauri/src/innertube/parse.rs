@@ -11,7 +11,7 @@ static NULL: Value = Value::Null;
 
 macro_rules! re {
     ($s:expr) => {{
-        static R: LazyLock<Regex> = LazyLock::new(|| Regex::new($s).unwrap());
+        static R: LazyLock<Regex> = LazyLock::new(|| crate::lyrics::rx($s));
         &*R
     }};
 }
@@ -73,6 +73,12 @@ pub struct Track {
     /// Tylko przy własnym pliku wgranym na konto: id do usunięcia, puste, gdy YouTube go nie podał.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upload: Option<String>,
+    /// Oficjalny teledysk, czyli nie nagranie z albumu.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub clip: bool,
+    /// Teledysk, wrzutka fana albo odcinek: nie pasuje do radia zaczętego od nagrania z albumu.
+    #[serde(skip)]
+    pub not_song: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -376,7 +382,7 @@ enum Size {
     Large,
 }
 
-// shortcut: adresy ui-avatars zostają bez zmian, bo YTM ich nie wysyła, a coverAttrs i tak je podmienia przy rysowaniu
+// adresy ui-avatars zostają bez zmian, bo YouTube Music ich nie wysyła
 fn optimized_cover(url: &str, size: Size) -> String {
     if url.starts_with(LETTER_COVER) || url.contains("ui-avatars") {
         return url.into();
@@ -685,7 +691,9 @@ pub(super) fn artist_names(runs: &[Value]) -> String {
     let name = |r: &Value| {
         let s = js_text(&r["text"]);
         let word = s.trim();
-        let between = s.starts_with(char::is_whitespace) && s.ends_with(char::is_whitespace);
+        // arabskie „و” klei się do następnego wykonawcy
+        let between =
+            s.starts_with(char::is_whitespace) && (s.ends_with(char::is_whitespace) || word == "و");
         match between && !word.is_empty() && word.chars().all(char::is_alphabetic) {
             true => " & ".into(),
             false => s,
@@ -904,6 +912,8 @@ fn upload_id(r: &Value) -> Option<String> {
 /// Odcinek: wykonawcą jest audycja, a data i długość idą do dopisku. Wgrany plik dostaje swoje id.
 fn with_kind(mut track: Track, r: &Value, l: &Labels) -> Track {
     track.upload = upload_id(r);
+    track.clip = has_video_type(r, "MUSIC_VIDEO_TYPE_OMV");
+    track.not_song = track.clip || has_video_type(r, "MUSIC_VIDEO_TYPE_UGC") || is_episode(r);
     if !is_episode(r) {
         return track;
     }
@@ -1161,6 +1171,10 @@ fn extract_items(contents: &[Value], l: &Labels) -> Vec<Track> {
             continue;
         };
         let mut track = track_of(r, id, kind, title, artist, vid.as_deref());
+        // audycja bez podpisu nie ma autora, a „Różni wykonawcy” pod nią to nieprawda
+        if kind == "podcast" && track.artist == l.various_artists {
+            track.artist.clear();
+        }
         items.push(if kind == "track" {
             track.history_token = history_token(r);
             with_kind(with_refs(track, refs_from_runs(row_runs(r))), r, l)
@@ -1705,6 +1719,13 @@ pub fn suggestions(data: &Value, l: &Labels) -> Suggestions {
         items: parse_shelves(&shelf, l)
             .into_iter()
             .flat_map(|s| s.items)
+            .map(|mut i| {
+                // teledysk w podpowiedziach bywa bez wykonawcy, z samą liczbą wyświetleń
+                if is_play_count(&i.artist) {
+                    i.artist.clear();
+                }
+                i
+            })
             .collect(),
     }
 }

@@ -78,18 +78,6 @@ fn follow(c: &rusqlite::Connection, artists: &[Followed]) -> rusqlite::Result<()
     tx.commit()
 }
 
-/// Wykonawcy, których strony pilnujemy; kto z listy zniknął, zabiera ze sobą swoje premiery.
-#[tauri::command(async)]
-pub fn releases_follow(
-    webview: Webview,
-    artists: Vec<Followed>,
-    lang: String,
-    words: Words,
-) -> Result<(), String> {
-    crate::auth_store::main_window_only(&webview)?;
-    follow_all(artists, lang, words)
-}
-
 pub(crate) fn follow_all(artists: Vec<Followed>, lang: String, words: Words) -> Result<(), String> {
     let artists: Vec<Followed> = artists
         .into_iter()
@@ -123,7 +111,6 @@ fn all_told(c: &rusqlite::Connection) -> rusqlite::Result<usize> {
 }
 
 /// Zapisane premiery od najnowszych; pokazane w oknie nie wracają już w powiadomieniu.
-#[tauri::command(async)]
 pub fn releases_list() -> Result<Vec<Value>, String> {
     crate::db::with(|c| {
         let rows = list(c, now() - WINDOW, false)?;
@@ -132,8 +119,12 @@ pub fn releases_list() -> Result<Vec<Value>, String> {
     })
 }
 
+/// Premiery z ostatnich `days` dni bez oznaczania ich jako pokazane, więc powiadomienie systemowe i tak przyjdzie.
+pub fn releases_recent(days: i64) -> Result<Vec<Value>, String> {
+    crate::db::with_read(|c| list(c, now() - days * DAY, false))
+}
+
 /// Sprawdza wykonawców, których pora minęła.
-#[tauri::command]
 pub async fn releases_check() -> Result<(), String> {
     check().await
 }

@@ -1,4 +1,4 @@
-// Opis odcinka w „Co gra”: EpisodeAbout.tsx z TimedText (czasy przewijają) i linkami do przeglądarki.
+// Opis odcinka w „Co gra”: czasy przewijają, a linki otwiera przeglądarka.
 use crate::ui::{AppWindow, Episode, Now};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, StyledText};
@@ -28,12 +28,12 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
     }
 }
 
-/// isEpisode: odcinek niesie nazwę audycji w polu `show`, a raz zapamiętany jest znany po samym id.
+/// Odcinek niesie nazwę audycji w polu `show`, a raz zapamiętany jest znany po samym id.
 pub fn is_episode(t: &Value) -> bool {
     t.get("show").is_some_and(|s| !s.is_null()) || known(t["id"].as_str().unwrap_or(""))
 }
 
-// utils/episodes.ts: {id: [sekunda, długość, audycja]}, najdawniej słuchane z przodu (preserve_order)
+// {id: [sekunda, długość, audycja]}, najdawniej słuchane z przodu (preserve_order)
 const SPOTS_KEY: &str = "zenith_episodes";
 const KEEP: usize = 300;
 // krótsze odsłuchanie to sprawdzenie, a ostatnia minuta to zwykle napisy końcowe
@@ -66,11 +66,17 @@ fn spot(id: &str) -> (f64, f64) {
     })
 }
 
+// długa piosenka też ma tu swoje miejsce, ale bez audycji; uznana za odcinek traciła tekst i swoje tempo
 fn known(id: &str) -> bool {
-    !id.is_empty() && spots(|m| m.contains_key(id))
+    !id.is_empty() && spots(|m| m.get(id).is_some_and(|v| v[2].as_str().is_some_and(|s| !s.is_empty())))
 }
 
-/// rememberEpisode: przesłuchany do końca ma sekundę równą długości.
+/// Audycja do zapamiętania; „?” to odcinek, którego audycji YouTube nie podał.
+fn show_of(t: &Value) -> Option<&str> {
+    t["show"].as_str().map(|s| if s.is_empty() { "?" } else { s })
+}
+
+/// Przesłuchany do końca ma sekundę równą długości.
 pub fn remember(t: &Value, at: f64, length: f64) {
     let id = t["id"].as_str().unwrap_or("").to_string();
     if id.is_empty() {
@@ -78,7 +84,7 @@ pub fn remember(t: &Value, at: f64, length: f64) {
     }
     let pos = heard_at(at, length);
     let changed = spots(|m| {
-        let show = t["show"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+        let show = show_of(t).map(str::to_string);
         let show = show.or_else(|| m.get(&id).and_then(|v| v[2].as_str()).map(str::to_string)).unwrap_or_default();
         let next = json!([pos, length, show]);
         if m.get(&id) == Some(&next) {
@@ -94,6 +100,26 @@ pub fn remember(t: &Value, at: f64, length: f64) {
     }
 }
 
+/// Miejsca w odcinkach przesłuchiwanych na drugim komputerze.
+pub fn synced(items: Vec<zp::sync::Item>) {
+    if items.is_empty() {
+        return;
+    }
+    spots(|m| {
+        for (_, id, _, dead, v) in &items {
+            m.shift_remove(id);
+            if !dead {
+                m.insert(id.clone(), v.clone());
+            }
+        }
+    });
+    let body = spots(|m| Value::Object(m.clone()).to_string());
+    zp::rt::spawn_blocking(move || {
+        zp::prefs::put(SPOTS_KEY, &body);
+        zp::sync::recorded(items);
+    });
+}
+
 fn heard_at(at: f64, length: f64) -> f64 {
     if length > 0.0 && length - at < ENDING {
         length
@@ -104,7 +130,7 @@ fn heard_at(at: f64, length: f64) -> f64 {
     }
 }
 
-/// episodeStart: od której sekundy grać; przesłuchany do końca zaczyna się od nowa.
+/// Od której sekundy grać; przesłuchany do końca zaczyna się od nowa.
 pub fn start(id: &str) -> f64 {
     let (at, length) = spot(id);
     if length > 0.0 && at >= length {
@@ -114,8 +140,8 @@ pub fn start(id: &str) -> f64 {
     }
 }
 
-/// minutesLeft: 0 to przesłuchany, None to niezaczęty.
-/// Przesłuchany do końca (minutesLeft === 0).
+/// 0 to przesłuchany, None to niezaczęty.
+/// Przesłuchany do końca.
 pub fn heard(id: &str) -> bool {
     minutes_left(id) == Some(0)
 }
@@ -132,7 +158,7 @@ fn left_of(at: f64, length: f64) -> Option<u64> {
     Some(if at >= length { 0 } else { (((length - at) / 60.0).round() as u64).max(1) })
 }
 
-/// EpisodeNote: „ • data • długość • zostało N min” po audycji; `timed` pomija długość, którą pokazuje kolumna czasu.
+/// „ • data • długość • zostało N min” po audycji; `timed` pomija długość, którą pokazuje kolumna czasu.
 pub fn note(t: &Value, timed: bool) -> String {
     if !t.get("show").is_some_and(|s| !s.is_null()) {
         return String::new();
@@ -147,13 +173,20 @@ pub fn note(t: &Value, timed: bool) -> String {
         Some(0) => tr("episodeHeard"),
         Some(n) => tr("episodeLeft").replace("{n}", &n.to_string()),
     };
-    [note, heard].into_iter().filter(|x| !x.is_empty()).map(|x| format!(" • {x}")).collect()
+    let out: String = [note, heard].into_iter().filter(|x| !x.is_empty()).map(|x| format!(" • {x}")).collect();
+    // bez autora audycji podpis zaczynałby się od kropki
+    let first = ["artist", "playCount"].iter().all(|k| t[*k].as_str().unwrap_or("").is_empty());
+    out.strip_prefix(if first { " • " } else { "" }).unwrap_or(&out).to_string()
 }
 
-/// playLogTick i episodeStart: co 5 s zapis miejsca odcinka, a nowy odcinek wraca tam, gdzie skończono.
+// miksy, sety i słuchowiska; zwykły długi utwór wznowiony od środka by przeszkadzał
+const LONG: f64 = 20.0 * 60.0;
+
+/// Co 5 s zapis miejsca odcinka, a nowy odcinek wraca tam, gdzie skończono.
 pub fn progress(track: &Value, t: f64, length: f64, ready: bool) {
     let id = track["id"].as_str().unwrap_or("");
-    let episode = is_episode(track);
+    let show = is_episode(track);
+    let episode = show || length >= LONG;
     let resume = PLAYING.with(|p| {
         let mut p = p.borrow_mut();
         if p.0 != id {
@@ -171,7 +204,20 @@ pub fn progress(track: &Value, t: f64, length: f64, ready: bool) {
         })
     });
     if let Some(at) = resume {
+        if !show {
+            let (tr, id) = (|k: &str| zp::i18n::current().get(k).to_string(), id.to_string());
+            let from = tr("longResumed").replace("{time}", &crate::player::clock(at));
+            crate::toast::push_action(&from, crate::toast::Tone::Info, 8000, &tr("longFromStart"), move |_| {
+                if headless::current_track()["id"] == id.as_str() {
+                    headless::action("seek:0");
+                }
+            });
+        }
         return headless::action(&format!("seek:{at}"));
+    }
+    // przed dźwiękiem zapis zera skasowałby miejsce, w którym skończono
+    if !ready {
+        return;
     }
     let due = PLAYING.with(|p| {
         let mut p = p.borrow_mut();
@@ -232,7 +278,9 @@ fn wanted() {
     let Some(seq) = seq else { return };
     with_window(|w| w.global::<Episode>().set_state(0));
     zp::rt::spawn(async move {
-        let res = innertube::episode_about_native(id).await;
+        // plik z dysku i utwór z własnego serwera nie mają opisu na YouTube
+        let own = id.ends_with(['L', 'S', 'R']);
+        let res = if own { Ok(String::new()) } else { innertube::episode_about_native(id).await };
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|st| st.borrow().seq) != seq {
                 return;
@@ -243,7 +291,7 @@ fn wanted() {
                     with_window(render);
                 }
                 Err(e) => {
-                    zp::diag::warn(format!("[native] episode about: {e}"));
+                    zp::diag::warn(format!("[app] episode about: {e}"));
                     with_window(|w| w.global::<Episode>().set_state(3));
                 }
             }
@@ -271,7 +319,7 @@ fn render(w: &AppWindow) {
     e.set_state(1);
 }
 
-/// `white-space: pre-line` z TimedText; adres to link „u<numer>”, bo w markdownie celu nie da się bezpiecznie zapisać.
+/// Łamie wiersze jak w opisie; adres to link „u<numer>”, bo w markdownie celu nie da się bezpiecznie zapisać.
 fn markdown(text: &str, duration: f64) -> (String, Vec<String>) {
     let mut links = Vec::new();
     let lines: Vec<String> = text
@@ -361,5 +409,33 @@ mod tests {
         assert!(md.contains("](t65)"));
         assert_eq!(md.matches("\\\n").count(), 2);
         assert_eq!(find_link("http:// x"), None);
+    }
+
+    #[test]
+    fn an_episode_still_loading_keeps_its_place() {
+        let t = json!({ "id": "UDbz0Q4SIKU", "show": "MPSP" });
+        SPOTS.with(|s| *s.borrow_mut() = json!({ "UDbz0Q4SIKU": [1200.0, 7371.0, "MPSP"] }).as_object().cloned());
+        progress(&t, 0.0, 7371.0, false);
+        assert_eq!(start("UDbz0Q4SIKU"), 1200.0);
+        let (id, _, back) = PLAYING.with(|p| p.borrow().clone());
+        assert!(id == "UDbz0Q4SIKU" && !back, "powrót czeka na dźwięk");
+    }
+
+    #[test]
+    fn a_long_song_heard_before_is_not_an_episode() {
+        let saved = json!({ "mix": [600.0, 1500.0, ""], "ep": [600.0, 1500.0, "MPSP"], "lone": [0.0, 0.0, "?"] });
+        SPOTS.with(|s| *s.borrow_mut() = saved.as_object().cloned());
+        assert_eq!(["mix", "ep", "lone"].map(|id| is_episode(&json!({ "id": id }))), [false, true, true]);
+        assert_eq!(start("mix"), 600.0);
+        let shows = [json!({ "show": "" }), json!({ "show": "MPSP" }), json!({})];
+        assert_eq!(shows.each_ref().map(show_of), [Some("?"), Some("MPSP"), None]);
+    }
+
+    #[test]
+    fn a_note_without_an_author_starts_with_text() {
+        SPOTS.with(|s| *s.borrow_mut() = Some(Default::default()));
+        let t = |artist: &str| json!({ "id": "", "show": "", "artist": artist, "note": "Dec 1 • 3 hr" });
+        assert_eq!(note(&t("Ann"), false), " • Dec 1 • 3 hr");
+        assert_eq!(note(&t(""), false), "Dec 1 • 3 hr");
     }
 }

@@ -1,5 +1,5 @@
-//! Filtry dla okna natywnego, które nie ma JS: ukryte (hiddenTracks.ts), zablokowani wykonawcy (blockArtists.ts),
-//! treści explicit (hideExplicit.ts) i artyści muzyki AI (skipAiMusic.ts). Te same klucze ustawień co w oknie WebView.
+//! Filtry list: ukryte utwory, zablokowani wykonawcy,
+//! Treści explicit i artyści muzyki AI.
 
 use serde_json::Value;
 use std::collections::HashSet;
@@ -42,11 +42,12 @@ pub fn hide_explicit() -> bool {
     crate::prefs::plugin_on("hide-explicit") || crate::prefs::plugin_on("restricted-mode")
 }
 
-/// trackFilter: ustawienia czytane raz na całą listę, nie dla każdego utworu.
+/// Ustawienia czytane raz na całą listę, nie dla każdego utworu.
 pub struct Keep {
     hidden: Vec<(String, Option<String>)>,
     blocked: Vec<String>,
     explicit: bool,
+    ai: bool,
 }
 
 impl Keep {
@@ -69,7 +70,13 @@ impl Keep {
             hidden,
             blocked,
             explicit: hide_explicit(),
+            ai: crate::prefs::plugin_on("skip-ai-music"),
         }
+    }
+
+    /// Bez żadnego filtra nie ma po co przeglądać długiej listy.
+    pub fn any(&self) -> bool {
+        self.explicit || self.ai || !self.hidden.is_empty() || !self.blocked.is_empty()
     }
 
     /// Ukryty wszędzie albo tylko w playliście `from`.
@@ -87,11 +94,14 @@ impl Keep {
 
     /// Kafelek wykonawcy blokuje się po nazwie, reszta po polu artist.
     pub fn track(&self, t: &Value, from: Option<&str>) -> bool {
-        let who = if t["type"] == "artist" {
-            &t["title"]
+        let (who, channel) = if t["type"] == "artist" {
+            (&t["title"], &t["id"])
         } else {
-            &t["artist"]
+            (&t["artist"], &t["artistId"])
         };
+        if self.ai && channel.as_str().is_some_and(ai_artist) {
+            return false;
+        }
         self.keeps(
             t["id"].as_str().unwrap_or(""),
             who.as_str().unwrap_or(""),
@@ -100,7 +110,7 @@ impl Keep {
         )
     }
 
-    /// filterSections: półka bez pozycji znika.
+    /// Półka bez pozycji znika.
     pub fn sections(&self, sections: Vec<Value>) -> Vec<Value> {
         sections
             .into_iter()
@@ -117,15 +127,13 @@ impl Keep {
     }
 }
 
-/// Utwór, który kolejka okna natywnego ma przeskoczyć (lista `skip` z useNativePlan liczona na miejscu).
-// shortcut: explicit rozpoznaje tylko po znaczniku z YouTube; sprawdzenie wyszukiwarką (ytm_explicit) zostaje w oknie
+/// Utwór, który kolejka ma przeskoczyć.
+// utwory 18+ rozpoznaje tylko po znaczniku z YouTube; dodatkowe pytanie do wyszukiwarki wysyła okno
 pub fn skips(track: &Value, from: Option<&str>) -> bool {
     !Keep::now().track(track, from)
-        || (crate::prefs::plugin_on("skip-ai-music")
-            && track["artistId"].as_str().is_some_and(ai_artist))
 }
 
-// --- lista muzyki AI (skipAiMusic.ts) ---
+// --- lista muzyki AI ---
 
 const AI_BASE: &str = "https://ailist.flow-tube.org/v1/aimusic/";
 // klucze publiczne listy według key_id; nowy klucz przychodzi z wydaniem aplikacji, stary zostaje do rotacji
@@ -168,7 +176,7 @@ fn ai_artist(id: &str) -> bool {
     .contains(id)
 }
 
-/// aiListSize dla panelu wtyczki.
+/// Ile haseł ma lista, dla panelu wtyczki.
 pub fn ai_list_size() -> usize {
     let mut g = ai_ids().lock().unwrap_or_else(|e| e.into_inner());
     g.get_or_insert_with(|| {
@@ -185,7 +193,7 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-/// verifyManifest: bez znanego klucza i poprawnego podpisu Ed25519 zostaje poprzednia lista.
+/// Bez znanego klucza i poprawnego podpisu Ed25519 zostaje poprzednia lista.
 fn verify_manifest(m: &Value) -> Option<Value> {
     use base64::Engine;
     let b64 = base64::engine::general_purpose::STANDARD;
@@ -220,7 +228,7 @@ fn channel_id(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-/// onTrackChange: świeżość listy sprawdzana najwyżej raz na godzinę.
+/// Świeżość listy sprawdzana najwyżej raz na godzinę.
 pub fn ai_tick() {
     static TRIED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if !crate::prefs::plugin_on("skip-ai-music") {

@@ -15,7 +15,7 @@ fn parse(v: &Value) -> Option<Votes> {
 
 /// None dla pliku z dysku, bez sieci albo gdy serwer nie zna filmu.
 pub async fn votes(id: &str) -> Option<Votes> {
-    if !crate::downloads::valid_id(id) {
+    if !crate::downloads::valid_id(id) || crate::local_files::is_local_id(id) {
         return None;
     }
     let hit = |m: &Option<HashMap<_, _>>| m.as_ref().and_then(|m| m.get(id).copied());
@@ -27,7 +27,7 @@ pub async fn votes(id: &str) -> Option<Votes> {
     // brak sieci nie trafia do pamięci, żeby powrót do utworu spróbował jeszcze raz
     let r = http.get(url).send().await.ok()?;
     let v = match r.status().is_success() {
-        true => parse(&r.json::<Value>().await.ok()?),
+        true => parse(&serde_json::from_slice(&crate::rules::body(r, 1 << 20).await.ok()?).ok()?),
         false => None,
     };
     let mut c = CACHE.lock().unwrap_or_else(|p| p.into_inner());

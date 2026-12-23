@@ -1,4 +1,4 @@
-// Wyszukiwanie dla okna natywnego: searchMusicPage, searchFilterPage i podpowiedzi z api/ytm/search.ts.
+// Wyszukiwanie: strona wyników, filtry i podpowiedzi.
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -21,7 +21,7 @@ fn ctx() -> Result<(Ctx, Labels), String> {
     Ok((ctx, Labels::of(&lang)))
 }
 
-/// searchMusicPage: wszystko i same utwory naraz, scalone; bez wyników filmy z YouTube, przy opisie zgadywanie.
+/// Wszystko i same utwory naraz, scalone; bez wyników filmy z YouTube, przy opisie zgadywanie.
 /// `exact` szuka dosłownie tego, co wpisano, bez poprawiania literówek.
 pub async fn search_page_native(query: String, exact: bool) -> Result<Value, String> {
     let q = query.trim().to_string();
@@ -77,7 +77,7 @@ pub async fn search_page_native(query: String, exact: bool) -> Result<Value, Str
     Ok(json!({ "sections": sections, "chips": chips, "fix": fix }))
 }
 
-/// searchFilterPage: jedna strona wyników chipa, `next` to token następnej albo null.
+/// Jedna strona wyników chipa, `next` to token następnej albo null.
 pub async fn search_filter_native(
     query: String,
     params: String,
@@ -94,7 +94,7 @@ pub async fn search_filter_native(
 
 const VIDEOS_PARAMS: &str = "EgWKAQIQAWoKEAMQBBAJEAoQBQ==";
 
-/// findOnYoutube: utwór pewny do wzięcia bez pytania albo do 3 podobnych, z których wybiera człowiek.
+/// Utwór pewny do wzięcia bez pytania albo do 3 podobnych, z których wybiera człowiek.
 pub async fn find_on_youtube_native(
     song: crate::spotify_api::Song,
 ) -> Result<(Option<Value>, Vec<Value>), String> {
@@ -188,6 +188,19 @@ static OTHER_TAKE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("stały wzorzec")
 });
 
+/// Koncert, cover albo remiks to inne nagranie niż piosenka z albumu, nawet gdy tytuł poza nawiasem jest ten sam.
+fn same_take(a: &str, b: &str) -> bool {
+    static TAKE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(live|concert|karaoke|cover|remix|mix|acoustic|instrumental|demo|slowed|sped|nightcore|unplugged|na żywo|akustycz\w*|en vivo|ao vivo|en directo|dal vivo)\b")
+            .expect("stały wzorzec")
+    });
+    let of = |s: &str| {
+        let words = TAKE.find_iter(s).map(|m| m.as_str().to_lowercase());
+        words.collect::<std::collections::BTreeSet<_>>()
+    };
+    of(a) == of(b)
+}
+
 fn letters(s: &str) -> String {
     s.nfkd()
         .filter(|c| c.is_alphanumeric())
@@ -195,7 +208,7 @@ fn letters(s: &str) -> String {
         .to_lowercase()
 }
 
-/// songOfVideo: wrzutka fana ma w tytule „Wykonawca - Utwór (Official Video)”, a YouTube Music tylko „Utwór”.
+/// Wrzutka fana ma w tytule „Wykonawca - Utwór (Official Video)”, a YouTube Music tylko „Utwór”.
 pub(crate) fn song_of_video(title: &str, uploader: &str) -> Vec<(String, String)> {
     static BRACKETS: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\([^)]*\)|\[[^\]]*\]|【[^】]*】").expect("stały wzorzec"));
@@ -232,7 +245,7 @@ pub(crate) fn song_of_video(title: &str, uploader: &str) -> Vec<(String, String)
     vec![(song, TOPIC.replace(uploader, "").trim().to_string())]
 }
 
-/// sameSong: nagrania tej samej piosenki pod innym id.
+/// Nagrania tej samej piosenki pod innym id.
 fn same_song(title: &str, artist: &str, id: &str, found: Vec<Track>) -> Vec<Track> {
     let wants: Vec<(String, String)> = song_of_video(title, artist)
         .into_iter()
@@ -256,7 +269,7 @@ fn same_song(title: &str, artist: &str, id: &str, found: Vec<Track>) -> Vec<Trac
         .collect()
 }
 
-/// pickVideoTwin: ta sama piosenka wśród filmów, bez koncertów i coverów, najlepiej z identycznym tytułem.
+/// Ta sama piosenka wśród filmów, bez koncertów i coverów, najlepiej z identycznym tytułem.
 pub(crate) fn pick_video_twin(
     title: &str,
     artist: &str,
@@ -291,7 +304,7 @@ async fn tracks_like(title: &str, artist: &str, params: &str) -> Result<Vec<Trac
         .collect())
 }
 
-/// findVideoTwin: teledysk piosenki, która sama ma tylko okładkę; gość nie dostaje od YouTube tej pary.
+/// Teledysk piosenki, która sama ma tylko okładkę; gość nie dostaje od YouTube tej pary.
 pub async fn video_twin_native(
     id: String,
     title: String,
@@ -301,7 +314,26 @@ pub async fn video_twin_native(
     Ok(pick_video_twin(&title, &artist, &id, found).and_then(|t| serde_json::to_value(t).ok()))
 }
 
-/// findOtherVersions: najpierw piosenka, potem teledysk, bo mają osobne licencje i blokady.
+/// Nagranie z albumu w miejsce oficjalnego teledysku, który bywa dłuższy o wstęp i napisy.
+pub(crate) async fn song_twin_native(
+    id: String,
+    title: String,
+    artist: String,
+    secs: Option<f64>,
+) -> Result<Option<Value>, String> {
+    let mut found = tracks_like(&title, &artist, SONGS_PARAMS).await?;
+    found.retain(|f| close_enough(secs, f.duration_sec) && same_take(&title, &f.title));
+    Ok(pick_video_twin(&title, &artist, &id, found).and_then(|t| serde_json::to_value(t).ok()))
+}
+
+fn close_enough(clip: Option<f64>, song: Option<f64>) -> bool {
+    match (clip, song) {
+        (Some(c), Some(s)) => (-20.0..=90.0).contains(&(c - s)),
+        _ => true,
+    }
+}
+
+/// Najpierw piosenka, potem teledysk, bo mają osobne licencje i blokady.
 pub(crate) async fn other_versions_native(
     id: String,
     title: String,
@@ -332,7 +364,7 @@ fn other_ids(songs: Vec<Track>, video: Option<Track>) -> Vec<String> {
     ids
 }
 
-/// getSearchSuggestions: podpowiedzi tekstowe i pozycje pod polem wyszukiwania.
+/// Podpowiedzi tekstowe i pozycje pod polem wyszukiwania.
 pub async fn suggestions_native(input: String) -> Result<Value, String> {
     let (ctx, l) = ctx()?;
     let data = api_json(
@@ -345,7 +377,7 @@ pub async fn suggestions_native(input: String) -> Result<Value, String> {
     serde_json::to_value(suggestions(&data, &l)).map_err(|e| e.to_string())
 }
 
-/// mergeSearchSections: bez powtórzeń id, sekcje o tym samym tytule razem, brakujący wykonawca z filtra utworów.
+/// Bez powtórzeń id, sekcje o tym samym tytule razem, brakujący wykonawca z filtra utworów.
 fn merge(mixed: Vec<Section>, songs: Vec<Section>, untitled: &str) -> Vec<Section> {
     // karta najlepszego wyniku poza kartą wykonawcy nie podaje wykonawcy, a filtr utworów go zna
     let artists: HashMap<String, String> = songs
@@ -387,7 +419,7 @@ fn merge(mixed: Vec<Section>, songs: Vec<Section>, untitled: &str) -> Vec<Sectio
     out
 }
 
-/// searchFallback: filmy z YouTube, gdy YouTube Music nic nie znalazł.
+/// Filmy z YouTube, gdy YouTube Music nic nie znalazł.
 async fn fallback(q: &str, title: &str, unknown: &str, various: &str) -> Vec<Section> {
     let Ok(hits) = crate::stream::search_videos(q.to_string(), 24).await else {
         return Vec::new();
@@ -461,7 +493,7 @@ pub(crate) fn similarity(a: &str, b: &str) -> f64 {
     2.0 * hit as f64 / total as f64
 }
 
-/// missesQuery: za mało słów zapytania w pierwszych wynikach, czyli opis albo zapis ze słuchu, nie literówka.
+/// Za mało słów zapytania w pierwszych wynikach, czyli opis albo zapis ze słuchu, nie literówka.
 fn misses_query<'a>(query: &str, results: impl Iterator<Item = &'a Track>) -> bool {
     let found: Vec<String> = results
         .take(3)
@@ -485,6 +517,20 @@ fn misses_query<'a>(query: &str, results: impl Iterator<Item = &'a Track>) -> bo
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_concert_clip_is_not_the_album_recording() {
+        let same = super::same_take;
+        assert!(!same(
+            "Dancing Queen (from ABBA In Concert)",
+            "Dancing Queen"
+        ));
+        assert!(same(
+            "Dancing Queen (Official Music Video)",
+            "Dancing Queen"
+        ));
+        assert!(same("Live and Let Die", "Live And Let Die (Remastered)"));
+    }
+
+    #[test]
     fn video_twin_takes_the_same_song_and_skips_live_takes() {
         let t = |id: &str, title: &str, artist: &str| super::Track {
             id: id.into(),
@@ -504,6 +550,50 @@ mod tests {
         ];
         let got = super::pick_video_twin("Bohemian Rhapsody", "Queen", "zzzzzzzzzzz", found);
         assert_eq!(got.map(|t| t.id), Some("bbbbbbbbbbb".into()));
+    }
+
+    #[test]
+    fn a_clip_gives_way_only_to_a_song_of_similar_length() {
+        assert!(close_enough(Some(260.0), Some(213.0)));
+        assert!(close_enough(Some(210.0), Some(213.0)));
+        assert!(
+            !close_enough(Some(210.0), Some(400.0)),
+            "wersja rozszerzona"
+        );
+        assert!(
+            !close_enough(Some(900.0), Some(213.0)),
+            "film krótkometrażowy"
+        );
+        assert!(close_enough(None, Some(213.0)));
+    }
+
+    #[tokio::test]
+    #[ignore = "talks to youtube"]
+    async fn live_clips_give_way_to_album_songs() {
+        let mut ok = 0;
+        for (title, artist) in [
+            ("Despacito", "Luis Fonsi"),
+            ("Uptown Funk", "Mark Ronson"),
+            ("Take On Me", "a-ha"),
+            ("Someone Like You", "Adele"),
+        ] {
+            let found = tracks_like(title, artist, VIDEOS_PARAMS).await.unwrap();
+            let Some(c) = found.into_iter().find(|t| t.clip) else {
+                println!("{title}: no clip");
+                continue;
+            };
+            let was = format!("{} | {} | {:?}", c.title, c.artist, c.duration_sec);
+            let song = song_twin_native(c.id, c.title, c.artist, c.duration_sec).await;
+            let song = song.unwrap();
+            ok += song.is_some() as usize;
+            let s = song.unwrap_or_default();
+            println!(
+                "{was} -> {} | {} | {}",
+                s["title"], s["album"], s["durationSec"]
+            );
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        assert!(ok >= 3, "{ok}/4");
     }
 
     #[test]

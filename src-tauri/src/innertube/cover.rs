@@ -131,47 +131,7 @@ fn new_cover(data: &Value) -> Option<String> {
         .map(String::from)
 }
 
-async fn pick(window: &tauri::WebviewWindow) -> Result<Option<Vec<u8>>, String> {
-    let types = &["jpg", "jpeg", "png", "webp"];
-    let Some(path) = crate::local_files::pick_file(window, "JPEG, PNG, WebP", types).await? else {
-        return Ok(None);
-    };
-    let read = crate::rt::spawn_blocking(move || {
-        let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_FILE);
-        small.then(|| square(&std::fs::read(&path).ok()?)).flatten()
-    });
-    let jpeg = read.await.map_err(|e| e.to_string())?;
-    jpeg.map(Some).ok_or_else(|| "bad image".into())
-}
-
-/// Obraz z okna wyboru na okładkę własnej playlisty albo powrót do tej z YouTube.
-/// Zwraca adres nowej okładki; null, gdy okno wyboru zamknięto.
-#[tauri::command]
-pub async fn playlist_cover(
-    window: tauri::WebviewWindow,
-    id: String,
-    remove: bool,
-    lang: String,
-) -> Result<Option<String>, String> {
-    crate::auth_store::main_window_only(window.as_ref())?;
-    let ctx = Ctx::new(window.as_ref(), &lang)?;
-    if ctx.authorization().is_empty() {
-        return Err(SESSION_EXPIRED.into());
-    }
-    let blob = if remove {
-        None
-    } else {
-        match pick(&window).await? {
-            Some(jpeg) => Some(upload(&ctx, ORIGIN, jpeg).await?),
-            None => return Ok(None),
-        }
-    };
-    let fields = json!({ "playlistId": id, "actions": [action(blob.as_deref())] });
-    let data = change(&ctx, "browse/edit_playlist", fields).await?;
-    Ok(Some(new_cover(&data).unwrap_or_default()))
-}
-
-/// playlist_cover dla okna natywnego: `file` wybrany w oknie systemu albo None, czyli znów okładka z YouTube.
+/// `file` wybrany w oknie systemu albo None, czyli znów okładka z YouTube.
 pub async fn playlist_cover_native(
     id: String,
     file: Option<std::path::PathBuf>,

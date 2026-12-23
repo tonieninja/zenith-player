@@ -1,4 +1,4 @@
-// Komentarze spod filmu w „Co gra” (Comments.tsx): strony, kolejność, odpowiedzi, awatary i czasy, które przewijają utwór.
+// Komentarze spod filmu w „Co gra”: strony, kolejność, odpowiedzi, awatary i czasy, które przewijają utwór.
 use crate::covers;
 use crate::ui::{AppWindow, ComRow, Comments, Now, Playing};
 use serde_json::{json, Value};
@@ -9,7 +9,7 @@ use std::rc::Rc;
 use zenith_player_lib as zp;
 use zenith_player_lib::{cover_cache, native_audio::headless};
 
-/// LONG z Comments.tsx: dłuższy komentarz zaczyna zwinięty; liczone w jednostkach UTF-16 jak `length` w JS.
+/// Dłuższy komentarz zaczyna zwinięty; liczone w jednostkach UTF-16 jak `length` w JS.
 const LONG: usize = 320;
 const AVATAR: f32 = 28.0;
 
@@ -49,7 +49,7 @@ struct St {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::new(St::default());
+    static ST: Box<RefCell<St>> = Box::default();
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
     static ROWS: Rc<VecModel<ComRow>> = Rc::new(VecModel::default());
 }
@@ -141,13 +141,11 @@ pub fn install(w: &AppWindow) {
 pub fn on_track(w: &AppWindow, id: &str) {
     ST.with(|s| {
         let mut s = s.borrow_mut();
-        let avatars = std::mem::take(&mut s.avatars);
         let (epoch, gen) = (s.epoch + 1, s.gen + 1);
         *s = St {
             id: id.to_string(),
             epoch,
             gen,
-            avatars,
             ..St::default()
         };
     });
@@ -163,8 +161,8 @@ pub fn on_duration() {
 }
 
 /// Pierwsza strona przy otwartej zakładce; gotowa zostaje, nieudana idzie jeszcze raz.
-fn ensure(w: &AppWindow) {
-    if w.global::<Playing>().get_tab() != "comments" {
+pub fn ensure(w: &AppWindow) {
+    if w.global::<Playing>().get_tab() != "comments" || w.global::<crate::ui::Nav>().get_tab() != "player" {
         return;
     }
     let (id, go) = ST.with(|s| {
@@ -237,6 +235,8 @@ impl St {
         let fresh = p["comments"].as_array().cloned().unwrap_or_default();
         if !add || self.epoch != epoch {
             self.threads.clear();
+            // odpowiedzi zamówione pod starą listą trafiłyby pod inny komentarz
+            self.epoch += 1;
         }
         self.threads.extend(fresh.into_iter().map(|c| Thread {
             c,
@@ -446,7 +446,7 @@ fn utf16_len(s: &str) -> usize {
     s.chars().map(char::len_utf16).sum()
 }
 
-/// `text.slice(0, n).trimEnd() + "…"` w jednostkach UTF-16; nie tnie znaku spoza BMP na pół.
+/// Skraca do `n` jednostek UTF-16 z „…” na końcu; nie tnie znaku spoza BMP na pół.
 fn clip(s: &str, n: usize) -> String {
     let mut used = 0;
     let end = s
@@ -459,7 +459,7 @@ fn clip(s: &str, n: usize) -> String {
     format!("{}…", s[..end].trim_end())
 }
 
-/// TimedText i `white-space: pre-line` jako markdown StyledText: czas krótszy od utworu to link „t<sekundy>”.
+/// Treść z podziałem wierszy jako markdown StyledText: czas krótszy od utworu to link „t<sekundy>”.
 pub fn styled(text: &str, duration: f64) -> StyledText {
     StyledText::from_markdown(&markdown(text, duration))
         .unwrap_or_else(|_| StyledText::from_plain_text(text))
@@ -479,7 +479,7 @@ fn markdown(text: &str, duration: f64) -> String {
         .join("\\\n")
 }
 
-/// CLOCK z TimedText: cały ciąg cyfr i dwukropków w postaci h:mm, m:ss albo h:mm:ss.
+/// Cały ciąg cyfr i dwukropków w postaci h:mm, m:ss albo h:mm:ss.
 pub(crate) fn line(l: &str, duration: f64) -> String {
     let mut out = String::new();
     let mut run = String::new();
@@ -552,7 +552,7 @@ fn fetch_avatar(url: String, px: u32) {
             .await
             .ok();
         let buf = match bytes {
-            Some(b) => zp::rt::spawn_blocking(move || covers::fit(&b, px, px, 1.0))
+            Some(b) => zp::rt::heavy(move || covers::fit(&b, px, px, 1.0))
                 .await
                 .ok()
                 .flatten(),

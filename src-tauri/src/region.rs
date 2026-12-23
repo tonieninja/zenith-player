@@ -85,7 +85,7 @@ pub(crate) fn restore() {
     *chosen() = crate::prefs::value("zenith_region").and_then(|c| known(&c));
 }
 
-/// Okno natywne: zapis i ustawienie od razu; pusty kod wraca do kraju z systemu.
+/// Okno: zapis i ustawienie od razu; pusty kod wraca do kraju z systemu.
 pub fn set_region(code: &str) {
     *chosen() = known(code);
     match known(code) {
@@ -94,16 +94,8 @@ pub fn set_region(code: &str) {
     }
 }
 
-#[tauri::command]
 pub fn content_regions() -> Vec<&'static str> {
     REGIONS.to_vec()
-}
-
-#[tauri::command(async)]
-pub fn set_content_region(webview: tauri::Webview, code: String) -> Result<(), String> {
-    crate::auth_store::main_window_only(&webview)?;
-    *chosen() = known(&code);
-    Ok(())
 }
 
 #[cfg(test)]

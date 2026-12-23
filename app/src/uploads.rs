@@ -1,4 +1,4 @@
-//! Wgrywanie własnych plików na konto YouTube Music (UploadsBar i podsumowanie z useLibrary.ts).
+//! Wgrywanie własnych plików na konto YouTube Music.
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Lib};
 use serde_json::Value;
@@ -41,7 +41,7 @@ pub fn on_event(w: &AppWindow, p: &Value) {
     }
 }
 
-/// uploadSummary: zdania o tym, co się stało, i czy któryś plik nie przeszedł; pusto, gdy nie ma o czym mówić.
+/// Zdania o tym, co się stało, i czy któryś plik nie przeszedł; pusto, gdy nie ma o czym mówić.
 fn summary(r: &Value, t: &zp::i18n::Texts) -> (String, bool) {
     let mut out = Vec::new();
     if r["stopped"] == true {

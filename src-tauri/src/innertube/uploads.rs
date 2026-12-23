@@ -185,7 +185,7 @@ fn begin(ctx: Ctx, paths: Vec<PathBuf>) {
     });
 }
 
-/// uploads_add okna natywnego: pyta o pliki i wgrywa je w tle.
+/// Pyta o pliki i wgrywa je w tle.
 pub async fn uploads_native() -> Result<(), String> {
     let (ctx, _) = super::native::native()?;
     if ctx.authorization().is_empty() {
@@ -199,20 +199,6 @@ pub async fn uploads_native() -> Result<(), String> {
     Ok(())
 }
 
-/// Pyta o pliki i wgrywa je w tle.
-#[tauri::command]
-pub async fn uploads_add(window: tauri::WebviewWindow, lang: String) -> Result<(), String> {
-    crate::auth_store::main_window_only(window.as_ref())?;
-    let ctx = Ctx::new(window.as_ref(), &lang)?;
-    if ctx.authorization().is_empty() {
-        return Err(SESSION_EXPIRED.into());
-    }
-    let paths = crate::local_files::pick_files(&window, LABEL, TYPES).await?;
-    begin(ctx, paths);
-    Ok(())
-}
-
-#[tauri::command]
 pub fn uploads_stop() {
     STOP.store(true, Ordering::SeqCst);
 }

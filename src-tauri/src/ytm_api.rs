@@ -192,11 +192,17 @@ fn scrape_innertube_html(html: &str) -> InnertubeConfig {
 const WEB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 // klient InnerTube nie idzie za przekierowaniami, a w UE strona bez ciasteczek wraca przez consent.youtube.com
-async fn fetch_home(http: &crate::player::Http, mut url: reqwest::Url) -> Option<String> {
+async fn fetch_home(
+    http: &crate::player::Http,
+    mut url: reqwest::Url,
+    visitor: &str,
+) -> Option<String> {
     for _ in 0..8 {
         let r = http
             .get(url.clone())
             .header("Accept-Language", "en-US,en;q=0.9")
+            // z nim strona podaje eksperymenty naszego gościa, a nie wylosowanego
+            .header("X-Goog-Visitor-Id", visitor)
             .send()
             .await
             .ok()?;
@@ -216,7 +222,9 @@ pub fn refresh_innertube() -> InnertubeRefresh {
         // klient InnerTube, więc pierwszy browse dostaje gotowe połączenie TLS zamiast otwierać własne
         let http = crate::player::client(WEB_UA, 18, false)?;
         let home = reqwest::Url::parse(YTM_HOME).ok()?;
-        let html = crate::rt::block_on(fetch_home(&http, home))?;
+        let visitor = crate::rt::block_on(crate::player::visitor_data()).unwrap_or_default();
+        let html = crate::rt::block_on(fetch_home(&http, home, &visitor))?;
+        crate::potoken::note_page(&visitor, &html);
         let scraped = scrape_innertube_html(&html);
         if scraped.client_version.is_empty() && scraped.api_key.is_empty() {
             None
@@ -522,7 +530,7 @@ fn play_report_auth(id: &str, cookie: &str, local: bool) -> Option<crate::player
 
 /// Dopisuje odsłuch do historii konta YouTube Music; Ok(false), gdy gość albo utwór gra z pliku lokalnego.
 pub async fn report_play(id: &str) -> Result<bool, String> {
-    let local = crate::local_files::bound(id).is_some();
+    let local = crate::local_files::is_local_id(id) || crate::local_files::bound(id).is_some();
     let Some(auth) = play_report_auth(id, &resolve_cookies(), local) else {
         return Ok(false);
     };
@@ -549,12 +557,6 @@ pub async fn report_play(id: &str) -> Result<bool, String> {
         return Err(format!("stats http {}", res.status().as_u16()));
     }
     Ok(true)
-}
-
-#[tauri::command]
-pub async fn ytm_report_play(webview: tauri::Webview, id: String) -> Result<bool, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    report_play(&id).await
 }
 
 #[cfg(test)]
@@ -587,7 +589,7 @@ mod tests {
         });
         let http = crate::player::client("", 5, false).unwrap();
         let url = reqwest::Url::parse(&base).unwrap();
-        assert_eq!(fetch_home(&http, url).await.as_deref(), Some("ok"));
+        assert_eq!(fetch_home(&http, url, "guest").await.as_deref(), Some("ok"));
     }
 
     #[test]
