@@ -30,6 +30,7 @@ mod export_file;
 mod file_open;
 pub mod filters;
 mod fonts;
+pub mod from4;
 mod fsx;
 mod harden;
 pub mod heard;
@@ -158,6 +159,8 @@ pub mod media_server;
 mod mpris;
 pub mod native_audio;
 mod notify;
+#[cfg(any(windows, test))]
+mod old_storage;
 mod opus_tags;
 mod other_apps;
 mod other_players;

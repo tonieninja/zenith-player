@@ -2,8 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use rusqlite::{params, Connection};
-use tauri::Manager;
+use rusqlite::{params, Connection, OptionalExtension};
 
 static LOCK: Mutex<()> = Mutex::new(());
 static FAVORITES_PENDING: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
@@ -18,6 +17,13 @@ fn write_latest(
     body: String,
 ) -> Result<(), String> {
     *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some((path, body));
+    write_waiting(slot, result)
+}
+
+fn write_waiting(
+    slot: &Mutex<Option<(PathBuf, String)>>,
+    result: &Mutex<Result<(), String>>,
+) -> Result<(), String> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Some((path, body)) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() else {
         return result.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -31,12 +37,20 @@ fn write_latest(
             e.to_string()
         });
     *result.lock().unwrap_or_else(|e| e.into_inner()) = r.clone();
+    SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     r
 }
 
+static SAVES: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// Rośnie z każdym zapisem ulubionych.
+pub(crate) fn favorites_rev() -> i64 {
+    SAVES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 const MAX_KEYS: usize = 400;
-// kolejka z setkami utworów ma kilkaset KB; limit chroni bazę przed przypadkowym zrzutem pamięci podręcznej
-const MAX_VALUE: usize = 1 << 20;
+// biblioteka gościa siedzi w jednym kluczu (ok. 300 B na pozycję); limit chroni bazę przed zrzutem pamięci podręcznej
+const MAX_VALUE: usize = 8 << 20;
 const FAVORITES_MAX_BYTES: usize = 4_000_000;
 pub const FAVORITES_MAX_TRACKS: usize = 2000;
 
@@ -66,23 +80,81 @@ pub fn normalize_favorites(body: &str) -> Result<String, String> {
     serde_json::to_string(arr).map_err(|e| e.to_string())
 }
 
-#[tauri::command(async)]
-pub fn favorites_load() -> String {
-    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(path) = favorites_file() else {
-        return "[]".into();
-    };
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return "[]".into();
-    };
-    normalize_favorites(&raw).unwrap_or_else(|_| "[]".into())
+/// Ulubione z dysku; `damaged`: plik był uszkodzony i lista pochodzi z kopii z poprzedniego startu.
+#[derive(Debug, PartialEq)]
+pub struct Favorites {
+    pub body: String,
+    pub damaged: bool,
 }
 
-#[tauri::command(async)]
+/// Błąd znaczy, że plik jest, ale nie daje się odczytać; zapis skasowałby wtedy całą listę.
+pub fn favorites_read() -> Result<Favorites, String> {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    read_favorites(&favorites_file().ok_or("no data dir")?)
+}
+
+fn read_favorites(path: &Path) -> Result<Favorites, String> {
+    let bak = path.with_extension("json.bak");
+    let mut tries = 0;
+    let raw = loop {
+        match std::fs::read(path) {
+            Ok(raw) => break Some(raw),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break None,
+            // antywirus trzyma świeży plik przez chwilę
+            Err(_) if tries < 10 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    let list = |raw: &[u8]| normalize_favorites(&String::from_utf8_lossy(raw));
+    let error = match raw.as_deref().map(list) {
+        Some(Ok(body)) => {
+            let _ = std::fs::copy(path, &bak);
+            return Ok(Favorites {
+                body,
+                damaged: false,
+            });
+        }
+        None if !bak.exists() => {
+            return Ok(Favorites {
+                body: "[]".into(),
+                damaged: false,
+            });
+        }
+        Some(Err(e)) => e,
+        None => "the file is gone".into(),
+    };
+    crate::diag::error(format!("[Zenith] favorites.json is unreadable: {error}"));
+    if raw.is_some() {
+        std::fs::rename(path, path.with_extension("json.broken")).map_err(|e| e.to_string())?;
+    }
+    let body = std::fs::read(&bak).ok().and_then(|b| list(&b).ok());
+    let body = body.unwrap_or_else(|| "[]".into());
+    crate::fsx::write_atomic(path, &body).map_err(|e| e.to_string())?;
+    Ok(Favorites {
+        body,
+        damaged: true,
+    })
+}
+
 pub fn favorites_save(body: String) -> Result<(), String> {
     let body = normalize_favorites(&body)?;
     let path = favorites_file().ok_or("no data dir")?;
     write_latest(&FAVORITES_PENDING, &FAVORITES_RESULT, path, body)
+}
+
+/// Zapis w tle z okna: treść trafia do kolejki już tutaj, bo wątki z puli ruszają w dowolnej kolejności.
+pub fn favorites_save_later(list: String) -> impl std::future::Future<Output = Result<(), String>> {
+    if let Some(path) = favorites_file() {
+        *FAVORITES_PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((path, list));
+    }
+    async {
+        crate::rt::spawn_blocking(|| write_waiting(&FAVORITES_PENDING, &FAVORITES_RESULT))
+            .await
+            .map_err(|e| e.to_string())?
+    }
 }
 
 fn allowed_key(k: &str) -> bool {
@@ -102,6 +174,13 @@ fn allowed_key(k: &str) -> bool {
         .iter()
         .any(|s| l.contains(s))
         && !l.ends_with("_pin")
+}
+
+// sekrety zostają na dysku, a kopia zapasowa ich nie zobaczy
+const OWN_KEYS: [&str; 2] = [crate::remote::PIN_KEY, "zenith_webhook_url"];
+
+fn native_key(k: &str) -> bool {
+    allowed_key(k) || OWN_KEYS.contains(&k)
 }
 
 pub fn sanitize(map: HashMap<String, String>) -> HashMap<String, String> {
@@ -149,11 +228,18 @@ fn load(c: &Connection) -> rusqlite::Result<HashMap<String, String>> {
     Ok(sanitize(rows.collect::<rusqlite::Result<_>>()?))
 }
 
-/// None usuwa klucz; za duża wartość też go usuwa, żeby przywracanie nie wskrzesiło starej wersji.
-fn apply(c: &Connection, changes: HashMap<String, Option<String>>) -> rusqlite::Result<()> {
+/// None usuwa klucz; za dużej wartości baza nie przyjmie i zostaje poprzednia.
+fn apply(
+    c: &Connection,
+    changes: HashMap<String, Option<String>>,
+    allowed: fn(&str) -> bool,
+) -> rusqlite::Result<()> {
     let tx = c.unchecked_transaction()?;
-    for (k, v) in changes.into_iter().filter(|(k, _)| allowed_key(k)) {
-        match v.filter(|v| v.len() <= MAX_VALUE) {
+    for (k, v) in changes.into_iter().filter(|(k, _)| allowed(k)) {
+        match v {
+            Some(v) if v.len() > MAX_VALUE => {
+                crate::diag::error(format!("[Zenith] pref {k} not saved: {} bytes", v.len()));
+            }
             None => {
                 tx.execute("DELETE FROM prefs WHERE key = ?1", [&k])?;
             }
@@ -172,27 +258,61 @@ fn apply(c: &Connection, changes: HashMap<String, Option<String>>) -> rusqlite::
 }
 
 pub fn value(key: &str) -> Option<String> {
-    crate::db::with(|c| {
-        c.query_row("SELECT value FROM prefs WHERE key = ?1", [key], |r| {
-            r.get(0)
-        })
-    })
-    .ok()
+    read(key).ok().flatten()
 }
 
-/// Zapis z okna natywnego: bez okna Tauri nie ma tu tła, powiększenia ani ikony do odświeżenia.
+/// `value`, które odróżnia brak ustawienia od nieczytelnej bazy.
+pub fn read(key: &str) -> Result<Option<String>, String> {
+    crate::db::with_idle(|c| {
+        c.prepare_cached("SELECT value FROM prefs WHERE key = ?1")?
+            .query_row([key], |r| r.get(0))
+            .optional()
+    })
+}
+
+/// `put` poza wątkiem okna, bo SQLite potrafi czekać na blokadę; z kilku zmian naraz zostaje ostatnia.
+pub fn put_later(key: &'static str, value: impl Into<String>) {
+    static WAITING: Mutex<Vec<(&str, String)>> = Mutex::new(Vec::new());
+    static ONE: Mutex<()> = Mutex::new(());
+    let mut w = WAITING.lock().unwrap_or_else(|e| e.into_inner());
+    w.retain(|(k, _)| *k != key);
+    w.push((key, value.into()));
+    drop(w);
+    crate::rt::spawn_blocking(move || {
+        let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut w = WAITING.lock().unwrap_or_else(|e| e.into_inner());
+        let mine = w.iter().position(|(k, _)| *k == key).map(|i| w.remove(i));
+        drop(w);
+        if let Some((_, v)) = mine {
+            put(key, &v);
+        }
+    });
+}
+
+/// Zapis ustawienia z okna.
 pub fn put(key: &str, value: &str) {
-    debug_assert!(allowed_key(key), "{key} would be dropped");
+    debug_assert!(native_key(key), "{key} would be dropped");
     let changes = HashMap::from([(key.to_string(), Some(value.to_string()))]);
-    if let Err(e) = crate::db::with(|c| apply(c, changes)) {
+    if let Err(e) = crate::db::with(|c| apply(c, changes, native_key)) {
         crate::diag::warn(format!("[Zenith] pref {key} not saved: {e}"));
     }
 }
 
-/// Usunięcie z okna natywnego, np. przy „Przywróć domyślne”.
+/// Wartości z okna 4.x, których baza nie ma; strony głównej sprzed aktualizacji nikt nie potrzebuje.
+#[cfg(windows)]
+pub fn add_missing(mut found: HashMap<String, String>) {
+    found.remove("zenith_home_cache_v1");
+    let new = found.into_iter().filter(|(k, _)| value(k).is_none());
+    let new = new.map(|(k, v)| (k, Some(v))).collect();
+    if let Err(e) = crate::db::with(|c| apply(c, new, native_key)) {
+        crate::diag::warn(format!("[Zenith] prefs of the 4.x window not moved: {e}"));
+    }
+}
+
+/// Usunięcie ustawienia, np. przy „Przywróć domyślne”.
 pub fn clear(key: &str) {
     let changes = HashMap::from([(key.to_string(), None)]);
-    if let Err(e) = crate::db::with(|c| apply(c, changes)) {
+    if let Err(e) = crate::db::with(|c| apply(c, changes, native_key)) {
         crate::diag::warn(format!("[Zenith] pref {key} not cleared: {e}"));
     }
 }
@@ -216,7 +336,16 @@ pub fn plugin_choice(id: &str) -> Option<bool> {
         .and_then(|v| v[id].as_bool())
 }
 
-#[tauri::command(async)]
+/// Ustawienia z pliku 4.3–4.9 do bazy, zanim ktokolwiek je przeczyta.
+pub fn move_file() {
+    let Some(p) = file().filter(|p| p.exists()) else {
+        return;
+    };
+    if let Err(e) = crate::db::with(|c| migrate_file(c, &p)) {
+        crate::diag::warn(format!("[Zenith] prefs.json not moved: {e}"));
+    }
+}
+
 pub fn prefs_load() -> HashMap<String, String> {
     let legacy = file();
     let from_db = crate::db::with(|c| {
@@ -235,38 +364,6 @@ pub fn prefs_load() -> HashMap<String, String> {
             .map(sanitize)
             .unwrap_or_default()
     })
-}
-
-#[tauri::command(async)]
-pub fn prefs_apply(
-    webview: tauri::Webview,
-    changes: HashMap<String, Option<String>>,
-) -> Result<(), String> {
-    crate::auth_store::main_window_only(&webview)?;
-    let background = ["zenith_theme_light", "zenith_glass"]
-        .iter()
-        .any(|k| changes.contains_key(*k));
-    let language = changes.contains_key("zenith_lang");
-    let zoom = changes.contains_key("zenith_zoom");
-    let icon = changes.contains_key("zenith_app_icon");
-    let others = changes.contains_key(crate::other_players::KEY);
-    crate::db::with(|c| apply(c, changes))?;
-    if background {
-        crate::windows::apply_background(webview.app_handle());
-    }
-    if zoom {
-        crate::windows::apply_zoom(webview.app_handle());
-    }
-    if icon {
-        crate::app_icon::apply(webview.app_handle());
-    }
-    if others {
-        crate::other_players::watch();
-    }
-    if language {
-        crate::i18n::changed(webview.app_handle());
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -292,6 +389,30 @@ mod tests {
         // plik w miejscu folderu: zapis nie może się udać i wołający musi się o tym dowiedzieć
         let blocked = path.join("favorites.json");
         assert!(super::write_latest(&SLOT, &RESULT, blocked, "x".into()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn damaged_favorites_come_back_from_the_last_good_start() {
+        let dir = std::env::temp_dir().join(format!("zfavs_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("favorites.json");
+        let read = || super::read_favorites(&path).unwrap();
+        assert_eq!((read().body.as_str(), read().damaged), ("[]", false));
+        std::fs::write(&path, r#"[{"id":"a"},{"id":"b"}]"#).unwrap();
+        assert!(!read().damaged);
+        std::fs::write(&path, r#"[{"id":"a"},{"i"#).unwrap();
+        let back = read();
+        assert!(back.damaged && back.body.contains("\"b\""));
+        assert!(path.with_extension("json.broken").exists());
+        assert!(!read().damaged);
+        // plik zabrany w całości, np. przez antywirus
+        std::fs::remove_file(&path).unwrap();
+        assert!(read().body.contains("\"b\""));
+        // katalog w miejscu pliku: nie ma czego czytać, ale też nie wolno niczego zakładać
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(super::read_favorites(&path).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -350,10 +471,14 @@ mod tests {
             ("zenith_lang".to_string(), None),
             ("zenith_session_x".to_string(), Some("s".to_string())),
         ];
-        super::apply(&c, changes.into_iter().collect()).unwrap();
+        super::apply(&c, changes.into_iter().collect(), super::allowed_key).unwrap();
         let got = super::load(&c).unwrap();
         assert_eq!(got.len(), 1);
         assert_eq!(got["zenith_queue_persist"], big);
+        let over = "q".repeat(super::MAX_VALUE + 1);
+        let changes = [("zenith_queue_persist".to_string(), Some(over))];
+        super::apply(&c, changes.into_iter().collect(), super::allowed_key).unwrap();
+        assert_eq!(super::load(&c).unwrap()["zenith_queue_persist"], big);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -363,7 +488,7 @@ mod tests {
         c.execute_batch(crate::db::SCHEMA).unwrap();
         let many =
             (0..super::MAX_KEYS + 5).map(|i| (format!("zenith_k{i}"), Some("v".to_string())));
-        super::apply(&c, many.collect()).unwrap();
+        super::apply(&c, many.collect(), super::allowed_key).unwrap();
         assert_eq!(super::load(&c).unwrap().len(), super::MAX_KEYS);
         let first = super::load(&c).unwrap().into_keys().next().unwrap();
         super::apply(
@@ -371,9 +496,30 @@ mod tests {
             [(first.clone(), Some("w".to_string()))]
                 .into_iter()
                 .collect(),
+            super::allowed_key,
         )
         .unwrap();
         assert_eq!(super::load(&c).unwrap()[&first], "w");
+    }
+
+    #[test]
+    fn the_remote_pin_is_saved_only_by_the_native_window() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(crate::db::SCHEMA).unwrap();
+        let pin = || {
+            [(crate::remote::PIN_KEY.to_string(), Some("1234".to_string()))]
+                .into_iter()
+                .collect()
+        };
+        super::apply(&c, pin(), super::allowed_key).unwrap();
+        assert!(super::load(&c).unwrap().is_empty());
+        super::apply(&c, pin(), super::native_key).unwrap();
+        let saved: String = c
+            .query_row("SELECT value FROM prefs", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(saved, "1234");
+        // kopia zapasowa bierze `load`, więc PIN do niej nie trafia
+        assert!(super::load(&c).unwrap().is_empty());
     }
 
     #[test]

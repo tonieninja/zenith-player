@@ -13,13 +13,14 @@ const VERSION: i64 = 1;
 /// „0” wyłącza codzienne kopie.
 pub const AUTO: &str = "zenith_auto_backup";
 const KEPT: usize = 7;
-const TABLES: [&str; 6] = [
+const TABLES: [&str; 7] = [
     "plays",
     "ratings",
     "lib_tracks",
     "lib_tags",
     "lib_collections",
     "lib_collection_items",
+    "own_lyrics",
 ];
 const MAX_BYTES: usize = 200_000_000;
 const SECRET: [&str; 10] = [
@@ -300,16 +301,7 @@ fn stamp() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-#[tauri::command(async)]
-pub fn backup_export(
-    webview: tauri::Webview,
-    prefs: HashMap<String, String>,
-) -> Result<String, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    export(prefs)
-}
-
-/// Kopia z okna natywnego: ustawienia bierze wprost z bazy, nie z localStorage.
+/// Kopia zapasowa: ustawienia bierze wprost z bazy.
 pub fn export_native() -> Result<String, String> {
     export(crate::prefs::prefs_load())
 }
@@ -329,9 +321,24 @@ fn export(prefs: HashMap<String, String>) -> Result<String, String> {
 }
 
 fn save(path: &Path, prefs: HashMap<String, String>) -> Result<(), String> {
+    // kopia bez ulubionych, bo pliku nie dało się odczytać, nie może wyglądać na pełną
+    let favorites = crate::prefs::favorites_read()?.body;
+    // kopia bez historii nie może wyglądać na udaną
+    save_to(path, prefs, &favorites, |out| {
+        crate::db::with_read(|c| dump(c, out)).map_err(std::io::Error::other)
+    })
+}
+
+type Out<'a> = std::io::BufWriter<&'a mut std::fs::File>;
+
+fn save_to(
+    path: &Path,
+    prefs: HashMap<String, String>,
+    favorites: &str,
+    history: impl FnOnce(&mut Out) -> std::io::Result<()>,
+) -> Result<(), String> {
     let prefs: HashMap<String, String> = prefs.into_iter().filter(|(k, _)| !is_secret(k)).collect();
-    let favorites: Value =
-        serde_json::from_str(&crate::prefs::favorites_load()).unwrap_or(json!([]));
+    let favorites: Value = serde_json::from_str(favorites).unwrap_or(json!([]));
     let head = json!({
         "format": FORMAT,
         "version": VERSION,
@@ -348,8 +355,7 @@ fn save(path: &Path, prefs: HashMap<String, String>) -> Result<(), String> {
             "{},\"db\":",
             head.strip_suffix('}').unwrap_or_default()
         )?;
-        // kopia bez historii nie może wyglądać na udaną
-        crate::db::with_read(|c| dump(c, &mut out)).map_err(std::io::Error::other)?;
+        history(&mut out)?;
         write!(out, "}}")?;
         out.flush()
     });
@@ -412,7 +418,7 @@ fn too_old(mut names: Vec<String>) -> Vec<String> {
     names
 }
 
-fn parse(body: &str) -> Result<Value, &'static str> {
+pub(crate) fn parse(body: &str) -> Result<Value, &'static str> {
     if body.len() > MAX_BYTES {
         return Err("backup too big");
     }
@@ -432,14 +438,7 @@ pub struct Restored {
     skipped: usize,
 }
 
-/// Przywraca ulubione i bazę, a ustawienia oddaje oknu, które wpisuje je do localStorage i się przeładowuje.
-#[tauri::command(async)]
-pub fn backup_import(webview: tauri::Webview, body: String) -> Result<Restored, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    import(&body)
-}
-
-/// Przywrócenie w oknie natywnym: ustawienia od razu do bazy; zwraca liczbę pominiętych wpisów.
+/// Przywrócenie w oknie: ustawienia od razu do bazy; zwraca liczbę pominiętych wpisów.
 pub fn import_native(path: &Path) -> Result<usize, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MAX_BYTES as u64 {
@@ -453,6 +452,7 @@ pub fn import_native(path: &Path) -> Result<usize, String> {
     for (k, v) in &r.prefs {
         crate::prefs::put(k, v);
     }
+    crate::db::with(crate::library::adopt_folders)?;
     Ok(r.skipped)
 }
 
@@ -479,7 +479,7 @@ fn import(body: &str) -> Result<Restored, String> {
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or_default();
     let favorites = merge_favorites(
-        &crate::prefs::favorites_load(),
+        &crate::prefs::favorites_read()?.body,
         &[&v["favorites"], &in_prefs],
     );
     let favorites = (!favorites.is_empty()).then(|| Value::from(favorites).to_string());
@@ -501,7 +501,7 @@ fn import(body: &str) -> Result<Restored, String> {
                 .collect()
         })
         .unwrap_or_default();
-    // okno wpisuje te ustawienia do localStorage, więc lista z kopii nadpisałaby nowsze ulubione
+    // lista z kopii nadpisałaby nowsze ulubione
     prefs.remove("zenith_saved_tracks");
     if let Some(body) = favorites {
         prefs.insert("zenith_saved_tracks".into(), body);
@@ -528,6 +528,19 @@ mod tests {
         c.execute_batch(crate::db::SCHEMA).unwrap();
         crate::library::migrate(&c);
         c
+    }
+
+    #[test]
+    fn what_opens_an_account_or_the_remote_stays_out_of_a_backup() {
+        for key in [
+            crate::remote::PIN_KEY,
+            "zenith_visitor",
+            "zenith_pot",
+            "zenith_webhook_url",
+            "zenith_lastfm_session",
+        ] {
+            assert!(is_secret(key), "{key}");
+        }
     }
 
     #[test]
@@ -584,7 +597,10 @@ mod tests {
     fn a_backup_from_4_8_comes_back_whole() {
         let old = rusqlite::Connection::open_in_memory().unwrap();
         old.execute_batch(crate::db::FROM_4_8).unwrap();
-        let d = dumped(&old);
+        // własnych tekstów 4.8 jeszcze nie miało, więc ich tabeli nie ma też w kopii
+        old.execute_batch("CREATE TABLE own_lyrics(id)").unwrap();
+        let mut d = dumped(&old);
+        d.as_object_mut().unwrap().remove("own_lyrics");
         let c = mem();
         assert_eq!(put(&c, &d), (9, 0));
         assert_eq!(put(&c, &d), (0, 0));
@@ -738,6 +754,39 @@ mod tests {
         assert_eq!(
             merge_favorites("[]", &[&many]).len(),
             crate::prefs::FAVORITES_MAX_TRACKS
+        );
+    }
+
+    #[test]
+    fn no_secret_reaches_the_file() {
+        let secret = "kanarek-9f3aB";
+        let keys = [
+            "zenith_lastfm_session",
+            "zenith_mxm_usertoken",
+            "zenith_pot",
+            "zenith_spotify_token",
+            "zenith_visitor",
+            crate::remote::PIN_KEY,
+            "zenith_webhook_url",
+        ];
+        let mut prefs: HashMap<_, _> = keys.map(|k| (k.to_string(), secret.to_string())).into();
+        prefs.insert("zenith_lang".into(), "pl".into());
+        let c = mem();
+        for k in keys {
+            c.execute("INSERT INTO prefs VALUES (?1, ?2)", [k, secret])
+                .unwrap();
+        }
+        let path = std::env::temp_dir().join(format!("zenith-copy-{}.json", std::process::id()));
+        save_to(&path, prefs, "[]", |out| {
+            dump(&c, out).map_err(std::io::Error::other)
+        })
+        .unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(!text.contains(secret), "{text}");
+        assert_eq!(
+            parse(&text).unwrap()["prefs"],
+            json!({ "zenith_lang": "pl" })
         );
     }
 
