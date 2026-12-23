@@ -13,16 +13,9 @@ const files = {
 };
 const DEB = 'a'.repeat(64);
 const DMG = 'b'.repeat(64);
-const PNPM = 'c'.repeat(64);
 const DEB_ARM = 'd'.repeat(64);
 const fill = (f = files) =>
-  fillPackaging(f, {
-    version: '9.8.7',
-    deb: DEB,
-    debArm: DEB_ARM,
-    dmg: DMG,
-    pnpm: { version: '11.0.1', sha256: PNPM },
-  });
+  fillPackaging(f, { version: '9.8.7', deb: DEB, debArm: DEB_ARM, dmg: DMG });
 
 describe('update-packaging', () => {
   it('hashes with sha256', () => {
@@ -54,14 +47,9 @@ describe('update-packaging', () => {
     expect(cask).toContain(`  sha256 "${DMG}"\n`);
   });
 
-  it('fills the flatpak tag and pnpm tarball and keeps valid JSON', () => {
+  it('fills the flatpak tag and keeps valid JSON', () => {
     const manifest = JSON.parse(fill().flatpak);
-    const sources = manifest.modules[1].sources;
-    expect(sources[0].tag).toBe('v9.8.7');
-    expect(sources[1]).toMatchObject({
-      url: 'https://registry.npmjs.org/pnpm/-/pnpm-11.0.1.tgz',
-      sha256: PNPM,
-    });
+    expect(manifest.modules[0].sources[0].tag).toBe('v9.8.7');
   });
 
   it('fills the Nix package with SRI hashes for each architecture', () => {
