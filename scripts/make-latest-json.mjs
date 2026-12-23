@@ -17,6 +17,15 @@ export const REQUIRED = [
 
 export const missingPlatforms = (platforms) => REQUIRED.filter((k) => !platforms[k]);
 
+// od 5.0 aktualizator odrzuca podpis bez numeru wersji albo z cudzym; `signer sign` wpisuje go tylko z --app-version
+export const signedVersion = (signature) =>
+  /^trusted comment:.*\tversion:([^\t\n]+)/m.exec(
+    Buffer.from(signature, 'base64').toString('utf8')
+  )?.[1];
+
+export const wrongVersion = (platforms, version) =>
+  Object.keys(platforms).filter((k) => signedVersion(platforms[k].signature) !== version);
+
 /** Pierwsze punkty sekcji wersji z CHANGELOG: okno aktualizacji pokazuje je, zanim ktoś otworzy GitHuba. */
 export function changelogNotes(md, version, max = 8) {
   const lines = md.split(/\r?\n/);
@@ -109,6 +118,14 @@ function main() {
   const missing = missingPlatforms(platforms);
   if (missing.length) {
     console.error('no signed updater file for:', missing.join(', '));
+    process.exit(1);
+  }
+  const wrong = wrongVersion(platforms, version);
+  if (wrong.length) {
+    console.error(
+      `signature without version ${version} (signer sign --app-version):`,
+      wrong.join(', ')
+    );
     process.exit(1);
   }
   process.stdout.write(

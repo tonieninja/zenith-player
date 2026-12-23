@@ -23,13 +23,25 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'release' && github.run_id || 'pages' }}
   cancel-in-progress: true
 
 jobs:
+  # środowisko github-pages przyjmuje wdrożenia tylko z main, a przebieg po wydaniu stoi na tagu
+  from-main:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run site.yml --ref main --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build:
     # stoi, dopóki w ustawieniach repo nie włączysz Pages ze źródłem GitHub Actions
-    if: github.event.repository.has_pages
+    if: github.event.repository.has_pages && github.event_name != 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -18,6 +18,10 @@ env:
   BUNDLE: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
   SIGNED: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
   LINUX_REPO: ${{ secrets.LINUX_REPO_KEY != '' }}
+  # okno z app/ trafia tam, gdzie `tauri bundle` szuka gotowego programu; identyfikator wymusza app/build.rs
+  APP_BUILD: cargo build --release --locked --manifest-path app/Cargo.toml --target-dir src-tauri/target
+  # bez informacji debugowania dwa katalogi target mieszczą się na dysku runnera
+  CARGO_PROFILE_DEV_DEBUG: '0'
 jobs:
   linux:
     strategy:
@@ -26,7 +30,7 @@ jobs:
         # arm64 dochodzi tylko przy paczkach; testy nie zależą od architektury, więc idą raz, na x64
         runner: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && fromJSON('["ubuntu-22.04", "ubuntu-22.04-arm"]') || fromJSON('["ubuntu-22.04"]') }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 120
     env:
       TESTS: ${{ matrix.runner == 'ubuntu-22.04' }}
     steps:
@@ -38,17 +42,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { toolchain: 1.100.0 }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: src-tauri }
+        with: { workspaces: "src-tauri\napp" }
       - name: system deps
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             build-essential cmake pkg-config \
             libwebkit2gtk-4.1-dev libgtk-3-dev \
-            libayatana-appindicator3-dev librsvg2-dev \
-            libssl-dev patchelf libudev-dev libunwind-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav libasound2-dev \
+            libudev-dev libasound2-dev nasm \
+            libfontconfig1-dev libxkbcommon-dev libwayland-dev \
             rpm
       - run: pnpm install --frozen-lockfile
       - if: env.TESTS == 'true'
@@ -65,6 +67,10 @@ jobs:
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - if: env.TESTS == 'true'
         run: cargo test --manifest-path src-tauri/Cargo.toml
+      - if: env.TESTS == 'true'
+        run: cargo clippy --manifest-path app/Cargo.toml --all-targets -- -D warnings
+      - if: env.TESTS == 'true'
+        run: cargo test --manifest-path app/Cargo.toml
       - name: e2e (phone remote page, Playwright)
         if: env.TESTS == 'true'
         run: |
@@ -72,15 +78,20 @@ jobs:
           pnpm e2e
       - name: build
         if: env.BUNDLE == 'true'
+        env:
+          ZENITH_APP_ID: com.zenithplayer.desktop
+        run: . scripts/release-flags.sh && $APP_BUILD
+      - name: deb and rpm
+        if: env.BUNDLE == 'true'
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            pnpm tauri build --bundles deb,rpm --config '{"bundle":{"createUpdaterArtifacts":false}}'
+            pnpm tauri bundle --bundles deb,rpm --config '{"bundle":{"createUpdaterArtifacts":false}}'
           else
-            pnpm tauri build --bundles deb,rpm
+            pnpm tauri bundle --bundles deb,rpm
           fi
           mkdir -p src-tauri/target/release/bundle/sbom
           node scripts/dependencies.mjs sbom > src-tauri/target/release/bundle/sbom/zenith-sbom.json
@@ -95,10 +106,15 @@ jobs:
             src-tauri/target/release/bundle/rpm/*.sig
             src-tauri/target/release/bundle/sbom/*.json
 
-  # zbudowana aplikacja w prawdziwym WebView2; jsdom nie liczy układu, a Linux nie ma tego silnika
+  # kod SMTC, DPAPI, WASAPI i kompozytora istnieje tylko na Windows, job na Linuksie go nie kompiluje
   windows-app:
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [app, src-tauri]
+        cmd: ['clippy --all-targets -- -D warnings', 'test']
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -108,38 +124,27 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { toolchain: 1.100.0 }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: src-tauri }
+        with: { workspaces: '${{ matrix.dir }}', key: '${{ matrix.cmd }}' }
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
-      # kod SMTC, DPAPI i WASAPI istnieje tylko tutaj, job na Linuksie go nie kompiluje
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
-      - run: pnpm qa:build
-        env: { ZENITH_SKIP_CODESIGN: '1' }
-      - run: pnpm qa
-      # build z main sprzed tej zmiany; oba startują na tej samej maszynie, bo runnery różnią się szybkością
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        # ręczne uruchomienie nie porównuje, tylko zapisuje nowy punkt odniesienia po świadomym spowolnieniu
-        if: github.event_name != 'workflow_dispatch'
-        with:
-          path: speed-base
-          key: speed-${{ github.event.pull_request.base.sha || github.event.before }}
-          restore-keys: speed-
-      - run: pnpm qa speed
-        env:
-          QA_SPEED: '20'
-          QA_BASE_EXE: speed-base/zenith-qa.exe
-          # runner nie ma karty dźwiękowej, więc miksera słucha zegar
-          ZENITH_AUDIO_SINK: fake
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with: { name: windows-app-failure, path: test-results/qa }
-      - if: github.ref == 'refs/heads/main'
-        shell: bash
-        run: rm -rf speed-base && mkdir speed-base && cp src-tauri/target/qa/zenith-qa.exe speed-base/
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.ref == 'refs/heads/main'
-        with: { path: speed-base, key: 'speed-${{ github.sha }}' }
+      - run: cargo ${{ matrix.cmd }}
+        working-directory: ${{ matrix.dir }}
+
+  # Maca do sprawdzania nie ma, więc błąd kompilacji dla niego ma wyjść przy pushu, a nie przy tagu
+  macos-app:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with: { toolchain: 1.100.0 }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: "src-tauri\napp" }
+      - run: cargo clippy --manifest-path app/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --manifest-path app/Cargo.toml
+      # piaskownicy macOS nie sprawdzi żaden inny system
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- js_box harden
 
   # Ubuntu i Debian wyłączają łatką dmabuf WebKitGTK na NVIDII (całe UI na CPU), a jammy stoi na WebKitGTK 2.50.4
   linux-appimage:
@@ -156,7 +161,7 @@ jobs:
               base: 'ghcr.io/pkgforge-dev/archlinux@sha256:f38f60df50f4ccf5a2ff93603f60cdce3809c7d637c5ab8a82f65b85984c8440',
             }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       # kontener widzi cały katalog roboczy, więc token GitHuba nie może zostać w .git/config
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -181,11 +186,12 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          V=$(node -p "require('./src-tauri/tauri.conf.json').version")
           out="$RUNNER_TEMP/out/appimage"
           cd "$(mktemp -d)"
           for f in "$out"/*.AppImage; do
             npm exec --yes --package=@tauri-apps/cli@2.12.5 --registry=https://registry.npmjs.org -- \
-              tauri signer sign "$f"
+              tauri signer sign --app-version "$V" "$f"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -214,7 +220,7 @@ jobs:
   macos:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -224,18 +230,31 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { toolchain: 1.100.0, targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: src-tauri }
+        with: { workspaces: 'app -> ../src-tauri/target' }
       - run: pnpm install --frozen-lockfile
       - name: build
+        env:
+          ZENITH_APP_ID: com.zenithplayer.desktop
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        shell: bash
+        run: |
+          # bez niego dekoder teledysków na Macach z procesorem Intela działa bez SIMD
+          brew install nasm
+          . scripts/release-flags.sh
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do $APP_BUILD --target "$t"; done
+          out=src-tauri/target/universal-apple-darwin/release
+          mkdir -p "$out"
+          lipo -create -output "$out/zenith-player" src-tauri/target/{aarch64,x86_64}-apple-darwin/release/zenith-player
+      - name: dmg
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            pnpm tauri build --target universal-apple-darwin --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
+            pnpm tauri bundle --target universal-apple-darwin --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
           else
-            pnpm tauri build --target universal-apple-darwin --bundles app,dmg
+            pnpm tauri bundle --target universal-apple-darwin --bundles app,dmg
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -245,18 +264,15 @@ jobs:
             src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
             src-tauri/target/universal-apple-darwin/release/bundle/macos/*.sig
 
+  # przy każdym pushu x64: zepsuty szablon instalatora ma wyjść od razu; x86 i ARM64 dochodzą przy paczkach
+  # ARM64 to cross z x64: rquickjs ma gotowe bindingi dla tego celu, ring bierze clang z obrazu runnera
   windows:
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: x86_64-pc-windows-msvc, arch: x64 }
-          - { target: i686-pc-windows-msvc, arch: x86 }
-          # cross z x64: rquickjs ma gotowe bindingi dla tego celu, ring bierze clang z obrazu runnera
-          - { target: aarch64-pc-windows-msvc, arch: arm64 }
+        include: ${{ fromJSON((startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && '[{"target":"x86_64-pc-windows-msvc","arch":"x64"},{"target":"i686-pc-windows-msvc","arch":"x86"},{"target":"aarch64-pc-windows-msvc","arch":"arm64"}]' || '[{"target":"x86_64-pc-windows-msvc","arch":"x64"}]') }}
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       # podpis SignPath tylko dla tagów i po ustawieniu zmiennych repo; bez nich build idzie jak dotąd, bez podpisu
       SIGNPATH: ${{ vars.SIGNPATH_PROJECT_SLUG != '' && startsWith(github.ref, 'refs/tags/v') }}
@@ -270,54 +286,62 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { toolchain: 1.100.0, targets: '${{ matrix.target }}' }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: src-tauri, key: '${{ matrix.target }}' }
+        with: { workspaces: 'app -> ../src-tauri/target', key: '${{ matrix.target }}' }
       - run: pnpm install --frozen-lockfile
       # MSI przyjmuje same liczby, więc 4.11.0-rc.2 ma w nim numer 4.11.0.2
       - name: MSI version of a release candidate
         run: node scripts/msi-version.mjs src-tauri/tauri.conf.json
-      - name: build installer
+      - name: build
+        shell: bash
+        env:
+          ZENITH_APP_ID: com.zenithplayer.desktop
+        run: |
+          . scripts/release-flags.sh
+          $APP_BUILD --target ${{ matrix.target }}
+      # zmierzone przekroczenie limitu zatrzymuje wydanie; brak pomiaru na maszynie bez karty tylko ostrzega
+      - name: memory and CPU limits
+        if: matrix.arch == 'x64'
+        run: |
+          node scripts/bench/frames.mjs "$env:REL/zenith-player.exe" "--db=$env:APPDATA/com.zenithplayer.desktop/zenith.db" --slack=3
+          if ($LASTEXITCODE -eq 2) { echo '::warning::frames.mjs got no result, the limits were not checked'; exit 0 }
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.BUNDLE == 'true'
+        with:
+          {
+            name: 'symbols-windows-${{ matrix.arch }}',
+            path: '${{ env.REL }}/zenith_player.pdb',
+            retention-days: 90,
+          }
+      - name: installers
         if: env.SIGNPATH != 'true'
         shell: bash
         env:
           ZENITH_SKIP_CODESIGN: '1'
-          RUSTFLAGS: '-C target-feature=+crt-static'
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            pnpm tauri build --target ${{ matrix.target }} --bundles nsis,msi --config '{"bundle":{"createUpdaterArtifacts":false}}'
-          else
-            pnpm tauri build --target ${{ matrix.target }} --bundles nsis,msi
-          fi
-          mkdir -p portable
+          mkdir -p out/portable
           V=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          cp src-tauri/target/${{ matrix.target }}/release/zenith-player.exe "portable/Zenith_${V}_${{ matrix.arch }}_portable.exe"
-          # portable aktualizuje się sam z tego pliku, więc potrzebuje podpisu jak instalatory
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            pnpm tauri signer sign "portable/Zenith_${V}_${{ matrix.arch }}_portable.exe"
+          cp "$REL/zenith-player.exe" "out/portable/Zenith_${V}_${{ matrix.arch }}_portable.exe"
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            pnpm tauri bundle --target ${{ matrix.target }} --bundles nsis,msi --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          else
+            pnpm tauri bundle --target ${{ matrix.target }} --bundles nsis,msi
+            # portable aktualizuje się sam z tego pliku, więc potrzebuje podpisu jak instalatory
+            pnpm tauri signer sign --app-version "$V" "out/portable/Zenith_${V}_${{ matrix.arch }}_portable.exe"
           fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.SIGNPATH != 'true'
-        with:
-          name: bundle-windows-${{ matrix.arch }}
-          path: |
-            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
-            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.sig
-            src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.msi
-            src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.sig
-            portable/*.exe
-            portable/*.sig
+          cp -r "$REL/bundle/nsis" "$REL/bundle/msi" out/
 
       # instalatory pakują exe, więc SignPath podpisuje go przed nimi, a potem same instalatory
-      - name: build exe + msi (SignPath)
+      - name: exe + msi (SignPath)
         if: env.SIGNPATH == 'true'
         shell: bash
         env:
           ZENITH_SKIP_CODESIGN: '1'
-          RUSTFLAGS: '-C target-feature=+crt-static'
         run: |
           # MSI od razu, bo Tauri wpisuje typ MSI do kopii exe w środku, a SignPath podpisze ją przy MSI
-          pnpm tauri build --target ${{ matrix.target }} --bundles msi --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          pnpm tauri bundle --target ${{ matrix.target }} --bundles msi --config '{"bundle":{"createUpdaterArtifacts":false}}'
           V=$(node -p "require('./src-tauri/tauri.conf.json').version")
           echo "V=$V" >> "$GITHUB_ENV"
           mkdir -p sign-exe
@@ -347,7 +371,6 @@ jobs:
         shell: bash
         env:
           ZENITH_SKIP_CODESIGN: '1'
-          RUSTFLAGS: '-C target-feature=+crt-static'
         run: |
           cp signed-exe/zenith-player.exe "$REL/zenith-player.exe"
           # bez --no-binary-patching Tauri przepisałby typ paczki w exe i zniszczył podpis
@@ -387,15 +410,18 @@ jobs:
           powershell -NoProfile -Command '$bad = Get-ChildItem out -Recurse -File | Get-AuthenticodeSignature | Where-Object Status -ne Valid; if ($bad) { $bad | Format-Table Path,Status; exit 1 }'
           # minisign dopiero po Authenticode, inaczej .sig aktualizatora nie pasuje do pliku z wydania
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            for f in out/nsis/* out/msi/* out/portable/*; do pnpm tauri signer sign "$f"; done
+            for f in out/nsis/* out/msi/* out/portable/*; do pnpm tauri signer sign --app-version "$V" "$f"; done
           fi
+      - name: install, start and uninstall
+        if: matrix.arch == 'x64'
+        run: scripts/installer-smoke.ps1 (Get-Item out/nsis/*-setup.exe, out/msi/*.msi).FullName
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.SIGNPATH == 'true'
+        if: env.BUNDLE == 'true'
         with:
           name: bundle-windows-${{ matrix.arch }}
           path: |
-            out/nsis/*
-            out/msi/*
+            out/nsis/*-setup.exe*
+            out/msi/*.msi*
             out/portable/*
 
   # ostatnie wydanie na czystym Windows samo pobiera i instaluje wersję z tagu, a dane muszą zostać
@@ -425,12 +451,12 @@ jobs:
         run: |
           mkdir -p update/old update/nsis
           find dl -path '*/nsis/*' -type f -exec cp {} update/nsis/ \;
-          last=$(gh release list --exclude-drafts --exclude-pre-releases --limit 5 --json tagName --jq '.[].tagName' \
-            | grep -vxm1 "$GITHUB_REF_NAME")
+          last=$(gh release list --exclude-drafts --exclude-pre-releases --limit 5 --json tagName \
+            --jq 'map(.tagName) - [env.GITHUB_REF_NAME] | first')
           gh release download "$last" --pattern 'Zenith_*_x64-setup.exe' --dir update/old
           cd update
           MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout key.pem -out cert.pem \
-            -subj '/CN=github.com' -addext 'subjectAltName=DNS:github.com'
+            -subj '/CN=github.com' -addext 'subjectAltName=DNS:github.com,DNS:api.github.com'
           powershell -NoProfile -Command 'Import-Certificate -FilePath cert.pem -CertStoreLocation Cert:\LocalMachine\Root'
       - if: env.RUN == 'true'
         run: pnpm qa update
@@ -478,7 +504,7 @@ jobs:
         run: |
           V=$(node -p "require('./extension/manifest.json').version")
           mkdir -p bundle/extension
-          # ten sam zip idzie do Chrome Web Store i do Firefox Add-ons, więc bez README
+          # ten zip idzie też do Firefox Add-ons, więc bez README
           (cd extension && zip -qrX "../bundle/extension/open-in-zenith-$V.zip" . -x README.md)
       - name: Stream Deck plugin
         run: |
@@ -496,13 +522,13 @@ jobs:
           find bundle -name '*.sig' -delete
       # kandydaci (z myślnikiem w tagu) nie trafiają do releases/latest, skąd apt i dnf biorą paczki
       - name: APT and RPM repository
-        if: env.LINUX_REPO == 'true' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        if: env.LINUX_REPO == 'true' && !contains(github.ref_name, '-')
         env:
           LINUX_REPO_KEY: ${{ secrets.LINUX_REPO_KEY }}
         run: |
           sudo apt-get update
           sudo apt-get install -y apt-utils createrepo-c
-          bash scripts/linux-repo.sh bundle "${GITHUB_REF_NAME#v}"
+          bash scripts/linux-repo.sh bundle "$(node -p "require('./src-tauri/tauri.conf.json').version")"
       - name: checksums
         run: |
           cd bundle
@@ -549,3 +575,19 @@ jobs:
             bundle/zenith-sbom.json
             bundle/SHA256SUMS
             bundle/provenance.sigstore.json
+
+  # po szkicu, nie przed nim: czerwony wynik zdąży zatrzymać publikację, a awaria Docker Huba nie kasuje buildu
+  linux-packages-smoke:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: zenith-release, path: bundle }
+      # wersja próbna i kopia repo bez klucza nie mają repozytoriów
+      - name: install the deb, rpm, Arch package and tar.gz
+        if: hashFiles('bundle/repo/InRelease') != ''
+        run: bash scripts/linux-packages-smoke.sh bundle

@@ -6,15 +6,21 @@ import {
   REQUIRED,
   changelogNotes,
   missingPlatforms,
+  signedVersion,
   stamp,
   updaterPlatforms,
+  wrongVersion,
 } from './make-latest-json.mjs';
 
+const sig = (name, version) =>
+  Buffer.from(
+    `untrusted comment: x\nAA==\ntrusted comment: timestamp:1\tfile:${name}${version ? `\tversion:${version}` : ''}\nAA==\n`
+  ).toString('base64');
 const dir = mkdtempSync(join(tmpdir(), 'zenith-latest-'));
 const put = (sub, name, signed = true) => {
   mkdirSync(join(dir, sub), { recursive: true });
   writeFileSync(join(dir, sub, name), '');
-  if (signed) writeFileSync(join(dir, sub, `${name}.sig`), `sig ${name}\n`);
+  if (signed) writeFileSync(join(dir, sub, `${name}.sig`), `${sig(name, '9.8.7')}\n`);
 };
 put('appimage', 'Zenith_9.8.7_aarch64.AppImage');
 put('appimage', 'Zenith_9.8.7_amd64.AppImage');
@@ -40,7 +46,7 @@ describe('updaterPlatforms', () => {
     expect(file('linux-aarch64-appimage')).toBe('Zenith_9.8.7_aarch64.AppImage');
     expect(file('linux-aarch64-deb')).toBe('Zenith_9.8.7_arm64.deb');
     expect(file('linux-aarch64-rpm')).toBe('Zenith-9.8.7-1.aarch64.rpm');
-    expect(platforms['linux-aarch64-deb'].signature).toBe('sig Zenith_9.8.7_arm64.deb');
+    expect(platforms['linux-aarch64-deb'].signature).toBe(sig('Zenith_9.8.7_arm64.deb', '9.8.7'));
   });
 
   it('names every key a release must carry, so an unsigned file fails the build', () => {
@@ -56,6 +62,22 @@ describe('updaterPlatforms', () => {
     expect(platforms['windows-aarch64-nsis']).toBeUndefined();
     expect(platforms['windows-x86_64']).toBeUndefined();
     expect(file('darwin-aarch64')).toBe('Zenith.app.tar.gz');
+  });
+});
+
+describe('signed versions', () => {
+  it('reads the number from a real signature', () => {
+    const real = readFileSync(
+      resolve(import.meta.dirname, '../src-tauri/tests/fixtures/setup-4.10.2.sig'),
+      'utf8'
+    );
+    expect(signedVersion(real)).toBe('4.10.2');
+  });
+
+  it('finds signatures the app would refuse', () => {
+    expect(wrongVersion(platforms, '9.8.7')).toEqual([]);
+    const old = { a: { signature: sig('x', '9.8.6') }, b: { signature: sig('x') } };
+    expect(wrongVersion(old, '9.8.7')).toEqual(['a', 'b']);
   });
 });
 
@@ -88,7 +110,7 @@ describe('changelogNotes', () => {
     expect(changelogNotes(md, '9.8')).toBe('');
   });
 
-  it('dates every CHANGELOG version the same way as the metainfo releases', () => {
+  it('dates the metainfo releases the same way as the CHANGELOG', () => {
     const read = (p) => readFileSync(resolve(import.meta.dirname, '..', p), 'utf8');
     const releases = [
       ...read('src-tauri/linux/zenith.metainfo.xml').matchAll(
@@ -96,7 +118,9 @@ describe('changelogNotes', () => {
       ),
     ].map(([, v, d]) => `## ${v} (${d})`);
     const heads = read('CHANGELOG.md').match(/^## .*/gm);
-    expect(heads).toEqual(releases);
+    // wydania sprzed 4.3.0 nie mają tagów, więc metainfo nie ma do czego linkować
+    expect(releases.at(-1)).toMatch(/^## 4\.3\.0 /);
+    expect(heads.slice(0, releases.length)).toEqual(releases);
   });
 });
 

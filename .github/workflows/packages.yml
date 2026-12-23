@@ -26,6 +26,13 @@ jobs:
         env:
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
         run: |
+          # pierwszą wersję zgłasza się ręcznie; dopóki jej nie przyjmą, wingetcreate nie ma czego aktualizować
+          $known = 'https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/z/ZenithPlayer/Zenith'
+          $auth = @{ Authorization = "Bearer $env:WINGET_TOKEN" }
+          if ((Invoke-WebRequest $known -Headers $auth -SkipHttpErrorCheck).StatusCode -eq 404) {
+            echo '::warning::ZenithPlayer.Zenith is not in winget-pkgs yet, update the open pull request by hand'
+            exit 0
+          }
           $v = $env:TAG -replace '^v'
           $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$v"
           # przypięta wersja z sumą: plik spod aka.ms/latest dostałby token bez żadnej weryfikacji
