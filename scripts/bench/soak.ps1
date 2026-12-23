@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $cores = [Environment]::ProcessorCount
 
-# drzewo liczone przy kazdej probce, bo WebView2 potrafi zrestartowac renderer pod nowym PID
+# drzewo liczone przy kazdej probce, bo karaoke i wtyczki to osobne procesy
 function Get-TreeIds {
   $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name)
   $ids = @($all | Where-Object { $_.Name -eq "$Name.exe" } | ForEach-Object { $_.ProcessId })

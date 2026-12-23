@@ -1,10 +1,13 @@
 param(
   [Parameter(Mandatory)][string]$Exe,
+  [string]$Arguments,
+  [string]$Download,
   [int]$Runs = 20,
   [int]$Settle = 60
 )
 $ErrorActionPreference = 'Stop'
 $name = [IO.Path]::GetFileNameWithoutExtension($Exe)
+if ($Download) { $Download = Resolve-Path $Download }
 if (Get-Process -Name $name -ErrorAction SilentlyContinue) { Write-Error "close $name first" }
 
 function Stop-App {
@@ -13,9 +16,11 @@ function Stop-App {
   Start-Sleep -Seconds 3
 }
 
+$start = @{ FilePath = $Exe; PassThru = $true }
+if ($Arguments) { $start.ArgumentList = $Arguments }
 $times = @()
 for ($i = 1; $i -le $Runs; $i++) {
-  $p = Start-Process -FilePath $Exe -PassThru
+  $p = Start-Process @start
   # start bywa oddawany drugiemu procesowi o tej samej nazwie, wiec okno szukane jest po nazwie
   do {
     Start-Sleep -Milliseconds 10
@@ -43,9 +48,18 @@ function Get-Median($col) {
   $v[[math]::Floor($v.Count / 2)]
 }
 
+$ram = Get-Median 'ws_private_mb'
+$cpu = Get-Median 'cpu_pct'
+$file = if ($Download) { '{0:N0} MB' -f ((Get-Item $Download).Length / 1MB) } else { '?' }
+$version = (Get-Item $Exe).VersionInfo.ProductVersion
+
 Write-Host ''
 Write-Host ("{0}, {1}" -f $name, (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim())
 Write-Host "first window     $mid ms, median of $Runs starts"
-Write-Host "memory, playing  $(Get-Median 'ws_private_mb') MB in $($rows[-1].processes) processes"
-Write-Host "CPU, playing     $(Get-Median 'cpu_pct') % of the whole machine"
+Write-Host "memory, playing  $ram MB in $($rows[-1].processes) processes"
+Write-Host "CPU, playing     $cpu % of the whole machine"
 Write-Host ("installed size   {0:N0} MB in {1}" -f $size, $dir)
+Write-Host ''
+Write-Host '| Player | First window | Memory | CPU | Download |'
+Write-Host '| --- | --- | --- | --- | --- |'
+Write-Host "| $name $version | $mid ms | $ram MB | $cpu % | $file |"
