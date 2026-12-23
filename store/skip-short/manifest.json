@@ -1,0 +1,10 @@
+{
+  "id": "skip-short",
+  "name": "Skip very short tracks",
+  "version": "1.0.0",
+  "author": "tonieninja",
+  "description": "Skips intros, skits and interludes shorter than 60 seconds.",
+  "permissions": ["player"],
+  "apiVersion": 1,
+  "minZenith": "5.0.0"
+}

@@ -1,0 +1,10 @@
+[
+  {"name": "Midnight Mint", "skin": "", "light": false, "primary": "#5ef2c4", "secondary": "#2f7de1"},
+  {"name": "Rosewater", "skin": "coral", "light": true, "primary": "#b0355c", "secondary": "#e58aa8"},
+  {"name": "Deep Fjord", "skin": "fjord", "light": false, "primary": "#9fd8ff", "secondary": "#5a86ff"},
+  {"name": "Amber CRT", "skin": "pixel", "light": false, "primary": "#ffb000", "secondary": "#ff6a00"},
+  {"name": "Violet Hour", "skin": "", "light": false, "primary": "#c9a6ff", "secondary": "#ff7ac6"},
+  {"name": "Paper & Ink", "skin": "contrast", "light": true, "primary": "#141414", "secondary": "#5b5b5b"},
+  {"name": "Moss", "skin": "", "light": true, "primary": "#2f6b3c", "secondary": "#7a9a2e"},
+  {"name": "Solar Flare", "skin": "coral", "light": false, "primary": "#ffd166", "secondary": "#ef476f"}
+]

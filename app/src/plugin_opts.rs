@@ -25,7 +25,7 @@ enum Opt {
         key: &'static str,
         default: bool,
     },
-    /// Zapisane jest ukrycie, więc przełącznik pokazuje odwrotność (FlagRow `inverted`).
+    /// Zapisane jest ukrycie, więc przełącznik pokazuje odwrotność.
     Hide {
         key: &'static str,
     },
@@ -38,9 +38,9 @@ enum Opt {
         key: &'static str,
         placeholder: &'static str,
     },
-    /// Sam akapit (.plugin-desc w panelu).
+    /// Sam akapit.
     Note,
-    /// Poziom mikrofonu z progami ściszania (DuckMeter).
+    /// Poziom mikrofonu z progami ściszania.
     Meter,
     /// Przycisk przechodzący do widoku (np. lista pobranych w Bibliotece).
     Go {
@@ -68,6 +68,14 @@ const DISCORD_LISTS: &[(&str, &str)] = &[
     ("song", "npTitle"),
     ("artist", "typeArtist"),
     ("app", "Zenith"),
+];
+const HEARD_MB: &[(&str, &str)] = &[
+    ("0", "reverbOff"),
+    ("512", "512 MB"),
+    ("1024", "1 GB"),
+    ("2048", "2 GB"),
+    ("5120", "5 GB"),
+    ("10240", "10 GB"),
 ];
 const MIX_SIZES: &[(&str, &str)] = &[
     ("0", "reverbOff"),
@@ -122,6 +130,12 @@ const SPECS: &[Spec] = &[
         opt: Opt::Flag { key: "zenith_remember_muted", default: false } },
     Spec { when: None, entry: "remember-session", id: "remaining", name: "rememberRemaining", desc: "",
         opt: Opt::Flag { key: "zenith_remember_remaining", default: true } },
+    Spec { when: None, entry: "podcasts", id: "back", name: "episodeBack", desc: "",
+        opt: Opt::Range { key: "zenith_episode_back", min: 5.0, max: 60.0, step: 5.0, default: 15.0, unit: Unit::Secs } },
+    Spec { when: None, entry: "podcasts", id: "forward", name: "episodeForward", desc: "",
+        opt: Opt::Range { key: "zenith_episode_forward", min: 5.0, max: 60.0, step: 5.0, default: 30.0, unit: Unit::Secs } },
+    Spec { when: None, entry: "podcasts", id: "silence", name: "episodeSilence", desc: "episodeSilenceDesc",
+        opt: Opt::Flag { key: "zenith_episode_silence", default: false } },
     Spec { when: None, entry: "crossfade", id: "secs", name: "crossfadeDuration", desc: "crossfadeDurationDesc",
         opt: Opt::Range { key: "zenith_crossfade_secs", min: 2.0, max: 12.0, step: 1.0, default: 6.0, unit: Unit::Secs } },
     Spec { when: None, entry: "crossfade", id: "automix", name: "automix", desc: "automixDesc",
@@ -179,21 +193,16 @@ const SPECS: &[Spec] = &[
         opt: Opt::Flag { key: "zenith_dl_liked", default: false } },
     Spec { when: None, entry: "downloads", id: "mix", name: "dlMix", desc: "dlMixDesc",
         opt: Opt::Select { key: "zenith_dl_mix", values: MIX_SIZES, default: "0" } },
+    Spec { when: None, entry: "downloads", id: "only", name: "dlOnly", desc: "dlOnlyDesc",
+        opt: Opt::Flag { key: zp::ONLY_SAVED, default: false } },
     Spec { when: None, entry: "downloads", id: "limit", name: "dlLimit", desc: "",
         opt: Opt::Select { key: "zenith_download_limit_gb", values: LIMITS_GB, default: "0" } },
+    Spec { when: None, entry: "downloads", id: "heard", name: "heardTitle", desc: "heardDesc",
+        opt: Opt::Select { key: "zenith_heard_mb", values: HEARD_MB, default: "1024" } },
     Spec { when: None, entry: "downloads", id: "list", name: "", desc: "", opt: Opt::Go { label: "openDownloads", view: "downloads" } },
     Spec { when: None, entry: "skip-ai-music", id: "note", name: "", desc: "aiListNote", opt: Opt::Note },
     Spec { when: None, entry: "dualsense-pad", id: "hint", name: "", desc: "dualSenseHint", opt: Opt::Note },
-];
-
-/// Bez uzupełnienia tych opcji samo włączenie nic nie daje, więc wiersz rozwija się od razu (NEEDS_SETUP).
-pub const NEEDS_SETUP: &[&str] = &[
-    "webhook",
-    "block-artists",
-    "lastfm-scrobbler",
-    "listenbrainz-scrobbler",
-    "remote-control",
-    "listening-room",
+    Spec { when: None, entry: "openrgb", id: "hint", name: "", desc: "openRgbHint", opt: Opt::Note },
 ];
 
 fn tr(key: &str) -> String {
@@ -254,7 +263,7 @@ fn shown(v: f64, unit: Unit) -> String {
     }
 }
 
-/// Wiersze panelu; pierwszy i ostatni domykają tło `.setting-options`.
+/// Wiersze panelu; pierwszy i ostatni domykają tło.
 pub fn rows(entry: &str) -> Vec<SetRow> {
     if entry == "downloads" {
         read_files();
@@ -380,7 +389,7 @@ pub fn rows(entry: &str) -> Vec<SetRow> {
     rows
 }
 
-/// Stan połączenia pod polem z ID aplikacji (DiscordStatus.tsx): tekst i czy zielony.
+/// Stan połączenia pod polem z ID aplikacji: tekst i czy zielony.
 fn discord_text(raw: &str) -> (String, bool) {
     if let Some(who) = raw.strip_prefix("connected:") {
         let who = Some(who.trim()).filter(|w| !w.is_empty());
@@ -431,12 +440,10 @@ fn read_files() {
     zp::rt::spawn_blocking(|| {
         let files = zp::downloads_list();
         let total = files.iter().map(|f| f.size).sum();
-        let marks: serde_json::Value = prefs::value("zenith_dl_auto")
-            .and_then(|v| serde_json::from_str(&v).ok())
-            .unwrap_or_default();
+        let marks = crate::autodl::marks();
         let mix = files
             .iter()
-            .filter(|f| marks[&f.id] == "mix")
+            .filter(|f| marks.get(&f.id).is_some_and(|m| m == "mix"))
             .map(crate::library::download_track)
             .collect();
         let _ = slint::invoke_from_event_loop(move || {
@@ -457,7 +464,7 @@ pub fn forget_files() {
     FILES.with(|f| *f.borrow_mut() = Files::default());
 }
 
-/// nearDownloadLimit: ostrzeżenie od 90% limitu, zanim pobieranie odmówi.
+/// Ostrzeżenie od 90% limitu, zanim pobieranie odmówi.
 fn near_limit(total: u64, gb: u64) -> bool {
     gb > 0 && total as f64 >= (gb << 30) as f64 * 0.9
 }
@@ -488,7 +495,7 @@ pub fn press(id: &str, which: i32) -> bool {
     true
 }
 
-/// (poziom, próg) ściszania jak getDuckLevel i getDuckSensitivity.
+/// (poziom, próg) ściszania
 pub fn duck() -> (f64, f64) {
     (
         number("zenith_duck_level", 0.05, 0.5, 0.2),
@@ -566,6 +573,11 @@ pub fn toggle(id: &str) -> Option<&'static str> {
     // wyłączona wtyczka nie wczytałaby plików, które właśnie mają się pobierać
     if id == "downloads:liked" {
         crate::settings::set_plugin_on("offline-downloads", true);
+        crate::autodl::soon();
+    }
+    if id == "downloads:only" {
+        crate::topbar::refresh();
+        crate::autodl::soon();
     }
     Some(s.entry)
 }
@@ -579,8 +591,16 @@ pub fn choose(id: &str, value: &str) -> Option<&'static str> {
         .iter()
         .any(|o| o.0 == value)
         .then(|| prefs::put(key, value))?;
-    if id == "downloads:mix" && value != "0" {
-        crate::settings::set_plugin_on("offline-downloads", true);
+    if id == "downloads:mix" {
+        if value != "0" {
+            crate::settings::set_plugin_on("offline-downloads", true);
+        }
+        // zmieniony rozmiar ma zadziałać od razu, a nie jutro
+        prefs::clear(crate::autodl::MIXED_AT);
+        crate::autodl::soon();
+    }
+    if id == "downloads:heard" {
+        zp::heard::limit_changed();
     }
     Some(s.entry)
 }
@@ -640,7 +660,13 @@ pub fn keys(entry: &str) -> impl Iterator<Item = &'static str> + '_ {
         })
 }
 
-/// Sekundy przenikania z ustawień (getCrossfadeSeconds).
+/// Sekundy przenikania z ustawień.
+/// O ile sekund cofa i przewija odcinek podcastu.
+pub fn episode_steps() -> [i32; 2] {
+    let secs = |key, default| number(key, 5.0, 60.0, default) as i32;
+    [secs("zenith_episode_back", 15.0), secs("zenith_episode_forward", 30.0)]
+}
+
 pub fn crossfade_secs() -> f64 {
     number("zenith_crossfade_secs", 2.0, 12.0, 6.0)
 }

@@ -1,0 +1,10 @@
+{
+  "id": "skip-intro-memory",
+  "name": "Remember skipped intros",
+  "version": "1.0.0",
+  "author": "tonieninja",
+  "description": "When you jump past the start of a song in its first 10 seconds, the next time it starts there by itself.",
+  "permissions": ["player", "storage"],
+  "apiVersion": 1,
+  "minZenith": "5.0.0"
+}
