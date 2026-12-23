@@ -140,7 +140,7 @@ pub(crate) fn random_hex(n: usize) -> Option<String> {
 
 pub(crate) fn ct_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
-    let mut diff = (a.len() ^ b.len()) as u8;
+    let mut diff = u8::from(a.len() != b.len());
     for (i, x) in b.iter().enumerate() {
         diff |= x ^ a.get(i).copied().unwrap_or(0);
     }
@@ -648,15 +648,20 @@ fn lyrics_headless(id: String, track: &Value) {
         duration_sec: None,
     };
     let cfg = crate::native_audio::headless::plan_value("lyrics");
+    let track = track.clone();
     crate::rt::spawn(async move {
-        let r = crate::lyrics::as_guest(t, &cfg).await;
+        let r = if cfg.is_object() {
+            crate::lyrics::as_guest(t, &cfg).await
+        } else {
+            crate::lyrics::lyrics_native(track, None, None).await.ok()
+        };
         if crate::native_audio::headless::api_state()["track"]["id"] == id.as_str() {
             remote_push(lyrics_payload(&id, r.as_ref()));
         }
     });
 }
 
-/// Ten sam kształt co pushRemoteLyrics w oknie: do 400 linii z czasem albo zwykły tekst do 20 tys. znaków.
+/// Do 400 linii z czasem albo zwykły tekst do 20 tys. znaków.
 fn lyrics_payload(id: &str, r: Option<&crate::lyrics::LyricsResult>) -> String {
     let synced: Vec<Value> = r
         .and_then(|r| r.synced.as_ref())
@@ -677,7 +682,7 @@ fn lyrics_payload(id: &str, r: Option<&crate::lyrics::LyricsResult>) -> String {
     json!({ "type": "lyrics", "trackId": id, "synced": synced, "plain": plain }).to_string()
 }
 
-// shortcut: okładka z miniatury filmu, a nie z YouTube Music; wystarczy do listy wyników w telefonie
+// okładka z miniatury filmu, a nie z YouTube Music; wystarczy do listy wyników w telefonie
 async fn search_headless(c: Value) {
     let items: Vec<Value> = crate::stream::yt_search(c["query"].as_str().unwrap_or(""), 30)
         .await
@@ -867,17 +872,6 @@ fn info() -> RemoteInfo {
     }
 }
 
-#[tauri::command]
-pub async fn remote_start(
-    webview: tauri::Webview,
-    port: u16,
-    pin: String,
-    pair: Option<bool>,
-) -> Result<RemoteInfo, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    start_with(port, pin, pair.unwrap_or(false)).await
-}
-
 async fn start_with(port: u16, pin: String, pair: bool) -> Result<RemoteInfo, String> {
     if let Ok(dir) = crate::host::data_dir() {
         let _ = std::fs::create_dir_all(&dir);
@@ -894,7 +888,7 @@ pub const PIN_KEY: &str = "zenith_remote_pin";
 pub const PAIR_KEY: &str = "zenith_remote_pair";
 pub const DEFAULT_PORT: u16 = 8765;
 
-/// getRemotePort: zapisany port spoza 1024–65535 to domyślny.
+/// Zapisany port spoza 1024–65535 to domyślny.
 pub fn saved_port() -> u16 {
     crate::prefs::value(PORT_KEY)
         .and_then(|s| s.trim().parse::<u16>().ok())
@@ -902,7 +896,7 @@ pub fn saved_port() -> u16 {
         .unwrap_or(DEFAULT_PORT)
 }
 
-/// Start z okna natywnego: port, PIN i parowanie z tych samych ustawień co startRemote.
+/// Port, PIN i parowanie z ustawień.
 pub async fn start_native() -> Result<RemoteInfo, String> {
     let pin = crate::prefs::value(PIN_KEY).unwrap_or_default();
     let pair = crate::prefs::value(PAIR_KEY).as_deref() != Some("0");
@@ -913,7 +907,7 @@ pub async fn start_native() -> Result<RemoteInfo, String> {
 
 static LIKED: Mutex<Option<(String, bool)>> = Mutex::new(None);
 
-/// Polubienie zna okno natywne, a stan dla telefonu składa silnik.
+/// Polubienie zna okno, a stan dla telefonu składa silnik.
 pub fn liked_changed(id: &str, liked: bool) {
     if let Ok(mut g) = LIKED.lock() {
         *g = Some((id.to_string(), liked));
@@ -985,7 +979,12 @@ async fn start_server(port: u16, pin: String, pair: bool) -> Result<RemoteInfo, 
     }
     let port = if port == 0 { 8765 } else { port };
     let pair_token = random_hex(12).ok_or("no randomness")?;
-    let host = [0, 0, 0, 0];
+    // testy zostają na tym komputerze, bo nasłuch na zewnątrz otwiera pytanie zapory
+    let host = if cfg!(test) {
+        [127, 0, 0, 1]
+    } else {
+        [0, 0, 0, 0]
+    };
     let listener = bind_retry(SocketAddr::from((host, port)))
         .await
         .map_err(|e| format!("port {port}: {e}"))?;
@@ -1057,7 +1056,6 @@ async fn start_server(port: u16, pin: String, pair: bool) -> Result<RemoteInfo, 
     Ok(info())
 }
 
-#[tauri::command]
 pub fn remote_stop() {
     if let Ok(mut g) = SERVER.lock() {
         if let Some(mut s) = g.take() {
@@ -1069,7 +1067,6 @@ pub fn remote_stop() {
     crate::relay::changed();
 }
 
-#[tauri::command(async)]
 pub fn remote_forget_devices() -> RemoteInfo {
     if let Ok(mut k) = DEVICE_KEYS.lock() {
         k.clear();
@@ -1079,12 +1076,10 @@ pub fn remote_forget_devices() -> RemoteInfo {
     info()
 }
 
-#[tauri::command]
 pub fn remote_info() -> RemoteInfo {
     info()
 }
 
-#[tauri::command]
 pub fn remote_push(payload: String) {
     if SERVER.lock().map(|g| g.is_none()).unwrap_or(true) || payload.len() > 512 * 1024 {
         return;
@@ -1143,14 +1138,12 @@ fn aged_state() -> String {
 
 pub(crate) fn qr_svg(u: &str) -> Option<String> {
     qrcode::QrCode::new(u.as_bytes()).ok().map(|c| {
-        qr_svg_fluid(
-            &c.render::<qrcode::render::svg::Color>()
-                .quiet_zone(true)
-                .module_dimensions(1, 1)
-                .dark_color(qrcode::render::svg::Color("#000000"))
-                .light_color(qrcode::render::svg::Color("#ffffff"))
-                .build(),
-        )
+        c.render::<qrcode::render::svg::Color>()
+            .quiet_zone(true)
+            .module_dimensions(1, 1)
+            .dark_color(qrcode::render::svg::Color("#000000"))
+            .light_color(qrcode::render::svg::Color("#ffffff"))
+            .build()
     })
 }
 
@@ -1158,29 +1151,6 @@ pub(crate) fn running() -> bool {
     SERVER.lock().map(|g| g.is_some()).unwrap_or(false)
 }
 
-fn qr_svg_fluid(svg: &str) -> String {
-    let Some(start) = svg.find("<svg") else {
-        return svg.to_string();
-    };
-    let end = start + svg[start..].find('>').unwrap_or(0);
-    let head = &svg[start..end];
-    let attr = |name: &str| -> Option<u32> {
-        let k = format!(" {name}=\"");
-        let i = head.find(&k)? + k.len();
-        head[i..].split('"').next()?.parse().ok()
-    };
-    let (Some(w), Some(h)) = (attr("width"), attr("height")) else {
-        return svg.to_string();
-    };
-    let mut new_head = head
-        .replace(&format!(" width=\"{w}\""), "")
-        .replace(&format!(" height=\"{h}\""), "");
-    if !new_head.contains("viewBox") {
-        new_head.push_str(&format!(" viewBox=\"0 0 {w} {h}\""));
-    }
-    new_head.push_str(" width=\"100%\" height=\"100%\" shape-rendering=\"crispEdges\" preserveAspectRatio=\"xMidYMid meet\"");
-    format!("{}{}{}", &svg[..start], new_head, &svg[end..])
-}
 #[derive(serde::Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct FirewallStatus {
@@ -1243,7 +1213,6 @@ pub(crate) fn hidden_powershell() -> std::process::Command {
     c
 }
 
-#[tauri::command]
 pub async fn remote_firewall_status() -> FirewallStatus {
     #[cfg(windows)]
     {
@@ -1313,7 +1282,7 @@ fn firewall_args(exe: &str, name: &str, public_network: bool) -> String {
     format!(
         "/c netsh advfirewall firewall delete rule name=all dir=in program=\"{exe}\" & \
          netsh advfirewall firewall add rule name=\"{name}\" dir=in action=allow program=\"{exe}\" \
-         profile={profile} remoteip=localsubnet protocol=TCP enable=yes"
+         profile={profile} remoteip=localsubnet protocol=any enable=yes"
     )
 }
 
@@ -1355,19 +1324,6 @@ fn shell_wait(verb: &str, file: &str, args: &str, hwnd: isize) -> Result<u32, u3
         CloseHandle(process);
         Ok(code)
     }
-}
-
-#[tauri::command]
-pub async fn remote_firewall_allow(
-    webview: tauri::Webview,
-    public_network: Option<bool>,
-) -> Result<bool, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    #[cfg(windows)]
-    let hwnd = webview.window().hwnd().map(|h| h.0 as isize).unwrap_or(0);
-    #[cfg(not(windows))]
-    let hwnd = 0;
-    Ok(firewall_allow(hwnd, public_network.unwrap_or(false)).await)
 }
 
 /// Reguła zapory przez okno UAC; false, gdy użytkownik odmówił albo reguła nadal nie działa.
@@ -1417,6 +1373,15 @@ mod tests {
         assert!(PAGE.contains("zenith-player/tree/main\""));
         assert!(PAGE_HTML.contains(tag));
         assert!(!PAGE_HTML.contains("tree/main"));
+    }
+
+    #[test]
+    fn a_key_with_something_added_is_another_key() {
+        assert!(ct_eq("key", "key"));
+        for wrong in ["", "ke", "kex", &format!("key{}", "x".repeat(256))] {
+            assert!(!ct_eq(wrong, "key"), "{wrong}");
+        }
+        assert!(!ct_eq("", ""));
     }
 
     #[test]
@@ -1619,10 +1584,11 @@ mod tests {
         let i = info();
         let svg = i.qr_svg.unwrap();
         assert!(i.running && svg.contains("<svg"));
-        assert!(
-            svg.contains("viewBox=") && svg.contains("width=\"100%\""),
-            "{svg}"
-        );
+        // atrybut podany dwa razy to błąd XML i okno rysowało pusty biały kwadrat
+        for once in ["viewBox=", "shape-rendering=", " width="] {
+            let head = svg.split('>').find(|t| t.contains("<svg")).unwrap();
+            assert_eq!(head.matches(once).count(), 1, "{head}");
+        }
         let ws = tokio::task::spawn_blocking(move || {
             use std::io::{Read, Write};
             let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();

@@ -31,6 +31,7 @@ mod export_file;
 mod file_open;
 pub mod filters;
 mod fonts;
+mod friends;
 pub mod from4;
 mod fsx;
 mod harden;

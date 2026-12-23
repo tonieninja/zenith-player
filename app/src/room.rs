@@ -67,13 +67,9 @@ pub fn rows() -> Vec<SetRow> {
                 kind: 5,
                 value: s.input.as_str().into(),
                 button: tr("togetherCode").into(),
-                ..row("code")
-            });
-            rows.push(SetRow {
-                kind: 3,
-                button: tr("roomJoin").into(),
+                button_2: tr("roomJoin").into(),
                 disabled: s.busy,
-                ..row("join")
+                ..row("code")
             });
             if !s.error.is_empty() {
                 rows.push(SetRow {
@@ -118,7 +114,7 @@ fn connect(task: impl std::future::Future<Output = Result<(), String>> + Send + 
 pub fn press(id: &str, second: bool) -> bool {
     match id {
         "listening-room:create" => connect(zp::together::create(), "roomCreateFailed"),
-        "listening-room:join" | "listening-room:code" => {
+        "listening-room:code" => {
             let code = ST.with(|s| s.borrow().input.clone());
             connect(async move { zp::together::join(&code).await }, "roomJoinFailed");
         }

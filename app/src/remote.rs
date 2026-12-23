@@ -1,4 +1,4 @@
-// Pilot w telefonie jak RemoteOptions.tsx i RelayRemoteSetting: serwer w silniku, tu start, panel i komendy okna.
+// Pilot w telefonie: serwer w silniku, tu start, panel i komendy okna.
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, SetRow};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
@@ -20,7 +20,7 @@ struct St {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::default();
+    static ST: Box<RefCell<St>> = Box::default();
 }
 
 const ID: &str = "remote-control";
@@ -88,7 +88,6 @@ fn start() {
     });
 }
 
-/// Włączenie albo wyłączenie wtyczki w ustawieniach.
 pub fn applied() {
     if on() {
         start();
@@ -273,7 +272,7 @@ pub fn text(id: &str, value: &str) -> bool {
     })
 }
 
-/// apply z RemoteOptions: zły port wraca do zapisanego, zmiana portu albo PIN-u restartuje serwer.
+/// Zły port wraca do zapisanego, zmiana portu albo PIN-u restartuje serwer.
 fn apply() {
     let (port, pin) = ST.with(|s| {
         let s = s.borrow();
@@ -372,7 +371,7 @@ pub fn toggle(id: &str) -> bool {
     true
 }
 
-/// Komendy pilota, których silnik nie wykona sam (useRemoteBridge): polubienie, tasowanie, minutnik, granie.
+/// Komendy pilota, których silnik nie wykona sam: polubienie, tasowanie, minutnik, granie.
 pub fn command(w: &AppWindow, payload: &serde_json::Value) {
     let c: serde_json::Value = match payload.as_str() {
         Some(s) => serde_json::from_str(s).unwrap_or_default(),
