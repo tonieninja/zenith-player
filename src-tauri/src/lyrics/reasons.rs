@@ -1,11 +1,14 @@
-use regex::Regex;
+use regex::{Regex, RegexSet, RegexSetBuilder};
 use std::sync::LazyLock;
 
 const RULES: &[(&str, &str)] = &[
     (r"Musixmatch request timed out", "lyrReasonMxmTimeout"),
     (r"timed out after (\d+)\s*s", "lyrReasonTimeout"),
     (r"^All lyrics sources are turned off$", "lyrReasonAllOff"),
-    (r"^No lyrics found for this track$", "lyrReasonNotFound"),
+    (
+        r"^No lyrics found for this track$|^No entry in the LRCLib database",
+        "lyrReasonNotFound",
+    ),
     (r"no Lyrics tab on YouTube Music", "lyrReasonNoYtmTab"),
     (
         r"Lyrics tab exists but returned no text",
@@ -57,27 +60,22 @@ const RULES: &[(&str, &str)] = &[
     (r"lyrics could not be extracted", "lyrReasonExtractFailed"),
     (r"not signed in", "lyrReasonNeedsSignIn"),
     (
-        r"Failed to fetch|NetworkError|Load failed|network|error sending request|dns|connection",
+        r"request timed out|Failed to fetch|NetworkError|Load failed|network|error sending request|dns|connection",
         "lyrReasonNetwork",
     ),
     (r"HTTP\s*(\d{3})", "http"),
 ];
 
-static COMPILED: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
-    RULES
-        .iter()
-        .map(|&(re, key)| {
-            (
-                Regex::new(&format!("(?i){re}")).expect("stały wzorzec"),
-                key,
-            )
-        })
-        .collect()
+static ANY: LazyLock<RegexSet> = LazyLock::new(|| {
+    RegexSetBuilder::new(RULES.iter().map(|r| r.0))
+        .case_insensitive(true)
+        .dfa_size_limit(0)
+        .build()
+        .expect("stałe wzorce")
 });
 
 static BOTH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(?:app|desktop) API:\s*(.*?);\s*(?:web|community) API:\s*(.*)$")
-        .expect("stały wzorzec")
+    super::rx(r"(?i)^(?:app|desktop) API:\s*(.*?);\s*(?:web|community) API:\s*(.*)$")
 });
 
 fn fill(s: &str, vars: &[(&str, &str)]) -> String {
@@ -87,12 +85,12 @@ fn fill(s: &str, vars: &[(&str, &str)]) -> String {
 
 fn one(raw: &str, t: &dyn Fn(&str) -> String) -> String {
     let text = raw.trim();
-    for (re, key) in COMPILED.iter() {
-        let Some(m) = re.captures(text) else {
-            continue;
-        };
-        let g = m.get(1).map_or("", |g| g.as_str());
-        return match *key {
+    if let Some(i) = ANY.matches(text).iter().next() {
+        let (re, key) = RULES[i];
+        let m = super::rx(&format!("(?i){re}"));
+        let m = m.captures(text);
+        let g = m.as_ref().and_then(|m| m.get(1)).map_or("", |g| g.as_str());
+        return match key {
             "api" if g == "404" => t("lyrReasonApi404"),
             "api" => fill(&t("lyrReasonApiStatus"), &[("code", g)]),
             "http" => match g {
@@ -139,6 +137,14 @@ mod tests {
         assert_eq!(
             localize("LRCLib timed out after 8 s", &t),
             "lyrReasonTimeout[8{code}]"
+        );
+        assert_eq!(
+            localize("No entry in the LRCLib database for this title/artist", &t),
+            "lyrReasonNotFound[{n}{code}]"
+        );
+        assert_eq!(
+            localize("LRCLib request timed out", &t),
+            "lyrReasonNetwork[{n}{code}]"
         );
         assert_eq!(localize("HTTP 503", &t), "lyrReasonHttp5xx[{n}503]");
         assert_eq!(localize("http 429", &t), "lyrReasonHttp429[{n}{code}]");

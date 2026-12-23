@@ -7,19 +7,27 @@ use serde_json::Value;
 macro_rules! re {
     ($s:expr) => {{
         static R: std::sync::LazyLock<regex::Regex> =
-            std::sync::LazyLock::new(|| regex::Regex::new($s).unwrap());
+            std::sync::LazyLock::new(|| crate::lyrics::rx($s));
         &*R
     }};
+}
+
+pub(crate) fn rx(pattern: &str) -> regex::Regex {
+    regex::RegexBuilder::new(pattern)
+        .dfa_size_limit(0)
+        .build()
+        .expect("stały wzorzec")
 }
 
 mod auto;
 pub(crate) mod http;
 pub(crate) mod matching;
 mod musixmatch;
-mod own_file;
-mod parse;
+pub(crate) mod own_file;
+pub(crate) mod parse;
 mod reasons;
 mod sources;
+pub mod studio;
 mod youtube;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -32,6 +40,8 @@ pub struct Line {
     pub bg: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<Vec<(f64, usize)>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg_words: Option<Vec<(f64, usize)>>,
 }
 
 pub(crate) fn line(time: f64, text: &str) -> Line {
@@ -518,42 +528,15 @@ fn cache_put(key: String, data: LyricsResult) {
 
 static MXM: OnceLock<Arc<musixmatch::Mxm>> = OnceLock::new();
 
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-pub async fn lyrics_get(
-    webview: tauri::Webview,
-    track: TrackIn,
-    lang: String,
-    preferred: Option<String>,
-    prefs: Prefs,
-    smart: bool,
-    upgrade: bool,
-    listen: bool,
-    on_update: tauri::ipc::Channel<LyricsResult>,
-) -> Result<LyricsResult, String> {
-    let cookie = if crate::innertube::signs_for(webview.label()) {
-        crate::ytm_api::resolve_cookies_public()
-    } else {
-        String::new()
-    };
-    let notify = listen.then(|| -> auto::Notify {
-        Arc::new(move |r| {
-            let _ = on_update.send(r);
-        })
-    });
-    let opts = Opts {
-        lang,
-        preferred,
-        prefs,
-        smart,
-        upgrade,
-    };
-    fetch(track, opts, cookie, notify).await
-}
-
 pub use reasons::reason_text;
 
 pub type OnUpdate = Arc<dyn Fn(LyricsResult) + Send + Sync>;
+
+fn even(words: &mut Vec<(f64, usize)>) {
+    if words.len() > 2 {
+        words.drain(1..words.len() - 1);
+    }
+}
 
 pub fn fixed_names(id: &str) -> (Option<String>, Option<String>) {
     let all: Vec<Value> = crate::prefs::value("zenith_lyrics_fixes")
@@ -605,8 +588,9 @@ pub async fn lyrics_native(
         lang: crate::innertube::native_lang(),
         preferred,
         prefs: Prefs::normalized(crate::prefs::value("zenith_lyrics_sources").as_deref()),
-        smart: crate::prefs::value("zenith_smart_lyrics").as_deref() != Some("0"),
+        smart: crate::prefs::plugin_flag("smart-lyrics").unwrap_or(true),
         upgrade: flag("zenith_lyrics_upgrade", true),
+        words: flag(WORDS, false),
     };
     let cookie = if crate::innertube::native_signed_in() {
         crate::ytm_api::resolve_cookies_public()
@@ -624,12 +608,15 @@ pub(crate) fn embeddable(r: &LyricsResult) -> Option<String> {
     Some(text).filter(|t| !t.trim().is_empty())
 }
 
+pub const WORDS: &str = "zenith_lyrics_words";
+
 pub(crate) struct Opts {
     lang: String,
     preferred: Option<String>,
     prefs: Prefs,
     smart: bool,
     upgrade: bool,
+    words: bool,
 }
 
 pub(crate) async fn as_guest(track: TrackIn, cfg: &serde_json::Value) -> Option<LyricsResult> {
@@ -642,6 +629,7 @@ pub(crate) async fn as_guest(track: TrackIn, cfg: &serde_json::Value) -> Option<
         prefs: Prefs::normalized(Some(&cfg["prefs"].to_string())),
         smart: cfg["smart"].as_bool().unwrap_or(true),
         upgrade: false,
+        words: false,
     };
     fetch(track, opts, String::new(), None).await.ok()
 }
@@ -658,18 +646,30 @@ async fn fetch(
         prefs,
         smart,
         upgrade,
+        words,
     } = o;
     let own = own_file::find(track.id.clone()).await;
     let has_own = own.is_some();
-    let marked = move |r: LyricsResult| LyricsResult {
-        own_file: has_own,
-        ..r
+    let marked = move |mut r: LyricsResult| {
+        r.own_file = has_own;
+        if !words {
+            for l in r.synced.iter_mut().flatten() {
+                [&mut l.words, &mut l.bg_words]
+                    .into_iter()
+                    .flatten()
+                    .for_each(even);
+            }
+        }
+        r
     };
     let preferred = preferred
         .filter(|p| !p.is_empty() && p != own_file::FILE || has_own)
         .unwrap_or_else(|| "Auto".into());
     let auto = preferred == "Auto";
     match &own {
+        Some(o) if auto && o.lyrics.provider == studio::MINE => {
+            return Ok(marked(o.lyrics.clone()));
+        }
         Some(o) if preferred == own_file::FILE || auto && o.mine && o.lyrics.has_synced() => {
             return Ok(marked(o.lyrics.clone()));
         }
@@ -686,11 +686,12 @@ async fn fetch(
     let enabled: Vec<Provider> = order.iter().copied().filter(|p| !off.contains(p)).collect();
     let names: Vec<&str> = enabled.iter().map(|p| p.name()).collect();
     let key = format!(
-        "{}:{preferred}:{lang}:{}:{}:{}",
+        "{}:{preferred}:{lang}:{}:{}:{}{}",
         track.id,
         u8::from(smart),
         names.join(","),
-        u8::from(upgrade)
+        u8::from(upgrade),
+        u8::from(words)
     );
     if let Some(hit) = cache_get(&key) {
         return Ok(pick(hit));
@@ -717,6 +718,9 @@ async fn fetch(
         mxm,
     });
     let track = Arc::new(track);
+    let native = [&track.title, &track.artist]
+        .into_iter()
+        .any(|t| matching::other_script(t));
     let fetch: auto::Fetch = Arc::new(move |p| {
         let (ctx, track) = (ctx.clone(), track.clone());
         async move { provider_lyrics(&ctx, &track, p).await }.boxed()
@@ -726,6 +730,8 @@ async fn fetch(
         enabled,
         order,
         upgrade,
+        words,
+        native,
     };
     let notify = notify.map(|n| -> auto::Notify { Arc::new(move |r| n(marked(r))) });
     let result = auto::get_lyrics(fetch, notify, req).await;
@@ -735,7 +741,6 @@ async fn fetch(
     Ok(pick(result))
 }
 
-#[tauri::command]
 pub fn lyrics_clear_cache() {
     cache().clear();
 }
@@ -753,6 +758,15 @@ mod tests {
         assert_eq!(&p.order[..3], ["Musixmatch", "Kugou", "LyricsPlus"]);
         assert_eq!(p.order.len(), DEFAULT_ORDER.len());
         assert_eq!(p.off, ["Boidu"]);
+    }
+
+    #[test]
+    fn even_fill_keeps_when_singing_starts_and_ends() {
+        let mut words = vec![(0.0, 0), (0.6, 5), (0.6, 6), (1.4, 11)];
+        even(&mut words);
+        assert_eq!(words, [(0.0, 0), (1.4, 11)]);
+        even(&mut words);
+        assert_eq!(words.len(), 2);
     }
 
     #[test]

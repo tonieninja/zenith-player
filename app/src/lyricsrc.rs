@@ -57,7 +57,7 @@ pub fn rows() -> Vec<SetRow> {
         id: "lyrics-sources:reset".into(),
         sub: 1,
         kind: 3,
-        button: tr("lyricsSourcesReset").into(),
+        button: tr("hkReset").into(),
         last: true,
         ..SetRow::default()
     });

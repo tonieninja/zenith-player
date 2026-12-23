@@ -37,7 +37,9 @@ pub(crate) fn normalize_synced(mut lines: Vec<Line>) -> Vec<Line> {
             }
             if prev.time == l.time {
                 prev.text = format!("{} / {}", prev.text, text);
-                prev.bg = prev.bg.take().or(l.bg);
+                if prev.bg.is_none() {
+                    (prev.bg, prev.bg_words) = (l.bg, l.bg_words);
+                }
                 prev.words = None;
                 continue;
             }
@@ -98,13 +100,16 @@ impl Sung {
     }
 
     pub fn words(self, begin: f64) -> Option<Vec<(f64, usize)>> {
-        let from_line = |t: f64| ((t - begin).max(0.0) * 1000.0).round() / 1000.0;
-        (self.marks.len() > 2).then(|| {
-            self.marks
-                .into_iter()
-                .map(|(t, n)| (from_line(t), n))
-                .collect()
-        })
+        (self.marks.len() > 2).then(|| self.since(begin))
+    }
+
+    pub fn backing(self, begin: f64) -> Option<Vec<(f64, usize)>> {
+        (!self.marks.is_empty()).then(|| self.since(begin))
+    }
+
+    fn since(self, begin: f64) -> Vec<(f64, usize)> {
+        let at = |t: f64| ((t - begin).max(0.0) * 1000.0).round() / 1000.0;
+        self.marks.into_iter().map(|(t, n)| (at(t), n)).collect()
     }
 }
 
@@ -140,6 +145,19 @@ pub(crate) fn parse_lrc(text: &str) -> Vec<Line> {
         });
         js_num_str(&m[1]) * 60.0 + js_num_str(&m[2]) + frac
     };
+    let sung_of = |raw: &str| {
+        let mut sung = Sung::default();
+        let tags: Vec<_> = re!(r"<([0-9]+):([0-9]+)(?:[.:]([0-9]+))?>")
+            .captures_iter(raw)
+            .map(|m| (clock(&m), m.get(0).map_or(0..0, |g| g.range())))
+            .collect();
+        for (i, (start, at)) in tags.iter().enumerate() {
+            let next = tags.get(i + 1);
+            let part = &raw[at.end..next.map_or(raw.len(), |n| n.1.start)];
+            sung.push(part, Some((*start, next.map_or(start + 0.6, |n| n.0))));
+        }
+        sung
+    };
     let mut voices = Voices::default();
     let mut lines: Vec<Line> = Vec::new();
     for row in text.split('\n') {
@@ -147,6 +165,9 @@ pub(crate) fn parse_lrc(text: &str) -> Vec<Line> {
         if let Some(bg) = re!(r"(?i)^\s*\[bg:(.*)\]\s*$").captures(row) {
             if let Some(last) = lines.last_mut() {
                 last.bg = Some(words(&bg[1])).filter(|t| !t.is_empty());
+                let sung =
+                    Some(sung_of(&bg[1])).filter(|s| last.bg.as_deref() == Some(&*squash(&s.text)));
+                last.bg_words = sung.and_then(|s| s.backing(last.time + offset));
             }
             continue;
         }
@@ -163,15 +184,7 @@ pub(crate) fn parse_lrc(text: &str) -> Vec<Line> {
         let lyric = &lyric[voice.map_or(0, |v| v[0].len())..];
         let mut sung = Sung::default();
         if stamps.len() == 1 {
-            let tags: Vec<_> = re!(r"<([0-9]+):([0-9]+)(?:[.:]([0-9]+))?>")
-                .captures_iter(&raw)
-                .map(|m| (clock(&m), m.get(0).map_or(0..0, |g| g.range())))
-                .collect();
-            for (i, (start, at)) in tags.iter().enumerate() {
-                let next = tags.get(i + 1);
-                let part = &raw[at.end..next.map_or(raw.len(), |n| n.1.start)];
-                sung.push(part, Some((*start, next.map_or(start + 0.6, |n| n.0))));
-            }
+            sung = sung_of(&raw);
         }
         let mut sung = (squash(&sung.text) == lyric).then_some(sung);
         for m in stamps {
@@ -343,7 +356,7 @@ pub(crate) fn parse_ttml(xml: &str) -> Vec<Line> {
         let Some(begin) = ttml_time(attr(&m[1], "begin")) else {
             continue;
         };
-        let (mut lead, mut backing) = (Sung::default(), String::new());
+        let (mut lead, mut backing) = (Sung::default(), Sung::default());
         let mut bg_depth = 0u32;
         let mut spans: Vec<Option<(f64, f64)>> = Vec::new();
         for tok in re!(r"</?span(?-u:\b)[^>]*>|<br\s*/?>|[^<]+|<[^>]*>").find_iter(&m[2]) {
@@ -364,13 +377,14 @@ pub(crate) fn parse_ttml(xml: &str) -> Vec<Line> {
                 true => continue,
                 false => decode_entities(t),
             };
-            if bg_depth > 0 {
-                backing.push_str(&text);
+            let part = if bg_depth > 0 {
+                &mut backing
             } else {
-                lead.push(&text, spans.iter().rev().copied().flatten().next());
-            }
+                &mut lead
+            };
+            part.push(&text, spans.iter().rev().copied().flatten().next());
         }
-        let backing = squash(&backing);
+        let (backing, bg_words) = (squash(&backing.text), backing.backing(begin));
         let (lead, words) = (squash(&lead.text), lead.words(begin));
         let (text, bg) = match lead.is_empty() {
             true => (backing, None),
@@ -383,6 +397,7 @@ pub(crate) fn parse_ttml(xml: &str) -> Vec<Line> {
             time: begin,
             text,
             right: attr(&m[1], "ttm:agent").is_some_and(|a| voices.right(a)),
+            bg_words: bg_words.filter(|_| bg.is_some()),
             bg,
             words,
         });
@@ -782,6 +797,7 @@ mod tests {
                 Line {
                     bg: Some("(ooh)".into()),
                     words: Some(vec![(0.0, 0), (0.5, 3), (0.5, 3), (1.1, 7)]),
+                    bg_words: Some(vec![(1.0, 0), (1.6, 5)]),
                     ..l(1.0, "one two")
                 },
                 Line {

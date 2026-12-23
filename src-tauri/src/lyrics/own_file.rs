@@ -12,6 +12,9 @@ pub(crate) struct Own {
 
 pub(crate) async fn find(id: String) -> Option<Own> {
     crate::rt::spawn_blocking(move || {
+        if let Some(lyrics) = super::studio::found(&id) {
+            return Some(Own { lyrics, mine: true });
+        }
         if let Some(lyrics) = crate::local_files::bound(&id).and_then(|p| beside(&p)) {
             return Some(Own { lyrics, mine: true });
         }
@@ -44,7 +47,7 @@ fn result(text: &str) -> Option<LyricsResult> {
     (!words.is_empty()).then(|| LyricsResult::plain(FILE, words, None))
 }
 
-fn decode(raw: &[u8]) -> String {
+pub(crate) fn decode(raw: &[u8]) -> String {
     let wide = |b: &[u8], read: fn([u8; 2]) -> u16| {
         let units: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| read(*c)).collect();
         String::from_utf16_lossy(&units)

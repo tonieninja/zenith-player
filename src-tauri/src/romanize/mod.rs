@@ -161,7 +161,6 @@ fn romanize(lines: &[String], ja: Option<&ja::Dict>) -> Lines {
     lines.iter().map(one).collect()
 }
 
-#[tauri::command]
 pub async fn romanize_lyrics(lines: Vec<String>) -> Result<Lines, String> {
     let ja = match is_japanese(&lines) {
         true => Some(dictionary().await?),
@@ -170,7 +169,6 @@ pub async fn romanize_lyrics(lines: Vec<String>) -> Result<Lines, String> {
     blocking(move || Ok(romanize(&lines, ja.as_deref()))).await
 }
 
-#[tauri::command]
 pub async fn furigana_lyrics(lines: Vec<String>) -> Result<Vec<Option<Vec<kana::Piece>>>, String> {
     let ja = dictionary().await?;
     let read = move |l: &String| {
@@ -199,17 +197,31 @@ fn chunks(lines: &[String]) -> Vec<std::ops::Range<usize>> {
     out
 }
 
-fn translated(answer: &Value, lines: &[String], to: &str) -> Option<Lines> {
+pub const KNOWN_LANGS: &str = "zenith_lyrics_known";
+
+pub fn known_langs() -> Vec<String> {
+    let saved = crate::prefs::value(KNOWN_LANGS).and_then(|v| serde_json::from_str(&v).ok());
+    saved.unwrap_or_default()
+}
+
+fn same_lang(a: &str, b: &str) -> bool {
+    let base = |l: &str| l.split('-').next().unwrap_or("").to_ascii_lowercase();
+    a == b || base(a) == base(b) && base(a) != "zh"
+}
+
+fn translated(answer: &Value, lines: &[String], to: &str, known: &[String]) -> Option<Lines> {
     let rows = answer.as_array().filter(|a| a.len() == lines.len())?;
     let one = |(row, line): (&Value, &String)| {
         let text = row.as_str().or_else(|| row[0].as_str())?;
         let same = text.trim().to_lowercase() == line.trim().to_lowercase();
-        (!text.is_empty() && !same && row[1].as_str() != Some(to)).then(|| text.to_string())
+        let from = row[1].as_str().unwrap_or("");
+        let read = same_lang(from, to) || known.iter().any(|k| same_lang(from, k));
+        (!text.is_empty() && !same && !read).then(|| text.to_string())
     };
     Some(rows.iter().zip(lines).map(one).collect())
 }
 
-async fn translate(lines: &[String], to: &str) -> Result<Lines, String> {
+async fn translate(lines: &[String], to: &str, known: &[String]) -> Result<Lines, String> {
     let http = crate::player::client("", 20, false).ok_or("no http client")?;
     let mut out = Vec::with_capacity(lines.len());
     for part in chunks(lines) {
@@ -224,17 +236,16 @@ async fn translate(lines: &[String], to: &str) -> Result<Lines, String> {
             .and_then(|r| r.error_for_status())
             .map_err(|e| e.without_url().to_string())?;
         let answer: Value = answer.json().await.map_err(|e| e.to_string())?;
-        out.extend(translated(&answer, part, to).unwrap_or_else(|| vec![None; part.len()]));
+        out.extend(translated(&answer, part, to, known).unwrap_or_else(|| vec![None; part.len()]));
     }
     Ok(out)
 }
 
-#[tauri::command]
 pub async fn translate_lyrics(lines: Vec<String>, to: String) -> Result<Lines, String> {
-    type Asked = (String, Vec<String>);
+    type Asked = (String, Vec<String>, Vec<String>);
     type Answer = Arc<OnceCell<Lines>>;
     static RECENT: Mutex<VecDeque<(Asked, Answer)>> = Mutex::const_new(VecDeque::new());
-    let asked = (to, lines);
+    let asked = (to, lines, known_langs());
     let answer = {
         let mut recent = RECENT.lock().await;
         match recent.iter().find(|(a, _)| *a == asked) {
@@ -249,7 +260,7 @@ pub async fn translate_lyrics(lines: Vec<String>, to: String) -> Result<Lines, S
             }
         }
     };
-    let out = answer.get_or_try_init(|| translate(&asked.1, &asked.0));
+    let out = answer.get_or_try_init(|| translate(&asked.1, &asked.0, &asked.2));
     out.await.cloned()
 }
 
@@ -303,14 +314,17 @@ mod tests {
         let asked = lines(&["좋은 날", "witam", "Hej"]);
         let answer = json!([["dobry dzień", "ko"], ["witam", "pl"], "hej"]);
         let want = vec![Some("dobry dzień".into()), None, None];
-        assert_eq!(translated(&answer, &asked, "pl"), Some(want));
+        assert_eq!(translated(&answer, &asked, "pl", &[]), Some(want));
         let one = json!(["cześć"]);
         assert_eq!(
-            translated(&one, &asked[..1], "pl"),
+            translated(&one, &asked[..1], "pl", &[]),
             Some(vec![Some("cześć".into())])
         );
-        assert_eq!(translated(&json!(["a"]), &asked, "pl"), None);
-        assert_eq!(translated(&json!({ "e": 1 }), &asked, "pl"), None);
+        assert_eq!(translated(&json!(["a"]), &asked, "pl", &[]), None);
+        assert_eq!(translated(&json!({ "e": 1 }), &asked, "pl", &[]), None);
+        let knows = translated(&answer, &asked, "pl", &["ko".into()]);
+        assert_eq!(knows, Some(vec![None, None, None]));
+        assert!(same_lang("pt", "pt-BR") && !same_lang("zh-TW", "zh-CN") && !same_lang("", "en"));
     }
 
     #[test]
