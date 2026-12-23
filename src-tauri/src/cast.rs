@@ -63,7 +63,7 @@ pub enum Cmd {
     Close,
 }
 
-fn put_varint(out: &mut Vec<u8>, mut v: u64) {
+pub(crate) fn put_varint(out: &mut Vec<u8>, mut v: u64) {
     while v >= 0x80 {
         out.push(v as u8 | 0x80);
         v >>= 7;
@@ -71,7 +71,7 @@ fn put_varint(out: &mut Vec<u8>, mut v: u64) {
     out.push(v as u8);
 }
 
-fn get_varint(b: &[u8], i: &mut usize) -> Option<u64> {
+pub(crate) fn get_varint(b: &[u8], i: &mut usize) -> Option<u64> {
     let mut v = 0u64;
     for shift in (0..64).step_by(7) {
         let byte = *b.get(*i)?;
@@ -100,13 +100,13 @@ fn encode(src: &str, dst: &str, ns: &str, payload: &str) -> Vec<u8> {
 }
 
 #[derive(Default, Debug, PartialEq)]
-struct Msg {
+pub(crate) struct Msg {
     src: String,
     ns: String,
     payload: String,
 }
 
-fn decode(b: &[u8]) -> Option<Msg> {
+pub(crate) fn decode(b: &[u8]) -> Option<Msg> {
     let mut m = Msg::default();
     let mut i = 0;
     while i < b.len() {
@@ -684,6 +684,10 @@ fn run(dev: Device, session: u64, rx: Receiver<Cmd>, emit: Emit) {
                             let _ = r.send(Err("connection lost".into()));
                         }
                         s.set_conn("reconnecting");
+                        if !s.idle(&rx, Duration::from_secs(1)) {
+                            s.finish(None);
+                            break;
+                        }
                     }
                 }
             }
@@ -707,7 +711,12 @@ static CURRENT: AtomicU64 = AtomicU64::new(0);
 static SESSION: Mutex<Option<Sender<Cmd>>> = Mutex::new(None);
 static AAC: AtomicBool = AtomicBool::new(false);
 
+static HOST: Mutex<String> = Mutex::new(String::new());
+
 pub fn connect(dev: Device, emit: Emit) -> u64 {
+    HOST.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone_from(&dev.host);
     let session = CURRENT.fetch_add(1, Ordering::SeqCst) + 1;
     crate::player::PREFER_V4.store(true, Ordering::SeqCst);
     AAC.store(
@@ -728,10 +737,12 @@ pub fn connect(dev: Device, emit: Emit) -> u64 {
             match dev.kind.as_str() {
                 "dlna" => renderer::run(dev, session, rx, emit, renderer::dlna::open),
                 "airplay" => renderer::run(dev, session, rx, emit, renderer::airplay::open),
+                "fcast" => renderer::run(dev, session, rx, emit, renderer::fcast::open),
                 _ => run(dev, session, rx, emit),
             }
             if CURRENT.load(Ordering::SeqCst) == session {
                 crate::player::PREFER_V4.store(false, Ordering::SeqCst);
+                renderer::share::close();
             }
         });
     session
@@ -796,39 +807,37 @@ pub fn disconnect() {
     }
 }
 
-pub fn discover(wait: Duration) -> Vec<Device> {
+pub(crate) fn browse(
+    service: &str,
+    wait: Duration,
+    name: impl Fn(&mdns_sd::ResolvedService) -> Option<(String, String)>,
+) -> Vec<Device> {
     let Ok(daemon) = mdns_sd::ServiceDaemon::new() else {
         return Vec::new();
     };
     let mut out: Vec<Device> = Vec::new();
-    if let Ok(rx) = daemon.browse("_googlecast._tcp.local.") {
+    if let Ok(rx) = daemon.browse(service) {
         let end = Instant::now() + wait;
         while let Some(left) = end.checked_duration_since(Instant::now()) {
             match rx.recv_timeout(left) {
                 Ok(mdns_sd::ServiceEvent::ServiceResolved(s)) => {
-                    let Some(ip) = s
+                    let ip = s
                         .get_addresses_v4()
                         .into_iter()
-                        .find(|ip| crate::renderer::device_ip(*ip))
-                    else {
+                        .find(|ip| crate::renderer::device_ip(*ip));
+                    let Some((ip, (id, name))) = ip.zip(name(&s)) else {
                         continue;
                     };
-                    let id = s.get_property_val_str("id").unwrap_or(&s.fullname);
-                    if out.iter().any(|d| d.id == id) {
-                        continue;
+                    if out.iter().all(|d| d.id != id) {
+                        out.push(Device {
+                            id,
+                            name,
+                            host: ip.to_string(),
+                            port: s.get_port(),
+                            kind: String::new(),
+                            path: String::new(),
+                        });
                     }
-                    let name = s
-                        .get_property_val_str("fn")
-                        .or_else(|| s.fullname.split('.').next())
-                        .unwrap_or("Chromecast");
-                    out.push(Device {
-                        id: id.to_string(),
-                        name: name.to_string(),
-                        host: ip.to_string(),
-                        port: s.get_port(),
-                        kind: "chromecast".into(),
-                        path: String::new(),
-                    });
                 }
                 Ok(_) => {}
                 Err(_) => break,
@@ -837,6 +846,22 @@ pub fn discover(wait: Duration) -> Vec<Device> {
     }
     let _ = daemon.shutdown();
     out
+}
+
+pub fn discover(wait: Duration) -> Vec<Device> {
+    let found = browse("_googlecast._tcp.local.", wait, |s| {
+        let id = s.get_property_val_str("id").unwrap_or(&s.fullname);
+        let name = s
+            .get_property_val_str("fn")
+            .or_else(|| s.fullname.split('.').next())
+            .unwrap_or("Chromecast");
+        Some((id.to_string(), name.to_string()))
+    });
+    let kind = |d: Device| Device {
+        kind: "chromecast".into(),
+        ..d
+    };
+    found.into_iter().map(kind).collect()
 }
 
 fn bound_to_v6(url: &str) -> bool {
@@ -853,7 +878,9 @@ fn query_param(url: &str, key: &str) -> Option<String> {
 
 async fn direct_url(id: &str) -> Result<String, String> {
     crate::stream::get_stream_url(id.to_string(), None).await?;
-    if let Some(up) = crate::stream_proxy::current_upstream(id).filter(|u| !bound_to_v6(&u.url)) {
+    let ours = |u: &str| crate::hls::is(u) || crate::sabr::is(u);
+    let up = crate::stream_proxy::current_upstream(id).filter(|u| !ours(&u.url));
+    if let Some(up) = up.filter(|u| !bound_to_v6(&u.url)) {
         return Ok(up.url);
     }
     crate::stream::evict_cached_url(id);
@@ -879,6 +906,11 @@ where
         failed = u.url;
     }
     None
+}
+
+async fn share(id: &str) -> Result<String, String> {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    renderer::share::url(id, &host).await
 }
 
 async fn aac_url(id: &str) -> Result<String, String> {
@@ -912,16 +944,17 @@ fn media(url: &str, title: &str, artist: &str, album: &str, cover: &str) -> Valu
 
 static DEVICES: Mutex<Vec<Device>> = Mutex::new(Vec::new());
 
-#[tauri::command]
 pub async fn cast_discover() -> Vec<Device> {
     let wait = Duration::from_millis(2500);
     let found = crate::rt::spawn_blocking(move || {
         std::thread::scope(|s| {
             let dlna = s.spawn(|| renderer::dlna::discover(wait));
             let airplay = s.spawn(|| renderer::airplay::discover(wait));
+            let fcast = s.spawn(|| renderer::fcast::discover(wait));
             let mut all = discover(wait);
             all.extend(dlna.join().unwrap_or_default());
             all.extend(airplay.join().unwrap_or_default());
+            all.extend(fcast.join().unwrap_or_default());
             all.sort_by_key(|a| (a.name.to_lowercase(), a.kind.clone()));
             all
         })
@@ -940,13 +973,7 @@ pub fn connect_native(
     id: &str,
     on_status: impl Fn(&Status) + Send + Sync + 'static,
 ) -> Result<u64, String> {
-    let dev = DEVICES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .find(|d| d.id == id)
-        .cloned()
-        .ok_or("unknown device")?;
+    let dev = seen(id).ok_or("unknown device")?;
     Ok(connect(
         dev,
         Arc::new(move |s: &Status| {
@@ -959,30 +986,23 @@ pub fn connect_native(
     ))
 }
 
-#[tauri::command]
-pub fn cast_connect(webview: tauri::Webview, id: String) -> Result<u64, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    let dev = DEVICES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .find(|d| d.id == id)
-        .cloned()
-        .ok_or("unknown device")?;
-    Ok(connect(
-        dev,
-        Arc::new(move |s: &Status| {
-            if s.session == CURRENT.load(Ordering::SeqCst) {
-                remember(s);
-                crate::native_audio::headless::on_cast(s);
-                crate::host::emit("cast", s);
-            }
-        }),
-    ))
+fn seen(id: &str) -> Option<Device> {
+    let all = DEVICES.lock().unwrap_or_else(|e| e.into_inner());
+    all.iter().find(|d| d.id == id).cloned()
+}
+
+pub async fn pair_start(id: String) -> Result<(), String> {
+    let dev = seen(&id).ok_or("unknown device")?;
+    let task = crate::rt::spawn_blocking(move || renderer::airplay::pair_start(&dev));
+    task.await.map_err(|e| e.to_string())?
+}
+
+pub async fn pair_finish(pin: String) -> Result<(), String> {
+    let task = crate::rt::spawn_blocking(move || renderer::airplay::pair_finish(&pin));
+    task.await.map_err(|e| e.to_string())?
 }
 
 #[allow(clippy::too_many_arguments)]
-#[tauri::command]
 pub async fn cast_load(
     id: String,
     title: String,
@@ -994,10 +1014,18 @@ pub async fn cast_load(
 ) -> Result<Status, String> {
     crate::stream::validate_video_id(&id).map_err(|_| "not castable".to_string())?;
     let aac = AAC.load(Ordering::SeqCst);
-    let mut url = if aac {
-        aac_url(&id).await?
+    let ours = crate::local_files::is_local_id(&id) || crate::downloads::only_saved();
+    let mut url = if ours {
+        share(&id).await?
     } else {
-        direct_url(&id).await?
+        let found = match aac {
+            true => aac_url(&id).await,
+            false => direct_url(&id).await,
+        };
+        match found {
+            Ok(u) => u,
+            Err(e) => share(&id).await.map_err(|_| e)?,
+        }
     };
     let (album, cover) = (album.unwrap_or_default(), cover.unwrap_or_default());
     for retry in [false, true] {
@@ -1010,7 +1038,9 @@ pub async fn cast_load(
         })?;
         match rx.await.map_err(|_| "cast closed".to_string())? {
             Err(e) if !retry && e.starts_with("LOAD_FAILED") => {
-                url = if aac {
+                url = if ours {
+                    return Err(e);
+                } else if aac {
                     aac_url(&id).await?
                 } else {
                     castable_url(url.clone(), |n, failed| {
@@ -1027,7 +1057,6 @@ pub async fn cast_load(
     Err("load failed".into())
 }
 
-#[tauri::command]
 pub fn cast_cmd(op: String, value: Option<f64>) -> Result<(), String> {
     let v = value.unwrap_or(0.0);
     send(match op.as_str() {
@@ -1038,11 +1067,6 @@ pub fn cast_cmd(op: String, value: Option<f64>) -> Result<(), String> {
         "mute" => Cmd::Volume(json!({"muted": v > 0.0})),
         _ => return Err("unknown cast op".into()),
     })
-}
-
-#[tauri::command]
-pub fn cast_disconnect() {
-    disconnect();
 }
 
 #[cfg(test)]

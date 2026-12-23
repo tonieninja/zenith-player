@@ -1,5 +1,8 @@
 pub mod airplay;
 pub mod dlna;
+pub mod fcast;
+pub mod hap;
+pub mod share;
 
 use crate::cast::{Cmd, Device, Emit, Status};
 use serde_json::Value;
@@ -304,6 +307,12 @@ pub struct Reply {
 }
 
 impl Http {
+    fn into_tcp(self) -> Result<TcpStream, String> {
+        self.conn
+            .map(BufReader::into_inner)
+            .ok_or("connection closed".into())
+    }
+
     pub fn new(host: &str, port: u16, wait: Duration) -> Result<Http, String> {
         let ip: IpAddr = host.parse().map_err(|_| "bad host".to_string())?;
         let addr = SocketAddr::new(ip, port);
@@ -360,7 +369,7 @@ impl Http {
         w.write_all(head.as_bytes())
             .and_then(|_| w.write_all(body))
             .map_err(|e| e.to_string())?;
-        let (reply, keep) = read_reply(&mut c)?;
+        let (reply, keep) = read_reply(&mut c, false)?;
         if keep {
             self.conn = Some(c);
         }
@@ -397,7 +406,7 @@ fn read_chunked(c: &mut impl BufRead) -> Result<Vec<u8>, String> {
     }
 }
 
-fn read_reply(c: &mut impl BufRead) -> Result<(Reply, bool), String> {
+fn read_reply(c: &mut impl BufRead, lasting: bool) -> Result<(Reply, bool), String> {
     loop {
         let status = line(c)?;
         let mut parts = status.split_whitespace();
@@ -437,7 +446,7 @@ fn read_reply(c: &mut impl BufRead) -> Result<(Reply, bool), String> {
             let mut b = vec![0; n];
             c.read_exact(&mut b).map_err(|e| e.to_string())?;
             b
-        } else if code == 204 || code == 304 {
+        } else if code == 204 || code == 304 || lasting {
             Vec::new()
         } else {
             keep = false;
@@ -664,16 +673,16 @@ mod tests {
     fn replies_with_length_chunks_and_close_are_read_whole() {
         let raw = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhelloHTTP/1.1 500 Err\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x=1\r\nde\r\n0\r\n\r\nHTTP/1.0 200 OK\r\n\r\nrest";
         let mut c = Cursor::new(raw.as_bytes());
-        let (a, keep) = read_reply(&mut c).unwrap();
+        let (a, keep) = read_reply(&mut c, false).unwrap();
         assert_eq!(
             (a.code, a.body.as_slice(), keep),
             (200, &b"hello"[..], true)
         );
-        let (b, _) = read_reply(&mut c).unwrap();
+        let (b, _) = read_reply(&mut c, false).unwrap();
         assert_eq!((b.code, b.body.as_slice()), (500, &b"abcde"[..]));
-        let (d, keep) = read_reply(&mut c).unwrap();
+        let (d, keep) = read_reply(&mut c, false).unwrap();
         assert_eq!((d.body.as_slice(), keep), (&b"rest"[..], false));
-        assert!(read_reply(&mut c).is_err());
+        assert!(read_reply(&mut c, false).is_err());
     }
 
     #[test]
@@ -682,9 +691,9 @@ mod tests {
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
             MAX_BODY + 1
         );
-        assert!(read_reply(&mut Cursor::new(raw.as_bytes())).is_err());
+        assert!(read_reply(&mut Cursor::new(raw.as_bytes()), false).is_err());
         let raw = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\nFFFFFFFFFFFFFFFF\r\nx";
-        assert!(read_reply(&mut Cursor::new(raw.as_bytes())).is_err());
+        assert!(read_reply(&mut Cursor::new(raw.as_bytes()), false).is_err());
     }
 
     #[test]
