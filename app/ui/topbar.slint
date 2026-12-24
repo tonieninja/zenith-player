@@ -22,8 +22,24 @@ export global Top {
 
 // przyciemnia okno, ale przepuszcza kliknięcia poza kartą
 export component LoginBusyLayer inherits Rectangle {
-    background: #060e14.with-alpha(0.72);
+    property <bool> shown;
+    init => { self.shown = true; }
+    background: #060e14.with-alpha(self.shown ? 0.72 : 0);
+    animate background { duration: Theme.fade-in(200ms); }
+    FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                Top.cancel-login();
+                return accept;
+            }
+            reject
+        }
+        init => { self.focus(); }
+    }
     card := Rectangle {
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Theme.fade-in(200ms); easing: Theme.ease-out; }
         width: row.preferred-width;
         height: row.preferred-height;
         border-radius: 16px * Theme.round;
@@ -60,7 +76,7 @@ export component LoginBusyLayer inherits Rectangle {
                     border-radius: 8px * Theme.round;
                     border-width: 1px;
                     border-color: Theme.ink-a(0.15);
-                    background: Theme.ink-a(ta.has-hover ? 0.12 : 0.06);
+                    background: Theme.ink-a(ta.pressed ? 0.17 : ta.has-hover ? 0.12 : 0.06);
                     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     accessible-role: button;
                     accessible-label: label.text;

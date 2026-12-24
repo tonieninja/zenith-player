@@ -526,9 +526,16 @@ async fn fetch_to_disk(
     tags: bool,
     lyrics: &serde_json::Value,
 ) -> Result<DownloadMeta, String> {
-    let url = crate::stream::file_url(meta.id.clone())
-        .await?
-        .ok_or("no stream for this track")?;
+    let Some(url) = crate::stream::file_url(meta.id.clone()).await? else {
+        let why = crate::stream::stream_last_failure(Some(meta.id.clone()));
+        let offline = why.as_deref() == Some("network");
+        return Err(if offline {
+            "network"
+        } else {
+            "no stream for this track"
+        }
+        .into());
+    };
     if url.contains("/offline/") {
         return Err("already offline".into());
     }

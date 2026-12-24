@@ -49,3 +49,26 @@ export component Swap inherits Rectangle {
         animate opacity { duration: Theme.dur(250ms); easing: Theme.ease-out; }
     }
 }
+
+// Po zmianie klucza `e` rośnie od 0 do 1: opis nowego utworu rozjaśnia się, zamiast się podmienić.
+export component Renew inherits Rectangle {
+    in property <string> key;
+    property <duration> t0;
+    property <bool> running;
+    property <float> p: running ? clamp((animation-tick() - t0) / 500ms, 0, 1) : 1;
+    // cubic-bezier(0.25, 1, 0.5, 1) przybliżony krzywą 1-(1-p)^4, bo animation-tick daje czas, nie krzywą
+    out property <float> e: 1 - (1 - p) * (1 - p) * (1 - p) * (1 - p);
+    width: 0px;
+    height: 0px;
+    changed key => {
+        if !Theme.still {
+            t0 = animation-tick();
+            running = true;
+        }
+    }
+    Timer {
+        interval: 520ms;
+        running: root.running;
+        triggered => { root.running = false; }
+    }
+}

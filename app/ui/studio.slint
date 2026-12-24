@@ -63,7 +63,7 @@ component Rows inherits Rectangle {
             width: root.width - 10px;
             height: root.row-h - 4px;
             border-radius: 8px * Theme.round;
-            background: self.now ? Theme.ink-a(0.14) : ta.has-hover ? Theme.ink-a(0.06) : transparent;
+            background: self.now ? Theme.ink-a(0.14) : ta.has-hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.06) : transparent;
             animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             HorizontalLayout {
                 padding-left: 12px;

@@ -26,7 +26,10 @@ struct SlintUi {
 impl host::Ui for SlintUi {
     fn emit(&self, _to: Option<&str>, event: &str, payload: Value) {
         let (f, event) = (self.on_event, event.to_string());
-        let _ = slint::invoke_from_event_loop(move || f(&event, &payload));
+        let _ = slint::invoke_from_event_loop(move || match notice(&event, &payload) {
+            Some(text) => crate::toast::push_for(&text, crate::toast::Tone::Error, 10_000),
+            None => f(&event, &payload),
+        });
     }
 
     fn on_main(&self, f: Box<dyn FnOnce() + Send>) -> bool {
@@ -48,6 +51,18 @@ impl host::Ui for SlintUi {
 
     fn main_focused(&self) -> bool {
         FOCUSED.load(Ordering::Relaxed)
+    }
+}
+
+/// Zdarzenia, które są samym komunikatem.
+fn notice(event: &str, payload: &Value) -> Option<String> {
+    let text = |key| zenith_player_lib::i18n::current().get(key).to_string();
+    match event {
+        "zaudio-no-device" => Some(text("audioNoDevice")),
+        "zenith-scrobble-lost" => {
+            Some(text("scrobbleLost").replace("{service}", payload.as_str().unwrap_or_default()))
+        }
+        _ => None,
     }
 }
 

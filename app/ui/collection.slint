@@ -387,7 +387,7 @@ component Suggestions inherits VerticalLayout {
             border-radius: 10px * Theme.round;
             border-width: 1px;
             border-color: Theme.ink-a(0.14);
-            background: add-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+            background: add-ta.has-hover ? Theme.ink-a(add-ta.pressed ? 0.15 : 0.1) : Theme.ink-a(0.05);
             animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             if Coll.adding == s.id: Spinner {
                 x: 15px;
@@ -533,9 +533,13 @@ export component CollView inherits Rectangle {
         sort(x, y, w, h) => { Coll.sort(x, y, w, h); }
         reverse => { Coll.reverse(); }
     }
-    if Coll.picked > 0: SelectionBar {
+    // pasek zaznaczenia wsuwa się i chowa, zamiast mrugnąć
+    property <float> sel: Coll.picked > 0 ? 1 : 0;
+    animate sel { duration: Theme.dur(200ms); easing: Theme.ease-out; }
+    if root.sel > 0: SelectionBar {
         x: (root.width - self.width) / 2;
-        y: root.height - 18px - self.height;
+        y: root.height - 18px - self.height + 14px * (1 - root.sel);
+        opacity: root.sel;
         max-w: root.width - 24px;
         label: Coll.picked-label;
         remove-label: Coll.remove-label;

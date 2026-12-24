@@ -643,7 +643,8 @@ pub fn rows() -> Vec<SetRow> {
         SetRow {
             id: "equalizer:peq".into(),
             name: tr("peqTitle").into(),
-            desc: match &profile {
+            // opis chowa się w dymku, a nazwa wczytanego profilu ma być widoczna
+            note: match &profile {
                 Some(name) => format!("{name}. {}", tr("peqMarks")),
                 None => tr("peqNone"),
             }

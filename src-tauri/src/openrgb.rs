@@ -3,6 +3,7 @@
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -33,6 +34,8 @@ static WANT: Mutex<Want> = Mutex::new(Want {
 });
 static CHANGED: Condvar = Condvar::new();
 static STARTED: std::sync::Once = std::sync::Once::new();
+// światła mają kolor muzyki, a stary tryb jeszcze nie wrócił
+static LIT: AtomicBool = AtomicBool::new(false);
 
 /// Ustawienie z okna; wątek rusza przy pierwszym włączeniu i śpi, gdy nic nie gra.
 pub fn lights(on: bool, playing: bool, color: [u8; 3]) {
@@ -52,12 +55,23 @@ pub fn lights(on: bool, playing: bool, color: [u8; 3]) {
                     let active = |w: &mut Want| !(w.on && w.playing);
                     let guard = WANT.lock().unwrap_or_else(|e| e.into_inner());
                     drop(CHANGED.wait_while(guard, active));
-                    if let Err(e) = play(PORT) {
+                    let played = play(PORT);
+                    LIT.store(false, Ordering::SeqCst);
+                    if let Err(e) = played {
                         crate::diag::debug(format!("[Zenith] openrgb: {e}"));
                         std::thread::sleep(RETRY);
                     }
                 });
         });
+    }
+}
+
+/// Przy wyjściu z programu: bez tego światła zostałyby w kolorze ostatniej okładki. Najwyżej pół sekundy.
+pub fn quit() {
+    lights(false, false, [0; 3]);
+    let until = Instant::now() + Duration::from_millis(500);
+    while LIT.load(Ordering::SeqCst) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -71,6 +85,7 @@ fn play(port: u16) -> Result<(), String> {
     if lamps.is_empty() {
         return Err("no lights".into());
     }
+    LIT.store(true, Ordering::SeqCst);
     for l in &lamps {
         link.send(l.id, CUSTOM, &[])?;
     }

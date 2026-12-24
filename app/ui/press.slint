@@ -43,6 +43,7 @@ export component Press inherits KeyArea {
 export component SlideKeys inherits Rectangle {
     callback step(int);
     in property <length> radius: 8px;
+    out property <bool> focused: keys.has-focus;
     keys := FocusScope {
         focus-on-click: false;
         key-pressed(e) => {

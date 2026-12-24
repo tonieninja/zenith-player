@@ -465,7 +465,10 @@ fn track_event(p: &serde_json::Value) {
         // przerwane zadanie nie wysyła już zdarzenia, więc spóźniony postęp po wyłączeniu nie może wrócić
         "progress" if on => {
             let pct = (p["value"].as_f64().unwrap_or(0.0) * 100.0).floor() as u32;
-            ST.with(|s| s.borrow_mut().job = Some((id.to_string(), pct)));
+            let job = Some((id.to_string(), pct));
+            if ST.with(|s| s.borrow_mut().job.replace((id.to_string(), pct))) == job {
+                return;
+            }
         }
         "progress" => return,
         kind => {

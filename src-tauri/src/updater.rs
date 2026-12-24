@@ -295,16 +295,31 @@ fn stage_dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// Po starcie: paczka, której instalator już użył, i stary exe odłożony przy podmianie.
-pub fn clean_up() {
+// obok paczki: jej wersja i wersja, którą program próbował zainstalować przy ostatnim zamknięciu
+const READY: &str = "ready.txt";
+const TRIED: &str = "tried.txt";
+
+/// Po starcie: paczka, której instalator już użył, i stary exe odłożony przy podmianie. Nowsza czeka na `prepare`.
+/// Oddaje, czy instalacja przy ostatnim zamknięciu się nie udała.
+pub fn clean_up(current: &str) -> bool {
+    let mut failed = false;
     if let Ok(dir) = crate::host::cache_dir() {
-        let _ = std::fs::remove_dir_all(dir.join("update"));
+        let update = dir.join("update");
+        let newer = |f: &str| {
+            std::fs::read_to_string(update.join(f)).is_ok_and(|v| parse(&v) > parse(current))
+        };
+        failed = newer(TRIED);
+        let _ = std::fs::remove_file(update.join(TRIED));
+        if !newer(READY) {
+            let _ = std::fs::remove_dir_all(&update);
+        }
         // plik z wersji 4.x
         let _ = std::fs::remove_file(dir.join("pending-update.bin"));
     }
     if let Some(file) = target(kind()).filter(|f| f.is_file()) {
         let _ = std::fs::remove_file(with_suffix(&file, "old"));
     }
+    failed
 }
 
 fn file_name(kind: Kind) -> &'static str {
@@ -330,6 +345,21 @@ pub async fn prepare(p: &Package, mut progress: impl FnMut(u8)) -> Result<(), St
     let sig = signature(&p.signature, &p.version)?;
     let pk = PublicKey::from_base64(PUBKEY).map_err(|e| e.to_string())?;
     let file = stage_dir()?.join(file_name(kind()));
+    let ready = |sha: [u8; 32]| {
+        let _ = std::fs::write(file.with_file_name(READY), &p.version);
+        *staged() = Some(Staged {
+            version: p.version.clone(),
+            file: file.clone(),
+            sha,
+        });
+    };
+    // pobrana przed wyłączeniem komputera; podpis liczy się od nowa, bo plik leżał bez nadzoru
+    let (old, key, of) = (file.clone(), pk.clone(), sig.clone());
+    let kept = crate::rt::spawn_blocking(move || signed(&old, key.verify_stream(&of).ok()?));
+    if let Ok(Some(sha)) = kept.await {
+        ready(sha);
+        return Ok(());
+    }
     let http = crate::player::client("ZenithPlayer", 30 * 60, true).ok_or("no http client")?;
     let res = http.get(&p.url).send().await.map_err(|e| e.to_string())?;
     if !res.status().is_success() {
@@ -369,12 +399,26 @@ pub async fn prepare(p: &Package, mut progress: impl FnMut(u8)) -> Result<(), St
         let _ = std::fs::remove_file(&file);
     })?;
     crate::diag::log(format!("[zenith] update {} downloaded", p.version));
-    *staged() = Some(Staged {
-        version: p.version.clone(),
-        file,
-        sha,
-    });
+    ready(sha);
     Ok(())
+}
+
+/// Skrót pliku, jeśli zgadza się jego podpis.
+fn signed(file: &Path, mut check: minisign_verify::StreamVerifier) -> Option<[u8; 32]> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(file).ok()?;
+    let (mut sha, mut buf) = (Sha256::new(), vec![0; 1 << 16]);
+    loop {
+        match f.read(&mut buf).ok()? {
+            0 => break,
+            n => {
+                check.update(&buf[..n]);
+                sha.update(&buf[..n]);
+            }
+        }
+    }
+    check.finalize().ok()?;
+    Some(sha.finalize().into())
 }
 
 /// Podpis kluczem wydań dla małego pliku spoza aktualizacji.
@@ -416,9 +460,17 @@ pub fn apply_on_exit() {
     let _g = APPLYING.lock().unwrap_or_else(|e| e.into_inner());
     let Some(s) = staged().take() else { return };
     let relaunch = RELAUNCH.load(Ordering::SeqCst);
+    let _ = std::fs::write(s.file.with_file_name(TRIED), &s.version);
     let done = verified(&s.file, &s.sha).and_then(|()| apply(kind(), &s.file, relaunch));
     if let Err(e) = done {
         crate::diag::warn(format!("[zenith] update {}: {e}", s.version));
+        // „Uruchom ponownie” ma wrócić z programem, choćby starym
+        if let Some(own) = target(kind())
+            .or_else(|| std::env::current_exe().ok())
+            .filter(|_| relaunch)
+        {
+            relaunch_after_exit(&own);
+        }
     }
 }
 
@@ -467,7 +519,15 @@ fn installer_script(kind: Kind, pid: u32, relaunch: bool) -> String {
         (_, false) => "$env:ZENITH_SETUP -ArgumentList '/S','/UPDATE'",
         (_, true) => "$env:ZENITH_SETUP -ArgumentList '/S','/UPDATE','/R'",
     };
-    format!("Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Start-Process -FilePath {start}")
+    let wait = format!("Wait-Process -Id {pid} -ErrorAction SilentlyContinue");
+    if !relaunch {
+        return format!("{wait}; Start-Process -FilePath {start}");
+    }
+    // instalator odmówił albo zablokował go antywirus: wraca stara wersja; bez odczytu Handle kod wyjścia jest pusty
+    format!(
+        "{wait}; $p = Start-Process -PassThru -FilePath {start}; if ($p) {{ $null = $p.Handle; $p.WaitForExit() }}; \
+         if ($p.ExitCode -ne 0) {{ Start-Process -FilePath $env:ZENITH_RELAUNCH }}"
+    )
 }
 
 #[cfg(windows)]
@@ -475,6 +535,7 @@ fn run_installer(kind: Kind, file: &Path, relaunch: bool) -> std::io::Result<()>
     crate::remote::hidden_powershell()
         .arg(installer_script(kind, std::process::id(), relaunch))
         .env("ZENITH_SETUP", file)
+        .env("ZENITH_RELAUNCH", std::env::current_exe()?)
         .spawn()
         .map(|_| ())
 }
@@ -729,7 +790,14 @@ mod tests {
     fn the_installer_reopens_zenith_only_after_a_restart_for_the_update() {
         let quiet = installer_script(Kind::Nsis, 7, false);
         assert!(quiet.starts_with("Wait-Process -Id 7 ") && quiet.ends_with("'/S','/UPDATE'"));
-        assert!(installer_script(Kind::Nsis, 7, true).ends_with("'/S','/UPDATE','/R'"));
+        let back = installer_script(Kind::Nsis, 7, true);
+        assert!(
+            back.contains("'/S','/UPDATE','/R'; if ($p)") && back.contains("$env:ZENITH_RELAUNCH")
+        );
+        assert!(
+            !quiet.contains("ZENITH_RELAUNCH"),
+            "ciche zamknięcie nie otwiera programu"
+        );
         assert!(!installer_script(Kind::Msi, 7, false).contains("AUTOLAUNCHAPP"));
     }
 

@@ -61,7 +61,7 @@ fn from_json(v: &Value) -> Vec<FileList> {
 /// Wiersze CSV z polami w cudzysłowach, także z przecinkiem i końcem linii w środku.
 fn csv_rows(text: &str) -> Vec<Vec<String>> {
     let (mut rows, mut row, mut cell, mut quoted) = (Vec::new(), Vec::new(), String::new(), false);
-    let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
+    let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
             '"' if quoted && chars.peek() == Some(&'"') => {
@@ -87,6 +87,12 @@ fn csv_rows(text: &str) -> Vec<Vec<String>> {
 
 /// Tabela z Exportify, TuneMyMusic, Soundiiz albo z eksportu Zenitha.
 fn from_csv(name: &str, text: &str) -> Vec<FileList> {
+    // eksport Zenitha zaczyna się wierszem „# nazwa listy”, a nagłówki ma dopiero pod nim
+    let text = text.trim_start_matches('\u{feff}');
+    let text = match text.strip_prefix("# ") {
+        Some(rest) => rest.split_once('\n').map_or("", |r| r.1),
+        None => text,
+    };
     let mut rows = csv_rows(text).into_iter();
     // każdy eksporter pisze nagłówki po swojemu: „Artist Name(s)”, „artist_name”, „Artist”
     let plain = |h: &String| -> String {
@@ -146,7 +152,7 @@ fn one(name: &str, r: impl Read) -> Vec<FileList> {
         return Vec::new();
     }
     if name.to_lowercase().ends_with(".csv") {
-        return from_csv(name, &String::from_utf8_lossy(&raw));
+        return from_csv(name, &crate::lyrics::own_file::decode(&raw));
     }
     serde_json::from_slice(&raw)
         .map(|v| from_json(&v))
@@ -272,6 +278,13 @@ mod tests {
         assert_eq!(l.tracks[0].duration_sec, Some(215.0));
         assert_eq!(l.tracks[1].duration_sec, None);
         assert!(from_csv("a.csv", "a,b\n1,2").is_empty());
+        let row = serde_json::json!({ "title": "One", "artist": "Ann", "durationSec": 61 });
+        let own = crate::export_file::playlist_csv("My \"best\"", &[row]);
+        let l = &from_csv("My best.csv", &own)[0];
+        assert_eq!(
+            (names(l), l.tracks[0].duration_sec),
+            (vec![("Ann", "One")], Some(61.0))
+        );
     }
 
     #[test]

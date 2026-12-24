@@ -4,6 +4,7 @@ import { Press } from "press.slint";
 import { Tr } from "shell.slint";
 import { Now } from "player.slint";
 import { SkinButton } from "skin.slint";
+import { Bar, ScrollBar } from "feed.slint";
 
 export global Episode {
     // bieżący utwór to odcinek: zakładka „Opis” zamiast tekstu piosenki
@@ -26,7 +27,7 @@ component CancelButton inherits Rectangle {
     border-width: 1px;
     border-color: Theme.face(Theme.ink-a(0.14));
     background: Theme.face(ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05));
-    animate background { duration: Theme.dur(200ms); }
+    animate background { duration: Theme.dur(150ms); }
     SkinButton {
         hover: ta.has-hover;
         pressed: ta.pressed;
@@ -52,13 +53,21 @@ export component EpisodeAbout inherits Rectangle {
     changed id => { Episode.wanted(); }
     init => { Episode.wanted(); }
     // 13 px, wyciszony; przy błędzie akapit i „Spróbuj ponownie”
-    if Episode.state != 1: VerticalLayout {
+    if Episode.state == 0: Rectangle {
+        accessible-role: text;
+        accessible-label: Tr.get("episodeAboutLoading", Tr.rev);
+        // wiersze opisu mają 24 px; krótszy zamyka akapit
+        for i in 9: Bar {
+            x: 0;
+            y: 5px + i * 24px;
+            width: parent.width * (mod(i, 4) == 3 ? 0.55 : 0.98 - mod(i * 7, 5) * 0.03);
+        }
+    }
+    if Episode.state > 1: VerticalLayout {
         alignment: start;
         spacing: 13px;
         Text {
-            text: Episode.state == 0 ? Tr.get("episodeAboutLoading", Tr.rev)
-                : Episode.state == 2 ? Tr.get("episodeAboutEmpty", Tr.rev)
-                : Tr.get("episodeAboutFailed", Tr.rev);
+            text: Episode.state == 2 ? Tr.get("episodeAboutEmpty", Tr.rev) : Tr.get("episodeAboutFailed", Tr.rev);
             font-size: 13px;
             color: Theme.text-muted;
             wrap: word-wrap;
@@ -72,18 +81,28 @@ export component EpisodeAbout inherits Rectangle {
         }
     }
     // 15 px, interlinia 1,6, 24 px zapasu pod tekstem; czasy i linki w kolorze akcentu
-    if Episode.state == 1: Flickable {
-        mouse-drag-pan-enabled: false;
-        content-height: txt.preferred-height + 24px;
-        txt := StyledText {
-            width: parent.width;
-            height: self.preferred-height;
-            text: Episode.text;
-            default-font-size: 15px;
-            default-color: Theme.text-primary;
-            link-color: Theme.accent-1;
-            line-height-factor: Theme.lhf(1.6);
-            link-clicked(link) => { Episode.link(link); }
+    if Episode.state == 1: Rectangle {
+        about := Flickable {
+            mouse-drag-pan-enabled: false;
+            content-height: txt.preferred-height + 24px;
+            txt := StyledText {
+                width: parent.width - 16px;
+                height: self.preferred-height;
+                text: Episode.text;
+                default-font-size: 15px;
+                default-color: Theme.text-primary;
+                link-color: Theme.accent-1;
+                line-height-factor: Theme.lhf(1.6);
+                link-clicked(link) => { Episode.link(link); }
+            }
+        }
+        ScrollBar {
+            x: parent.width - 8px;
+            y: 0;
+            at: -about.content-y;
+            view: about.height;
+            full: about.content-height;
+            seek(y) => { about.content-y = -y; }
         }
     }
 }

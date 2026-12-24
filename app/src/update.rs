@@ -9,6 +9,7 @@ use zenith_player_lib::{self as zp, prefs};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SHOWN: &str = "zenith_update_shown";
+const LATEST: &str = "https://github.com/tonieninja/zenith-player/releases/latest";
 const CHANGELOG: &str = "https://github.com/tonieninja/zenith-player/blob/main/CHANGELOG.md";
 // aplikacja potrafi wisieć w zasobniku tygodniami, więc samo sprawdzenie przy starcie by nie wystarczyło
 const EVERY: Duration = Duration::from_secs(6 * 3600);
@@ -38,7 +39,11 @@ fn beta() -> bool {
 }
 
 pub fn boot() {
-    zp::rt::spawn_blocking(updater::clean_up);
+    zp::rt::spawn_blocking(|| {
+        if updater::clean_up(VERSION) {
+            let _ = slint::invoke_from_event_loop(|| failed(LATEST.into()));
+        }
+    });
     if cfg!(debug_assertions) || prefs::value("zenith_auto_update_check").as_deref() == Some("0") {
         return;
     }
@@ -48,8 +53,9 @@ pub fn boot() {
     TIMER.with(|s| *s.borrow_mut() = Some(t));
 }
 
-/// Wynik sprawdzenia dotyczył poprzedniego kanału, więc po przełączeniu wersji próbnych znika.
-pub fn channel_changed() {
+/// Po zmianie kanału albo wyłączeniu instalacji: paczka pobrana po cichu weszłaby sama przy zamknięciu.
+pub fn choice_changed() {
+    updater::forget();
     STATUS.with(|s| *s.borrow_mut() = None);
 }
 
@@ -70,7 +76,9 @@ async fn look(auto: bool) -> Result<Option<(Release, Way)>, String> {
     }
     let staged = || updater::waiting().as_deref() == Some(p.version.as_str());
     let quiet = prefs::value("zenith_auto_update_install").as_deref() != Some("0");
-    if auto && quiet && updater::can_install_quietly() && !staged() {
+    // sieć z limitem: paczka 30 MB poczeka na zwykłą albo na kliknięcie
+    let free = || async { zp::rt::spawn_blocking(zp::network_metered).await.ok().flatten() != Some(true) };
+    if auto && quiet && updater::can_install_quietly() && !staged() && free().await {
         if let Err(e) = updater::prepare(&p, |_| ()).await {
             zp::diag::warn(format!("[app] update download: {e}"));
         }
@@ -148,11 +156,15 @@ fn install(p: Package, url: String) {
                 Ok(()) => return restart(),
                 Err(e) => zp::diag::warn(format!("[app] update: {e}")),
             }
-            let page = move |_: &crate::ui::AppWindow| open(&url);
-            toast::push_action(&tr("updateInstallFailed"), Tone::Error, 8000, &tr("openRelease"), page);
+            failed(url);
             crate::settings::refresh();
         });
     });
+}
+
+fn failed(url: String) {
+    let page = move |_: &crate::ui::AppWindow| open(&url);
+    toast::push_action(&tr("updateInstallFailed"), Tone::Error, 8000, &tr("openRelease"), page);
 }
 
 fn verb(way: &Way) -> &'static str {

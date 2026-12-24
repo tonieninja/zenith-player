@@ -142,9 +142,10 @@ mod sys {
 pub fn grouped(n: u64, lang: &str) -> String {
     let (sep, from) = match lang.split('-').next().unwrap_or("") {
         "pl" => ('\u{a0}', 5),
+        "ru" | "uk" => ('\u{a0}', 4),
         "es" | "it" => ('.', 5),
         "fr" => ('\u{202f}', 4),
-        "de" | "pt" => ('.', 4),
+        "de" | "pt" | "nl" | "tr" | "id" | "vi" => ('.', 4),
         _ => (',', 4),
     };
     let digits = n.to_string();
@@ -227,6 +228,8 @@ mod tests {
         assert_eq!(all(1234), ["1,234", "1234", "1.234", "1234", "1\u{202f}234", "1.234", "1234"]);
         assert_eq!(grouped(1_234_567, "pl"), "1\u{a0}234\u{a0}567");
         assert_eq!(grouped(12_345, "it"), "12.345");
+        assert_eq!(["ru", "uk"].map(|l| grouped(1234, l)), ["1\u{a0}234"; 2]);
+        assert_eq!(["nl", "tr", "id", "vi"].map(|l| grouped(1234, l)), ["1.234"; 4]);
     }
 
     #[test]

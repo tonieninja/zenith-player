@@ -132,11 +132,16 @@ async fn search(filter: &[(&str, &str)]) -> Result<Vec<Value>, String> {
 }
 
 fn note(list: &[Value]) {
+    let queued: std::collections::HashSet<String> =
+        crate::native_audio::headless::with_queue(|q, _| {
+            let id = |t: &Value| t["id"].as_str().map(String::from);
+            q.iter().filter_map(id).collect()
+        });
     let mut seen = SEEN.lock().unwrap_or_else(|p| p.into_inner());
     let m = seen.get_or_insert_with(HashMap::new);
     // długa sesja szukania nie musi trzymać wszystkich, grane są i tak zapisane
     if m.len() > 1000 {
-        m.clear();
+        m.retain(|id, _| queued.contains(id));
     }
     let id = |t: &Value| t["id"].as_str().unwrap_or("").to_string();
     m.extend(list.iter().map(|t| (id(t), t.clone())));
@@ -182,6 +187,18 @@ pub async fn stream_url(id: &str) -> Option<String> {
     station(id)?;
     crate::stream_proxy::ensure_ready().await.ok()?;
     crate::stream_proxy::live_url(id)
+}
+
+/// Publiczny adres i typ stacji dla telewizora, który naszego proxy nie widzi.
+pub fn address(id: &str) -> Option<(String, &'static str)> {
+    for_tv(&station(id)?)
+}
+
+fn for_tv(t: &Value) -> Option<(String, &'static str)> {
+    let url = t["url"].as_str().filter(|u| outside(u))?;
+    let about = t["artist"].as_str().unwrap_or("");
+    let mp3 = about.rsplit(" • ").next()?.starts_with("MP3");
+    Some((url.into(), if mp3 { "audio/mpeg" } else { "audio/aac" }))
 }
 
 /// Strumień stacji i odstęp między metadanymi, gdy serwer je wysyła.
@@ -306,6 +323,18 @@ mod tests {
         }
         assert_eq!(title_of(b"StreamTitle='Caf\xe9';").as_deref(), Some("Café"));
         assert_eq!(title_of(b"StreamTitle=' - ';\0\0"), None);
+    }
+
+    #[test]
+    fn a_tv_gets_the_public_address_of_a_station_and_its_format() {
+        let of = |url: &str, about: &str| for_tv(&json!({ "url": url, "artist": about }));
+        let at = "https://radio.example/live";
+        assert_eq!(
+            of(at, "Poland • MP3 128 kb/s"),
+            Some((at.into(), "audio/mpeg"))
+        );
+        assert_eq!(of(at, "AAC+"), Some((at.into(), "audio/aac")));
+        assert_eq!(of("http://192.168.1.1/x", "MP3"), None);
     }
 
     #[test]

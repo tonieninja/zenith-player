@@ -3,7 +3,7 @@ import { Theme } from "theme.slint";
 import { Bevel } from "skin.slint";
 import { KeyArea } from "press.slint";
 import { Tr } from "shell.slint";
-import { Icon } from "feed.slint";
+import { Icon, Thumb } from "feed.slint";
 import { PmScroll, PmButton, PmCheck, PmField } from "playlists.slint";
 import { DlgClose } from "tip.slint";
 
@@ -43,6 +43,8 @@ export struct MvDoubt {
 
 export global Mv {
     in-out property <bool> open;
+    // krok okna się zmienił, a stary stoi jeszcze na ekranie
+    callback turned();
     // "move" albo "export"
     in property <string> mode: "move";
     // okno otwarte po samo połączenie konta
@@ -143,7 +145,7 @@ component Source inherits Rectangle {
     border-radius: 12px * Theme.round;
     border-width: 1px;
     border-color: Theme.ink-a(0.1);
-    background: ta.has-hover ? Theme.ink-a(0.09) : Theme.ink-a(0.04);
+    background: ta.has-hover ? Theme.ink-a(ta.pressed ? 0.14 : 0.09) : Theme.ink-a(0.04);
     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     row := HorizontalLayout {
         padding-left: 14px;
@@ -352,9 +354,10 @@ component Doubt inherits Rectangle {
                 border-radius: 6px * Theme.round;
                 background: Theme.ink-a(0.08);
                 clip: true;
-                if o.has-cover: Image {
+                Thumb {
+                    has: o.has-cover;
                     source: o.cover;
-                    image-fit: cover;
+                    fit: cover;
                 }
             }
             HorizontalLayout {
@@ -519,6 +522,7 @@ component Job inherits VerticalLayout {
 component Steps inherits VerticalLayout {
     in property <length> view-h;
     property <bool> more: Mv.connected || Mv.connecting;
+    changed more => { Mv.turned(); }
     spacing: 12px;
     if Mv.step == "start": Hint { text: Tr.get("moveDesc", Tr.rev); }
     if Mv.step == "start": Source {
@@ -654,7 +658,7 @@ component Steps inherits VerticalLayout {
             height: 34px;
             width: parent.width - 10px;
             border-radius: 8px * Theme.round;
-            background: Theme.ink-a(offer-ta.has-hover ? 0.05 : 0);
+            background: Theme.ink-a(offer-ta.pressed ? 0.1 : offer-ta.has-hover ? 0.05 : 0);
             HorizontalLayout {
                 padding-left: 4px;
                 padding-right: 4px;
@@ -764,6 +768,8 @@ export component MoveLayer inherits Rectangle {
     property <bool> shown;
     property <bool> exporting: Mv.mode == "export";
     init => { shown = true; }
+    property <string> stage: Mv.mode + Mv.step + Mv.phase + Mv.ex-phase + (Mv.connected ? "c" : "") + (Mv.error == "" ? "" : "e");
+    changed stage => { Mv.turned(); }
     background: #00000099.with-alpha(shown ? 0.6 : 0);
     animate background { duration: Theme.fade-in(200ms); }
     // eksport w toku nie znika od kliknięcia obok ani Escape

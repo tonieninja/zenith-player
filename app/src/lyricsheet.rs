@@ -320,11 +320,11 @@ impl<S> Sheet<S> {
         (-self.scroll.to() + dy).clamp(0.0, self.end())
     }
 
-    /// Wiersze w zasięgu przewijania od `from` (± pół ekranu); reszta zwalnia to, co miała na ekranie.
+    /// Wiersze w zasięgu przewijania od `from` (± ćwierć ekranu); reszta zwalnia to, co miała na ekranie.
     pub fn near(&mut self, from: f32) -> Vec<usize> {
         let to = -self.scroll.to();
-        let lo = from.min(to) - self.h / 2.0;
-        let hi = from.max(to) + self.h * 1.5;
+        let lo = from.min(to) - self.h / 4.0;
+        let hi = from.max(to) + self.h * 1.25;
         let near = |r: &Row<S>| r.y + r.h >= lo && r.y <= hi;
         for r in self.rows.iter_mut().filter(|r| !near(r)) {
             r.shown = None;

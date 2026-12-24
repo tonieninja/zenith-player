@@ -102,20 +102,15 @@ fn dispatch(c: &Value) -> Result<(), &'static str> {
         .load(std::sync::atomic::Ordering::SeqCst)
         .then_some(())
         .ok_or("not ready")?;
-    run(&clean)
+    run(&clean);
+    Ok(())
 }
 
-/// Sprawdzona komenda trafia do okna, a bez okna prosto do silnika; tej samej drogi używają wtyczki użytkownika.
-pub(crate) fn run(clean: &Value) -> Result<(), &'static str> {
-    if crate::native_audio::is_headless() {
-        return if crate::native_audio::headless::api_command(clean) {
-            Ok(())
-        } else {
-            Err("open the Zenith window for this command")
-        };
+/// Sprawdzona komenda trafia do silnika, a czego on nie umie (polubienie, tasowanie, uśpienie, „graj teraz”), do okna.
+pub(crate) fn run(clean: &Value) {
+    if !crate::native_audio::headless::api_command(clean) {
+        crate::host::deliver("zenith-api-cmd", &clean.to_string(), true);
     }
-    crate::host::emit_to("main", "zenith-api-cmd", clean);
-    Ok(())
 }
 
 async fn search(q: &str, limit: u64) -> Result<Value, String> {
@@ -531,6 +526,24 @@ mod tests {
         let end = tokio::time::timeout(Duration::from_secs(3), stream.chunk()).await;
         assert!(matches!(end, Ok(Ok(None))), "{end:?}");
         *lock(&SERVER) = None;
+    }
+
+    /// Komendy z docs/LOCAL-API.md i nazwy, które okno przejmuje, gdy silnik ich nie zna.
+    #[test]
+    fn every_documented_command_is_accepted_and_has_a_handler() {
+        let docs = include_str!("../../docs/LOCAL-API.md");
+        let window = include_str!("../../app/src/remote.rs");
+        let engine = include_str!("native_audio/headless/remote.rs");
+        let id = json!({ "id": "dQw4w9WgXcQ", "title": "t", "artist": "a" });
+        for cmd in "toggle play pause next prev mute like shuffle loop seek volume jump sleep playTrack addTrack playNextTrack"
+            .split(' ')
+        {
+            let c = json!({ "cmd": cmd, "value": 0.5, "index": 3, "minutes": 30, "track": id });
+            assert!(crate::remote::sanitize(&c).is_some(), "{cmd}");
+            assert!(docs.contains(cmd), "{cmd}");
+            let arm = format!("\"{cmd}\"");
+            assert!(engine.contains(&arm) || window.contains(&arm), "{cmd}");
+        }
     }
 
     #[test]

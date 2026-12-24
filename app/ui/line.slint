@@ -1,0 +1,39 @@
+import { Theme } from "theme.slint";
+
+// Sam TextInput zostawia kursor za krawędzią pola, gdy tekst jest dłuższy; tu tekst jedzie za kursorem.
+export component LineInput inherits Rectangle {
+    in-out property <string> text <=> inner.text;
+    in property <string> label;
+    in property <bool> multi;
+    in property <bool> enabled <=> inner.enabled;
+    in property <InputType> input-type <=> inner.input-type;
+    in property <string> font-family <=> inner.font-family;
+    in property <length> font-size <=> inner.font-size;
+    in property <int> font-weight <=> inner.font-weight;
+    in property <length> letter-spacing <=> inner.letter-spacing;
+    in property <brush> ink <=> inner.color;
+    out property <bool> has-focus <=> inner.has-focus;
+    callback edited <=> inner.edited;
+    callback accepted <=> inner.accepted;
+    callback key-pressed <=> inner.key-pressed;
+    public function select-all() {
+        inner.select-all();
+    }
+    property <length> room: root.width - inner.text-cursor-width;
+    property <length> shift;
+    forward-focus: inner;
+    clip: true;
+    inner := TextInput {
+        x: root.multi ? 0px : min(0px, max(root.room - self.preferred-width, root.shift));
+        width: root.multi ? root.width : max(root.width, self.preferred-width + self.text-cursor-width);
+        height: root.height;
+        single-line: !root.multi;
+        wrap: root.multi ? word-wrap : no-wrap;
+        vertical-alignment: root.multi ? top : center;
+        selection-background-color: Theme.fade(Theme.accent-2, 0.4);
+        accessible-label: root.label;
+        cursor-position-changed(p) => {
+            root.shift = max(-p.x, min(root.shift, root.room - p.x));
+        }
+    }
+}

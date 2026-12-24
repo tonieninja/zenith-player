@@ -313,6 +313,7 @@
       "sprawdz": "Vous pouvez vérifier un fichier : comparez-le à <code>SHA256SUMS</code> de la même version, ou lancez <code>gh attestation verify &lt;fichier&gt; --repo tonieninja/zenith-player</code>. Vous verrez si GitHub l’a compilé à partir de ce code."
     },
     "scoop": "Sous Windows, aussi avec Scoop :",
+    "brew": "Sous macOS, aussi avec Homebrew :",
     "wszystkie": "Tous les fichiers et anciennes versions",
     "wydano": "Sorti le {data}. <a>Ce qui a changé</a>",
     "sprawdzone": "Lors du test automatique du {data}, les morceaux se sont lancés sans problème."

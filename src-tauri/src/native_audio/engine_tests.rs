@@ -22,10 +22,23 @@ fn browsing_a_list_with_the_mouse_asks_only_a_few_times_a_minute() {
 }
 
 #[test]
-fn the_volume_slider_follows_the_cubic_curve() {
-    assert_eq!(volume_gain(0.5), 0.125);
-    assert_eq!(volume_gain(1.5), 1.0);
-    assert_eq!(volume_gain(-0.2), 0.0);
+fn a_missing_sound_device_is_reported_once_per_absence() {
+    let (mut since, t) = (None, Instant::now());
+    let mut at = |secs, alone| alone_too_long(&mut since, alone, t + Duration::from_secs(secs));
+    assert!(!at(0, true) && !at(1, true));
+    assert!(at(2, true) && !at(60, true));
+    assert!(!at(61, false) && !at(62, true));
+    assert!(at(64, true));
+}
+
+#[test]
+fn half_of_the_volume_slider_sounds_half_as_loud() {
+    let db = |v: f64| 20.0 * volume_gain(v).log10();
+    assert!((db(0.5) + 10.0).abs() < 0.1 && (db(0.2) + 23.3).abs() < 0.1);
+    assert_eq!((volume_gain(1.5), volume_gain(-0.2)), (1.0, 0.0));
+    // po zmianie krzywej ta sama piosenka gra tak samo głośno
+    assert!((volume_gain(volume_from(0.4, 3.0)) - 0.4f64.powi(3)).abs() < 1e-9);
+    assert!((volume_gain(volume_from(0.4, 1.0)) - 0.4).abs() < 1e-9);
 }
 
 fn url(name: &str) -> String {
@@ -153,6 +166,12 @@ async fn plays_seeks_loops_and_crossfades_end_to_end() {
         last = t;
     }
     assert_eq!(wraps, 2, "A-B loop wraps twice");
+    // karaoke i zerwana sieć otwierają ten sam utwór ponownie
+    run_cmd(Cmd::SetSrc {
+        url: url("tone.webm"),
+    });
+    assert!(with(|st| st.ab.is_some()).unwrap(), "reopening keeps A-B");
+    play().await.unwrap();
     run_cmd(Cmd::Loop { a: None, b: None });
 
     run_cmd(Cmd::Rate { r: 2.0 });

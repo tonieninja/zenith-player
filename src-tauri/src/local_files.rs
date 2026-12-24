@@ -14,6 +14,7 @@ use symphonia::core::probe::Hint;
 
 use crate::cue;
 use crate::db::{artist_key, title_key, with, with_idle};
+use crate::native_audio::last_frame;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS local_files(
@@ -28,6 +29,8 @@ CREATE TABLE IF NOT EXISTS local_files(
 );
 CREATE INDEX IF NOT EXISTS local_files_keys ON local_files(artist_key, title_key);
 CREATE TABLE IF NOT EXISTS local_tries(path TEXT PRIMARY KEY, mtime INTEGER NOT NULL, n INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS local_dropped(at INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE);
+DELETE FROM local_dropped WHERE at <= (SELECT max(at) FROM local_dropped) - 5000;
 ";
 // bez pierwszego indeksu każda strona listy sortowałaby od nowa całą bibliotekę
 const INDEXES: &str = "
@@ -344,12 +347,17 @@ fn symphonia_tags(path: &Path) -> Tags {
     if let Some(rev) = probed.format.metadata().current() {
         take(rev);
     }
-    if let Some(tr) = probed.format.default_track() {
-        let p = &tr.codec_params;
-        if let (Some(n), Some(tb)) = (p.n_frames, p.time_base) {
-            let tm = tb.calc_time(n);
-            t.duration = Some(tm.seconds as f64 + tm.frac);
-        }
+    let track = probed
+        .format
+        .default_track()
+        .map(|t| (t.id, t.codec_params.n_frames, t.codec_params.time_base));
+    if let Some((id, n, Some(tb))) = track {
+        let n = n
+            .filter(|n| *n > 0)
+            .or_else(|| last_frame(&mut *probed.format, id));
+        t.duration = n
+            .map(|n| tb.calc_time(n))
+            .map(|tm| tm.seconds as f64 + tm.frac);
     }
     t
 }
@@ -733,13 +741,18 @@ pub fn local_scan(folders: Vec<String>) -> Result<(), String> {
         // pliki usunięte z dysku albo spoza wybranych folderów nie mogą wygrywać ze streamem;
         // stat każdego pliku idzie poza blokadą bazy, bo przy 30 tys. plików trwa ponad sekundę
         let albums: HashSet<&Path> = songs.keys().map(|p| cue::real(p)).collect();
+        // odłączony dysk albo niezamontowany udział wróci, więc jego wpisy zostają; dźwięk idzie wtedy z sieci
+        let away: Vec<&PathBuf> = folders
+            .iter()
+            .filter(|r| !std::fs::read_dir(r).is_ok_and(|mut d| d.next().is_some()))
+            .collect();
         let gone: Vec<&String> = known
             .keys()
             .filter(|p| {
                 let p = Path::new(p);
                 // po dopisaniu albo zmianie listy CUE stare wpisy tej samej płyty grałyby obok nowych
                 let recut = albums.contains(cue::real(p)) || cue::split(p).is_some();
-                !there(p)
+                (!there(p) && !away.iter().any(|r| p.starts_with(r)))
                     || !folders.iter().any(|r| p.starts_with(r))
                     || (recut && !songs.contains_key(p))
             })
@@ -882,7 +895,7 @@ fn stale(cached: Option<&Ids>, id: &str, generation: u64) -> bool {
     cached.is_none_or(|(at, m)| !m.contains_key(id) && *at != generation)
 }
 
-// upuszczone pliki grają do końca sesji, a do biblioteki trafiają tylko upuszczone foldery
+// upuszczone pliki grają też po restarcie (local_dropped), a do biblioteki trafiają tylko upuszczone foldery
 static DROPPED: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
 
 fn local_path(id: &str) -> Option<PathBuf> {
@@ -900,7 +913,8 @@ fn local_path(id: &str) -> Option<PathBuf> {
     let generation = FILES_GEN.load(Ordering::SeqCst);
     if stale(g.as_ref(), id, generation) {
         let paths: Vec<String> = with_idle(|c| {
-            let mut q = c.prepare("SELECT path FROM local_files")?;
+            let mut q =
+                c.prepare("SELECT path FROM local_files UNION SELECT path FROM local_dropped")?;
             let rows = q.query_map([], |r| r.get(0))?;
             Ok(rows.flatten().collect())
         })
@@ -965,7 +979,7 @@ pub(crate) fn scanned(p: &Path) -> bool {
     local_path(&local_id(&p.to_string_lossy())).is_some()
 }
 
-/// Plik audio spoza biblioteki: gra do końca sesji pod tym samym id, jakie dostałby ze skanu.
+/// Plik audio spoza biblioteki: gra pod tym samym id, jakie dostałby ze skanu.
 pub(crate) fn open_file(p: &Path) -> Option<LocalTrack> {
     // „/” z listy M3U albo innego programu dawałby temu samemu plikowi drugie id; skaner zapisuje ścieżki systemowe
     let p: &Path = &p.components().collect::<PathBuf>();
@@ -986,8 +1000,18 @@ fn keep_dropped(p: &Path, t: Tags) -> LocalTrack {
     let id = local_id(&p.to_string_lossy());
     let stem = p.file_stem().map(|s| s.to_string_lossy().to_string());
     let mut d = DROPPED.lock().unwrap_or_else(|e| e.into_inner());
-    d.get_or_insert_with(HashMap::new)
+    let known = d
+        .get_or_insert_with(HashMap::new)
         .insert(id.clone(), p.to_path_buf());
+    drop(d);
+    if known.is_none() {
+        let _ = with(|c| {
+            c.execute(
+                "INSERT OR IGNORE INTO local_dropped(path) VALUES(?1)",
+                [p.to_string_lossy()],
+            )
+        });
+    }
     LocalTrack {
         id,
         title: t.title.or(stem).unwrap_or_default(),
@@ -1404,6 +1428,12 @@ mod tests {
         for yt in ["dQw4w9WgXcQ", "HyHNuVaZJ-k", "StZcUAPRRac", "4NRXx6U8ABQ"] {
             assert!(!is_local_id(yt), "{yt}");
         }
+    }
+
+    #[test]
+    fn a_file_in_pieces_shows_its_length_on_the_list() {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pieces.m4a");
+        assert!(symphonia_tags(&p).duration.unwrap() > 0.1);
     }
 
     #[test]

@@ -711,7 +711,7 @@ fn leave(w: &AppWindow) {
 }
 
 /// submit: zapisuje frazę w historii i otwiera wyniki; link otwiera swoją stronę albo gra.
-fn submit(w: &AppWindow, raw: &str) {
+pub(crate) fn submit(w: &AppWindow, raw: &str) {
     let query: String = raw
         .trim()
         .chars()
@@ -838,9 +838,13 @@ pub fn open_link(l: Link) {
     let bare = |id: &str, kind: &str| json!({ "id": id, "type": kind, "title": "", "artist": "", "cover": "" });
     match l {
         Link::Track(id) => {
+            let seq = crate::play::claim();
             zp::rt::spawn(async move {
                 let list = innertube::radio_native(id.clone(), true, None).await;
                 let _ = slint::invoke_from_event_loop(move || {
+                    if crate::play::current() != seq {
+                        return;
+                    }
                     let list: Vec<Value> = list
                         .ok()
                         .and_then(|v| v.as_array().cloned())
@@ -910,7 +914,7 @@ pub fn open_link(l: Link) {
     }
 }
 
-/// Link Spotify: utwór gra z dopasowania na YouTube, wykonawca idzie do wyszukiwarki, a lista do przenosin.
+/// Link Spotify: utwór gra z dopasowania na YouTube, wykonawca i album idą do wyszukiwarki, a lista do przenosin.
 fn spotify(url: String) {
     let link = url.clone();
     let task = zp::rt::spawn(async move {
@@ -931,7 +935,10 @@ fn spotify(url: String) {
         match (meta["kind"].as_str().unwrap_or(""), id) {
             ("track", Some(id)) => open_link(Link::Track(id)),
             ("track", None) => failed(),
-            ("artist", _) => with_window(|w| submit(w, meta["title"].as_str().unwrap_or(""))),
+            ("artist" | "album", _) => {
+                let (title, artist) = (meta["title"].as_str().unwrap_or(""), meta["artist"].as_str().unwrap_or(""));
+                with_window(|w| submit(w, &format!("{title} {artist}")));
+            }
             _ => crate::transfer::open_move(Some(link)),
         }
     });

@@ -1,6 +1,6 @@
 // Kompozytor porusza stare i nowe piksele okna jako warstwy: pełna klatka 1080p w procesorze trwa za długo.
 // tylko Windows bez szkła za oknem; gdzie indziej zostają animacje Slinta, dopóki nie ma tam warstw
-use crate::ui::{AppWindow, Theme};
+use crate::ui::{AppWindow, Pages, Settings, Theme};
 use slint::ComponentHandle;
 
 /// Jeden zestaw czasów (s) i przesunięć (px logiczne) dla całego okna.
@@ -17,6 +17,8 @@ pub mod time {
     pub const POP: f64 = 0.16;
     /// chowana szuflada kolejki
     pub const LEAVE: f64 = 0.2;
+    /// stary dział Ustawień gaśnie do tła; nowy rusza w połowie, więc dwa teksty się nie nakładają
+    pub const CLEAR: f64 = 0.1;
     pub const PAGE_SHIFT: f32 = 20.0;
     /// menu i panel efektów dojeżdżają od swojego przycisku
     pub const POP_SHIFT: f32 = 8.0;
@@ -30,6 +32,8 @@ pub enum Kind {
     Melt,
     /// Nowe wjeżdżają nad stare z przesunięcia (x, y); z `fade` jeszcze się rozjaśniają.
     Slide { from: (f32, f32), fade: bool },
+    /// Stare gasną do samego tła, a nowe wjeżdżają nad nie z przesunięcia w pionie; patrz `swap`.
+    Swap(f32),
     /// Jak `Slide` w poziomie, ale jedzie też nad tym, co leży przed prostokątem i czeka na odsłonięcie.
     Push(f32),
     /// Stare leżą bez zmian: nad nimi wchodzi kopia menu albo dymka, a okno pod spodem ma już oryginał.
@@ -82,32 +86,61 @@ pub fn allowed(w: &AppWindow) -> bool {
 
 /// Przejście prostokąta okna (x, y, szerokość, wysokość w px logicznych); wołane przed klatką z nowym stanem.
 pub fn start(w: &AppWindow, area: [f32; 4], kind: Kind) {
-    let on = allowed(w);
-    w.global::<Theme>().set_veils(on);
+    begin(w, area, kind);
+}
+
+/// Jak `start`; false, gdy przejścia nie będzie i ruch zostaje animacjom Slinta.
+fn begin(w: &AppWindow, area: [f32; 4], kind: Kind) -> bool {
     #[cfg(windows)]
-    if on {
-        if let Err(e) = layers::start(w, area, kind) {
+    let on = allowed(w)
+        && layers::start(w, area, kind).unwrap_or_else(|e| {
             zenith_player_lib::diag::warn(format!("[app] transition: {e}"));
-        }
-    }
+            false
+        });
     #[cfg(not(windows))]
-    let _ = (area, kind);
+    let on = {
+        let _ = (area, kind);
+        allowed(w)
+    };
+    w.global::<Theme>().set_veils(on);
+    on
 }
 
 /// Przejście między stronami; `from` i `to` to wpisy historii.
 pub fn page(w: &AppWindow, from: &str, to: &str, back: bool) {
     let size = w.window().size().to_logical(w.window().scale_factor());
-    let (x, y) = (w.get_sidebar_w(), w.global::<Theme>().get_titlebar_h());
-    let on = allowed(w);
     // „Kino” zabiera całe okno z paskami, więc jedzie wszystko naraz
     let stage = crate::playerview::layout() == crate::playerview::CINEMA && (from == "player") != (to == "player");
     let area = match stage {
         true => [0.0, 0.0, size.width, size.height],
-        false => [x, y, size.width - x - w.get_dock_w(), size.height - y - w.get_player_h()],
+        false => page_area(w),
     };
-    start(w, area, page_kind(from, to, back));
+    enter(w, area, page_kind(from, to, back));
+}
+
+/// Kolumna strony: bez paska bocznego, przypiętej kolejki i odtwarzacza.
+fn page_area(w: &AppWindow) -> [f32; 4] {
+    let size = w.window().size().to_logical(w.window().scale_factor());
+    let (x, y) = (w.get_sidebar_w(), w.global::<Theme>().get_titlebar_h());
+    [x, y, size.width - x - w.get_dock_w(), size.height - y - w.get_player_h()]
+}
+
+fn enter(w: &AppWindow, area: [f32; 4], kind: Kind) {
+    let on = begin(w, area, kind);
     // tylko pierwsza klatka: treść wczytana później wchodzi już własną animacją
     w.global::<Theme>().set_entering(on);
+    if !on {
+        let p = w.global::<Pages>();
+        p.set_gone(true);
+        // odczyt ustala krycie 0, od którego rusza zastępcza animacja Slinta
+        w.get_fresh();
+        p.set_gone(false);
+    }
+}
+
+/// Treść otwartej strony podmieniona na miejscu: sortowanie, filtr, koniec wczytywania, „pusto” i błąd.
+pub fn view(w: &AppWindow) {
+    enter(w, page_area(w), Kind::Fade);
 }
 
 /// Pasek boczny zwinięty albo rozwinięty z szerokości `from`: treść przykrywa albo odsłania jego podpisy.
@@ -126,13 +159,32 @@ pub fn sidebar(w: &AppWindow, from: f32) {
     start(w, [to, y, rest - to, h], Kind::Push(from - to));
 }
 
-/// Kolumna strony od `y` do paska odtwarzacza; nowa treść jedzie z przesunięcia `dy`.
-pub fn below(w: &AppWindow, [x, y, wd]: [f32; 3], dy: f32, fade: bool) {
+/// Prostokąt kolumny strony od `y` do paska odtwarzacza.
+fn column(w: &AppWindow, [x, y, wd]: [f32; 3]) -> [f32; 4] {
     let size = w.window().size().to_logical(w.window().scale_factor());
     let y = y.max(w.global::<Theme>().get_titlebar_h());
-    let h = size.height - y - w.get_player_h();
-    if h > 0.0 && (fade || dy != 0.0) {
-        start(w, [x, y, wd, h], Kind::Slide { from: (0.0, dy.clamp(-h, h)), fade });
+    [x, y, wd, size.height - y - w.get_player_h()]
+}
+
+/// Kolumna strony od `y` w dół jedzie z przesunięcia `dy`.
+pub fn below(w: &AppWindow, at: [f32; 3], dy: f32) {
+    let area = column(w, at);
+    if area[3] > 0.0 && dy != 0.0 {
+        start(w, area, Kind::Slide { from: (0.0, dy.clamp(-area[3], area[3])), fade: false });
+    }
+}
+
+/// Zmiana działu Ustawień: okno rysuje najpierw samo tło, potem nową treść, i obie klatki trafiają do zasłony.
+pub fn swap(w: &AppWindow, at: [f32; 3], dy: f32) {
+    w.global::<Settings>().set_bare(true);
+    if !begin(w, column(w, at), Kind::Swap(dy)) {
+        let weak = w.as_weak();
+        // jedna klatka bez treści, bo od niej rusza zastępcza animacja Slinta
+        slint::Timer::single_shot(std::time::Duration::from_millis(16), move || {
+            if let Some(w) = weak.upgrade() {
+                w.global::<Settings>().set_bare(false);
+            }
+        });
     }
 }
 
@@ -209,6 +261,12 @@ pub fn all(w: &AppWindow) {
 /// Lista spod pola szukania wchodzi i znika jak pozostałe panele.
 pub fn install(w: &AppWindow) {
     let weak = w.as_weak();
+    w.global::<Pages>().on_turned(move || {
+        if let Some(w) = weak.upgrade() {
+            view(&w);
+        }
+    });
+    let weak = w.as_weak();
     let last = std::cell::Cell::new(None);
     w.global::<crate::ui::Find>().on_placed(move |x, y, wd, h| {
         let Some(w) = weak.upgrade() else { return };
@@ -240,7 +298,7 @@ mod layers {
     use crate::ui::AppWindow;
     use slint::ComponentHandle;
     use std::cell::RefCell;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use windows::core::Result;
     use windows::Win32::Foundation::HWND;
 
@@ -256,6 +314,11 @@ mod layers {
         group: Node,
         // stare i nowe piksele, żywe do końca przejścia
         nodes: Vec<Node>,
+        kind: Kind,
+        // okno narysowało już klatkę z nowym stanem
+        drawn: bool,
+        // treść doszła pod koniec wjazdu i do tej chwili jeszcze się przenika
+        until: Instant,
     }
 
     thread_local! {
@@ -269,7 +332,7 @@ mod layers {
     fn end(id: u32) {
         let gone = V.with(|v| {
             let v = &mut v.borrow_mut().1;
-            v.iter().position(|x| x.id == id).map(|i| v.remove(i))
+            v.iter().position(|x| x.id == id && x.until <= Instant::now()).map(|i| v.remove(i))
         });
         if let Some(Veil { owner, group, nodes, .. }) = gone {
             drop((nodes, group));
@@ -277,18 +340,32 @@ mod layers {
         }
     }
 
-    pub fn start(w: &AppWindow, [x, y, wd, ht]: [f32; 4], kind: Kind) -> Result<()> {
-        let Some(owner) = crate::chrome::hwnd_of(w) else { return Ok(()) };
+    pub fn start(w: &AppWindow, [x, y, wd, ht]: [f32; 4], kind: Kind) -> Result<bool> {
+        let Some(owner) = crate::chrome::hwnd_of(w) else { return Ok(false) };
         let k = w.window().scale_factor();
         let size = w.window().size();
         let px = |v: f32, most: u32| (v * k).round().clamp(0.0, most as f32) as usize;
         let rect = [px(x, size.width), px(y, size.height), px(x + wd, size.width), px(y + ht, size.height)];
         let rect @ [x0, y0, x1, y1] = crate::layers::flip_rect(w.window(), rect);
         if x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) > MOST_PX {
-            return Ok(());
+            return Ok(false);
+        }
+        let over = match kind {
+            Kind::Fade => over(rect),
+            _ => None,
+        };
+        // treść zmieniona w tej samej klatce co strona wchodzi razem z nią,
+        // a zmieniona w trakcie wjazdu przenika się w jadącej warstwie
+        if let Some((id, drawn, _)) = over.filter(|o| !o.1 || matches!(o.2, Kind::Slide { .. })) {
+            entered(w, owner);
+            if drawn {
+                i_slint_backend_winit::after_frame(owner.0 as isize, move || run(id, retake(id)));
+            }
+            return Ok(true);
         }
         let comp = for_veil(owner)?;
-        let group = comp.veil()?;
+        // pod zasłoną, która jeszcze gaśnie, bo położona na niej urwałaby ją w połowie
+        let group = if over.is_some() { comp.veil_under()? } else { comp.veil()? };
         let ahead = if let Kind::Push(by) = kind { (by.min(0.0) * k).round() } else { 0.0 };
         let ahead = if i_slint_core::mirrored() { -ahead } else { ahead };
         let from = x0 as f32 + ahead.min(0.0);
@@ -303,11 +380,44 @@ mod layers {
         let id = V.with(|v| {
             let v = &mut *v.borrow_mut();
             // pod przerwanym przejściem na tym samym miejscu leży już gotowy obraz
-            v.1.retain(|o| o.rect != rect);
+            v.1.retain(|o| o.rect != rect || over.is_some());
             v.0 += 1;
-            v.1.push(Veil { id: v.0, owner, rect, group, nodes: vec![old] });
+            v.1.push(Veil { id: v.0, owner, rect, group, nodes: vec![old], kind, drawn: false, until: Instant::now() });
             v.0
         });
+        let again = w.as_weak();
+        entered(w, owner);
+        i_slint_backend_winit::after_frame(owner.0 as isize, move || {
+            V.with(|v| v.borrow_mut().1.iter_mut().filter(|x| x.id == id).for_each(|x| x.drawn = true));
+            match kind {
+                Kind::Swap(_) => empty(id, rect, kind, k, again),
+                _ => run(id, go(id, rect, kind, k)),
+            }
+        });
+        // okno schowane w trakcie nie narysuje klatki, a zasłona nie może zostać na zawsze
+        let weak = w.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(1500), move || {
+            end(id);
+            if let (Kind::Swap(_), Some(w)) = (kind, weak.upgrade()) {
+                w.global::<crate::ui::Settings>().set_bare(false);
+            }
+        });
+        Ok(true)
+    }
+
+    /// Trwająca zasłona nad całym `rect`: id, czy okno narysowało już jej klatkę, i rodzaj.
+    fn over([x0, y0, x1, y1]: [usize; 4]) -> Option<(u32, bool, Kind)> {
+        V.with(|v| {
+            let v = &v.borrow().1;
+            let holds = |r: [usize; 4]| r[0] <= x0 && r[1] <= y0 && r[2] >= x1 && r[3] >= y1;
+            let over = v.iter().rev().filter(|x| holds(x.rect));
+            let slides = |k: Kind| k == Kind::Fade || matches!(k, Kind::Slide { .. });
+            over.map(|x| (x.id, x.drawn, x.kind)).find(|x| slides(x.2))
+        })
+    }
+
+    /// Po następnej klatce nowe części strony znów wchodzą własną animacją.
+    fn entered(w: &AppWindow, owner: HWND) {
         let weak = w.as_weak();
         i_slint_backend_winit::after_frame(owner.0 as isize, move || {
             // właściwości zmieniamy dopiero po klatce, w środku której jesteśmy
@@ -316,15 +426,57 @@ mod layers {
                     w.global::<crate::ui::Theme>().set_entering(false);
                 }
             });
-            if let Err(e) = go(id, rect, kind, k) {
-                zenith_player_lib::diag::warn(format!("[app] transition: {e}"));
-                end(id);
-            }
         });
         w.window().request_redraw();
-        // okno schowane w trakcie nie narysuje klatki, a zasłona nie może zostać na zawsze
-        slint::Timer::single_shot(Duration::from_millis(1500), move || end(id));
+    }
+
+    /// Nowe zdjęcie okna staje w jadącej warstwie pod poprzednim, a poprzednie gaśnie.
+    fn retake(id: u32) -> Result<()> {
+        let secs = V.with(|v| -> Result<f64> {
+            let v = &mut v.borrow_mut().1;
+            let Some(v) = v.iter_mut().find(|x| x.id == id) else { return Ok(0.0) };
+            // układ z `go`: stare piksele, zdjęcie nowych, ich warstwa i zdjęcia, które doszły później
+            let last = if v.nodes.len() > 3 { v.nodes.len() - 1 } else { 1 };
+            let (Some(top), Some(was)) = (v.nodes.get(2), v.nodes.get(last)) else { return Ok(0.0) };
+            let comp = for_veil(v.owner)?;
+            let new = comp.shot(v.owner, top, v.rect)?;
+            new.place(v.rect[0] as f32, v.rect[1] as f32)?;
+            let ease = Ease::Css(0.25, 0.1, 0.25, 1.0);
+            was.fade(&comp.motion(&[Step { at: 0.0, secs: time::FADE, from: 1.0, to: 0.0, ease }])?)?;
+            comp.commit()?;
+            v.nodes.push(new);
+            v.until = Instant::now() + Duration::from_secs_f64(time::FADE);
+            Ok(time::FADE)
+        })?;
+        slint::Timer::single_shot(Duration::from_secs_f64(secs + 0.02), move || end(id));
         Ok(())
+    }
+
+    fn run(id: u32, done: Result<()>) {
+        if let Err(e) = done {
+            zenith_player_lib::diag::warn(format!("[app] transition: {e}"));
+            end(id);
+        }
+    }
+
+    /// Klatka z samym tłem ląduje pod starymi pikselami, a okno rysuje już nową treść.
+    fn empty(id: u32, rect: [usize; 4], kind: Kind, k: f32, weak: slint::Weak<AppWindow>) {
+        run(id, V.with(|v| {
+            let v = &mut v.borrow_mut().1;
+            let Some(v) = v.iter_mut().find(|x| x.id == id) else { return Ok(()) };
+            let bare = for_veil(v.owner)?.shot(v.owner, &v.group, rect)?;
+            bare.place(rect[0] as f32, rect[1] as f32)?;
+            v.nodes.push(bare);
+            Ok(())
+        }));
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            let Some(w) = weak.upgrade() else { return };
+            w.global::<crate::ui::Settings>().set_bare(false);
+            if let Some(owner) = crate::chrome::hwnd_of(&w) {
+                i_slint_backend_winit::after_frame(owner.0 as isize, move || run(id, go(id, rect, kind, k)));
+                w.window().request_redraw();
+            }
+        });
     }
 
     /// Czerń na cały prostokąt grupy z kafelka 32 px; brzeg rozmyty powiększeniem wypada za jej przycięciem.
@@ -374,6 +526,22 @@ mod layers {
                     let secs = if kind == Kind::Fade { time::FADE } else { time::MELT };
                     v.group.fade(&step(secs, 1.0, 0.0, soft)?)?;
                     secs
+                }
+                Kind::Swap(dy) => {
+                    let Some(bare) = v.nodes.get(1) else { return Ok(0.0) };
+                    let top = comp.group_over(&v.group, bare)?;
+                    let new = comp.shot(v.owner, &top, rect)?;
+                    new.place(x0, rect[1] as f32)?;
+                    v.nodes[0].fade(&step(time::CLEAR, 1.0, 0.0, soft)?)?;
+                    let (at, dy) = (time::CLEAR / 2.0, (dy * k).round());
+                    let late = |secs: f64, from: f32, to: f32, ease: Ease| {
+                        let wait = Step { at: 0.0, secs: at, from, to: from, ease: Ease::Linear };
+                        comp.motion(&[wait, Step { at, secs, from, to, ease }])
+                    };
+                    top.fade(&late(time::FADE, 0.0, 1.0, soft)?)?;
+                    top.move_y(&late(time::SLIDE, dy, 0.0, out)?)?;
+                    v.nodes.extend([new, top]);
+                    at + time::SLIDE
                 }
                 Kind::Slide { .. } | Kind::Push(_) => {
                     let ((dx, dy), fade) = match kind {

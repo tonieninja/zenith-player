@@ -1,6 +1,7 @@
 //! Strzałki w listach: fokus przechodzi między wierszami i kartami z ui/rows.slint, także gdy lista rysuje tylko część.
 
 use crate::ui::{AppWindow, Coll, Lib, Queue, Rows};
+use serde_json::Value;
 use i_slint_core::accessibility::AccessibleStringProperty as Prop;
 use i_slint_core::input::FocusReason;
 use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
@@ -10,7 +11,7 @@ use slint::{ComponentHandle, Model, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::ops::ControlFlow;
 use std::time::Duration;
-use zenith_player_lib::native_audio::headless;
+use zenith_player_lib::{self as zp, native_audio::headless};
 
 struct Spot {
     item: ItemRc,
@@ -46,6 +47,32 @@ impl Spot {
 }
 
 pub fn install(w: &AppWindow) {
+    w.global::<Rows>().on_lifted(|place, at, _| {
+        let all = dragged(&place, at);
+        match all.as_slice() {
+            [t] => t["title"].as_str().unwrap_or("").into(),
+            [] => SharedString::new(),
+            _ => crate::ago::tracks_label(all.len()).into(),
+        }
+    });
+    let weak = w.as_weak();
+    w.global::<Rows>().on_dropped(move |place, at, _, over| {
+        let Some(w) = weak.upgrade() else { return };
+        let all = dragged(&place, at);
+        if all.is_empty() {
+            return;
+        }
+        if over == "fav" {
+            return crate::pickmenu::like(all, true);
+        }
+        let key = over.strip_prefix("lib:").map_or_else(|| over.to_string(), |id| format!("collection:{id}"));
+        let target = crate::library::add_items(&all).into_iter().find(|m| m.key == key.as_str());
+        match target {
+            Some(m) => crate::library::add_chosen(&w, &key, &m.label, all),
+            // pliku z dysku ani z własnego serwera nie da się dodać do playlisty na koncie
+            None => crate::toast::push(zp::i18n::current().get("addToPlaylistFailed"), crate::toast::Tone::Error),
+        }
+    });
     let weak = w.as_weak();
     w.global::<Rows>().on_free(move || weak.upgrade().is_some_and(|w| !crate::keys::typing(&w)));
     let weak = w.as_weak();
@@ -88,16 +115,35 @@ thread_local! {
 
 /// Utwór, który zagra po kliknięciu; album, wykonawca i zaznaczanie go nie mają.
 fn track_id(w: &AppWindow, place: &str, at: i32, song: &str) -> Option<String> {
-    let at = at.max(0) as usize;
-    let track = match place {
+    match place {
         "collection" | "library" | "queue" if picked(w, place) > 0 => None,
+        "collection" | "library" | "queue" | "search" => track(place, at)?["id"].as_str().map(str::to_string),
+        _ => crate::playerview::track_id(song).then(|| song.to_string()),
+    }
+}
+
+/// Przeciągany wiersz, a gdy jest jednym z zaznaczonych, to wszystkie zaznaczone.
+fn dragged(place: &str, at: i32) -> Vec<Value> {
+    let (rows, tracks) = match place {
+        "collection" => crate::collection::picked_rows(),
+        "library" => crate::library::picked_rows(),
+        _ => Default::default(),
+    };
+    match rows.contains(&(at.max(0) as usize)) {
+        true => tracks,
+        false => track(place, at).into_iter().collect(),
+    }
+}
+
+fn track(place: &str, at: i32) -> Option<Value> {
+    let at = at.max(0) as usize;
+    match place {
         "collection" => crate::collection::track_at(at),
         "library" => crate::library::track_at(at),
         "queue" => headless::with_queue(|q, _| q.get(at).cloned()),
         "search" => crate::results::track_at(at).filter(crate::trackmenu::is_track),
-        _ => return crate::playerview::track_id(song).then(|| song.to_string()),
-    };
-    track?["id"].as_str().map(str::to_string)
+        _ => None,
+    }
 }
 
 /// Od tego wiersza zaczną strzałki; -1 to początek widocznej części listy.

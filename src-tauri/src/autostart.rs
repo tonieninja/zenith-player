@@ -76,7 +76,7 @@ fn translocated(exe: &Path) -> bool {
 }
 
 // ścieżka względna to `flatpak run`, a wpis do istniejącej kopii mógł zostać ustawiony celowo
-fn gone(program: &str) -> bool {
+pub(crate) fn gone(program: &str) -> bool {
     let p = Path::new(program);
     p.is_absolute() && !p.exists()
 }
@@ -260,7 +260,7 @@ pub(crate) fn exec_arg(a: &str) -> String {
 
 /// Odwrotność `exec_arg` dla pierwszego argumentu, czyli samego programu.
 #[cfg(any(target_os = "linux", test))]
-fn exec_program(exec: &str) -> String {
+pub(crate) fn exec_program(exec: &str) -> String {
     let exec = exec.replace(r"\\", r"\");
     let (mut out, mut quoted, mut it) = (String::new(), false, exec.chars());
     while let Some(c) = it.next() {

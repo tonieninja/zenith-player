@@ -283,6 +283,7 @@
       "sprawdz": "لفحص ملف، قارنه مع <code>SHA256SUMS</code> من الإصدار نفسه، أو شغّل <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. سترى هل بنى GitHub الملف من هذه الشيفرة."
     },
     "scoop": "على Windows يمكن استخدام Scoop أيضًا:",
+    "brew": "على macOS عبر Homebrew:",
     "wszystkie": "كل الملفات والإصدارات القديمة",
     "wydano": "صدر في {data}. <a>ما الذي تغيّر</a>",
     "sprawdzone": "في الفحص التلقائي بتاريخ {data} عملت الأغاني كما يجب."

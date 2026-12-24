@@ -23,6 +23,19 @@ pub struct Coefs {
     a2: f64,
 }
 
+impl Coefs {
+    /// `s` to dwie ostatnie próbki wejścia i dwie wyjścia.
+    #[inline]
+    pub fn run(&self, s: &mut [f64; 4], x: f64) -> f64 {
+        let y = self.b0 * x + self.b1 * s[0] + self.b2 * s[1] - self.a1 * s[2] - self.a2 * s[3];
+        s[1] = s[0];
+        s[0] = x;
+        s[3] = s[2];
+        s[2] = if y.abs() < 1e-30 { 0.0 } else { y };
+        y
+    }
+}
+
 const UNITY: Coefs = Coefs {
     b0: 1.0,
     b1: 0.0,
@@ -99,6 +112,19 @@ pub fn high_pass(freq: f64, q: f64, sr: f64) -> Coefs {
         (1.0 + c) / 2.0,
         -(1.0 + c),
         (1.0 + c) / 2.0,
+        1.0 + al,
+        -2.0 * c,
+        1.0 - al,
+    )
+}
+
+pub fn low_pass(freq: f64, q: f64, sr: f64) -> Coefs {
+    let (s, c) = (2.0 * PI * freq.min(sr * 0.47) / sr).sin_cos();
+    let al = s / (2.0 * q);
+    biquad(
+        (1.0 - c) / 2.0,
+        1.0 - c,
+        (1.0 - c) / 2.0,
         1.0 + al,
         -2.0 * c,
         1.0 - al,
@@ -204,13 +230,7 @@ impl Eq {
                     .chain(self.coefs.iter())
                     .zip(self.z.iter_mut())
                 {
-                    let s = &mut z[ch];
-                    let y = c.b0 * x + c.b1 * s[0] + c.b2 * s[1] - c.a1 * s[2] - c.a2 * s[3];
-                    s[1] = s[0];
-                    s[0] = x;
-                    s[3] = s[2];
-                    s[2] = if y.abs() < 1e-30 { 0.0 } else { y };
-                    x = y;
+                    x = c.run(&mut z[ch], x);
                 }
                 *v = *v * (1.0 - self.mix) + x as f32 * self.mix;
             }
@@ -226,11 +246,11 @@ pub(super) fn headroom(gains: &[f64]) -> f64 {
 
 const FADE_SECS: f64 = 0.02;
 
-fn fade_step(sr: f64) -> f32 {
+pub(super) fn fade_step(sr: f64) -> f32 {
     (1.0 / (FADE_SECS * sr)) as f32
 }
 
-fn toward(v: f32, to: f32, step: f32) -> f32 {
+pub(super) fn toward(v: f32, to: f32, step: f32) -> f32 {
     v + (to - v).clamp(-step, step)
 }
 

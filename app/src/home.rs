@@ -496,15 +496,14 @@ fn show(
     }
     let hero = quick
         .first()
-        .or_else(|| sections.first().and_then(|s| items(s).first()))
+        .or_else(|| sections.iter().find(|s| !is_hidden(&hidden, s) && !items(s).is_empty()).and_then(|s| items(s).first()))
         .cloned();
     STATE.with(|st| {
         let mut st = st.borrow_mut();
         // półki z tym samym kluczem trzymają stronę pagera i kolumny po odświeżeniu z sieci
         for s in &mut shelves {
             if let Some(old) = st.shelves.iter().find(|o| o.key == s.key) {
-                s.cols = old.cols;
-                s.thumb = old.thumb;
+                (s.start, s.cols, s.thumb) = (old.start, old.cols, old.thumb);
             }
         }
         st.shelves = shelves;
@@ -828,6 +827,9 @@ fn on_hide(i: usize) {
         show_key(&key);
         // nowa odpowiedź Głównej mogła już wstawić tę półkę sama
         if let Some(s) = kept.take().filter(|s| STATE.with(|st| st.borrow().shelves.iter().all(|x| x.key != s.key))) {
+            if w.global::<crate::ui::Nav>().get_tab() == "home" {
+                crate::veil::view(w);
+            }
             insert(w, i, s);
         }
     };
@@ -872,12 +874,9 @@ fn play_hero() {
             .map(|s| s.items.clone());
         Some((hero, quick))
     });
+    // bez „Szybkich typów” kartą bywa wykonawca, album albo playlista
     if let Some((hero, quick)) = picked {
-        let title = tr("quickPicks");
-        match quick {
-            Some(q) => crate::play::tracks(&hero, &q, Some(&title)),
-            None => crate::play::tracks(&hero, &[], None),
-        }
+        crate::play::item(&hero, quick.unwrap_or_default(), &tr("quickPicks"), true);
     }
 }
 
@@ -976,13 +975,14 @@ fn show_hero(w: &AppWindow) {
     home.set_has_hero(true);
     home.set_hero_id(hero["id"].as_str().unwrap_or("").into());
     home.set_hero_artist(hero["artist"].as_str().unwrap_or("").into());
+    home.set_hero_play(crate::play::hero_label(&hero).into());
     home.set_hero_explicit(hero["explicit"].as_bool().unwrap_or(false));
     hero_lines(w);
     let scale = w.window().scale_factor();
     let side = (240.0 * scale).round() as u32;
     let big = covers::url(&hero, Size::Big);
     let small = covers::url(&hero, Size::Small);
-    let gen = STATE.with(|s| s.borrow().gen);
+    let id = hero["id"].clone();
     zp::rt::spawn(async move {
         let cover = cover_cache::get(covers::cache_px(side), big).await.ok();
         let cover = match cover {
@@ -994,7 +994,8 @@ fn show_hero(w: &AppWindow) {
         };
         let backdrop = cover_cache::get(cover_cache::BACKDROP_PX, small).await.ok();
         let _ = slint::invoke_from_event_loop(move || {
-            if STATE.with(|s| s.borrow().gen) != gen {
+            // sieć podmienia kartę z ostatniego razu, a jej okładka mogła jeszcze nie dojść
+            if STATE.with(|s| s.borrow().hero.as_ref().is_none_or(|h| h["id"] != id)) {
                 return;
             }
             with_window(|w| {
@@ -1186,6 +1187,7 @@ pub fn install(w: &AppWindow) {
     home.on_layout(|i, cols, thumb| on_layout(i as usize, cols.max(1) as usize, thumb));
     home.on_page(|i, d| on_page(i as usize, d));
     home.on_hide(|i| on_hide(i as usize));
+    home.on_slid(|x, y, wide, gone| with_window(|w| crate::veil::below(w, [x, y, wide], gone)));
     home.on_open(|i, j, play| on_open(i as usize, j as usize, play));
     home.on_play_hero(play_hero);
     home.on_load_more(load_more);

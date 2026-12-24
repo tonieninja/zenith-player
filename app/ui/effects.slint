@@ -14,8 +14,10 @@ export global Fx {
     in property <string> speed-text: "1×";
     in property <string> pitch-text: "0";
     in property <string> reverb-text;
-    // normal, slowed, nightcore albo custom
+    // normal, slowed, nightcore, sped-up, vaporwave albo custom
     in property <string> preset: "normal";
+    // 8d, party, radio, bass albo pusta; łączy się z każdym presetem
+    in property <string> scene;
     // off, a, ab: kolejne kliknięcia ustawiają A, B i kasują pętlę
     in property <string> phase: "off";
     in property <bool> can-loop;
@@ -31,6 +33,7 @@ export global Fx {
     callback practice-toggle();
     callback practice-level(int, int);
     callback pick-preset(string);
+    callback pick-scene(string);
     callback step(string, int);
     callback ab();
     callback close();
@@ -252,7 +255,7 @@ component AbButton inherits Rectangle {
     // animation-tick odświeżałby okno z częstotliwością monitora przez cały czas czekania na punkt B
     Timer {
         interval: 60ms;
-        running: root.phase == "a";
+        running: root.phase == "a" && !Theme.still;
         triggered => { root.beat = mod(root.beat + 0.05, 1); }
     }
     width: max(44px, row.preferred-width + 18px);
@@ -343,27 +346,72 @@ export component EffectsPanel inherits Rectangle {
             property <length> value-w: max(54px, speed.need, pitch.need, reverb.need);
             padding: 17px;
             spacing: 14px;
-            HorizontalLayout {
+            VerticalLayout {
                 spacing: 6px;
                 accessible-role: groupbox;
                 accessible-label: Tr.get("effectPreset", Tr.rev);
-                PresetButton {
-                    horizontal-stretch: 1;
-                    text: Tr.get("presetNormal", Tr.rev);
-                    active: Fx.preset == "normal";
-                    clicked => { Fx.pick-preset("normal"); }
+                HorizontalLayout {
+                    spacing: 6px;
+                    PresetButton {
+                        horizontal-stretch: 1;
+                        text: Tr.get("presetNormal", Tr.rev);
+                        active: Fx.preset == "normal";
+                        clicked => { Fx.pick-preset("normal"); }
+                    }
+                    PresetButton {
+                        horizontal-stretch: 1;
+                        text: Tr.get("presetSlowed", Tr.rev);
+                        active: Fx.preset == "slowed";
+                        clicked => { Fx.pick-preset("slowed"); }
+                    }
+                    PresetButton {
+                        horizontal-stretch: 1;
+                        text: Tr.get("presetNightcore", Tr.rev);
+                        active: Fx.preset == "nightcore";
+                        clicked => { Fx.pick-preset("nightcore"); }
+                    }
                 }
-                PresetButton {
-                    horizontal-stretch: 1;
-                    text: Tr.get("presetSlowed", Tr.rev);
-                    active: Fx.preset == "slowed";
-                    clicked => { Fx.pick-preset("slowed"); }
+                HorizontalLayout {
+                    spacing: 6px;
+                    PresetButton {
+                        horizontal-stretch: 1;
+                        text: Tr.get("presetSpedUp", Tr.rev);
+                        active: Fx.preset == "sped-up";
+                        clicked => { Fx.pick-preset("sped-up"); }
+                    }
+                    PresetButton {
+                        horizontal-stretch: 1;
+                        text: Tr.get("presetVaporwave", Tr.rev);
+                        active: Fx.preset == "vaporwave";
+                        clicked => { Fx.pick-preset("vaporwave"); }
+                    }
+                    PresetButton {
+                        horizontal-stretch: 1;
+                        text: Tr.get("scene8d", Tr.rev);
+                        active: Fx.scene == "8d";
+                        clicked => { Fx.pick-scene("8d"); }
+                    }
                 }
-                PresetButton {
-                    horizontal-stretch: 1;
-                    text: Tr.get("presetNightcore", Tr.rev);
-                    active: Fx.preset == "nightcore";
-                    clicked => { Fx.pick-preset("nightcore"); }
+                HorizontalLayout {
+                    spacing: 6px;
+                    PresetButton {
+                        horizontal-stretch: 1;
+                        text: Tr.get("sceneParty", Tr.rev);
+                        active: Fx.scene == "party";
+                        clicked => { Fx.pick-scene("party"); }
+                    }
+                    PresetButton {
+                        horizontal-stretch: 1;
+                        text: Tr.get("sceneRadio", Tr.rev);
+                        active: Fx.scene == "radio";
+                        clicked => { Fx.pick-scene("radio"); }
+                    }
+                    PresetButton {
+                        horizontal-stretch: 1;
+                        text: Tr.get("sceneBass", Tr.rev);
+                        active: Fx.scene == "bass";
+                        clicked => { Fx.pick-scene("bass"); }
+                    }
                 }
             }
             speed := StepRow {

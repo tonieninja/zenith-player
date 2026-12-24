@@ -29,6 +29,24 @@ fn row(id: &str) -> SetRow {
     }
 }
 
+fn adds_row() -> SetRow {
+    SetRow {
+        kind: 1,
+        name: tr("togetherAdds").into(),
+        on: zp::together::adds(),
+        ..row("adds")
+    }
+}
+
+pub fn toggle(id: &str) -> bool {
+    if id != "listening-room:adds" {
+        return false;
+    }
+    zp::prefs::put(zp::together::ADDS, if zp::together::adds() { "0" } else { "1" });
+    zp::together::adds_changed();
+    true
+}
+
 pub fn rows() -> Vec<SetRow> {
     let mut rows = vec![SetRow {
         desc: tr("togetherHint").into(),
@@ -36,7 +54,9 @@ pub fn rows() -> Vec<SetRow> {
         ..row("hint")
     }];
     match zp::together::status() {
-        Some(s) => rows.push(SetRow {
+        Some(s) => {
+            let host = s.host;
+            rows.push(SetRow {
             kind: 3,
             name: if s.host {
                 format!("{}: {}", tr("roomCode"), s.code)
@@ -44,7 +64,8 @@ pub fn rows() -> Vec<SetRow> {
                 tr("togetherWith").replace("{name}", &s.host_name)
             }
             .into(),
-            desc: match s.guests.is_empty() {
+            // opis chowa się w dymku, a gospodarz ma widzieć, kto słucha
+            note: match s.guests.is_empty() {
                 true if s.host => tr("togetherNobody"),
                 true => String::new(),
                 false => format!("{}: {}", tr("roomPeers"), s.guests.join(", ")),
@@ -53,7 +74,11 @@ pub fn rows() -> Vec<SetRow> {
             button: tr("handoffCopy").into(),
             button_2: tr("roomLeave").into(),
             ..row("live")
-        }),
+            });
+            if host {
+                rows.push(adds_row());
+            }
+        }
         None => ST.with(|s| {
             let s = s.borrow();
             rows.push(SetRow {
@@ -63,6 +88,7 @@ pub fn rows() -> Vec<SetRow> {
                 disabled: s.busy,
                 ..row("create")
             });
+            rows.push(adds_row());
             rows.push(SetRow {
                 kind: 5,
                 value: s.input.as_str().into(),

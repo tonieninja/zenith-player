@@ -263,16 +263,13 @@ fn key_of(e: &Value) -> String {
 fn fmt_dur(e: &Value) -> String {
     e["durationSec"]
         .as_f64()
-        .map(|d| {
-            let d = d as u64;
-            format!("{}:{:02}", d / 60, d % 60)
-        })
+        .map(crate::player::clock)
         .unwrap_or_default()
 }
 
 fn as_track(e: &Value) -> Value {
     json!({ "id": s(e, "videoId"), "type": "track", "title": s(e, "title"), "artist": s(e, "artist"),
-        "cover": s(e, "cover") })
+        "cover": s(e, "cover"), "album": e["album"], "durationSec": e["durationSec"] })
 }
 
 fn is_active(id: &str) -> bool {
@@ -932,7 +929,11 @@ async fn create(title: String, description: String, ids: Vec<String>) -> Result<
     if let Some(id) = &id {
         let mut seen = HashSet::new();
         let unique: Vec<String> = ids.into_iter().filter(|v| seen.insert(v.clone())).collect();
-        add_tracks(id.clone(), unique).await?;
+        if let Err(e) = add_tracks(id.clone(), unique).await {
+            // komunikat mówi o błędzie, a niepełna lista wyglądałaby na gotową
+            let _ = innertube::action_native("playlist/delete".into(), json!({ "playlistId": plain(id) })).await;
+            return Err(e);
+        }
     }
     Ok(id)
 }
@@ -1533,10 +1534,10 @@ fn export_spotify() {
 
 fn play(i: usize) {
     let list = entries();
-    let title = ST.with(|st| active_summary(&st.borrow()).map(|a| a.title).unwrap_or_default());
+    let Some(a) = ST.with(|st| active_summary(&st.borrow())) else { return };
     let tracks: Vec<Value> = list.iter().map(as_track).collect();
     if let Some(t) = tracks.get(i) {
-        crate::play::tracks(t, &tracks, Some(&title));
+        crate::play::tracks_of(t, &tracks, Some(&a.title), Some(&a.id), i);
     }
 }
 
@@ -1748,6 +1749,13 @@ pub fn install(w: &AppWindow) {
             let &at = st.shown.get(i as usize)?;
             Some(st.lists.as_ref()?.get(at)?.id.clone())
         });
+        if let (Some(w), Some(id)) = (weak.upgrade(), id) {
+            open_list(&w, id);
+        }
+    });
+    let weak = w.as_weak();
+    pm.on_retry(move || {
+        let id = ST.with(|st| st.borrow().active.clone());
         if let (Some(w), Some(id)) = (weak.upgrade(), id) {
             open_list(&w, id);
         }

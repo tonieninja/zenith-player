@@ -87,7 +87,12 @@ pub fn after_upgrade() {
     }
     let ask = crate::library::Ask {
         title: tr("upgradeTitle"),
-        text: format!("{}\n\n{}", tr("upgradeDesc"), tr("crashReportsDesc")),
+        text: [Some("upgradeDesc"), zp::from4::secrets_left_behind().then_some("upgradeRetype"), Some("crashReportsDesc")]
+            .into_iter()
+            .flatten()
+            .map(tr)
+            .collect::<Vec<_>>()
+            .join("\n\n"),
         ok: tr("crashReports"),
         cancel: tr("upgradeNo"),
         ..Default::default()

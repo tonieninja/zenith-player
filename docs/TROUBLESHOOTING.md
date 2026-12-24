@@ -25,6 +25,19 @@
   Zenith says so and goes on playing in shared mode.
 - **SmartScreen or Gatekeeper blocks the app:** the builds aren't signed yet. On Windows click More info → Run
   anyway. On macOS open it once, then System Settings → Privacy & Security → Open Anyway.
+- **The icon next to the clock is missing (Windows):** with User Account Control turned off, _Run Zenith_ at the end of the
+  5.0.0 installer starts it with fewer rights than the taskbar has. Quit Zenith and open it from the Start menu.
+
+## Going back to 4.10.2
+
+5.0 keeps a copy of the old database for 30 days, `zenith.db.4x` in the data folder: `%APPDATA%\com.zenithplayer.desktop` on
+Windows, `~/Library/Application Support/com.zenithplayer.desktop` on macOS, `~/.local/share/com.zenithplayer.desktop` on Linux.
+
+1. Quit Zenith, also from the icon next to the clock, and copy the whole folder somewhere safe.
+2. Delete `zenith.db`, `zenith.db-wal` and `zenith.db-shm`, then rename `zenith.db.4x` to `zenith.db`.
+3. Install [4.10.2](https://github.com/tonieninja/zenith-player/releases/tag/v4.10.2) and sign in again.
+
+What you played and liked in 5.0 stays only in the copy you made.
 
 ## Safe mode
 

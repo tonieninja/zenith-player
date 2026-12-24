@@ -32,7 +32,7 @@ volume up or down. On a Stream Deck + one dial changes the volume, plays or paus
 2. In Zenith, turn on _Settings → Devices and controls → Local API and MCP server_ and press "Copy token".
 3. Put any key from the _Zenith_ group on the deck and paste the token into its settings, once for all keys.
 
-A yellow triangle on a key means Zenith is closed or refused the command: like and shuffle need its window open.
+A yellow triangle on a key means Zenith is closed or refused the command.
 
 ## Home Assistant
 

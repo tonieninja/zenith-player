@@ -59,6 +59,11 @@ impl Anim {
         self.step.value(self.start.elapsed().as_secs_f64())
     }
 
+    /// Zgasła i już się nie rusza, więc niczego na ekranie nie zmienia.
+    pub fn out(&self) -> bool {
+        self.step.to == 0.0 && self.start.elapsed().as_secs_f64() > self.step.at + self.step.secs
+    }
+
     /// Sprężyną do `to` po `wait` s; None, gdy już tam jest albo jedzie.
     pub fn go(&mut self, to: f32, wait: f64, secs: f64) -> Option<Step> {
         (to != self.step.to).then(|| self.go_from(self.now(), to, wait, secs))
@@ -229,5 +234,17 @@ mod tests {
         let after = (s.value(1e-3) - s.value(0.0)) / 1e-3;
         assert!((after - speed).abs() < speed * 0.1, "przed {speed}, po {after}");
         assert_eq!(s.value(0.8), -50.0);
+    }
+
+    #[test]
+    fn a_faded_layer_is_out_only_after_its_motion() {
+        let mut a = Anim::still(1.0);
+        a.go(0.0, 0.0, 0.8);
+        assert!(!a.out(), "jeszcze gaśnie");
+        a.start -= std::time::Duration::from_secs(1);
+        assert!(a.out());
+        a.go(1.0, 0.0, 0.8);
+        a.start -= std::time::Duration::from_secs(1);
+        assert!(!a.out(), "świeci");
     }
 }

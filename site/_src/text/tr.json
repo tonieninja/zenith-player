@@ -283,6 +283,7 @@
       "sprawdz": "Dosyayı denetleyebilirsin: aynı sürümdeki <code>SHA256SUMS</code> ile karşılaştır ya da <code>gh attestation verify &lt;dosya&gt; --repo tonieninja/zenith-player</code> komutunu çalıştır. GitHub’ın onu bu koddan derleyip derlemediğini gösterir."
     },
     "scoop": "Windows’ta Scoop ile de olur:",
+    "brew": "macOS’ta Homebrew ile de olur:",
     "wszystkie": "Bütün dosyalar ve eski sürümler",
     "wydano": "Çıkış tarihi: {data}. <a>Neler değişti</a>",
     "sprawdzone": "{data} tarihli otomatik denemede şarkılar sorunsuz çaldı."

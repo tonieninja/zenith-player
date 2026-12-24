@@ -81,7 +81,8 @@ pub fn write(e: &Entry) {
     }
 }
 
-pub fn init(dir: &Path) {
+/// Zwraca, czy poprzednie uruchomienie zamknęło się zwyczajnie.
+pub fn init(dir: &Path) -> bool {
     let mut before = read(dir);
     let last = before.last().map(|e| e.msg().to_string());
     let early = diag::restore(before.split_off(before.len().saturating_sub(RESTORED)));
@@ -113,6 +114,7 @@ pub fn init(dir: &Path) {
         "[zenith] started {}{safe}",
         env!("CARGO_PKG_VERSION")
     ));
+    last.as_deref() == Some(CLOSED)
 }
 
 /// Odróżnia proces ubity w trakcie zamykania, np. przez wyłączany system, od awarii w trakcie pracy.

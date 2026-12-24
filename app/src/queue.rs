@@ -235,7 +235,7 @@ pub fn install(w: &AppWindow) {
     g.on_unpick(|| unpick(true));
     g.on_pick_all(pick_all);
     g.on_remove_picked(|| {
-        let gone: Vec<usize> = ST.with(|s| s.borrow().picked.keys().copied().collect());
+        let gone = picked().0;
         unpick(false);
         remove(&gone);
     });

@@ -2,9 +2,11 @@
 import { LyricRail } from "rail.slint";
 import { Theme } from "theme.slint";
 import { KeyArea, Press } from "press.slint";
-import { Rows } from "rows.slint";
+import { RowPress } from "rows.slint";
+import { Thumb, RowSkeleton, Bar, ScrollBar } from "feed.slint";
+import { PmScroll } from "playlists.slint";
 import { Now } from "player.slint";
-import { FlyLanding, Fly } from "fly.slint";
+import { FlyLanding, Fly, Renew } from "fly.slint";
 import { Tr, Nav } from "shell.slint";
 import { Menu, TrackCtx } from "menu.slint";
 import { Episode, EpisodeAbout } from "episode.slint";
@@ -12,6 +14,7 @@ import { SkinButton, Bevel, Checker } from "skin.slint";
 import { StepSlider } from "effects.slint";
 import { WithTip } from "tip.slint";
 import { Radio, RadioChips } from "radio.slint";
+import { LineInput } from "line.slint";
 
 export struct UpRow {
     id: string,
@@ -202,6 +205,8 @@ export global Lyrics {
     callback wheel(length);
     // układ „Sam tekst”: większe litery, liczone z kolumny, a nie z okna
     in-out property <bool> page;
+    // śpiewany wiersz dla czytnika ekranu, bo szyna to same obrazy (src/player.rs)
+    in property <string> line;
     // prostokąt szyny w px logicznych okna; szerokość 0 chowa szynę
     callback area(length, length, length, length);
     // pola startowe, otwarty nad tekstem na żądanie (z „Anuluj”)
@@ -220,6 +225,7 @@ component SearchField inherits Rectangle {
     in property <string> label;
     in-out property <string> text;
     callback accepted();
+    public function take-focus() { input.focus(); }
     height: 18.85px + 5px + 36px;
     Text {
         y: 0;
@@ -245,20 +251,17 @@ component SearchField inherits Rectangle {
             clicked => { input.focus(); }
         }
         // ramka 1 px i padding 9 px 12 px; wnętrze ma line-height normal Outfit 13 px, czyli 16 px
-        input := TextInput {
+        input := LineInput {
             x: 13px;
             y: 10px;
             width: parent.width - 26px;
             height: 16px;
             text <=> root.text;
-            single-line: true;
             font-family: Theme.lyrics-font;
             font-size: 13px;
             font-weight: Theme.fw-semi;
-            color: Theme.text-primary;
-            selection-background-color: Theme.fade(Theme.accent-2, 0.4);
-            vertical-alignment: center;
-            accessible-label: root.label;
+            ink: Theme.text-primary;
+            label: root.label;
             accepted => { root.accepted(); }
         }
     }
@@ -274,7 +277,7 @@ component FormButton inherits Rectangle {
     height: 34px;
     width: row.preferred-width;
     border-radius: min(Theme.pill, self.height / 2);
-    background: root.primary ? (ta.has-hover ? Theme.primary : Theme.primary-2) : Theme.ink-a(ta.has-hover ? 0.16 : 0.1);
+    background: root.primary ? (ta.has-hover ? Theme.primary : Theme.primary-2) : Theme.ink-a(ta.pressed ? 0.21 : ta.has-hover ? 0.16 : 0.1);
     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     opacity: root.enabled ? 1 : 0.45;
     row := HorizontalLayout {
@@ -310,6 +313,12 @@ component LyricsSearchForm inherits Rectangle {
     property <length> fw: min(420px, self.width);
     property <string> title-text: Lyrics.search-title;
     property <string> artist-text: Lyrics.search-artist;
+    // formularz bez „Anuluj” pojawia się sam, w trakcie grania, i nie może zabrać skrótów
+    init => {
+        if root.can-cancel {
+            first.take-focus();
+        }
+    }
     function submit() {
         if !Lyrics.blank(root.title-text) {
             Lyrics.search(root.title-text, root.artist-text);
@@ -341,7 +350,7 @@ component LyricsSearchForm inherits Rectangle {
             font-weight: 560;
             color: Theme.text-secondary;
         }
-        SearchField {
+        first := SearchField {
             label: Tr.get("libSortTitle", Tr.rev);
             text <=> root.title-text;
             accepted => { root.submit(); }
@@ -479,10 +488,9 @@ component ComItem inherits Rectangle {
         border-radius: 14px;
         clip: true;
         background: Theme.ink-a(0.08);
-        if root.c.has-avatar: Image {
+        Thumb {
+            has: root.c.has-avatar;
             source: root.c.avatar;
-            width: parent.width;
-            height: parent.height;
         }
     }
     HorizontalLayout {
@@ -573,7 +581,7 @@ component PrimaryAction inherits Rectangle {
     width: txt.preferred-width + 40px + 2px;
     height: Theme.lh(13px) + 16px + 2px;
     face := Rectangle {
-        property <length> lift: root.hover && Theme.lifts ? -2px : 0;
+        property <length> lift: root.hover && !ta.pressed && Theme.lifts ? -2px : 0;
         animate lift { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         y: lift;
         border-radius: 10px * Theme.round;
@@ -639,7 +647,7 @@ component ActionButton inherits Rectangle {
     property <float> beat: taps;
     animate beat { duration: Theme.dur(320ms); easing: Theme.ease-out; }
     face := Rectangle {
-        property <length> lift: root.hover && Theme.lifts ? -2px : 0;
+        property <length> lift: root.hover && !ta.pressed && Theme.lifts ? -2px : 0;
         animate lift { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         y: lift;
         border-radius: Theme.pill;
@@ -825,13 +833,13 @@ component Tool inherits Rectangle {
         size: root.icon-size;
         source: root.icon;
         colorize: root.fg;
-        opacity: root.busy ? 0.675 + 0.325 * Math.cos(root.beat * 360deg) : 1;
+        opacity: root.busy && !Theme.still ? 0.675 + 0.325 * Math.cos(root.beat * 360deg) : 1;
     }
     property <float> beat;
     // liczenie karaoke trwa minuty, a animation-tick rysowałby okno w każdej klatce monitora
     Timer {
         interval: 70ms;
-        running: root.busy;
+        running: root.busy && !Theme.still;
         triggered => { root.beat = mod(root.beat + 0.05, 1); }
     }
     t := Text {
@@ -1125,10 +1133,14 @@ component Tab inherits Rectangle {
         font-size: root.pixel ? 13px : 15px;
         font-weight: root.pixel && root.active ? 700 : Theme.fw-bold;
         color: root.pixel ? Theme.text-primary : root.active ? Theme.text-strong : ta.has-hover ? Theme.text-primary : Theme.ink-a(0.55 + Theme.text-boost);
-        animate color { duration: Theme.dur(160ms); }
+        animate color { duration: Theme.dur(150ms); }
     }
-    if root.active && !root.pixel: Rectangle {
+    property <float> lit: active ? 1 : 0;
+    animate lit { duration: Theme.dur(200ms); easing: Theme.ease-out; }
+    if !root.pixel: Rectangle {
+        x: (parent.width - self.width) / 2;
         y: parent.height - 2px;
+        width: parent.width * root.lit;
         height: 2px;
         background: Theme.accent-1;
     }
@@ -1144,12 +1156,16 @@ component Tab inherits Rectangle {
 // okładka 44 px, tytuł i wykonawca, czas po prawej; hover podświetla wiersz i pokazuje „graj”
 component UpItem inherits Rectangle {
     in property <UpRow> item;
+    // jak w RowArea
+    in property <string> place;
+    in property <int> index;
+    in property <int> count;
     callback clicked();
     callback menu(length, length);
     height: 58px;
     border-radius: 10px * Theme.round;
-    background: ta.has-hover ? Theme.ink-a(0.07) : transparent;
-    animate background { duration: Theme.dur(160ms); }
+    background: ta.has-hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.07) : transparent;
+    animate background { duration: Theme.dur(150ms); }
     art := Rectangle {
         x: 10px;
         y: 7px;
@@ -1158,15 +1174,14 @@ component UpItem inherits Rectangle {
         border-radius: root.item.round ? 22px : 8px * Theme.round;
         background: Theme.ink-a(0.03);
         clip: true;
-        if root.item.has-cover: Image {
+        Thumb {
+            has: root.item.has-cover;
             source: root.item.cover;
-            width: parent.width;
-            height: parent.height;
         }
         if !root.item.round: Rectangle {
             background: #00000073;
             opacity: ta.has-hover ? 1 : 0;
-            animate opacity { duration: Theme.dur(160ms); }
+            animate opacity { duration: Theme.dur(150ms); }
             Icon {
                 size: 18px;
                 source: @image-url("icons/play-fill.svg");
@@ -1209,19 +1224,37 @@ component UpItem inherits Rectangle {
         font-size: 12.5px;
         color: Theme.text-muted;
     }
-    ta := Press {
+    ta := RowPress {
         label: root.item.title + ", " + root.item.artist;
         radius: root.border-radius;
-        changed has-hover => { Rows.near(self.has-hover, "", 0, root.item.id); }
-        pointer-event(e) => {
-            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
-                Rows.pressed("", 0, root.item.id);
-            }
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-            }
-        }
+        place: root.place;
+        index: root.index;
+        count: root.count;
+        song: root.item.id;
+        menu(x, y) => { root.menu(x, y); }
+        enter => { root.clicked(); }
         clicked => { root.clicked(); }
+    }
+}
+
+// Część zakładki; bez kompozytora nowa treść rozjaśnia się sama.
+component TabPart inherits Rectangle {
+    property <float> o;
+    opacity: o;
+    animate o { duration: Theme.fade-in(200ms); easing: Theme.ease-out; }
+    init => { root.o = 1; }
+}
+
+// komentarze w drodze: awatar, autor i dwa wiersze treści, jak w ComItem
+component ComSkeleton inherits Rectangle {
+    for i in 5: Rectangle {
+        y: i * 74px;
+        width: parent.width;
+        height: 60px;
+        Bar { x: 0; y: 0; width: 28px; height: 28px; border-radius: 14px; }
+        Bar { x: 38px; y: 2px; width: 90px + mod(i * 31, 61) * 1px; height: 11px; }
+        Bar { x: 38px; y: 23px; width: max(0px, parent.width - 48px); height: 12px; }
+        Bar { x: 38px; y: 42px; width: min(max(0px, parent.width - 48px), 120px + mod(i * 53, 97) * 1px); height: 12px; }
     }
 }
 
@@ -1238,27 +1271,12 @@ component Heading inherits Rectangle {
     property <color> soft: on-dark ? Theme.night.soft : Theme.text-secondary;
     // na pełnym ekranie 16 px pod tytułem 36 px ginęło
     in property <length> who-fs: 16px;
-    property <duration> t0;
-    property <bool> running;
-    property <float> p: running ? clamp((animation-tick() - t0) / 500ms, 0, 1) : 1;
-    // cubic-bezier(0.25, 1, 0.5, 1) przybliżony krzywą 1-(1-p)^4, bo animation-tick daje czas, nie krzywą
-    property <float> e: 1 - (1 - p) * (1 - p) * (1 - p) * (1 - p);
-    changed key => {
-        if !Theme.still {
-            t0 = animation-tick();
-            running = true;
-        }
-    }
-    Timer {
-        interval: 520ms;
-        running: root.running;
-        triggered => { root.running = false; }
-    }
+    fresh := Renew { key: root.key; }
     width: w;
     height: col.preferred-height;
-    opacity: 0.35 + 0.65 * e;
+    opacity: 0.35 + 0.65 * fresh.e;
     col := VerticalLayout {
-        y: 6px * (1 - root.e);
+        y: 6px * (1 - fresh.e);
         width: root.w;
         for line in root.single ? [Now.title] : Playing.title-lines: Rectangle {
             height: root.fs * 1.08;
@@ -1690,7 +1708,7 @@ export component PlayerView inherits Rectangle {
                 badge := Rectangle {
                     property <bool> show;
                     opacity: self.show ? 1 : 0;
-                    animate opacity { duration: Theme.dur(180ms); easing: Theme.ease-out; }
+                    animate opacity { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     visible: self.opacity > 0;
                     if Playing.has-art: Image {
                         source: Playing.soft;
@@ -1882,9 +1900,13 @@ export component PlayerView inherits Rectangle {
             background: Theme.skin == "pixel" ? Theme.sh : Theme.ink-a(0.08);
         }
         property <[string]> names: [Tr.get(root.episode ? "npDesc" : "lyrics", Tr.rev), Tr.get("upNext", Tr.rev), Tr.get("relatedTab", Tr.rev), Tr.get("commentsTab", Tr.rev)];
+        // stara treść pod zakładkami przenika w nową
+        function renew() {
+            Playing.turn(self.absolute-position.x - 8px, self.absolute-position.y + self.height, self.width + 16px, root.height - self.y - self.height);
+        }
         function open(t: string) {
             if t != root.tab {
-                Playing.turn(self.absolute-position.x - 8px, self.absolute-position.y + self.height, self.width + 16px, root.height - self.y - self.height);
+                self.renew();
             }
             Playing.tab = t;
             if t == "related" {
@@ -1924,6 +1946,8 @@ export component PlayerView inherits Rectangle {
         y: root.cine ? root.vh * 5% : root.side ? 24px + root.inset : tabs-row.y + tabs-row.height + 12px;
         width: root.col2 - 2 * root.inset;
         height: max(0, root.height - (root.cine ? root.vh * 5% + root.player-h : root.lyrics-foot) - self.y);
+        property <int> phase: Episode.state;
+        changed phase => { Playing.turn(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
     }
     // obok zakładek (szeroko na całą wysokość drugiej kolumny), pod paskiem 10 px odstępu
     property <bool> lyrics-on: Nav.tab == "player" && (root.side || root.cine || root.tab == "lyrics") && !root.episode
@@ -1978,14 +2002,17 @@ export component PlayerView inherits Rectangle {
             color: root.big ? root.meta-muted : Theme.text-muted;
             wrap: word-wrap;
         }
-        if Lyrics.state == 2 && !Lyrics.asking: Flickable {
+        if Lyrics.state == 2 && !Lyrics.asking: PmScroll {
             x: 0;
             y: parent.top;
             width: parent.width;
             height: parent.height - parent.top;
-            mouse-drag-pan-enabled: false;
-            content-height: plain.preferred-height;
+            content-h: plain.preferred-height;
             plain := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: lcol.width - 10px;
+                height: self.preferred-height;
                 for line in Lyrics.plain: VerticalLayout {
                     padding-bottom: Lyrics.plain-subs ? lcol.fs * 0.35 : 0;
                     if line.ruby.width > 0: Rectangle {
@@ -2042,6 +2069,59 @@ export component PlayerView inherits Rectangle {
             y: parent.top;
             width: parent.width - 6px;
             height: parent.height - parent.top;
+        }
+        if Lyrics.state == 1 && !Lyrics.asking: keys := FocusScope {
+            // miejsce wskazane strzałkami, od góry szyny; ujemne, gdy żadnego
+            property <length> at: -1px;
+            property <length> mid: self.height / 2;
+            function go(d: length) {
+                let to = (self.at < 0 ? self.mid : self.at) + d;
+                if to < 0 || to > self.height {
+                    Lyrics.wheel(-d);
+                } else {
+                    self.at = to;
+                }
+                Lyrics.hover(self.at < 0 ? self.mid : self.at);
+            }
+            function rest() {
+                self.at = -1px;
+                Lyrics.hover(-1px);
+            }
+            x: 0;
+            y: parent.top;
+            width: parent.width;
+            height: parent.height - parent.top;
+            focus-on-click: false;
+            accessible-role: button;
+            accessible-label: Lyrics.line == "" ? Tr.get("lyrics", Tr.rev) : Lyrics.line;
+            accessible-action-default => { Lyrics.pick(self.mid); }
+            focus-lost => { self.rest(); }
+            key-pressed(e) => {
+                if e.modifiers.control || e.modifiers.alt || e.modifiers.shift || e.modifiers.meta {
+                    return reject;
+                }
+                if e.text == Key.DownArrow {
+                    self.go(lcol.fs * 1.45);
+                    return accept;
+                }
+                if e.text == Key.UpArrow {
+                    self.go(-1.45 * lcol.fs);
+                    return accept;
+                }
+                if e.text == Key.Return {
+                    Lyrics.pick(self.at < 0 ? self.mid : self.at);
+                    self.rest();
+                    return accept;
+                }
+                reject
+            }
+            if keys.has-focus: Rectangle {
+                x: -6px;
+                width: parent.width + 8px;
+                border-width: 2px;
+                border-radius: 10px * Theme.round;
+                border-color: Theme.accent-1;
+            }
         }
         if Lyrics.state == 1 && !Lyrics.asking: TouchArea {
             x: 0;
@@ -2108,7 +2188,9 @@ export component PlayerView inherits Rectangle {
     // na całej stronie wiersz z czasem po drugiej stronie okna trudno odczytać
     property <length> list-w: page ? min(tabs-row.width - (page-vid ? page-vid-w + 36px : 0), 760px) : tabs-row.width;
     // padding-top 12, lista z marginesem -10 px, żeby podświetlenie wystawało poza kolumnę
-    if root.tab == "upnext" && !root.cine: Rectangle {
+    if root.tab == "upnext" && !root.cine: TabPart {
+        property <bool> none: Playing.upnext.length == 0;
+        changed none => { tabs-row.renew(); }
         x: tabs-row.x - 10px;
         y: tabs-row.y + tabs-row.height + 12px;
         width: root.list-w + 20px;
@@ -2128,14 +2210,22 @@ export component PlayerView inherits Rectangle {
             pad: 10px;
             width: parent.width;
         }
-        Flickable {
+        PmScroll {
+            x: 0;
             y: parent.chips-h;
+            width: parent.width;
             height: parent.height - self.y;
-            mouse-drag-pan-enabled: false;
-            content-height: list.preferred-height;
-            list := VerticalLayout {
+            content-h: ups.preferred-height;
+            ups := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: self.preferred-height;
                 for r[i] in Playing.upnext: UpItem {
                     item: r;
+                    place: "upnext";
+                    index: i;
+                    count: Playing.upnext.length;
                     clicked => { Playing.play-up(i); }
                     menu(x, y) => { TrackCtx.open("up", i, 0, x, y); }
                 }
@@ -2144,17 +2234,27 @@ export component PlayerView inherits Rectangle {
     }
 
     // Comments: bez ujemnego marginesu listy; nagłówek z liczbą i kolejnością, wątki co 14 px, doładowanie 800 px przed końcem
-    if root.tab == "comments" && !root.cine: Rectangle {
+    if root.tab == "comments" && !root.cine: TabPart {
         x: tabs-row.x;
         y: tabs-row.y + tabs-row.height + 12px;
         width: root.list-w;
         height: max(0, root.height - root.list-foot - self.y);
-        if Comments.note != "" || (Comments.state == 0 && Comments.rows.length == 0): Text {
-            x: 0;
-            y: 0;
-            text: Comments.note != "" ? Comments.note : Tr.get("pmLoading", Tr.rev);
-            font-size: 13px;
-            color: Theme.text-muted;
+        property <bool> waiting: Comments.note == "" && Comments.state == 0 && Comments.rows.length == 0;
+        property <int> phase: self.waiting ? 0 : Comments.rows.length > 0 ? 1 : Comments.note != "" ? 2 : 3;
+        changed phase => { tabs-row.renew(); }
+        if Comments.note != "": TabPart {
+            Text {
+                x: 0;
+                y: 0;
+                text: Comments.note;
+                font-size: 13px;
+                color: Theme.text-muted;
+            }
+        }
+        if self.waiting: ComSkeleton {
+            clip: true;
+            accessible-role: text;
+            accessible-label: Tr.get("loadingMore", Tr.rev);
         }
         fl := Flickable {
             mouse-drag-pan-enabled: false;
@@ -2167,6 +2267,7 @@ export component PlayerView inherits Rectangle {
             changed viewport-y => { self.near-end(); }
             changed viewport-height => { self.near-end(); }
             com-list := VerticalLayout {
+                width: parent.width - 12px;
                 alignment: start;
                 if Comments.sortable: Rectangle {
                     height: Theme.lh(12px) + 14px;
@@ -2213,22 +2314,47 @@ export component PlayerView inherits Rectangle {
                 }
             }
         }
+        ScrollBar {
+            x: parent.width - 8px;
+            y: 0;
+            at: -fl.viewport-y;
+            view: fl.height;
+            full: fl.viewport-height;
+            seek(y) => { fl.viewport-y = -y; }
+        }
     }
 
     // podobne w tej samej kolumnie: sekcje co 22 px, tytuł 15 px pogrubiony, pozycje co 2 px
-    if root.tab == "related" && !root.cine: Rectangle {
+    if root.tab == "related" && !root.cine: TabPart {
+        property <int> phase: Playing.rel-state;
+        changed phase => { tabs-row.renew(); }
         x: tabs-row.x - 10px;
         y: tabs-row.y + tabs-row.height + 12px;
         width: root.list-w + 20px;
         height: max(0, root.height - root.list-foot - self.y);
         property <bool> empty: Playing.related.length == 0 && Playing.about == "";
-        if Playing.rel-state != 2 || empty: VerticalLayout {
+        if Playing.rel-state == 0: Rectangle {
+            clip: true;
+            accessible-role: text;
+            accessible-label: Tr.get("loadingRelated", Tr.rev);
+            Bar { x: 10px; y: 7px; width: 130px; height: 13px; }
+            for i in 6: RowSkeleton {
+                x: 0;
+                y: 32px + i * 60px;
+                width: parent.width;
+                height: 58px;
+                index: i;
+                pad: 10px;
+                tail: true;
+            }
+        }
+        if Playing.rel-state == 1 || (Playing.rel-state == 2 && empty): VerticalLayout {
             x: 10px;
             y: 0;
             height: self.preferred-height;
             alignment: start;
             Text {
-                text: Tr.get(Playing.rel-state == 0 ? "loadingRelated" : Playing.rel-state == 1 ? "loadFailed" : "relatedEmpty", Tr.rev);
+                text: Tr.get(Playing.rel-state == 1 ? "loadFailed" : "relatedEmpty", Tr.rev);
                 font-size: 13px;
                 color: Theme.text-muted;
             }
@@ -2240,10 +2366,15 @@ export component PlayerView inherits Rectangle {
                 }
             }
         }
-        if !empty: Flickable {
-            mouse-drag-pan-enabled: false;
-            content-height: rel.preferred-height;
+        if !empty: PmScroll {
+            width: parent.width;
+            height: parent.height;
+            content-h: rel.preferred-height;
             rel := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: self.preferred-height;
                 alignment: start;
                 for r[i] in Playing.related: Rectangle {
                     property <length> gap: r.first ? 0 : 22px;
@@ -2262,6 +2393,9 @@ export component PlayerView inherits Rectangle {
                     UpItem {
                         y: parent.head-h + 2px;
                         item: r.item;
+                        place: "related";
+                        index: i;
+                        count: Playing.related.length;
                         clicked => { Playing.play-related(i); }
                         menu(x, y) => { TrackCtx.open("related", i, 0, x, y); }
                     }

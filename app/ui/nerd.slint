@@ -46,7 +46,7 @@ export component NerdPanel inherits Rectangle {
                 width: 22px;
                 height: 22px;
                 border-radius: 6px * Theme.round;
-                background: xa.has-hover ? Theme.ink-a(0.1) : transparent;
+                background: xa.has-hover ? Theme.ink-a(xa.pressed ? 0.15 : 0.1) : transparent;
                 animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 Image {
                     source: @image-url("icons/x.svg");

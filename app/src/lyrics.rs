@@ -216,14 +216,24 @@ impl Rail {
         self.comp.commit()
     }
 
-    /// Węzły tylko dla wierszy w zasięgu przewijania od `from` (± pół ekranu), reszta zwalnia warstwy.
+    /// Zgaszone kroje i poświaty oddają pamięć DWM od razu: następny wiersz bywa dopiero za minutę.
+    fn tidy(&mut self) -> bool {
+        let now = Instant::now();
+        let mut any = false;
+        for sh in self.sheet.rows.iter_mut().filter_map(|r| r.shown.as_mut()) {
+            any |= sh.old.take_if(|(_, gone)| now > *gone).is_some();
+            for glow in [&mut sh.soft, &mut sh.full] {
+                any |= glow.take_if(|(_, a)| a.out()).is_some();
+            }
+        }
+        any
+    }
+
+    /// Węzły tylko dla wierszy w zasięgu przewijania od `from` (± ćwierć ekranu), reszta zwalnia warstwy.
     /// `shift` to przeskok listy, który wiersze nadrabiają falą.
     fn sync(&mut self, from: f32, shift: f32) -> Result<()> {
         let near = self.sheet.near(from);
-        let now = Instant::now();
-        for sh in self.sheet.rows.iter_mut().filter_map(|r| r.shown.as_mut()) {
-            sh.old.take_if(|(_, gone)| now > *gone);
-        }
+        self.tidy();
         // najpierw rysowanie, potem ruch: rysunek trwa milisekundy i rozjechałby wiersze ruszające razem
         let fresh = near.iter().map(|&i| self.draw_new(i)).collect::<Result<Vec<_>>>()?;
         for (&i, new) in near.iter().zip(fresh) {
@@ -235,6 +245,9 @@ impl Rail {
 
     /// Zegar piosenki z przesunięciem tekstu; wypełnienie rusza od nowa po rozjeździe, pauzie albo zmianie tempa.
     pub fn set_clock(&mut self, pos: f64, rate: f64) -> Result<()> {
+        if self.tidy() {
+            self.comp.commit()?;
+        }
         if !self.sheet.retime(pos, rate) {
             return Ok(());
         }
@@ -310,21 +323,21 @@ impl Rail {
                         };
                         let slice = self.comp.group(Some(&slider))?;
                         self.comp.clip(&slice, x0, r.y0 - gpad, x1 - x0, r.y1 - r.y0 + 2.0 * gpad)?;
-                        if o < 1.0 {
-                            slice.set_opacity(o)?;
-                        }
                         let content = self.comp.group(Some(&slice))?;
                         let mut shown = Vec::with_capacity(2);
                         // bez `over` nowy węzeł leży pod rodzeństwem, więc litery idą przed poświatą
                         if text {
                             let t = self.comp.alias(&content, &src_text, None)?;
                             t.place(0.0, above)?;
+                            // krycie na grupie kazałoby DWM składać każdy pasek osobno poza ekranem, w każdej klatce
+                            t.set_opacity(o)?;
                             shown.push(t);
                         }
                         if glow {
                             let mut g = self.comp.alias(&content, &src_glow, None)?;
                             self.comp.scale_fixed(&mut g, GLOW_SHRINK as f32)?;
                             g.place(-gpad, above - gpad)?;
+                            g.set_opacity(o)?;
                             shown.push(g);
                         }
                         slices.push((slice, content, shown));

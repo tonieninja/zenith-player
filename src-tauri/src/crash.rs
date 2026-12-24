@@ -66,12 +66,12 @@ impl std::fmt::Write for Buf {
 }
 
 /// Wołane w `setup`, czyli na głównym wątku, zaraz po otwarciu dziennika.
-pub fn init(log_dir: &Path) {
+pub fn init(log_dir: &Path, closed: bool) {
     let dir = log_dir.join("crash");
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }
-    collect(&dir);
+    collect(&dir, closed);
     if let Err(e) = imp::install(&dir) {
         diag::warn(format!("[zenith] crash handler off: {e}"));
     }
@@ -120,7 +120,16 @@ fn text(file: &Path) -> String {
     String::from_utf8_lossy(&raw).trim().to_string()
 }
 
-fn collect(dir: &Path) {
+/// Po zwykłym zamknięciu zostają na stderr najwyżej ostrzeżenia, a znaczniki z `ZENITH_TRACE` to nigdy nie awaria.
+fn last_words(err: &str, closed: bool) -> Option<String> {
+    let said: Vec<&str> = err.lines().filter(|l| !l.starts_with("[trace ")).collect();
+    let said = said.join("\n");
+    let skip = said.chars().count().saturating_sub(1500);
+    let tail: String = said.chars().skip(skip).collect();
+    (!closed && !tail.trim().is_empty()).then_some(tail)
+}
+
+fn collect(dir: &Path, closed: bool) {
     let stamp = crate::now_secs();
     let summary = text(&dir.join(SUMMARY));
     if !summary.is_empty() {
@@ -132,16 +141,7 @@ fn collect(dir: &Path) {
         }
     }
     // Rust zapisuje tu „memory allocation … failed” i przepełnienie stosu tuż przed abort, którego nie da się złapać
-    let err = text(&dir.join(STDERR));
-    if !err.is_empty() {
-        let tail: String = err
-            .chars()
-            .rev()
-            .take(1500)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
+    if let Some(tail) = last_words(&text(&dir.join(STDERR)), closed) {
         diag::error(format!("{CRASH} stderr of the previous run: {tail}"));
     }
     if std::fs::remove_file(dir.join(HUNG)).is_ok() {
@@ -692,9 +692,22 @@ mod tests {
     fn a_summary_cut_in_the_middle_of_a_letter_is_still_kept() {
         let dir = tmp("cut");
         std::fs::write(dir.join(SUMMARY), b"at C:\\mu\xc5").unwrap();
-        collect(&dir);
+        collect(&dir, false);
         assert!(!dir.join(SUMMARY).exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_run_that_closed_or_was_only_measured_is_not_a_crash() {
+        let abort = "memory allocation of 8 bytes failed";
+        assert_eq!(last_words(abort, false).as_deref(), Some(abort));
+        assert_eq!(last_words(abort, true), None);
+        assert_eq!(
+            last_words("[trace 12] play\n[trace 40] first sample", false),
+            None
+        );
+        let both = format!("[trace 12] play\n{abort}");
+        assert_eq!(last_words(&both, false).as_deref(), Some(abort));
     }
 
     #[test]
@@ -782,7 +795,7 @@ mod tests {
         std::fs::write(dir.join(DUMP), EMPTY_DUMP).unwrap();
         std::fs::write(dir.join(STDERR), "memory allocation of 99 bytes failed\n").unwrap();
         std::fs::write(dir.join(HUNG), b"").unwrap();
-        collect(&dir);
+        collect(&dir, false);
         let log: Vec<String> = diag::diag_logs(None)
             .iter()
             .map(|e| e.msg().to_string())

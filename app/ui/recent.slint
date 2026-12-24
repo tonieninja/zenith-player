@@ -34,9 +34,10 @@ component Tile inherits Rectangle {
     height: 56px;
     border-radius: 10px * Theme.round;
     background: Theme.face(Theme.ink-a(ta.pressed ? 0.17 : root.hover ? 0.12 : 0.06));
-    animate background { duration: Theme.dur(180ms); }
+    animate background { duration: Theme.dur(150ms); }
     SkinButton {
         hover: root.hover;
+        pressed: ta.pressed && Theme.skin != "";
         radius: root.border-radius;
     }
     Rectangle {
@@ -103,7 +104,7 @@ component Tile inherits Rectangle {
         width: 32px;
         height: 32px;
         opacity: root.hover || go.focused ? 1 : 0;
-        animate opacity { duration: Theme.dur(180ms); easing: Theme.ease-out; }
+        animate opacity { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-radius: Theme.skin == "pixel" ? 0 : 16px;
         background: Theme.skin == "pixel" ? transparent : Theme.accent-1;
         if Theme.skin == "pixel": SkinButton { pressed: go.pressed; }

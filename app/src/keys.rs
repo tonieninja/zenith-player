@@ -156,6 +156,8 @@ fn reserved(combo: &str) -> bool {
     matches!(base, "Escape" | "Tab" | "Enter" | "NumpadEnter")
         || (combo.starts_with("Arrow") || combo.starts_with("Page"))
         || matches!(combo, "Home" | "End" | "Alt+F4" | "Ctrl+Shift+V" | "Ctrl+Shift+Z")
+        // menu wiersza, zaznaczanie i przestawianie na liście
+        || matches!(combo, "Shift+F10" | "Ctrl+Space" | "Alt+ArrowUp" | "Alt+ArrowDown")
         || combo
             .strip_prefix("Ctrl+")
             .is_some_and(|k| matches!(k, "A" | "C" | "V" | "X" | "Y" | "Z"))
@@ -597,14 +599,23 @@ fn drawer(w: &AppWindow) -> bool {
     w.global::<Queue>().get_open() && w.get_dock_w() == 0.0
 }
 
-/// Escape cofa o krok: zdejmuje zaznaczenie, zamyka efekty albo kolejkę, a z odtwarzacza wraca na poprzednią stronę.
+/// Escape cofa o krok: przerywa logowanie, zdejmuje zaznaczenie, zamyka efekty, kolejkę albo szukanie tekstu,
+/// a z odtwarzacza wraca na poprzednią stronę.
 fn escape(w: &AppWindow) -> bool {
-    if drawer(w) {
+    let lyrics = w.global::<crate::ui::Lyrics>();
+    if w.global::<crate::ui::Top>().get_login_busy() {
+        crate::account::cancel_login();
+    } else if drawer(w) {
         if typing(w) || !selection(w, false) {
             crate::queue::toggle(w);
         }
     } else if w.global::<crate::ui::Fx>().get_open() {
         w.global::<crate::ui::Fx>().set_open(false);
+    } else if lyrics.get_asking() && lyrics.get_state() != 3 && w.global::<Nav>().get_tab() == "player" {
+        lyrics.invoke_cancel_search();
+        // pole tekstowe znika razem z formularzem, a klawisze zostałyby przy nim
+        let k = w.global::<Keys>();
+        k.set_home_rev(k.get_home_rev() + 1);
     } else if crate::cinema::on() {
         crate::cinema::toggle(w);
     } else if !typing(w) && selection(w, false) {
@@ -753,12 +764,17 @@ pub fn install(w: &AppWindow) {
     MAIN.with(|m| *m.borrow_mut() = w.as_weak());
     palette_chip(w);
     let weak = w.as_weak();
+    #[cfg(windows)]
+    let under = std::cell::Cell::new(false);
     w.global::<Keys>().on_modal(move |on| {
         i_slint_core::set_modal(on);
         if let Some(w) = weak.upgrade() {
             crate::veil::all(&w);
+            // okno nad oknem zastaje warstwy już przygaszone
             #[cfg(windows)]
-            crate::nerd::copy::under_modal(&w, on);
+            if under.replace(on) != on {
+                crate::nerd::copy::under_modal(&w, on);
+            }
         }
     });
     let weak = w.as_weak();

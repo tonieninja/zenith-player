@@ -143,6 +143,17 @@ impl Compositor {
         self.group_in(&self.under)
     }
 
+    /// Zasłona pod wszystkimi, które już trwają.
+    pub fn veil_under(&self) -> Result<Node> {
+        // SAFETY: jak w `attach`, tylko w grupie zasłon
+        let visual = unsafe {
+            let visual = self.dev.CreateVisual()?;
+            self.under.AddVisual(&visual, true, None)?;
+            visual
+        };
+        Ok(Node { visual, scale: None, hwnd: None, parent: self.under.clone(), surface: None })
+    }
+
     fn group_in(&self, parent: &IDCompositionVisual2) -> Result<Node> {
         // SAFETY: wizual z tego urządzenia, `parent` żyje razem z kompozytorem; insertAbove = false bez
         // referencji kładzie go nad całym rodzeństwem
@@ -419,7 +430,8 @@ impl Compositor {
                 a.AddCubic(c.at, c.a, c.b, c.c, c.d)?;
             }
             let end = steps.iter().map(|s| s.at + s.secs).fold(0.0, f64::max);
-            a.End(end + 1.0, steps.last().map_or(0.0, |s| s.to))?;
+            // do tej chwili DWM składa ekran w każdej klatce, choć wartość już stoi
+            a.End(end + 0.05, steps.last().map_or(0.0, |s| s.to))?;
             Ok(a)
         }
     }
@@ -447,7 +459,6 @@ impl Compositor {
         }
     }
 
-    /// Stała skala, np. warstwa narysowana w mniejszej rozdzielczości i powiększana przez kompozytor.
     /// Stała skala od lewego górnego rogu, wygładzana dwuliniowo (domyślnie kompozytor bierze najbliższy piksel).
     pub fn scale_fixed(&self, node: &mut Node, s: f32) -> Result<()> {
         // SAFETY: jak w `scale`
@@ -559,8 +570,20 @@ impl Drop for Node {
     }
 }
 
+/// Rozmiar bez przezroczystego marginesu z prawej i z dołu: krótki wiersz tekstu zajmowałby w DWM całą kolumnę.
+fn inked(px: &[u32], w: i32) -> (i32, i32) {
+    let (mut cols, mut rows) = (1, 1);
+    for (y, line) in px.chunks_exact(w.max(1) as usize).enumerate() {
+        if let Some(x) = line.iter().rposition(|p| *p != 0) {
+            (cols, rows) = (cols.max(x as i32 + 1), y as i32 + 1);
+        }
+    }
+    (cols, rows)
+}
+
 fn upload(hwnd: HWND, px: &[u32], w: i32, h: i32) -> Result<()> {
     assert_eq!(px.len(), (w * h) as usize);
+    let (cx, cy) = inked(px, w);
     let bmi = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -589,7 +612,7 @@ fn upload(hwnd: HWND, px: &[u32], w: i32, h: i32) -> Result<()> {
             hwnd,
             None,
             None,
-            Some(&SIZE { cx: w, cy: h }),
+            Some(&SIZE { cx, cy }),
             Some(dc),
             Some(&POINT::default()),
             COLORREF(0),
@@ -600,5 +623,18 @@ fn upload(hwnd: HWND, px: &[u32], w: i32, h: i32) -> Result<()> {
         let _ = DeleteObject(bmp.into());
         let _ = DeleteDC(dc);
         r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_layer_is_as_big_as_its_ink() {
+        let px = [0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert_eq!(inked(&px, 4), (2, 1));
+        assert_eq!(inked(&[0; 12], 4), (1, 1));
+        assert_eq!(inked(&[7; 12], 4), (4, 3));
     }
 }

@@ -1,8 +1,29 @@
 // Mini okno: pasek albo kwadrat z okładką, opcjonalnie tekst piosenki.
 import { Theme } from "theme.slint";
-import { KeyArea } from "press.slint";
+import { KeyArea, SlideKeys } from "press.slint";
 import { WithTip, TipLayer } from "tip.slint";
 import { Swap } from "fly.slint";
+
+// fokus klawiatury stoi na przycisku albo suwaku, więc okno pokazuje je jak pod kursorem
+global Held {
+    out property <int> at;
+    property <int> last;
+    // Slint zgłasza nowy fokus przed utratą starego, więc zwalnia go tylko ten, kto trzyma
+    public function pass(on: bool, mine: int) -> int {
+        if on {
+            root.last += 1;
+            root.at = root.last;
+            return root.last;
+        }
+        if root.at == mine {
+            root.at = 0;
+        }
+        return mine;
+    }
+    public function drop() {
+        root.at = 0;
+    }
+}
 
 // okrągły przycisk 24 px w prawym górnym rogu, widoczny przy najechaniu
 component Chip inherits Rectangle {
@@ -18,7 +39,7 @@ component Chip inherits Rectangle {
     border-radius: min(Theme.pill, 12px);
     background: ta.has-hover && danger ? #ff5050d9 : on ? c1 : ta.has-hover ? Theme.ink-a(0.2)
         : card ? Theme.bg.with-alpha(0.6) : Theme.ink-a(0.1);
-    animate background { duration: 150ms; easing: Theme.ease-out; }
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { root.clicked(); }
@@ -27,9 +48,11 @@ component Chip inherits Rectangle {
         height: 11px;
         source: root.icon;
         colorize: root.on ? #0a0b10 : ta.has-hover ? Theme.text-strong : Theme.ink-a(min(1, 0.75 + Theme.text-boost));
-        animate colorize { duration: 150ms; easing: Theme.ease-out; }
+        animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     }
     ta := KeyArea {
+        property <int> held;
+        changed focused => { self.held = Held.pass(self.focused, self.held); }
         radius: parent.border-radius;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -46,27 +69,36 @@ export component Btn inherits Rectangle {
     in property <length> icon-size: 16px;
     in property <bool> play;
     in property <bool> card;
+    // przełącznik bez tła: tasowanie i powtarzanie w małym oknie przy zegarze
+    in property <bool> bare;
+    in property <bool> on;
     in property <string> label;
     callback clicked();
-    property <length> side: card ? (play ? 54px : 42px) : (play ? 36px : 32px);
+    in property <length> side: card ? (play ? 54px : 42px) : (play ? 36px : 32px);
     width: side;
     height: side;
     // jak przycisk w dużym oknie: we Fjordzie koło w kolorze akcentu, w pozostałych stylach kształt przycisków
     property <bool> disc: play && Theme.skin == "fjord";
     border-radius: disc ? side / 2 : min(Theme.pill, side / 2);
     background: disc ? Theme.accent-1 : play ? (ta.has-hover ? Theme.primary-2 : Theme.primary)
-        : ta.has-hover ? Theme.ink-a(0.18) : card ? Theme.bg.with-alpha(0.6) : Theme.ink-a(0.08);
-    animate background { duration: 150ms; easing: Theme.ease-out; }
+        : ta.has-hover ? Theme.ink-a(bare ? 0.1 : 0.18) : card ? Theme.bg.with-alpha(0.6) : bare ? transparent : Theme.ink-a(0.08);
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     accessible-role: button;
     accessible-label: label;
+    accessible-checkable: bare;
+    accessible-checked: on;
     accessible-action-default => { root.clicked(); }
     Image {
-        width: root.icon-size;
-        height: root.icon-size;
+        width: root.icon-size * (ta.pressed ? 0.9 : 1);
+        height: self.width;
+        animate width { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         source: root.icon;
-        colorize: root.disc ? Theme.on-accent : root.play ? Theme.on-primary : Theme.text-strong;
+        colorize: root.disc ? Theme.on-accent : root.play ? Theme.on-primary : root.on ? Theme.accent-1
+            : root.bare && !ta.has-hover ? Theme.text-secondary : Theme.text-strong;
     }
     ta := KeyArea {
+        property <int> held;
+        changed focused => { self.held = Held.pass(self.focused, self.held); }
         radius: parent.border-radius;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -89,7 +121,7 @@ export component Heart inherits Rectangle {
     height: 22px;
     border-radius: min(Theme.pill, 11px);
     background: ta.has-hover ? Theme.ink-a(0.1) : transparent;
-    animate background { duration: 150ms; easing: Theme.ease-out; }
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     accessible-role: button;
     accessible-label: root.label;
     accessible-checked: root.on;
@@ -99,9 +131,13 @@ export component Heart inherits Rectangle {
         height: 13px;
         source: root.on ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
         colorize: root.on ? root.c1 : root.bright || ta.has-hover ? Theme.text-strong : Theme.ink-a(min(1, 0.5 + Theme.text-boost));
-        animate colorize { duration: 150ms; easing: Theme.ease-out; }
+        animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     }
-    ta := KeyArea { radius: root.border-radius; }
+    ta := KeyArea {
+        property <int> held;
+        changed focused => { self.held = Held.pass(self.focused, self.held); }
+        radius: root.border-radius;
+    }
     WithTip {
         text: root.label;
         over: ta.has-hover || ta.focused;
@@ -128,12 +164,22 @@ export component Seek inherits Rectangle {
     accessible-value: Math.round(progress * duration);
     accessible-value-maximum: Math.round(duration);
     accessible-value-minimum: 0;
-    // 5 s, tyle co strzałki w oknie głównym
     accessible-action-increment => { if root.live { root.seek(min(root.duration, root.progress * root.duration + 5)); } }
     accessible-action-decrement => { if root.live { root.seek(max(0, root.progress * root.duration - 5)); } }
+    // 5 s, tyle co strzałki w oknie głównym
+    SlideKeys {
+        property <int> held;
+        changed focused => { self.held = Held.pass(self.focused, self.held); }
+        step(d) => {
+            if root.live {
+                root.seek(max(0, min(root.duration, root.progress * root.duration + 5 * d)));
+            }
+        }
+    }
     rail := Rectangle {
         y: (parent.height - self.height) / 2;
         height: root.show ? 5px : 3px;
+        animate height { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-radius: 2px;
         background: Theme.ink-a(0.12);
         clip: true;
@@ -177,14 +223,14 @@ export component Seek inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: root.live ? pointer : default;
         pointer-event(e) => {
-            if !root.live {
-                return;
-            }
-            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            if root.live && e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                 root.dragging = true;
             } else if e.kind == PointerEventKind.up && root.dragging {
                 root.dragging = false;
-                root.seek(root.at * root.duration);
+                // w trakcie ciągnięcia mogła wejść stacja na żywo, której nie ma czego przewinąć
+                if root.live {
+                    root.seek(root.at * root.duration);
+                }
             } else if e.kind == PointerEventKind.cancel {
                 root.dragging = false;
             }
@@ -213,9 +259,11 @@ export component Volume inherits Rectangle {
             source: root.value == 0 ? @image-url("icons/volume-x.svg") : root.value < 0.5 ? @image-url("icons/volume-1.svg")
                 : @image-url("icons/volume-2.svg");
             colorize: mta.has-hover ? Theme.text-strong : Theme.ink-a(min(1, 0.7 + Theme.text-boost));
-            animate colorize { duration: 150ms; easing: Theme.ease-out; }
+            animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         }
         mta := KeyArea {
+            property <int> held;
+            changed focused => { self.held = Held.pass(self.focused, self.held); }
             radius: parent.border-radius;
             mouse-cursor: pointer;
             clicked => { root.mute(); }
@@ -252,6 +300,11 @@ export component Volume inherits Rectangle {
             height: 10px;
             border-radius: 5px;
             background: Theme.text-strong;
+        }
+        SlideKeys {
+            property <int> held;
+            changed focused => { self.held = Held.pass(self.focused, self.held); }
+            step(d) => { root.changed(max(0, min(1, root.value + 0.05 * d))); }
         }
         sta := TouchArea {
             mouse-cursor: pointer;
@@ -463,13 +516,19 @@ export component MiniWindow inherits Window {
     callback line-moved();
     property <bool> rail-on: show-seek || show-volume;
     property <bool> any-btn: show-prev || show-play || show-next;
-    out property <bool> hover: root-ta.has-hover;
+    out property <bool> hover: root-ta.has-hover || Held.at > 0;
     changed hover => { root.line-moved(); }
-    animate c1, c2 { duration: 900ms; easing: Theme.ease-out; }
+    animate c1, c2 { duration: Theme.dur(900ms); easing: Theme.ease-out; }
 
     root-ta := TouchArea {
         visible: !root.lit;
         mouse-cursor: grab;
+        // serce z fokusem znika przy zmianie utworu, wtedy przyciski chowa dopiero wyjście kursora
+        changed has-hover => {
+            if !self.has-hover {
+                Held.drop();
+            }
+        }
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                 root.drag();
@@ -648,11 +707,10 @@ export component MiniWindow inherits Window {
             Rectangle {
                 height: parent.art-h;
                 y: 0;
-                Image {
+                Swap {
                     width: parent.width;
                     height: parent.height;
                     source: root.has-large ? root.cover-large : root.cover;
-                    image-fit: ImageFit.cover;
                 }
                 Rectangle {
                     background: @linear-gradient(0deg, Theme.bg.with-alpha(0.94) 0%, Theme.bg.with-alpha(0.72) 20%, transparent 46%);
@@ -660,13 +718,13 @@ export component MiniWindow inherits Window {
                 Rectangle {
                     background: Theme.bg.with-alpha(0.55);
                     opacity: root.hover ? 1 : 0;
-                    animate opacity { duration: 150ms; }
+                    animate opacity { duration: Theme.dur(150ms); }
                 }
                 VerticalLayout {
                     x: 14px;
                     width: parent.width - 28px;
                     y: parent.height - 12px - self.preferred-height - (root.hover && root.rail-on ? 18px : 0);
-                    animate y { duration: 200ms; easing: Theme.ease-spring; }
+                    animate y { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
                     spacing: 2px;
                     HorizontalLayout {
                         spacing: 6px;
@@ -701,8 +759,7 @@ export component MiniWindow inherits Window {
                     alignment: center;
                     spacing: 14px;
                     opacity: root.hover ? 1 : 0;
-                    visible: self.opacity > 0;
-                    animate opacity { duration: 150ms; }
+                    animate opacity { duration: Theme.dur(150ms); }
                     if root.show-prev: Btn {
                         card: true;
                         y: (parent.height - self.height) / 2;
@@ -732,8 +789,7 @@ export component MiniWindow inherits Window {
                     width: parent.width - 28px;
                     height: 16px;
                     opacity: root.hover ? 1 : 0;
-                    visible: self.opacity > 0;
-                    animate opacity { duration: 150ms; }
+                    animate opacity { duration: Theme.dur(150ms); }
                     if root.show-seek: Seek {
                         x: 0;
                         width: root.show-volume ? parent.width - 100px - 12px : parent.width;
@@ -789,8 +845,7 @@ export component MiniWindow inherits Window {
             height: 24px;
             spacing: root.card ? 6px : 1px;
             opacity: root.hover ? 1 : 0;
-            visible: self.opacity > 0;
-            animate opacity { duration: 150ms; }
+            animate opacity { duration: Theme.dur(150ms); }
             Chip {
                 icon: @image-url("icons/captions.svg");
                 on: root.lyrics;

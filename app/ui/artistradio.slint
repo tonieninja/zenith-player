@@ -4,6 +4,8 @@ import { KeyArea } from "press.slint";
 import { Tr } from "shell.slint";
 import { StepSlider } from "effects.slint";
 import { WithTip } from "tip.slint";
+import { Thumb } from "feed.slint";
+import { LineInput } from "line.slint";
 
 export struct RadioHit {
     title: string,
@@ -39,8 +41,8 @@ component Seed inherits Rectangle {
     border-radius: 10px * Theme.round;
     border-width: 1px;
     border-color: Theme.ink-a(0.14);
-    background: ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
-    animate background { duration: Theme.dur(200ms); }
+    background: ta.has-hover ? Theme.ink-a(ta.pressed ? 0.15 : 0.1) : Theme.ink-a(0.05);
+    animate background { duration: Theme.dur(150ms); }
     label := Text {
         x: 23px;
         width: parent.width - 23px * 2 - 17px;
@@ -74,7 +76,7 @@ component HitRow inherits Rectangle {
     callback clicked();
     height: 52px;
     border-radius: 8px * Theme.round;
-    background: ta.has-hover ? Theme.ink-a(0.08) : transparent;
+    background: ta.has-hover ? Theme.ink-a(ta.pressed ? 0.13 : 0.08) : transparent;
     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     Rectangle {
         x: 10px;
@@ -83,9 +85,8 @@ component HitRow inherits Rectangle {
         border-radius: 20px;
         clip: true;
         background: Theme.ink-a(0.08);
-        if root.hit.has-cover: Image {
-            width: parent.width;
-            height: parent.height;
+        Thumb {
+            has: root.hit.has-cover;
             source: root.hit.cover;
         }
     }
@@ -275,17 +276,13 @@ export component RadioLayer inherits Rectangle {
                         vertical-alignment: center;
                         overflow: elide;
                     }
-                    input := TextInput {
+                    input := LineInput {
                         x: 13px;
                         width: parent.width - 26px;
-                        height: parent.height;
                         text <=> RadioMany.query;
-                        single-line: true;
                         font-size: 13px;
-                        color: Theme.text-primary;
-                        selection-background-color: Theme.fade(Theme.accent-2, 0.4);
-                        vertical-alignment: center;
-                        accessible-label: Tr.get("radioAddArtist", Tr.rev);
+                        ink: Theme.text-primary;
+                        label: Tr.get("radioAddArtist", Tr.rev);
                         init => { self.focus(); }
                         edited => { RadioMany.typed(); }
                         // Enter bierze pierwszy wynik, bo do wierszy nie da się dojść klawiaturą

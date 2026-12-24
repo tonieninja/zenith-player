@@ -476,6 +476,25 @@ pub fn waveform(buf: Arc<Buf>, d: f64, bins: usize) -> Result<Vec<u8>, String> {
     Ok(wave_levels(&acc))
 }
 
+fn counted(buf: &Arc<Buf>, track: u32, tb: TimeBase) -> Option<f64> {
+    let tm = tb.calc_time(last_frame(&mut *open_format(buf).ok()?, track)?);
+    Some(tm.seconds as f64 + tm.frac)
+}
+
+/// Nagrania z OBS i ffmpeg w kawałkach nie mają długości w nagłówku, więc podają ją pakiety.
+pub(crate) fn last_frame(fmt: &mut dyn FormatReader, track: u32) -> Option<u64> {
+    let mut end = 0;
+    loop {
+        match guard(|| Ok(fmt.next_packet())).ok()? {
+            Ok(p) if p.track_id() == track => end = end.max(p.ts() + p.dur()),
+            Ok(_) => {}
+            Err(SymError::IoError(_)) => break,
+            Err(_) => return None,
+        }
+    }
+    (end > 0).then_some(end)
+}
+
 /// Długość utworu w sekundach z nagłówka pliku.
 pub fn length(buf: Arc<Buf>) -> Result<f64, String> {
     let s = Session::open(buf, 0, 0, 1.0, 48000)?;
@@ -776,7 +795,10 @@ impl Session {
             edit.and_then(|e| e.len)
                 .filter(|l| (0.0..0.5).contains(&(d - l)))
         };
-        let dur = dur.map(|d| real(&d).unwrap_or(d));
+        // plik w kawałkach zapisuje w nagłówku długość 0
+        let dur = dur.filter(|d| *d > 0.0).map(|d| real(&d).unwrap_or(d));
+        let on_disk = dur.is_none() && super::source::on_disk(&buf);
+        let dur = dur.or_else(|| on_disk.then(|| counted(&buf, track, tb)).flatten());
         let mut s = Session {
             buf,
             gen,
@@ -1700,6 +1722,17 @@ mod tests {
         buf.cancel();
         drop(s);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_in_pieces_without_a_length_gets_one() {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pieces.m4a");
+        let buf = super::super::source::open(&format!("file://{}", p.display()));
+        let fmt = open_format(&buf).unwrap();
+        let (_, track, tb, ..) = make_dec(fmt.as_ref()).unwrap();
+        let d = counted(&buf, track, tb).unwrap();
+        let s = Session::open(buf, 1, 0, 1.0, 48000).unwrap();
+        assert!(d > 0.1 && (s.duration().unwrap() - d).abs() < 0.5, "{d}");
     }
 
     #[test]

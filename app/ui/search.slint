@@ -5,6 +5,8 @@ import { Tr, Keys } from "shell.slint";
 import { Bevel } from "skin.slint";
 import { WithTip } from "tip.slint";
 import { Fly } from "fly.slint";
+import { Thumb, ScrollBar } from "feed.slint";
+import { LineInput } from "line.slint";
 
 export struct SuggestRun {
     text: string,
@@ -150,19 +152,15 @@ export component SearchBox inherits Rectangle {
         Rectangle {
             horizontal-stretch: 1;
             // linia tekstu w polu przeglądarki leży 1 px wyżej niż środek pola (pomiar względem wzorca)
-            input := TextInput {
+            input := LineInput {
                 y: -1px;
                 width: parent.width;
-                height: parent.height;
                 text <=> Find.text;
-                single-line: true;
                 font-size: 14px;
                 font-weight: Theme.fw-semi;
                 letter-spacing: 0.2px;
-                color: Theme.text-primary;
-                selection-background-color: Theme.fade(Theme.accent-2, 0.4);
-                vertical-alignment: center;
-                accessible-label: Tr.get(Find.palette-on ? "palettePlaceholder" : "searchPlaceholder", Tr.rev);
+                ink: Theme.text-primary;
+                label: Tr.get(Find.palette-on ? "palettePlaceholder" : "searchPlaceholder", Tr.rev);
                 accepted => {
                     root.whole = true;
                     Find.submit(self.text);
@@ -299,14 +297,14 @@ export component SearchBox inherits Rectangle {
                     height: 28px;
                     y: (parent.height - self.height) / 2;
                     border-radius: 8px * Theme.round;
-                    background: rec.has-hover ? Theme.ink-a(0.1) : transparent;
+                    background: rec.has-hover ? Theme.ink-a(rec.pressed ? 0.15 : 0.1) : transparent;
                     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     // krycie do 0,35 i z powrotem co 1,2 s, tylko w trakcie słuchania
-                    opacity: Find.hearing ? (0.35 + 0.65 * (0.5 + 0.5 * cos(mic.beat * 360deg))) : 1;
+                    opacity: Find.hearing && !Theme.still ? (0.35 + 0.65 * (0.5 + 0.5 * cos(mic.beat * 360deg))) : 1;
                     property <float> beat;
                     Timer {
                         interval: 60ms;
-                        running: Find.hearing;
+                        running: Find.hearing && !Theme.still;
                         triggered => { mic.beat = mod(mic.beat + 0.025, 1); }
                     }
                     Image {
@@ -370,10 +368,9 @@ component SuggestItem inherits Rectangle {
                 border-radius: root.entry.round ? 20px : 4px * Theme.round;
                 background: Theme.ink-a(0.08);
                 clip: true;
-                if root.entry.has-cover: Image {
+                Thumb {
+                    has: root.entry.has-cover;
                     source: root.entry.cover;
-                    width: parent.width;
-                    height: parent.height;
                 }
             }
         }
@@ -456,7 +453,7 @@ component SuggestItem inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 height: 25px;
                 border-radius: self.height / 2;
-                background: x-ta.has-hover ? Theme.ink-a(0.1) : transparent;
+                background: x-ta.has-hover ? Theme.ink-a(x-ta.pressed ? 0.15 : 0.1) : transparent;
                 animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 accessible-role: button;
                 accessible-label: Tr.get("searchRemoveRecent", Tr.rev);
@@ -566,5 +563,13 @@ export component SuggestList inherits Rectangle {
                 }
             }
         }
+    }
+    ScrollBar {
+        x: root.width - 9px;
+        y: 1px;
+        at: -flick.content-y;
+        view: flick.height;
+        full: flick.content-height;
+        seek(y) => { flick.content-y = -y; }
     }
 }

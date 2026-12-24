@@ -20,6 +20,7 @@ pub mod headless;
 mod output;
 mod outputs;
 mod plugins;
+mod scene;
 mod sinks;
 mod source;
 #[cfg(test)]
@@ -35,6 +36,7 @@ pub use chorus::chorus_preview;
 pub use clock::*;
 pub use commands::*;
 pub use decks::*;
+pub(crate) use decode::last_frame;
 pub use decode::{pcm, sampled_loudness, FileDecoder};
 use decode::{DecCmd, DeckEv};
 pub use dsp::{bass_band, parse_equalizer_apo, peq_gain, NormLevel, PeqBand};
@@ -181,7 +183,7 @@ pub fn available() -> bool {
 
 pub fn init() {
     if start(true).is_none() {
-        crate::diag::warn("[zaudio] no audio output device, using webview audio".into());
+        crate::diag::warn("[zaudio] engine did not start".into());
         let _ = ENGINE.set(None);
     }
 }
@@ -190,9 +192,7 @@ fn start(live: bool) -> Option<&'static Engine> {
     if let Some(e) = ENGINE.get() {
         return e.as_ref();
     }
-    if !output::start() {
-        return None;
-    }
+    output::start();
     let outs = output::decks()?;
     let decks = outs
         .into_iter()

@@ -172,7 +172,7 @@ component ChoiceRow inherits Rectangle {
         border-radius: 10px * Theme.round;
         border-width: 1px;
         border-color: Theme.ink-a(0.14);
-        background: sel-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+        background: sel-ta.has-hover ? Theme.ink-a(sel-ta.pressed ? 0.15 : 0.1) : Theme.ink-a(0.05);
         animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         sel-text := Text {
             x: 14px;
@@ -370,7 +370,7 @@ export component OnboardingLayer inherits Rectangle {
                             border-radius: 10px * Theme.round;
                             border-width: 1px;
                             border-color: Theme.ink-a(0.14);
-                            background: lang-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+                            background: lang-ta.has-hover ? Theme.ink-a(lang-ta.pressed ? 0.15 : 0.1) : Theme.ink-a(0.05);
                             animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                             accessible-role: combobox;
                             accessible-label: Tr.get("language", Tr.rev);
@@ -535,7 +535,7 @@ export component OnboardingLayer inherits Rectangle {
             width: skip.preferred-width + 20px;
             height: skip.preferred-height + 12px;
             border-radius: 8px * Theme.round;
-            background: skip-ta.has-hover ? Theme.ink-a(0.06) : transparent;
+            background: skip-ta.has-hover ? Theme.ink-a(skip-ta.pressed ? 0.11 : 0.06) : transparent;
             animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             skip := Text {
                 text: Tr.get("onbSkip", Tr.rev);
@@ -631,7 +631,7 @@ export component TourLayer inherits Rectangle {
                     width: 26px;
                     height: 26px;
                     border-radius: 8px * Theme.round;
-                    background: close.has-hover ? Theme.ink-a(0.06) : transparent;
+                    background: close.has-hover ? Theme.ink-a(close.pressed ? 0.11 : 0.06) : transparent;
                     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     accessible-role: button;
                     accessible-label: Tr.get("onbSkip", Tr.rev);

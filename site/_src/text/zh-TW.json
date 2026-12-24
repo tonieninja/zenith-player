@@ -274,6 +274,7 @@
       "sprawdz": "想檢查檔案，可以與同一版本的 <code>SHA256SUMS</code> 比對，或執行 <code>gh attestation verify &lt;檔案&gt; --repo tonieninja/zenith-player</code>。這樣能看出檔案是不是由 GitHub 用這份原始碼建置的。"
     },
     "scoop": "在 Windows 上也可以用 Scoop：",
+    "brew": "在 macOS 上也可以用 Homebrew：",
     "wszystkie": "所有檔案和舊版本",
     "wydano": "發布於 {data}。<a>更新內容</a>",
     "sprawdzone": "在 {data} 的自動檢查中，歌曲播放正常。"

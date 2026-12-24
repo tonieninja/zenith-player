@@ -168,7 +168,8 @@ fn read(path: &Path) -> Result<String, String> {
         return Err("playlist too big".into());
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    // Winamp i foobar zapisywały listy w kodowaniu systemu
+    Ok(crate::lyrics::own_file::decode(&bytes))
 }
 
 /// Samo zajrzenie do pliku na serwerze wysyła mu skrót hasła Windows, więc cudza lista nie może takiego podsunąć.
@@ -210,7 +211,6 @@ fn tracks_of(entries: Vec<Entry>, list_dir: &Path) -> Vec<TrackIn> {
             Loc::File(p) if foreign_server(&p, list_dir) && !crate::local_files::scanned(&p) => {
                 None
             }
-            // plik spoza folderów biblioteki gra tylko w tej sesji; po restarcie trzeba dodać jego folder
             Loc::File(p) => crate::local_files::open_file(&p).map(|t| TrackIn {
                 id: t.id,
                 title: t.title,

@@ -1,7 +1,9 @@
 // Nakładka z tekstem na pulpicie i tekst na drugim ekranie.
 import { Theme } from "theme.slint";
-import { KeyArea } from "press.slint";
+import { KeyArea, SlideKeys } from "press.slint";
+import { ScrollBar } from "feed.slint";
 import { WithTip, TipLayer } from "tip.slint";
+import { Swap } from "fly.slint";
 
 // aktywny wiersz z wypełnieniem karaoke: jasna kopia przycięta rzędami do postępu
 component ActiveLine inherits Rectangle {
@@ -184,11 +186,10 @@ export component LyricsWindow inherits Window {
                         border-radius: 9px * Theme.round;
                         clip: true;
                         background: #ffffff0f;
-                        Image {
+                        Swap {
                             width: parent.width;
                             height: parent.height;
                             source: root.cover;
-                            image-fit: ImageFit.cover;
                         }
                     }
                     VerticalLayout {
@@ -290,19 +291,36 @@ export component LyricsWindow inherits Window {
                 }
             }
             // pięć wierszy z przewijaniem
-            if !root.idle && root.state == 2: Flickable {
+            if !root.idle && root.state == 2: Rectangle {
                 property <length> line: root.fs * 0.72 * 1.55;
                 height: root.second ? max(self.line, root.height - 200px) : min(plain-text.preferred-height, self.line * 5);
-                content-height: plain-text.preferred-height;
-                plain-text := Text {
-                    width: parent.width;
-                    text: root.plain;
-                    font-size: root.fs * 0.72;
-                    font-weight: 600;
-                    color: #ffffffeb;
-                    wrap: word-wrap;
-                    horizontal-alignment: center;
-                    line-height-factor: Theme.lhf(1.55);
+                words := Flickable {
+                    content-height: plain-text.preferred-height;
+                    plain-text := Text {
+                        width: parent.width - 24px;
+                        x: 12px;
+                        text: root.plain;
+                        font-size: root.fs * 0.72;
+                        font-weight: 600;
+                        color: #ffffffeb;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                        line-height-factor: Theme.lhf(1.55);
+                    }
+                }
+                SlideKeys {
+                    step(d) => {
+                        words.content-y = min(0px, max(words.height - words.content-height, words.content-y + d * parent.line));
+                    }
+                }
+                ScrollBar {
+                    x: parent.width - 8px;
+                    y: 0;
+                    ink: #ffffff;
+                    at: -words.content-y;
+                    view: words.height;
+                    full: words.content-height;
+                    seek(y) => { words.content-y = -y; }
                 }
             }
         }
@@ -316,9 +334,9 @@ export component LyricsWindow inherits Window {
             border-width: 1px;
             border-color: #ffffff2e;
             background: close-ta.has-hover ? #ff5050d9 : #0a0c14cc;
-            animate background { duration: 150ms; easing: Theme.ease-out; }
-            opacity: drag-ta.has-hover || close-ta.has-hover ? 1 : 0;
-            animate opacity { duration: 180ms; }
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            opacity: drag-ta.has-hover || root.pointed ? 1 : 0;
+            animate opacity { duration: Theme.dur(150ms); }
             accessible-role: button;
             accessible-label: root.labels[3];
             accessible-action-default => { root.close-clicked(); }
@@ -327,7 +345,7 @@ export component LyricsWindow inherits Window {
                 height: 14px;
                 source: @image-url("icons/mini-x.svg");
                 colorize: close-ta.has-hover ? #ffffff : #ffffffd9;
-                animate colorize { duration: 150ms; easing: Theme.ease-out; }
+                animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             }
             close-ta := KeyArea {
                 radius: parent.border-radius;

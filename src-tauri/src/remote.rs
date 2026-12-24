@@ -532,7 +532,7 @@ pub(crate) fn sanitize(v: &Value) -> Option<Value> {
         // id chroni przed skokiem w zły utwór, gdy kolejka zmieniła się, zanim telefon dostał stan
         "jump" => json!({
             "cmd": cmd,
-            "index": num("index")?.max(0.0).floor(),
+            "index": num("index")?.max(0.0) as u64,
             "id": s("id", 64).filter(|id| id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')),
         }),
         "search" => {
@@ -625,6 +625,36 @@ pub fn publish_headless() {
     if !id.is_empty() && sent["trackId"].as_str() != Some(id.as_str()) {
         lyrics_headless(id, &st["track"]);
     }
+}
+
+/// Telewizor powtarza stan co kilka sekund, a telefon ma dostać tylko to, czego jeszcze nie pokazuje.
+pub fn publish_changed() {
+    if SERVER.lock().map(|g| g.is_none()).unwrap_or(true) {
+        return;
+    }
+    let last: Value = serde_json::from_str(&aged_state()).unwrap_or_default();
+    if differs(&last, &crate::native_audio::headless::remote_state()) {
+        publish_headless();
+    }
+}
+
+fn differs(a: &Value, b: &Value) -> bool {
+    let far = |k: &str, by: f64| {
+        (a[k].as_f64().unwrap_or(-1.0) - b[k].as_f64().unwrap_or(-1.0)).abs() > by
+    };
+    far("position", 2.0)
+        || far("volume", 0.005)
+        || far("sleepLeft", 5.0)
+        || [
+            "isPlaying",
+            "muted",
+            "track",
+            "queue",
+            "queueIndex",
+            "shuffle",
+        ]
+        .iter()
+        .any(|k| a[k] != b[k])
 }
 
 static LYRICS_FOR: Mutex<String> = Mutex::new(String::new());
@@ -925,18 +955,23 @@ fn stop_inner(s: &mut Server) {
 }
 
 fn start_mdns(port: u16) -> Option<mdns_sd::ServiceDaemon> {
-    let ip = lan_ip()?;
     let d = mdns_sd::ServiceDaemon::new().ok()?;
+    // adresów pilnuje biblioteka: laptop zmienia sieć, a pilot bywa włączony, zanim jakaś się pojawi
     let svc = mdns_sd::ServiceInfo::new(
         "_http._tcp.local.",
         "Zenith Remote",
         MDNS_HOST,
-        ip.to_string(),
+        "",
         port,
         &[("path", "/")][..],
-    )
-    .ok()?;
-    if d.register(svc).is_err() {
+    );
+    let ok = svc.is_ok_and(|s| {
+        let mut s = s.enable_addr_auto();
+        // serwer słucha tylko na IPv4
+        s.set_interfaces(vec![mdns_sd::IfKind::IPv4]);
+        d.register(s).is_ok()
+    });
+    if !ok {
         let _ = d.shutdown();
         return None;
     }
@@ -1747,6 +1782,15 @@ mod tests {
     }
 
     #[test]
+    fn the_phone_hears_about_volume_and_jumps_but_not_about_every_second() {
+        let st = |position: f64, volume: f64| json!({ "isPlaying": true, "position": position, "volume": volume, "muted": false });
+        assert!(!differs(&st(10.0, 0.5), &st(11.0, 0.5)));
+        assert!(differs(&st(10.0, 0.5), &st(60.0, 0.5)));
+        assert!(differs(&st(10.0, 0.5), &st(10.0, 0.4)));
+        assert!(differs(&Value::Null, &st(0.0, 0.5)));
+    }
+
+    #[test]
     fn without_a_pin_only_paired_phones_get_in() {
         assert!(only_paired("", false));
         assert!(only_paired("123456", true));
@@ -1794,7 +1838,8 @@ mod tests {
         assert!(sanitize(&json!({"cmd":"rm -rf"})).is_none());
         assert!(sanitize(&json!({"cmd":"playTrack","track":{"id":"../x"}})).is_none());
         let j = sanitize(&json!({"cmd":"jump","index":3,"id":"a/b"})).unwrap();
-        assert!(j["id"].is_null() && j["index"] == 3.0);
+        // skok w kolejce czyta liczbę całkowitą, a 3.0 nią nie jest
+        assert!(j["id"].is_null() && j["index"].as_u64() == Some(3));
         let j = sanitize(&json!({"cmd":"jump","index":3,"id":"dQw4w9WgXcQ"})).unwrap();
         assert_eq!(j["id"], "dQw4w9WgXcQ");
         assert!(sanitize(&json!({"cmd":"playTrack","track":{"id":"dQw4w9WgXcQ"}})).is_some());

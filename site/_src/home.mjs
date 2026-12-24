@@ -85,11 +85,15 @@ export function home({ t, lang, release, checked }) {
       g === 'windows'
         ? `<p>${pobierz.scoop} <code>scoop bucket add zenith https://github.com/tonieninja/scoop-zenith</code> <code>scoop install zenith/zenith</code></p>`
         : '';
+    const brew =
+      g === 'macos'
+        ? `<p>${pobierz.brew} <code>brew install --cask tonieninja/tap/zenith-player</code></p>`
+        : '';
     return `<div id="${g}"><h3>${name}</h3><ul>${zwykle.map(file).join('')}</ul>${
       rzadkie.length
         ? `<details><summary>${scoop ? 'ARM, 32-bit, Scoop' : 'ARM64'}</summary><ul>${rzadkie.map(file).join('')}</ul>${scoop}</details>`
         : ''
-    }</div>`;
+    }${brew}</div>`;
   };
 
   const kropka = { ja: '。', 'zh-CN': '。', 'zh-TW': '。', hi: '। ', th: ' ' }[lang] ?? '. ';

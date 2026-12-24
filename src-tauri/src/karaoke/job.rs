@@ -59,8 +59,8 @@ impl Worker {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            // build debug ma konsolę i bez CREATE_NO_WINDOW mignęłoby jej okno
-            cmd.creation_flags(0x0800_0000);
+            // CREATE_NO_WINDOW, bo build debug ma konsolę, i niższy priorytet, żeby liczenie nie zacinało okna i dźwięku
+            cmd.creation_flags(0x0800_0000 | 0x0000_4000);
         }
         let mut child = cmd.spawn().map_err(|e| format!("worker: {e}"))?;
         let (Some(to), Some(out)) = (child.stdin.take(), child.stdout.take()) else {
@@ -105,6 +105,10 @@ impl Worker {
             return Err(self.died());
         }
         loop {
+            // karta odpowiada częściej, niż `line` pyta o przerwanie, więc wyłączone karaoke liczyłoby do końca
+            if stop() {
+                return Err("cancelled".into());
+            }
             let l = self.line(stop)?;
             match l.split_once(' ').unwrap_or((&l, "")) {
                 ("p", v) => progress(v.parse().unwrap_or(0.0)),
@@ -193,6 +197,19 @@ fn read_f32(p: &Path) -> Result<Vec<f32>, String> {
         .collect())
 }
 
+/// Karta oddaje pierwszeństwo pulpitowi i oknom, bo liczenie zajmuje ją w całości i animacje gubiły klatki.
+#[cfg(windows)]
+fn yield_the_card() -> bool {
+    #[link(name = "gdi32")]
+    extern "system" {
+        fn D3DKMTSetProcessSchedulingPriorityClass(process: isize, class: i32) -> i32;
+    }
+    const THIS_PROCESS: isize = -1;
+    const BELOW_NORMAL: i32 = 1;
+    // SAFETY: dwie liczby bez wskaźników, a -1 to stały uchwyt własnego procesu
+    unsafe { D3DKMTSetProcessSchedulingPriorityClass(THIS_PROCESS, BELOW_NORMAL) == 0 }
+}
+
 /// Wejście procesu potomnego; zwraca false w zwykłym starcie aplikacji.
 pub fn run_child() -> bool {
     let a: Vec<String> = std::env::args().collect();
@@ -200,6 +217,8 @@ pub fn run_child() -> bool {
         return false;
     }
     crate::harden::no_children();
+    #[cfg(windows)]
+    yield_the_card();
     if let Some(dir) = a.get(6) {
         crate::crash::init_child(Path::new(dir));
     }
@@ -300,6 +319,12 @@ mod tests {
         assert_eq!(next_line(&rx, &|| false, limit), Some(Ok("p 0.5".into())));
         drop(tx);
         assert_eq!(next_line(&rx, &|| false, limit), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_lets_the_worker_step_back_on_the_card() {
+        assert!(yield_the_card());
     }
 
     #[test]

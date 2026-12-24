@@ -221,7 +221,7 @@ export component LayoutTiles inherits Rectangle {
         border-radius: 10px * Theme.round;
         border-width: tile.on ? 2px : 1px;
         border-color: tile.on ? Theme.accent-1 : Theme.ink-a(0.12);
-        background: ta.has-hover ? Theme.ink-a(0.08) : Theme.ink-a(0.04);
+        background: ta.has-hover ? Theme.ink-a(ta.pressed ? 0.13 : 0.08) : Theme.ink-a(0.04);
         animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         accessible-role: button;
         accessible-checked: tile.on;

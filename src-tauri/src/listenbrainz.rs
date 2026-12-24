@@ -209,7 +209,7 @@ async fn submit(t: &Listen, playing_now: bool) -> Result<(), String> {
             Err("not connected".into())
         };
     }
-    reply(
+    let sent = reply(
         client()?
             .post(format!("{}/submit-listens", c.root()))
             .header("Authorization", format!("Token {}", c.token))
@@ -218,8 +218,28 @@ async fn submit(t: &Listen, playing_now: bool) -> Result<(), String> {
             .await
             .map_err(|e| e.to_string())?,
     )
-    .await
-    .map(|_| ())
+    .await;
+    if sent
+        .as_ref()
+        .is_err_and(|e| e.starts_with("listenbrainz 401"))
+    {
+        token_gone(&c.token);
+    }
+    sent.map(|_| ())
+}
+
+/// Token przestał działać: ustawienia mają o niego poprosić, a odsłuchy czekają na nowy. Adres serwera zostaje.
+fn token_gone(used: &str) {
+    let Ok(mut c) = load() else { return };
+    // w trakcie zapytania ktoś mógł wpisać nowy
+    if c.token != used {
+        return;
+    }
+    c.token.clear();
+    c.user.clear();
+    if save(&c).is_ok() {
+        crate::host::emit("zenith-scrobble-lost", "ListenBrainz");
+    }
 }
 
 /// Ostatnie odsłuchy obserwowanych; bez połączonego konta pusto i bez sieci.

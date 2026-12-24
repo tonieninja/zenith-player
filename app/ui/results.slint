@@ -5,7 +5,7 @@ import { RowPress } from "rows.slint";
 import { Tr } from "shell.slint";
 import { Now } from "player.slint";
 import { Fly } from "fly.slint";
-import { Icon, Appear, FadeImage, Badge, Chip, PageScroll, PlayPill, GhostPill, Shimmer, RowSkeleton, NowBars, EmptyState } from "feed.slint";
+import { Icon, Appear, Thumb, Badge, Chip, PageScroll, PlayPill, GhostPill, Shimmer, RowSkeleton, NowBars, EmptyState } from "feed.slint";
 import { TrackCtx } from "menu.slint";
 
 export struct ResultItem {
@@ -107,11 +107,11 @@ export component ResultRow inherits Rectangle {
     height: root.pad-y + 50px + root.pad-y;
     face := Rectangle {
         x: root.hover ? 3px : 0;
-        animate x { duration: Theme.dur(160ms); easing: Theme.ease-spring; }
+        animate x { duration: Theme.dur(150ms); easing: Theme.ease-spring; }
         width: root.width;
         border-radius: 10px * Theme.round;
         background: root.sel ? Theme.mark : root.hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.07) : transparent;
-        animate background { duration: Theme.dur(160ms); }
+        animate background { duration: Theme.dur(150ms); }
         art := Rectangle {
             x: root.pad-x;
             y: root.pad-y;
@@ -120,17 +120,16 @@ export component ResultRow inherits Rectangle {
             border-radius: root.round ? 25px : 8px * Theme.round;
             background: Theme.ink-a(0.08);
             clip: true;
-            if root.item.has-cover: Image {
+            Thumb {
+                has: root.item.has-cover;
                 source: root.item.cover;
-                width: parent.width;
-                height: parent.height;
             }
             if !root.item.has-cover: Shimmer { lo: 0; hi: 0.07; }
             // czarne 45% z ikoną; przy granym utworze widać go stale w kolorze akcentu
             if !root.round: Rectangle {
                 background: #00000073;
                 opacity: root.hover || root.current ? 1 : 0;
-                animate opacity { duration: Theme.dur(160ms); }
+                animate opacity { duration: Theme.dur(150ms); }
                 if !root.current || root.hover: Icon {
                     size: 14px;
                     source: root.current && Now.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
@@ -203,6 +202,11 @@ export component ResultRow inherits Rectangle {
             // klik w nakładkę okładki odtwarza od razu
             let play = !root.round && self.mouse-x >= art.x && self.mouse-x < art.x + art.width
                 && self.mouse-y >= art.y && self.mouse-y < art.y + art.height;
+            // na okładce granego utworu stoi pauza, więc klik nie może zaczynać go od nowa
+            if play && root.current {
+                Now.action("toggle-play");
+                return;
+            }
             // okładka 50 px jest za mała na lot, ale nowa strona pokaże ją, zanim dojdzie duża
             if !play && root.item.has-cover && root.item.kind != "track" {
                 Fly.take(root.item.cover, 0, 0, 0, 0, "");
@@ -257,10 +261,9 @@ component ResultHero inherits Rectangle {
         Rectangle {
             border-radius: parent.border-radius;
             clip: true;
-            if root.item.has-cover: FadeImage {
+            Thumb {
+                has: root.item.has-cover;
                 source: root.cover;
-                width: parent.width;
-                height: parent.height;
             }
             if !root.item.has-cover: Shimmer { lo: 0; hi: 0.07; }
         }

@@ -8,6 +8,7 @@ import { Switch } from "switch.slint";
 import { RowArea } from "rows.slint";
 import { ListTools } from "library.slint";
 import { Radio, RadioChips } from "radio.slint";
+import { Thumb, ScrollBar } from "feed.slint";
 
 // nagłówek sekcji (już wielkimi literami) stoi nad pierwszym utworem sekcji
 export struct QRow {
@@ -131,7 +132,7 @@ component RoundButton inherits Rectangle {
     property <bool> pixel: Theme.skin == "pixel";
     border-radius: min(Theme.pill, 18px);
     background: pixel ? Theme.bar : ta.pressed ? Theme.ink-a(0.2) : ta.has-hover ? Theme.ink-a(0.12) : Theme.ink-a(0.06);
-    animate background { duration: Theme.dur(120ms); }
+    animate background { duration: Theme.dur(150ms); }
     if pixel: Bevel { sunken: ta.pressed; }
     Image {
         source: root.icon;
@@ -162,7 +163,7 @@ component BarButton inherits Rectangle {
     width: 20px + (root.label == "" ? root.icon-size : (root.icon.width > 0 ? root.icon-size + 6px : 0) + txt.preferred-width);
     height: 32px;
     border-radius: 9px * Theme.round;
-    background: ta.has-hover ? Theme.ink-a(0.1) : transparent;
+    background: ta.has-hover ? Theme.ink-a(ta.pressed ? 0.15 : 0.1) : transparent;
     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     HorizontalLayout {
         padding-left: 10px;
@@ -285,7 +286,7 @@ component QueueItem inherits Rectangle {
     border-width: root.floating ? 1px : 0;
     border-color: Theme.ink-a(0.16);
     background: root.mark ? Theme.mark : root.floating ? Theme.raised-2 : root.lifted ? Theme.ink-a(0.06) : root.r.picked ? Theme.accent-1.with-alpha(0.18) : root.r.active ? Theme.ink-a(0.1) : root.hot ? Theme.ink-a(0.07) : transparent;
-    animate background { duration: Theme.dur(160ms); }
+    animate background { duration: Theme.dur(150ms); }
     opacity: !root.lifted ? 1 : Queue.drag-picked ? 0.45 : 0;
     // box-shadow: inset 0 ±2px 0 0 accent-1 idzie po zaokrągleniu; kształt liczy Rust (Queue.mark), Path tu nic nie rysuje
     if root.drop > 0: Image {
@@ -300,7 +301,7 @@ component QueueItem inherits Rectangle {
         x: 0;
         width: 22px;
         border-radius: 6px * Theme.round;
-        background: hand.has-hover ? Theme.ink-a(0.06) : transparent;
+        background: hand.has-hover ? Theme.ink-a(hand.pressed ? 0.11 : 0.06) : transparent;
         opacity: root.hot ? 1 : 0.55;
         animate opacity, background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         Image {
@@ -346,10 +347,9 @@ component QueueItem inherits Rectangle {
         border-radius: 8px * Theme.round;
         background: Theme.ink-a(0.03);
         clip: true;
-        if root.r.has-cover: Image {
+        Thumb {
+            has: root.r.has-cover;
             source: root.r.cover;
-            width: parent.width;
-            height: parent.height;
         }
     }
     VerticalLayout {
@@ -641,11 +641,16 @@ export component QueueLayer inherits Rectangle {
                 toggled => { Queue.toggle-autoplay(); }
             }
         }
+        // pasek zaznaczenia wsuwa się i chowa razem z końcem listy
+        property <float> sel: Queue.picked > 0 ? 1 : 0;
+        animate sel { duration: Theme.dur(200ms); easing: Theme.ease-out; }
+        property <length> bar-y: (drawer.short ? self.height : foot.y) - bar.height;
         bar := SelectionBar {
-            visible: Queue.picked > 0;
+            visible: drawer.sel > 0;
+            opacity: drawer.sel;
             x: 1px;
             width: parent.width - 1px;
-            y: (drawer.short ? parent.height : foot.y) - self.height;
+            y: drawer.bar-y + 14px * (1 - drawer.sel);
         }
         if Queue.count == 0 || Queue.list-h == 0: VerticalLayout {
             x: 20px;
@@ -684,7 +689,7 @@ export component QueueLayer inherits Rectangle {
             x: 13px;
             y: drawer.list-y;
             width: parent.width - 13px;
-            height: (Queue.picked > 0 ? bar.y : foot.y) - self.y;
+            height: foot.y + (drawer.bar-y - foot.y) * drawer.sel - self.y;
             mouse-drag-pan-enabled: false;
             content-width: self.width;
             content-height: Queue.list-h;
@@ -725,7 +730,7 @@ export component QueueLayer inherits Rectangle {
                 property <length> part: !Queue.dragging || Queue.drag-picked || Queue.drag-over < 0 ? 0
                     : self.i > Queue.drag-from && self.i < Queue.drag-over ? r.up
                     : self.i < Queue.drag-from && self.i >= Queue.drag-over ? r.down : 0;
-                animate part { duration: Queue.dragging ? Theme.dur(180ms) : 0ms; easing: Theme.ease-out; }
+                animate part { duration: Queue.dragging ? Theme.dur(200ms) : 0ms; easing: Theme.ease-out; }
                 item := QueueItem {
                     x: 0;
                     y: parent.gap + parent.head-h + parent.part;
@@ -754,6 +759,14 @@ export component QueueLayer inherits Rectangle {
                 grip: true;
                 r: Queue.drag-row;
             }
+        }
+        ScrollBar {
+            x: parent.width - 8px;
+            y: list.y;
+            at: -list.content-y;
+            view: list.height;
+            full: list.content-height;
+            seek(y) => { list.content-y = -y; }
         }
     }
 }

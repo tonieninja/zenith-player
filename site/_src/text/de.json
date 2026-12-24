@@ -289,6 +289,7 @@
       "sprawdz": "Du kannst eine Datei prüfen: Vergleiche sie mit <code>SHA256SUMS</code> aus derselben Version oder starte <code>gh attestation verify &lt;Datei&gt; --repo tonieninja/zenith-player</code>. Das zeigt, ob GitHub die Datei aus diesem Quellcode gebaut hat."
     },
     "scoop": "Unter Windows auch mit Scoop:",
+    "brew": "Unter macOS auch mit Homebrew:",
     "wszystkie": "Alle Dateien und ältere Versionen",
     "wydano": "Erschienen am {data}. <a>Was sich geändert hat</a>",
     "sprawdzone": "Im automatischen Test am {data} liefen die Songs ohne Probleme."

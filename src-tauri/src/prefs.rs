@@ -48,7 +48,8 @@ pub(crate) fn favorites_rev() -> i64 {
     SAVES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-const MAX_KEYS: usize = 400;
+// daleko ponad to, co zapisuje program; profil po 4.x niesie też klucze jego strony i wtyczek
+const MAX_KEYS: usize = 4000;
 // biblioteka gościa siedzi w jednym kluczu (ok. 300 B na pozycję); limit chroni bazę przed zrzutem pamięci podręcznej
 const MAX_VALUE: usize = 8 << 20;
 const FAVORITES_MAX_BYTES: usize = 4_000_000;
@@ -244,13 +245,16 @@ fn apply(
                 tx.execute("DELETE FROM prefs WHERE key = ?1", [&k])?;
             }
             Some(v) => {
-                tx.execute(
+                let saved = tx.execute(
                     "INSERT INTO prefs(key, value) SELECT ?1, ?2
                        WHERE EXISTS (SELECT 1 FROM prefs WHERE key = ?1)
                           OR (SELECT COUNT(*) FROM prefs) < ?3
                      ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                     params![k, v, MAX_KEYS as i64],
                 )?;
+                if saved == 0 {
+                    crate::diag::error(format!("[Zenith] pref {k} not saved: too many keys"));
+                }
             }
         }
     }

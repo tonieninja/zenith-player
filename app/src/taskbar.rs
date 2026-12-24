@@ -30,6 +30,8 @@ struct State {
     hwnd: isize,
     list: Option<ITaskbarList3>,
     added: bool,
+    // pasek działa jako administrator i odrzuca wszystko; bez tego odmowa szła do dziennika co sekundę
+    refused: bool,
     on: bool,
     playing: bool,
     // poprzedni, odtwórz, pauza, następny, opis plakietki pauzy
@@ -63,6 +65,9 @@ pub fn tick(w: &AppWindow, playing: bool, t: f64, d: f64) {
     let total = if d.is_finite() && d > 0.0 { d.round() as u64 } else { 0 };
     let progress = ((t.max(0.0) as u64).min(total), total);
     ST.with_borrow_mut(|s| {
+        if s.refused {
+            return;
+        }
         if s.hwnd == 0 {
             if !on {
                 return;
@@ -82,6 +87,7 @@ pub fn tick(w: &AppWindow, playing: bool, t: f64, d: f64) {
         (s.on, s.playing, s.progress) = (on, playing, progress);
         let done = if changed { apply(s) } else { show_progress(s) };
         if let Err(e) = done {
+            s.refused = e.code() == windows::Win32::Foundation::E_ACCESSDENIED;
             zp::diag::debug(format!("[app] taskbar: {e}"));
         }
     });
@@ -283,6 +289,7 @@ unsafe extern "system" fn on_msg(
         ST.with(|c| {
             if let Ok(mut s) = c.try_borrow_mut() {
                 s.added = false;
+                s.refused = false;
                 s.shown_paused = None;
                 let _ = apply(&mut s);
             }

@@ -15,12 +15,17 @@ const KEYS: [&str; 3] = [
 ];
 /// Prędkość odcinków osobno: podcast na 1,5× nie może przyspieszać następnej piosenki.
 pub const EPISODE_SPEED: &str = "zenith_episode_speed";
-// nightcore i slowed to dawny gramofon: tempo i wysokość razem, jak EFFECT_PRESETS
-const PRESETS: [(&str, [f64; 3]); 3] = [
+// dawny gramofon: tempo i wysokość razem
+const PRESETS: [(&str, [f64; 3]); 5] = [
     ("normal", [1.0, 0.0, 0.0]),
     ("slowed", [0.85, -3.0, 0.35]),
     ("nightcore", [1.25, 4.0, 0.0]),
+    ("sped-up", [1.15, 2.0, 0.0]),
+    ("vaporwave", [0.75, -5.0, 0.22]),
 ];
+/// Numer sceny w silniku to miejsce na tej liście; łączy się z każdym tempem i pogłosem.
+const SCENES: [&str; 5] = ["", "8d", "party", "radio", "bass"];
+const SCENE_KEY: &str = "zenith_playback_scene";
 // krótszego fragmentu silnik nie zapętli
 const AB_MIN: f64 = 0.2;
 
@@ -28,6 +33,7 @@ thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
     // speed, pitch, reverb jako wartości, nie stopnie
     static NOW: Cell<[f64; 3]> = const { Cell::new([1.0, 0.0, 0.0]) };
+    static SCENE: Cell<&'static str> = const { Cell::new("") };
     static EPISODE: Cell<bool> = const { Cell::new(false) };
     static AB: Cell<(Option<f64>, Option<f64>)> = const { Cell::new((None, None)) };
     static ANCHOR: Cell<[f32; 4]> = const { Cell::new([0.0; 4]) };
@@ -135,7 +141,11 @@ fn show(w: &AppWindow) {
     fx.set_pitch_text(signed(v[1]).into());
     let names = ["reverbOff", "reverbLight", "reverbMedium", "reverbStrong"];
     fx.set_reverb_text(t.get(names[index_of(&REVERBS, v[2])]).into());
-    fx.set_preset(preset_of(v).into());
+    let scene = SCENE.get();
+    // „Zwykły” świeci tylko wtedy, gdy nic nie zmienia dźwięku
+    let preset = preset_of(v);
+    fx.set_preset(if preset == "normal" && !scene.is_empty() { "custom" } else { preset }.into());
+    fx.set_scene(scene.into());
     show_loop(w);
     crate::practice::show(w);
 }
@@ -158,21 +168,31 @@ fn show_loop(w: &AppWindow) {
     fx.set_loop_b(frac(b));
 }
 
-/// Czy przycisk efektów świeci: inny preset niż zwykły albo pętla w toku.
+/// Czy przycisk efektów świeci: inny preset niż zwykły, scena albo pętla w toku.
 pub fn active() -> bool {
-    preset_of(NOW.get()) != "normal" || phase() != "off"
+    preset_of(NOW.get()) != "normal" || !SCENE.get().is_empty() || phase() != "off"
+}
+
+fn apply_scene(name: &str) {
+    let i = SCENES.iter().position(|s| *s == name).unwrap_or(0);
+    SCENE.set(SCENES[i]);
+    na::zaudio_cmd(Cmd::Scene { kind: i as u8 });
+}
+
+/// Ta sama scena drugi raz ją wyłącza.
+fn set_scene(w: &AppWindow, name: &str) {
+    apply_scene(if name == SCENE.get() { "" } else { name });
+    prefs::put_later(SCENE_KEY, SCENE.get());
+    show(w);
+    crate::player::poke();
 }
 
 fn set(w: &AppWindow, v: [f64; 3]) {
     NOW.set(v);
     apply(v);
-    let vals: Vec<String> = v.iter().map(f64::to_string).collect();
-    let keys = keys();
-    zp::rt::spawn_blocking(move || {
-        for (k, s) in keys.iter().zip(vals) {
-            prefs::put(k, &s);
-        }
-    });
+    for (k, x) in keys().into_iter().zip(v) {
+        prefs::put_later(k, x.to_string());
+    }
     show(w);
     crate::player::poke();
 }
@@ -255,6 +275,7 @@ pub fn install(w: &AppWindow, measuring: bool) {
     episode_options(w);
     if !measuring {
         apply(NOW.get());
+        apply_scene(&prefs::value(SCENE_KEY).unwrap_or_default());
     }
     show(w);
     let fx = w.global::<Fx>();
@@ -262,7 +283,16 @@ pub fn install(w: &AppWindow, measuring: bool) {
     fx.on_pick_preset(move |name| {
         let Some(w) = weak.upgrade() else { return };
         if let Some((_, v)) = PRESETS.iter().find(|(n, _)| *n == name.as_str()) {
+            if name == "normal" && !SCENE.get().is_empty() {
+                set_scene(&w, "");
+            }
             set(&w, *v);
+        }
+    });
+    let weak = w.as_weak();
+    fx.on_pick_scene(move |name| {
+        if let Some(w) = weak.upgrade() {
+            set_scene(&w, &name);
         }
     });
     let weak = w.as_weak();
@@ -301,6 +331,10 @@ mod tests {
     fn presets_and_loop_cycle_like_the_web() {
         assert_eq!(preset_of([0.85, -3.0, 0.35]), "slowed");
         assert_eq!(preset_of([0.85, 0.0, 0.0]), "custom");
+        // wartość spoza suwaka zniknęłaby przy następnym starcie
+        for (name, v) in PRESETS {
+            assert!((0..3).all(|i| steps(i).contains(&v[i])), "{name}");
+        }
         assert_eq!([1.0, 1.1, 0.5, 3.0].map(nearest), [1.0, 1.15, 0.75, 2.0]);
         let a = cycle((None, None), 10.0);
         assert_eq!(a, (Some(10.0), None));

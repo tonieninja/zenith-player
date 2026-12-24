@@ -1,4 +1,4 @@
-// Types for Zenith plugins, API version 1. Put this file next to main.js for completion in your editor.
+// Types for Zenith plugins, API version 2. Put this file next to main.js for completion in your editor.
 
 interface ZenithTrack {
   id: string;
@@ -49,6 +49,8 @@ interface Zenith {
   log(...args: unknown[]): void;
   /** Only with the "player" permission. At most 10 commands a second. */
   player: ZenithPlayer;
+  /** Your "settings" from manifest.json with what the user picked. A change starts the script again. */
+  readonly settings: Readonly<Record<string, boolean | number | string>>;
   /** Only with the "storage" permission. */
   storage: ZenithStorage;
 }

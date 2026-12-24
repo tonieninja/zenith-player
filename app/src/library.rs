@@ -992,6 +992,9 @@ fn render(w: &AppWindow) {
         2 => page_rows(w, page.unwrap_or_default(), &view),
         3 => shelves(w),
         _ => {
+            // szkielet stoi tak, jak lista, która po nim przyjdzie
+            lib.set_grid(has_grid(&cat) && view.grid);
+            lib.set_wait(if track_list(&cat).is_some() { 2 } else { i32::from(cat == "landing") });
             ST.with(|s| {
                 let mut s = s.borrow_mut();
                 s.rows.clear();
@@ -1350,10 +1353,11 @@ fn shelves(w: &AppWindow) {
         (s.collections.clone(), s.tags.clone())
     });
     let sh = shelf();
+    let folders: HashSet<&str> = sh["folders"].as_array().into_iter().flatten().filter_map(|f| f["id"].as_str()).collect();
+    // folder skasowany na innym komputerze nie może zabrać kolekcji ze strony
     let folder_of = |c: &Value| {
-        sh["assign"][format!("lib:{}", c["id"])]
-            .as_str()
-            .map(str::to_string)
+        let id = sh["assign"][format!("lib:{}", c["id"])].as_str();
+        id.filter(|id| folders.contains(id)).map(str::to_string)
     };
     let tile = |c: &Value| LibTile {
         view: format!("lib:{}", c["id"]).into(),
@@ -2122,11 +2126,14 @@ fn load_likes(req: u64) {
             .unwrap_or_default();
         after(req, move || {
             let likes: Vec<Value> = likes.as_array().cloned().unwrap_or_default();
-            ST.with(|s| {
-                let mut s = s.borrow_mut();
-                s.likes_at = (!likes.is_empty()).then(Instant::now);
-                s.likes = likes;
-            });
+            // bez sieci odpowiedź jest pusta, a serca z konta mają zostać na liście
+            if !likes.is_empty() {
+                ST.with(|s| {
+                    let mut s = s.borrow_mut();
+                    s.likes_at = Some(Instant::now());
+                    s.likes = likes;
+                });
+            }
             let items = merge_favorites(
                 &crate::favorites::list(),
                 &ST.with(|s| s.borrow().likes.clone()),
@@ -2411,6 +2418,8 @@ fn set_view(w: &AppWindow, f: impl FnOnce(&mut ListView)) {
     f(&mut v);
     if was != (v.by, v.desc, v.grid) {
         crate::sorts::put(&id, crate::sorts::Saved { by: v.by.into(), desc: v.desc, grid: v.grid });
+        // pisanie w filtrze zostaje bez przejścia, bo każda litera gasiłaby listę
+        crate::veil::view(w);
     }
     ST.with(|s| {
         let mut s = s.borrow_mut();
@@ -2473,24 +2482,21 @@ fn play_row(i: usize, play: bool) {
         let t = s.rows.get(i)?.value();
         if let Some((id, title)) = &s.page {
             if s.all.is_empty() {
-                return Some((t, queued(&s.rows), title.clone(), true));
+                return Some((t, queued(&s.rows), title.clone()));
             }
             let v = s.views.get(id).cloned().unwrap_or_else(|| ListView::saved(id));
-            return Some((t, queued(&sort_list(s.all.clone(), v.by, v.desc)), title.clone(), true));
+            return Some((t, queued(&sort_list(s.all.clone(), v.by, v.desc)), title.clone()));
         }
         let k = *s.owner.get(i)?;
         let items = s.rows.iter().zip(&s.owner).filter(|p| *p.1 == k);
         let items = items.map(|p| headless::slim(p.0.value())).collect::<Vec<_>>();
-        Some((t, items, s.titles.get(k)?.clone(), false))
+        Some((t, items, s.titles.get(k)?.clone()))
     });
-    let Some((t, list, title, page)) = picked else {
+    let Some((t, list, title)) = picked else {
         return;
     };
     with_window(|w| {
-        if page
-            && play
-            && t["id"].as_str() == Some(w.global::<crate::ui::Now>().get_track_id().as_str())
-        {
+        if play && t["id"].as_str() == Some(w.global::<crate::ui::Now>().get_track_id().as_str()) {
             zp::tray_action("toggle-play");
             return;
         }
@@ -2525,7 +2531,13 @@ pub(crate) fn enqueue(tracks: Vec<Value>, title: String, next: bool) {
         return;
     }
     // gość „Słuchaj razem” wysyła najwyżej 50 utworów, bo przekaźnik odrzuca serie; paczka w jednej wiadomości
-    if tracks.iter().take(50).filter(|t| zp::together::propose(t)).count() > 0 {
+    const SENT: usize = 50;
+    let sent: Vec<_> = tracks.iter().take(SENT).filter_map(zp::together::propose).collect();
+    if sent.contains(&false) {
+        return toast::push(&tr("togetherClosed"), Tone::Info);
+    }
+    if !sent.is_empty() {
+        let title = if tracks.len() > SENT { format!("{title} ({SENT} / {})", tracks.len()) } else { title };
         return toast::push(&tr("togetherSent").replace("{title}", &title), Tone::Success);
     }
     let (len, at, current) = headless::with_queue(|q, i| {
@@ -2698,9 +2710,7 @@ pub fn remove_tracks(w: &AppWindow, tracks: Vec<Value>) {
             zp::rt::spawn(async move {
                 let job = zp::rt::spawn_blocking(move || {
                     // bez tego utwór usunięty ręcznie pobrałby się sam od nowa
-                    let auto = zp::prefs::value("zenith_dl_liked").as_deref() == Some("1")
-                        || zp::prefs::value("zenith_dl_mix")
-                            .is_some_and(|v| v != "0" && !v.is_empty());
+                    let auto = crate::autodl::on();
                     for id in &ids {
                         zp::downloads_delete(id.clone())?;
                         if auto {
@@ -2906,7 +2916,10 @@ pub fn list_ref() -> Option<(String, String)> {
 
 /// Ukryty albo zablokowany utwór znika z otwartej listy bez wczytywania jej od nowa.
 pub fn refilter() {
-    with_window(render);
+    // zamknięta biblioteka filtruje się przy otwarciu, a tu zaznaczyłaby w pasku kolekcję, której nie widać
+    if ST.with(|s| s.borrow().open) {
+        with_window(render);
+    }
 }
 
 pub fn on_downloads() -> bool {
@@ -3468,10 +3481,14 @@ fn dialog_submit(w: &AppWindow) {
                     Dialog::New(_) => open_library(w, "collections", Some(&format!("lib:{id}"))),
                     Dialog::Rename(_) => toast::push(&tr("collectionRenamed"), Tone::Success),
                     Dialog::Delete(_) => {
-                        let at = ST.with(|s| s.borrow().view.clone());
+                        let (at, open) = ST.with(|s| (s.borrow().view.clone(), s.borrow().open));
                         toast::push(&tr("collectionDeleted"), Tone::Success);
                         if at == format!("lib:{id}") {
-                            open_library(w, "collections", None);
+                            if open {
+                                open_library(w, "collections", None);
+                            } else {
+                                ST.with(|s| s.borrow_mut().view.clear());
+                            }
                         }
                     }
                     Dialog::List(..) | Dialog::Uploads(_) | Dialog::Ask(_) => {}
@@ -3537,9 +3554,7 @@ fn downloads(w: &AppWindow, what: &str) {
             zp::rt::spawn(async {
                 let res = zp::rt::spawn_blocking(|| {
                     // inaczej skasowane pliki zaczęłyby się pobierać od nowa
-                    zp::prefs::put("zenith_dl_liked", "0");
-                    zp::prefs::put("zenith_dl_mix", "0");
-                    crate::autodl::change(|m| m.clear());
+                    crate::autodl::off();
                     zp::downloads_clear()
                 })
                 .await;
@@ -3646,11 +3661,13 @@ pub fn install(w: &AppWindow) {
         let (items, title) = ST.with(|s| {
             let mut s = s.borrow_mut();
             (
-                values(&kept_items(&mut s)),
+                kept_items(&mut s),
                 s.page.as_ref().map(|p| p.1.clone()).unwrap_or_default(),
             )
         });
-        enqueue(items, title, false);
+        // kolejność z ekranu, jak przy „Odtwórz wszystko” i na stronie playlisty
+        let (_, v) = list_view();
+        enqueue(values(&sort_list(items, v.by, v.desc)), title, false);
     });
     let weak = w.as_weak();
     lib.on_layout(move |width| {

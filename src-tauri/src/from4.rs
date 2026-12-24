@@ -149,6 +149,14 @@ pub fn asks_about_reports() -> bool {
     value(CAME_FROM).as_deref() == Some("4") && value(crate::crash_send::PREF).is_none()
 }
 
+/// Poza Windows adres webhooka i PIN pilota zostały w pamięci starego okna, więc trzeba je wpisać jeszcze raz.
+pub fn secrets_left_behind() -> bool {
+    let empty = |plugin, key| plugin_choice(plugin) == Some(true) && value(key).is_none();
+    cfg!(not(windows))
+        && (empty("webhook", "zenith_webhook_url")
+            || empty("remote-control", crate::remote::PIN_KEY))
+}
+
 /// Kolejka zapisana przez 4.x w postaci pliku stanu.
 pub fn queue(newer_than: u64) -> Option<Value> {
     let read = |k: &str| value(k).and_then(|v| serde_json::from_str::<Value>(&v).ok());

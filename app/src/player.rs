@@ -1,5 +1,5 @@
 // Pasek odtwarzacza: stan z silnika, odświeżany wtedy, gdy postęp przesunie się o piksel.
-use crate::ui::{AppWindow, Now};
+use crate::ui::{AppWindow, Lyrics, Nav, Now};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
 use std::cell::RefCell;
 use std::time::Duration;
@@ -80,14 +80,16 @@ fn unit(key: &str) -> Option<f64> {
 
 /// None zostawia głośność silnika.
 fn startup_volume() -> Option<f64> {
-    // suwak przeszedł z liniowego na v³; pierwiastek z zapisanej wartości daje tę samą głośność
-    if saved("zenith_volume_curve").is_none() {
+    // zapisane położenie suwaka na dawnej krzywej (liniowej albo sześciennej) ma po aktualizacji grać tak samo głośno
+    let curve = saved("zenith_volume_curve");
+    if curve.as_deref() != Some("2") {
+        let was = if curve.is_none() { 1.0 } else { 3.0 };
         for key in ["zenith_volume", "zenith_volume_fixed"] {
             if let Some(v) = unit(key).filter(|v| *v > 0.0) {
-                prefs::put(key, &v.cbrt().to_string());
+                prefs::put(key, &na::volume_from(v, was).to_string());
             }
         }
-        prefs::put("zenith_volume_curve", "1");
+        prefs::put("zenith_volume_curve", "2");
     }
     let fixed_on = saved("zenith_volume_fixed_on").as_deref() == Some("1");
     if flag("zenith_remember_volume", !fixed_on) {
@@ -211,6 +213,11 @@ fn refresh(w: &AppWindow) -> Duration {
     set_if(w.get_caption() != caption.as_str(), || w.set_caption(caption.into()));
     crate::playerview::on_tick(w, &track);
     crate::lyricsview::on_tick(w, &track);
+    let l = w.global::<Lyrics>();
+    if l.get_state() == 1 && w.global::<Nav>().get_tab() == "player" {
+        let line = crate::lyricsview::mini_lines().0.cur;
+        set_if(l.get_line() != line.as_str(), || l.set_line(line.into()));
+    }
     crate::episode::on_tick(w, &track);
     crate::queue::on_tick(w);
     let t = headless::shown_position(&snap);

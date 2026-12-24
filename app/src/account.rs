@@ -40,8 +40,8 @@ thread_local! {
     // sesja zaczęła się bez konta, więc po zalogowaniu pytamy o bibliotekę z tego komputera
     static GUEST: Cell<bool> = const { Cell::new(false) };
     static BUSY: Cell<Option<usize>> = const { Cell::new(None) };
-    #[cfg(not(target_os = "linux"))]
-    static OPENING: Cell<bool> = const { Cell::new(false) };
+    // numer próby logowania; „Anuluj” go podnosi, bo okno powstaje dopiero po chwili
+    static TRY: Cell<u32> = const { Cell::new(0) };
     static ERROR: RefCell<String> = RefCell::default();
     // lista kanałów pod wierszem „Zmień kanał”; None, dopóki nikt jej nie otworzył
     static CHANNELS: RefCell<Option<Channels>> = const { RefCell::new(None) };
@@ -205,16 +205,18 @@ pub fn open(fresh: bool) {
         return;
     }
     crate::topbar::login_busy(true);
+    let attempt = TRY.get() + 1;
+    TRY.set(attempt);
     #[cfg(windows)]
     let _ = slint::spawn_local(async move {
         // instalator nie przerywa się bez WebView2, więc brakujący dochodzi dopiero tutaj
         match zp::rt::spawn_blocking(zp::webview2_ready).await {
-            Ok(true) => build(dir),
-            _ => settle(Err("no WebView2".into())),
+            Ok(true) if TRY.get() == attempt => build(dir, attempt),
+            _ => settle(attempt, Err("no WebView2".into())),
         }
     });
     #[cfg(not(windows))]
-    build(dir);
+    build(dir, attempt);
 }
 
 /// „Anuluj” na nakładce logowania.
@@ -222,7 +224,10 @@ pub fn cancel_login() {
     close();
 }
 
-fn settle(made: Result<Login, String>) {
+fn settle(attempt: u32, made: Result<Login, String>) {
+    if TRY.get() != attempt {
+        return made.map(hide).unwrap_or_default();
+    }
     match made {
         Ok(login) => LOGIN.with(|l| *l.borrow_mut() = Some(login)),
         Err(e) => {
@@ -302,22 +307,16 @@ fn proxy_config(url: &str) -> Option<wry::ProxyConfig> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn build(dir: std::path::PathBuf) {
+fn build(dir: std::path::PathBuf, attempt: u32) {
     use i_slint_backend_winit::WinitWindowAccessor;
     use slint::ComponentHandle;
-    if OPENING.replace(true) {
-        return;
-    }
     let host = match crate::ui::LoginHost::new() {
         Ok(h) => h,
-        Err(e) => {
-            OPENING.set(false);
-            return settle(Err(e.to_string()));
-        }
+        Err(e) => return settle(attempt, Err(e.to_string())),
     };
     host.set_title_text(tr("loginWindowTitle").into());
-    host.window().on_close_requested(|| {
-        let _ = slint::invoke_from_event_loop(cancelled);
+    host.window().on_close_requested(move || {
+        let _ = slint::invoke_from_event_loop(move || cancelled(attempt));
         slint::CloseRequestResponse::HideWindow
     });
     // winit tworzy okno dopiero w następnym obiegu pętli, a WebView2 potrzebuje gotowego HWND
@@ -330,33 +329,35 @@ fn build(dir: std::path::PathBuf) {
                         .build(&*win)
                         .map(|webview| Login {
                             webview,
-                            _host: host,
+                            _host: host.clone_strong(),
                             _context: context,
                         })
                         .map_err(|e| e.to_string())
                 }
                 Err(e) => Err(e.to_string()),
             };
-            OPENING.set(false);
-            settle(made);
+            // pokazane okno trzyma się samo, więc bez tego puste zostałoby na ekranie
+            if made.is_err() {
+                let _ = host.hide();
+            }
+            settle(attempt, made);
         })
         .map(drop)
         .map_err(|e| e.to_string())
     });
     if let Err(e) = made {
-        OPENING.set(false);
-        settle(Err(e));
+        settle(attempt, Err(e));
     }
 }
 
 // Okno Slinta (winit) nie ma GTK, którego wymaga webkit2gtk, więc na Linuksie logowanie ma własne okno GTK.
 #[cfg(target_os = "linux")]
-fn build(dir: std::path::PathBuf) {
-    settle(build_gtk(dir));
+fn build(dir: std::path::PathBuf, attempt: u32) {
+    settle(attempt, build_gtk(dir, attempt));
 }
 
 #[cfg(target_os = "linux")]
-fn build_gtk(dir: std::path::PathBuf) -> Result<Login, String> {
+fn build_gtk(dir: std::path::PathBuf, attempt: u32) -> Result<Login, String> {
     use gtk::prelude::*;
     use wry::WebViewBuilderExtUnix;
     gtk::init().map_err(|e| e.to_string())?;
@@ -364,8 +365,8 @@ fn build_gtk(dir: std::path::PathBuf) -> Result<Login, String> {
     host.set_title(&tr("loginWindowTitle"));
     host.set_default_size(500, 700);
     host.set_position(gtk::WindowPosition::Center);
-    host.connect_delete_event(|_, _| {
-        let _ = slint::invoke_from_event_loop(cancelled);
+    host.connect_delete_event(move |_, _| {
+        let _ = slint::invoke_from_event_loop(move || cancelled(attempt));
         gtk::glib::Propagation::Stop
     });
     let mut context = wry::WebContext::new(Some(dir));
@@ -406,8 +407,8 @@ fn focus() {
 }
 
 /// Okno zamknięte krzyżykiem, zanim konto się zalogowało.
-fn cancelled() {
-    if LOGIN.with(|l| l.borrow().is_some()) {
+fn cancelled(attempt: u32) {
+    if TRY.get() == attempt {
         close();
         crate::toast::push(&tr("loginCancelled"), Tone::Info);
     }
@@ -415,19 +416,29 @@ fn cancelled() {
 
 fn close() {
     crate::topbar::login_busy(false);
+    TRY.set(TRY.get() + 1);
     CAPTURE.with(|c| c.borrow_mut().take());
-    let login = LOGIN.with(|l| l.borrow_mut().take());
+    if let Some(l) = LOGIN.with(|l| l.borrow_mut().take()) {
+        hide(l);
+    }
+}
+
+fn hide(login: Login) {
     #[cfg(target_os = "linux")]
-    if let Some(l) = &login {
+    {
         use gtk::prelude::*;
-        l.host.close();
+        // SAFETY: nikt poza nami go nie używa; close() zostawia okno, bo obsługa „delete” wstrzymuje zamknięcie
+        unsafe { login.host.destroy() };
+        // zegar pompy ginie razem z oknem, więc zniknięcie trzeba wysłać do serwera okien tutaj
+        while gtk::events_pending() {
+            gtk::main_iteration_do(false);
+        }
     }
     #[cfg(not(target_os = "linux"))]
-    if let Some(l) = &login {
+    {
         use slint::ComponentHandle;
-        let _ = l._host.hide();
+        let _ = login._host.hide();
     }
-    drop(login);
 }
 
 /// queue_login_capture i schedule_login_cookie_sync: kilka prób co sekundę, aż ciasteczka konta dojdą.

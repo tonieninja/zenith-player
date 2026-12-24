@@ -189,15 +189,27 @@ fn close() {
     relay::changed();
 }
 
-/// Gość dokłada utwór do kolejki gospodarza; false, gdy nie jest gościem i utwór idzie do własnej.
-pub fn propose(track: &Value) -> bool {
-    if !guest() {
-        return false;
-    }
-    if let Some(t) = relay::slim(track, true) {
+/// Gospodarz może nie brać utworów od gości.
+pub const ADDS: &str = "zenith_together_adds";
+
+pub fn adds() -> bool {
+    crate::prefs::value(ADDS).as_deref() != Some("0")
+}
+
+/// Gość dokłada utwór do kolejki gospodarza. None: nie jest gościem i utwór idzie do własnej; false: gospodarz nie bierze.
+pub fn propose(track: &Value) -> Option<bool> {
+    // starsza wersja u gospodarza nie wysyła tego pola i bierze wszystko
+    let open = with(|s| (!s.host).then(|| s.now.as_ref().is_none_or(|v| v["adds"] != false)))??;
+    if let Some(t) = relay::slim(track, true).filter(|_| open) {
         crate::rt::spawn(async move { send(json!({ "type": "add", "track": t })).await });
     }
-    true
+    Some(open)
+}
+
+/// Goście od razu dowiadują się o zmianie zgody na dokładanie.
+pub fn adds_changed() {
+    with(|s| s.greet = true);
+    WAKE.notify_one();
 }
 
 async fn send(v: Value) -> bool {
@@ -224,6 +236,7 @@ pub(crate) fn changed() {
 
 async fn tell() {
     let mut sent: Option<(Value, Instant)> = None;
+    let mut misses = 0;
     loop {
         WAKE.notified().await;
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -240,9 +253,20 @@ async fn tell() {
         }
         if send(now.clone()).await {
             sent = Some((now, Instant::now()));
+            misses = 0;
+        } else {
+            with(|s| s.greet |= greet);
+            misses += 1;
+            // następna zmiana budzi od razu, a bez niej gość czekałby na wiadomość do końca utworu
+            let _ = tokio::time::timeout(send_again(misses), WAKE.notified()).await;
+            WAKE.notify_one();
         }
         tokio::time::sleep(GAP).await;
     }
+}
+
+fn send_again(misses: u32) -> Duration {
+    (GAP * (1 << misses.min(6))).min(Duration::from_secs(60))
 }
 
 // pliku z dysku gość nie ma, więc zamiast utworu idzie null i u gościa jest cisza
@@ -261,6 +285,7 @@ fn now_msg(view: &Value, playing: bool) -> Value {
         "next": next,
         "position": position.clamp(0.0, 86_400.0),
         "playing": playing,
+        "adds": adds(),
     })
 }
 
@@ -337,7 +362,7 @@ pub(crate) fn on_message(topic: &str, msg: &str) {
             with(|s| s.guests.retain(|g| g.0 != from));
             event("left", &name, "");
         }
-        ("add", true) => {
+        ("add", true) if adds() => {
             if let Some(t) = relay::slim(&v["track"], true) {
                 headless::api_command(&json!({ "cmd": "addTrack", "track": t }));
                 WAKE.notify_one();
@@ -403,6 +428,12 @@ mod tests {
 
     fn track(id: &str) -> Value {
         json!({ "id": id, "title": "Song", "artist": "Band", "cover": "https://x/y.jpg" })
+    }
+
+    #[test]
+    fn a_message_that_did_not_go_out_is_sent_again_less_and_less_often() {
+        let secs = |n| send_again(n).as_secs();
+        assert_eq!([secs(1), secs(2), secs(5), secs(400)], [3, 6, 48, 60]);
     }
 
     #[test]

@@ -13,9 +13,13 @@ fn saved_counters_are_taken_once_and_a_cut_off_file_is_an_empty_state() {
     assert_eq!(read_saved(&p), (rest.clone(), Some(json!({ "plays": 3 }))));
     assert_eq!(read_saved(&p), (rest, None));
     let text = full.to_string();
-    std::fs::write(&p, &text[..text.len() / 2]).unwrap();
+    let half = &text[..text.len() / 2];
+    std::fs::write(&p, half).unwrap();
     assert_eq!(read_saved(&p), (Value::Null, None));
-    std::fs::remove_file(&p).unwrap();
+    let aside = p.with_extension("json.broken");
+    assert!(!p.exists());
+    assert_eq!(std::fs::read_to_string(&aside).unwrap(), half);
+    std::fs::remove_file(&aside).unwrap();
     assert_eq!(read_saved(&p), (Value::Null, None));
 }
 

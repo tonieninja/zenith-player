@@ -599,6 +599,9 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
 
 /// Okno przenoszenia (Ustawienia → Biblioteka, menedżer playlist, przycisk w powiadomieniu).
 pub fn open_move(link: Option<String>) {
+    if exporting() {
+        return;
+    }
     with_window(|w| {
         UI.with(|u| *u.borrow_mut() = Ui::default());
         let mv = w.global::<Mv>();
@@ -641,6 +644,9 @@ fn connect_fields(w: &AppWindow) {
 
 /// Otwarta playlista z menedżera na nowej prywatnej playliście Spotify.
 pub fn open_export(name: String, description: String, entries: &[Value]) {
+    if exporting() {
+        return;
+    }
     let songs = entries
         .iter()
         .map(|e| Src { title: s(e, "title"), artist: s(e, "artist"), duration_sec: e["durationSec"].as_f64() })
@@ -662,9 +668,13 @@ pub fn open_export(name: String, description: String, entries: &[Value]) {
     });
 }
 
+/// Trwa zapis na Spotify: okno zostaje otwarte, bo jego wynik nie ma innego miejsca.
+fn exporting() -> bool {
+    UI.with(|u| u.borrow().export.as_ref().is_some_and(|e| e.phase == 1))
+}
+
 fn close(w: &AppWindow) {
-    let busy = UI.with(|u| u.borrow().export.as_ref().is_some_and(|e| e.phase == 1));
-    if busy {
+    if exporting() {
         return;
     }
     w.global::<Mv>().set_open(false);
@@ -1334,6 +1344,7 @@ pub fn install(w: &AppWindow) {
         }
     };
     mv.on_close(on(close));
+    mv.on_turned(on(crate::veil::all));
     mv.on_from_file(on(|_| from_file()));
     mv.on_from_apps(on(|_| from_apps()));
     mv.on_from_account(on(|_| from_account()));

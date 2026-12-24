@@ -11,9 +11,7 @@ pub const PAUSE_ON_LOSS: &str = "zenith_audio_pause_on_loss";
 pub fn output() {
     na::zaudio_set_output_device(prefs::value(OUTPUT).filter(|n| !n.is_empty()));
     na::zaudio_set_pause_on_loss(flag(PAUSE_ON_LOSS, false));
-    if cfg!(windows) {
-        na::zaudio_set_exclusive(flag(EXCLUSIVE, false));
-    }
+    na::zaudio_set_exclusive(flag(EXCLUSIVE, false));
 }
 
 /// Wynik skrótu „przełącz wyjście”: nazwa nowego albo powód, dla którego zostało stare.

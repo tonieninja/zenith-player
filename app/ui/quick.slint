@@ -3,6 +3,8 @@ import { Theme } from "theme.slint";
 import { KeyArea } from "press.slint";
 import { WithTip, TipLayer } from "tip.slint";
 import { Btn, Heart, Seek, Volume } from "mini.slint";
+import { PmScroll } from "playlists.slint";
+import { LineInput } from "line.slint";
 
 export struct QuickRow {
     title: string,
@@ -18,8 +20,8 @@ component HitRow inherits Rectangle {
     in property <int> count;
     callback clicked <=> ta.clicked;
     callback over();
-    height: 48px;
-    border-radius: 9px * Theme.round;
+    height: 52px;
+    border-radius: 10px * Theme.round;
     background: ta.pressed ? Theme.ink-a(0.16) : root.active || ta.has-hover ? Theme.ink-a(0.1) : transparent;
     accessible-role: list-item;
     accessible-label: root.hit.title + ", " + root.hit.sub;
@@ -29,11 +31,11 @@ component HitRow inherits Rectangle {
     accessible-item-count: root.count;
     accessible-action-default => { ta.clicked(); }
     Rectangle {
-        // okładki stoją w jednej kolumnie z nagłówkiem i okładką utworu wyżej
-        x: 4px;
-        width: 36px;
-        height: 36px;
-        border-radius: 6px * Theme.round;
+        // okładki stoją w jednej kolumnie z polem szukania i okładką utworu wyżej
+        x: 8px;
+        width: 40px;
+        height: 40px;
+        border-radius: 7px * Theme.round;
         clip: true;
         background: Theme.ink-a(0.08);
         if !root.hit.has-cover: Image {
@@ -50,20 +52,20 @@ component HitRow inherits Rectangle {
         }
     }
     VerticalLayout {
-        x: 50px;
-        width: parent.width - 60px;
+        x: 60px;
+        width: parent.width - 72px;
         alignment: center;
-        spacing: 1px;
+        spacing: 2px;
         Text {
             text: root.hit.title;
-            font-size: 13px;
+            font-size: 13.5px;
             font-weight: Theme.fw-semi;
             color: Theme.text-strong;
             overflow: elide;
         }
         Text {
             text: root.hit.sub;
-            font-size: 11.5px;
+            font-size: 12px;
             color: Theme.text-muted;
             overflow: elide;
         }
@@ -87,13 +89,21 @@ export component QuickWindow inherits Window {
     background: Theme.bg;
     // samo szukanie: szersze okno bez odtwarzacza
     in property <bool> only-search;
+    // okno jest już na ekranie, więc treść może wjechać
+    in property <bool> shown;
+    in property <bool> still;
     in property <bool> has-track;
     in property <string> title-text;
     in property <string> artist;
     in property <image> cover;
+    in property <bool> has-cover;
     in property <bool> playing;
+    in property <bool> shuffle;
+    in property <string> loop-mode: "off";
     in property <float> progress;
     in property <float> duration;
+    in property <string> time-text;
+    in property <string> end-text;
     in property <float> volume;
     in property <bool> liked;
     in property <bool> can-like;
@@ -107,6 +117,8 @@ export component QuickWindow inherits Window {
     in property <string> note;
     in-out property <string> query;
     in-out property <int> active;
+    // rośnie z każdym pytaniem: nowe trafienia zaczynają się od góry listy
+    in property <int> rev;
     callback act(string);
     callback seek(float);
     callback set-volume(float);
@@ -114,76 +126,238 @@ export component QuickWindow inherits Window {
     // numer trafienia i czy dołożyć do kolejki zamiast grać
     callback pick(int, bool);
     callback jump(int);
+    // widoczny wycinek listy: okładki dociąga Rust tylko dla tych wierszy
+    callback scrolled(length, length);
     pure callback clock(float) -> string;
-    property <length> pad: 12px;
+    property <length> pad: root.only-search ? 12px : 16px;
+    property <length> row-h: 52px;
     property <bool> searching: root.query != "";
+    // w kolejce zaznaczenie widać dopiero po strzałkach; w wynikach szukania zawsze
+    property <bool> keyed;
+    property <bool> player: root.has-track && !root.only-search;
+    property <[QuickRow]> rows: root.searching ? root.hits : root.only-search ? [] : root.next;
+    property <float> e: root.shown || root.only-search ? 1 : 0;
+    animate e { duration: root.still ? 0ms : Theme.dur(220ms); easing: Theme.ease-out; }
+    property <color> tint-1: root.cover-1;
+    property <color> tint-2: root.cover-2;
+    animate tint-1, tint-2 { duration: root.still ? 0ms : 600ms; easing: Theme.ease-out; }
     forward-focus: input;
 
-    Rectangle {
-        // tyle zaokrągla rogi okna Windows 11, a prosta ramka była w nich przerwana
-        border-radius: 8px;
-        border-width: 1px;
-        border-color: Theme.ink-a(0.11);
+    if root.player: Rectangle {
+        y: 0;
+        height: 210px;
+        background: @linear-gradient(180deg, Theme.fade(root.tint-1, 0.24) 0%, Theme.fade(root.tint-1, 0) 100%);
     }
-    field := Rectangle {
-        x: root.pad;
-        y: root.pad;
-        width: parent.width - 2 * root.pad;
-        height: root.only-search ? 44px : 38px;
-        border-radius: 10px * Theme.round;
-        background: Theme.ink-a(0.06);
-        border-width: 1px;
-        border-color: input.has-focus ? Theme.fade(Theme.accent-1, 0.55) : Theme.ink-a(0.1);
-        Image {
-            x: 12px;
-            width: 16px;
-            height: 16px;
-            source: @image-url("icons/search.svg");
-            colorize: Theme.text-muted;
+    body := Rectangle {
+        y: (1 - root.e) * 12px;
+        width: root.width;
+        height: root.height;
+        opacity: root.e;
+        if root.player: Rectangle {
+            x: root.pad;
+            y: 16px;
+            width: parent.width - 2 * root.pad;
+            height: 190px;
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: 76px;
+                height: 76px;
+                border-radius: 12px * Theme.round;
+                clip: true;
+                background: Theme.ink-a(0.08);
+                if !root.has-cover: Image {
+                    width: 26px;
+                    height: 26px;
+                    source: @image-url("icons/eighth-notes.svg");
+                    colorize: Theme.text-muted;
+                }
+                if root.has-cover: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.cover;
+                    image-fit: ImageFit.cover;
+                }
+            }
+            VerticalLayout {
+                x: 90px;
+                y: 0;
+                width: parent.width - 90px - 38px;
+                height: 76px;
+                alignment: center;
+                spacing: 4px;
+                Text {
+                    text: root.title-text;
+                    font-size: 16px;
+                    font-weight: Theme.fw-heavy;
+                    color: Theme.text-strong;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.artist;
+                    font-size: 13px;
+                    font-weight: Theme.fw-semi;
+                    color: Theme.text-secondary;
+                    overflow: elide;
+                }
+            }
+            if root.can-like: Heart {
+                x: parent.width - 25px;
+                y: 51px;
+                label: root.labels[3];
+                on: root.liked;
+                c1: root.tint-1;
+                clicked => { root.act("like"); }
+            }
+            Seek {
+                x: 0;
+                y: 86px;
+                width: parent.width;
+                progress: root.progress;
+                duration: root.duration;
+                c1: root.tint-1;
+                c2: root.tint-2;
+                label: root.labels[4];
+                seek(t) => { root.seek(t); }
+                clock(t) => { return root.clock(t); }
+            }
+            Text {
+                x: 0;
+                y: 102px;
+                text: root.time-text;
+                font-size: 11px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-muted;
+            }
+            Text {
+                x: parent.width - self.width;
+                y: 102px;
+                text: root.end-text;
+                font-size: 11px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-muted;
+            }
+            HorizontalLayout {
+                x: (parent.width - self.width) / 2;
+                y: 118px;
+                width: self.preferred-width;
+                height: 44px;
+                spacing: 10px;
+                Btn {
+                    y: (parent.height - self.height) / 2;
+                    bare: true;
+                    on: root.shuffle;
+                    icon: @image-url("icons/shuffle.svg");
+                    label: root.labels[14];
+                    clicked => { root.act("shuffle"); }
+                }
+                Btn {
+                    y: (parent.height - self.height) / 2;
+                    side: 36px;
+                    icon: Theme.rtl ? @image-url("icons/mini-next.svg") : @image-url("icons/mini-prev.svg");
+                    label: root.labels[5];
+                    clicked => { root.act("prev"); }
+                }
+                Btn {
+                    play: true;
+                    side: 44px;
+                    icon-size: 20px;
+                    icon: root.playing ? @image-url("icons/mini-pause.svg") : @image-url("icons/mini-play.svg");
+                    label: root.playing ? root.labels[6] : root.labels[7];
+                    clicked => { root.act("toggle-play"); }
+                }
+                Btn {
+                    y: (parent.height - self.height) / 2;
+                    side: 36px;
+                    icon: Theme.rtl ? @image-url("icons/mini-prev.svg") : @image-url("icons/mini-next.svg");
+                    label: root.labels[8];
+                    clicked => { root.act("next"); }
+                }
+                Btn {
+                    y: (parent.height - self.height) / 2;
+                    bare: true;
+                    on: root.loop-mode != "off";
+                    icon: root.loop-mode == "one" ? @image-url("icons/repeat-1.svg") : @image-url("icons/repeat.svg");
+                    label: root.labels[root.loop-mode == "one" ? 17 : root.loop-mode == "all" ? 16 : 15];
+                    clicked => { root.act("cycle-loop"); }
+                }
+            }
+            Volume {
+                x: (parent.width - self.width) / 2;
+                y: 174px;
+                width: 212px;
+                value: root.volume;
+                label: root.labels[9];
+                mute-label: root.volume == 0 ? root.labels[10] : root.labels[11];
+                changed(v) => { root.set-volume(v); }
+                mute => { root.act("mute"); }
+            }
         }
-        Text {
-            x: 38px;
-            width: input.width;
-            visible: !root.searching;
-            text: root.labels[0];
-            font-size: input.font-size;
-            color: Theme.text-muted;
-            overflow: elide;
-        }
-        input := TextInput {
-            x: 38px;
-            width: parent.width - 38px - (root.only-search ? 12px : 42px);
-            height: parent.height;
-            text <=> root.query;
-            single-line: true;
-            font-size: root.only-search ? 15px : 13.5px;
-            color: Theme.text-strong;
-            selection-background-color: Theme.fade(Theme.accent-2, 0.4);
-            vertical-alignment: center;
-            accessible-label: root.labels[0];
-            edited => { root.edited(); }
-            key-pressed(e) => {
-                if e.text == Key.Escape {
-                    root.act("close");
-                    return accept;
+
+        field := Rectangle {
+            x: root.pad;
+            y: root.player ? 220px : root.pad;
+            width: parent.width - 2 * root.pad - (root.only-search || root.player ? 0px : 38px);
+            height: root.only-search ? 44px : 38px;
+            border-radius: 10px * Theme.round;
+            background: Theme.ink-a(input.has-focus ? 0.08 : 0.06);
+            border-width: 1px;
+            border-color: Theme.ink-a(input.has-focus ? 0.2 : 0.1);
+            Image {
+                x: 12px;
+                width: 16px;
+                height: 16px;
+                source: @image-url("icons/search.svg");
+                colorize: Theme.text-muted;
+            }
+            Text {
+                x: 38px;
+                width: input.width;
+                visible: !root.searching;
+                text: root.labels[0];
+                font-size: input.font-size;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+            input := LineInput {
+                x: 38px;
+                width: parent.width - 50px;
+                text <=> root.query;
+                font-size: root.only-search ? 15px : 13.5px;
+                ink: Theme.text-strong;
+                label: root.labels[0];
+                edited => {
+                    root.keyed = false;
+                    root.edited();
                 }
-                if e.text == Key.UpArrow {
-                    root.active = max(0, root.active - 1);
-                    return accept;
+                key-pressed(e) => {
+                    if e.text == Key.Escape {
+                        root.act("close");
+                        return accept;
+                    }
+                    if e.text == Key.UpArrow || e.text == Key.DownArrow {
+                        root.active = !root.searching && !root.keyed ? 0
+                            : max(0, min(root.rows.length - 1, root.active + (e.text == Key.UpArrow ? -1 : 1)));
+                        root.keyed = true;
+                        lines.reveal(root.active * root.row-h, root.row-h);
+                        return accept;
+                    }
+                    if e.text == Key.Return {
+                        if root.searching {
+                            root.pick(root.active, e.modifiers.shift);
+                        } else if root.keyed && root.active < root.rows.length {
+                            root.jump(root.active);
+                            root.keyed = false;
+                        }
+                        return accept;
+                    }
+                    reject
                 }
-                if e.text == Key.DownArrow {
-                    root.active = min(root.hits.length - 1, root.active + 1);
-                    return accept;
-                }
-                if e.text == Key.Return {
-                    root.pick(root.active, e.modifiers.shift);
-                    return accept;
-                }
-                reject
             }
         }
         if !root.only-search: Rectangle {
-            x: parent.width - 34px;
+            x: parent.width - root.pad - 28px;
+            y: root.player ? 16px : root.pad + 5px;
             width: 28px;
             height: 28px;
             border-radius: 7px * Theme.round;
@@ -209,177 +383,63 @@ export component QuickWindow inherits Window {
                 over: open.has-hover || open.focused;
             }
         }
-    }
 
-    property <length> top: root.pad + field.height + 8px;
-    if root.searching: Rectangle {
-        y: root.top;
-        height: parent.height - self.y - root.pad;
-        clip: true;
-        accessible-role: list;
-        accessible-label: root.labels[0];
-        for h[i] in root.hits: HitRow {
+        property <bool> head: root.player && !root.searching && root.next.length > 0;
+        property <length> top: field.y + field.height + (self.head ? 38px : 8px);
+        if self.head: Text {
             x: root.pad;
-            y: i * 48px;
-            width: parent.width - 2 * root.pad;
-            hit: h;
-            at: i;
-            count: root.hits.length;
-            active: i == root.active;
-            over => { root.active = i; }
-            clicked => { root.pick(i, false); }
-        }
-        if root.hits.length == 0: Text {
-            x: root.pad;
-            y: 0;
-            width: parent.width - 2 * root.pad;
-            height: 48px;
-            text: root.note;
-            font-size: 13px;
-            color: Theme.text-muted;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-    }
-
-    if !root.searching && !root.only-search: Rectangle {
-        y: root.top;
-        height: parent.height - self.y;
-        if !root.has-track: Text {
-            y: 0;
-            height: parent.height - root.pad;
-            text: root.labels[2];
-            font-size: 13px;
-            color: Theme.text-muted;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        if root.has-track: Rectangle {
-            x: root.pad + 4px;
-            y: 6px;
-            width: parent.width - 2 * self.x;
-            height: 150px;
-            Rectangle {
-                x: 0;
-                y: 0;
-                width: 64px;
-                height: 64px;
-                border-radius: 10px * Theme.round;
-                clip: true;
-                background: Theme.ink-a(0.06);
-                Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: root.cover;
-                    image-fit: ImageFit.cover;
-                }
-            }
-            VerticalLayout {
-                x: 78px;
-                y: 0;
-                width: parent.width - 78px - 30px;
-                height: 64px;
-                alignment: center;
-                spacing: 3px;
-                Text {
-                    text: root.title-text;
-                    font-size: 14px;
-                    font-weight: Theme.fw-heavy;
-                    color: Theme.text-strong;
-                    overflow: elide;
-                }
-                Text {
-                    text: root.artist;
-                    font-size: 12px;
-                    font-weight: Theme.fw-semi;
-                    color: Theme.text-muted;
-                    overflow: elide;
-                }
-            }
-            if root.can-like: Heart {
-                x: parent.width - self.width;
-                y: 21px;
-                label: root.labels[3];
-                on: root.liked;
-                c1: root.cover-1;
-                clicked => { root.act("like"); }
-            }
-            Seek {
-                x: 0;
-                y: 76px;
-                width: parent.width;
-                progress: root.progress;
-                duration: root.duration;
-                c1: root.cover-1;
-                c2: root.cover-2;
-                label: root.labels[4];
-                seek(t) => { root.seek(t); }
-                clock(t) => { return root.clock(t); }
-            }
-            HorizontalLayout {
-                x: 0;
-                y: 100px;
-                width: self.preferred-width;
-                height: 36px;
-                spacing: 6px;
-                Btn {
-                    y: (parent.height - self.height) / 2;
-                    icon: Theme.rtl ? @image-url("icons/mini-next.svg") : @image-url("icons/mini-prev.svg");
-                    label: root.labels[5];
-                    clicked => { root.act("prev"); }
-                }
-                Btn {
-                    play: true;
-                    icon-size: 18px;
-                    icon: root.playing ? @image-url("icons/mini-pause.svg") : @image-url("icons/mini-play.svg");
-                    label: root.playing ? root.labels[6] : root.labels[7];
-                    clicked => { root.act("toggle-play"); }
-                }
-                Btn {
-                    y: (parent.height - self.height) / 2;
-                    icon: Theme.rtl ? @image-url("icons/mini-prev.svg") : @image-url("icons/mini-next.svg");
-                    label: root.labels[8];
-                    clicked => { root.act("next"); }
-                }
-            }
-            Volume {
-                x: parent.width - self.width;
-                y: 110px;
-                width: 140px;
-                value: root.volume;
-                label: root.labels[9];
-                mute-label: root.volume == 0 ? root.labels[10] : root.labels[11];
-                changed(v) => { root.set-volume(v); }
-                mute => { root.act("mute"); }
-            }
-        }
-        if root.has-track && root.next.length > 0: Text {
-            x: root.pad + 4px;
-            y: 158px;
+            y: field.y + field.height + 14px;
             text: root.labels[12];
-            font-size: 11.5px;
+            font-size: 12px;
             font-weight: Theme.fw-bold;
             color: Theme.text-muted;
         }
-        if root.has-track && root.next.length == 0: Text {
-            y: 158px;
-            height: parent.height - self.y - root.pad;
-            text: root.labels[13];
+        lines := PmScroll {
+            y: body.top;
+            width: parent.width;
+            height: max(0px, parent.height - self.y - (root.only-search ? root.pad : 1px));
+            // odstęp pod ostatnim wierszem; samo szukanie ma okno co do wiersza
+            content-h: root.rows.length * root.row-h + (root.only-search ? 0px : 8px);
+            rev: root.rev * 2 + (root.searching ? 1 : 0);
+            scrolled(y, h) => { root.scrolled(y, h); }
+            accessible-role: list;
+            accessible-label: root.searching ? root.labels[0] : root.labels[12];
+            for h[i] in root.rows: HitRow {
+                x: 8px;
+                y: i * root.row-h;
+                width: parent.width - 16px;
+                hit: h;
+                at: i;
+                count: root.rows.length;
+                active: (root.searching || root.keyed) && i == root.active;
+                over => { root.active = i; }
+                clicked => {
+                    if root.searching {
+                        root.pick(i, false);
+                    } else {
+                        root.jump(i);
+                    }
+                }
+            }
+        }
+        if root.rows.length == 0 && (root.searching || !root.only-search): Text {
+            x: root.pad;
+            y: body.top;
+            width: parent.width - 2 * root.pad;
+            height: root.only-search ? root.row-h : parent.height - self.y - root.pad;
+            text: root.searching ? root.note : root.labels[root.has-track ? 13 : 2];
             font-size: 13px;
             color: Theme.text-muted;
             horizontal-alignment: center;
             vertical-alignment: center;
+            wrap: word-wrap;
         }
-        for n[i] in root.next: HitRow {
-            x: root.pad;
-            y: 178px + i * 48px;
-            width: parent.width - 2 * root.pad;
-            hit: n;
-            at: i;
-            count: root.next.length;
-            clicked => { root.jump(i); }
-        }
+    }
+    Rectangle {
+        // tyle zaokrągla rogi okna Windows 11, a prosta ramka była w nich przerwana
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.ink-a(0.11);
     }
     TipLayer { }
 }

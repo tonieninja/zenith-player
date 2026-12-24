@@ -280,6 +280,7 @@
       "sprawdz": "To check a file, compare it with <code>SHA256SUMS</code> from the same release, or run <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. It shows whether GitHub built the file from this source."
     },
     "scoop": "On Windows also with Scoop:",
+    "brew": "On macOS also with Homebrew:",
     "wszystkie": "All files and older versions",
     "wydano": "Released on {data}. <a>What changed</a>",
     "sprawdzone": "Songs played fine in the automatic check on {data}."

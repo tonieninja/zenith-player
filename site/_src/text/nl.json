@@ -283,6 +283,7 @@
       "sprawdz": "Je kunt een bestand controleren: vergelijk het met <code>SHA256SUMS</code> van dezelfde versie, of voer <code>gh attestation verify &lt;bestand&gt; --repo tonieninja/zenith-player</code> uit. Je ziet dan of GitHub het uit deze broncode heeft gebouwd."
     },
     "scoop": "Op Windows ook met Scoop:",
+    "brew": "Op macOS ook met Homebrew:",
     "wszystkie": "Alle bestanden en oudere versies",
     "wydano": "Uitgebracht op {data}. <a>Wat er is veranderd</a>",
     "sprawdzone": "In de automatische test van {data} speelden de nummers zonder problemen."

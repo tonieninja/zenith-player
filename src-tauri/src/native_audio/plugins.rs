@@ -164,6 +164,28 @@ pub fn set_sleep_native(v: Value) {
         set_sleep(s, &v);
         s.cfg["sleep"] = v;
     });
+    crate::remote::publish_changed();
+}
+
+/// Minął termin wyłącznika; prawda pada raz.
+fn sleep_due(s: &mut St) -> bool {
+    let due = s.sleep_ends > 0 && now_ms() >= s.sleep_ends;
+    if due {
+        s.sleep_ends = 0;
+    }
+    due
+}
+
+/// Zegar silnika stoi, gdy gra telewizor, więc o termin pyta wtedy jego stan.
+pub fn sleep_over() -> bool {
+    st(sleep_due)
+}
+
+// termin minął na pauzie, więc „graj” zaczyna bez wyłącznika; między dwoma utworami dalej obowiązuje
+fn drop_missed_sleep(s: &mut St) {
+    if s.cur.as_ref().is_none_or(|c| c.since.is_none()) {
+        sleep_due(s);
+    }
 }
 
 /// Dla zasobnika: tryb „po utworze” / „po kolejce” albo sekundy do końca odliczania.
@@ -292,11 +314,11 @@ fn maybe_scrobble(s: &mut St) {
         } else {
             st(|s| {
                 s.failed.extend(failed);
-                let n = s.failed.len();
-                // przy długim braku sieci zostaje 50 najnowszych
-                if n > 50 {
-                    s.failed.drain(..n - 50);
-                }
+                let over = s
+                    .failed
+                    .len()
+                    .saturating_sub(crate::other_players::KEEP_FAILED);
+                s.failed.drain(..over);
             });
         }
     });
@@ -381,6 +403,7 @@ pub fn began(track: &Value, playing: bool, from: Option<&str>) {
 
 pub fn track_started(track: &Value, from: Option<&str>) {
     st(|s| {
+        drop_missed_sleep(s);
         tally(s);
         maybe_scrobble(s);
         let c = listen_of(track, true, from);
@@ -398,9 +421,8 @@ pub fn play_state(playing: bool) {
     st(|s| {
         tally(s);
         maybe_scrobble(s);
-        // termin minął na pauzie, więc „graj” zaczyna bez wyłącznika
-        if playing && s.sleep_ends <= now_ms() {
-            s.sleep_ends = 0;
+        if playing {
+            drop_missed_sleep(s);
         }
         if let Some(c) = s.cur.as_mut() {
             c.since = if playing {
@@ -467,11 +489,8 @@ pub fn tick(snap: &Snapshot) -> Option<Act> {
         if let Some(a) = skip_blocked(s) {
             return Some(a);
         }
-        if s.sleep_ends > 0 && now_ms() >= s.sleep_ends {
-            s.sleep_ends = 0;
-            if !snap.paused {
-                return Some(Act::Pause);
-            }
+        if sleep_due(s) && !snap.paused {
+            return Some(Act::Pause);
         }
         if !on(&s.cfg, "sponsorblock") || snap.paused {
             return None;
@@ -725,6 +744,21 @@ mod tests {
             &json!({ "sleep": { "kind": "time", "endsAt": later } }),
         );
         assert_eq!(s.sleep_ends, later);
+    }
+
+    #[test]
+    fn a_timer_that_ran_out_between_songs_still_stops_the_music() {
+        let mut s = St::default();
+        let song = json!({ "id": "a", "title": "t", "artist": "w" });
+        set_sleep(&mut s, &json!({ "kind": "time", "endsAt": 5_000.0 }));
+        s.cur = Some(listen_of(&song, true, None));
+        drop_missed_sleep(&mut s);
+        assert!(sleep_due(&mut s) && !sleep_due(&mut s));
+        // na pauzie termin przepada, żeby „graj” nie stanęło od razu
+        set_sleep(&mut s, &json!({ "kind": "time", "endsAt": 5_000.0 }));
+        s.cur = Some(listen_of(&song, false, None));
+        drop_missed_sleep(&mut s);
+        assert!(!sleep_due(&mut s));
     }
 
     #[test]

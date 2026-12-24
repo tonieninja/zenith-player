@@ -2,7 +2,7 @@
 import { Theme } from "theme.slint";
 import { KeyArea } from "press.slint";
 import { Tr, Nav } from "shell.slint";
-import { PageScroll, Icon } from "feed.slint";
+import { PageScroll, Icon, EmptyState, Thumb } from "feed.slint";
 import { SkinButton, SkinCard } from "skin.slint";
 import { WithTip } from "tip.slint";
 import { RecapHour, Rhythm, DayGrid, WeekChart } from "rhythm.slint";
@@ -61,7 +61,7 @@ component RecapChip inherits Rectangle {
     height: Theme.lh(13px) + 16px + 2px;
     opacity: root.enabled ? 1 : 0.6;
     Rectangle {
-        property <length> lift: root.hover && Theme.lifts ? -2px : 0;
+        property <length> lift: root.hover && !ta.pressed && Theme.lifts ? -2px : 0;
         animate lift { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         y: lift;
         border-radius: 10px * Theme.round;
@@ -148,9 +148,8 @@ component RecapLine inherits Rectangle {
         border-radius: 6px * Theme.round;
         background: Theme.ink-a(0.08);
         clip: true;
-        if root.item.has-cover: Image {
-            width: parent.width;
-            height: parent.height;
+        Thumb {
+            has: root.item.has-cover;
             source: root.item.cover;
         }
         if !root.item.has-cover: Icon {
@@ -312,11 +311,17 @@ export component RecapView inherits Rectangle {
                     }
                 }
             }
-            if Recap.state != 1: Text {
-                text: Recap.state == 0 ? Tr.get("recapLoading", Tr.rev) : Recap.state == 2 ? Tr.get("recapFailed", Tr.rev) : Tr.get("recapEmpty", Tr.rev);
+            if Recap.state == 0: Text {
+                text: Tr.get("recapLoading", Tr.rev);
                 font-size: 16px;
                 color: Theme.text-muted;
                 vertical-alignment: center;
+            }
+            if Recap.state >= 2: EmptyState {
+                desc: Tr.get(Recap.state == 2 ? "recapFailed" : "recapEmpty", Tr.rev);
+                retry: Recap.state == 2;
+                link: false;
+                retried => { Recap.pick(Recap.period); }
             }
             if Recap.state == 1: VerticalLayout {
                 spacing: 20px;

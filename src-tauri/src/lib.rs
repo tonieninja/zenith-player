@@ -111,8 +111,8 @@ pub use listenbrainz::{
 };
 pub use local_api::{local_api_new_token, local_api_start, local_api_stop, local_api_widget};
 pub use local_files::{
-    local_browse, local_list, local_open_dropped, local_page, local_scan, local_status,
-    pick_file_blocking, pick_folder_blocking, PAGE as LOCAL_PAGE,
+    is_local_id, local_browse, local_list, local_open_dropped, local_page, local_scan,
+    local_status, pick_file_blocking, pick_folder_blocking, PAGE as LOCAL_PAGE,
 };
 pub use local_tags::{local_tags, local_tags_save, Tags as FileTags};
 pub use login_nav::{
@@ -403,13 +403,15 @@ fn sleep_line((after, left): (Option<String>, u64), t: &i18n::Texts) -> String {
     }
 }
 
-/// Silnik przestaje zapisywać i wysyłać odsłuchy, a status w Discordzie gaśnie od razu.
+/// Silnik przestaje zapisywać i wysyłać odsłuchy, a status w Discordzie gaśnie i wraca od razu.
 pub fn set_private_engine(on: bool) {
     native_audio::set_private(on);
     if on {
         crate::rt::spawn(async {
             let _ = discord::discord_clear_presence().await;
         });
+    } else {
+        native_audio::headless::discord_refresh();
     }
 }
 
@@ -576,6 +578,8 @@ pub(crate) fn repackaged_deb() -> bool {
 pub fn stop_engine() {
     report::closing();
     native_audio::headless::save_on_quit();
+    openrgb::quit();
+    let _ = dualsense_stop();
     native_audio::vst::quit();
     report::close();
 }
@@ -583,8 +587,8 @@ pub fn stop_engine() {
 /// Wszystko poza oknem; woła to każda warstwa UI zaraz po `host::install`.
 pub fn start_engine() {
     if let Ok(dir) = host::log_dir() {
-        report::init(&dir);
-        crash::init(&dir);
+        let closed = report::init(&dir);
+        crash::init(&dir, closed);
         crash_send::start(&dir);
     }
     crash::watch_main(host::on_main);
@@ -621,6 +625,7 @@ pub fn start_engine() {
         stream::wipe_netscape_cookie_file();
         browser_cookies::sweep_copies(&std::env::temp_dir());
         autostart::repair();
+        deeplink::repair();
     });
     std::thread::spawn(move || {
         deps::hydrate();

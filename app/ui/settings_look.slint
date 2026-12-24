@@ -279,7 +279,8 @@ export component SettingsView inherits Rectangle {
     // „Wtyczki” i „Ustawienia” w pasku bocznym to ta sama strona, więc przewinięcie zostawało po poprzednim dziale
     property <int> cat: Settings.cat;
     changed cat => { scroll.to-top(); }
-    property <bool> wide: root.vw > 1080px;
+    // lista działów z boku ma 372 px i nie przewija się, więc w niższym oknie ostatnie działy były nie do kliknięcia
+    property <bool> wide: root.vw > 1080px && root.height >= 380px;
     property <length> page-w: scroll.inner - 24px;
     property <length> side-w: 224px;
     property <length> side: root.wide ? root.side-w + 30px : 0;
@@ -328,115 +329,120 @@ export component SettingsView inherits Rectangle {
                     SearchField { }
                     SectionStrip { go(i) => { root.go(i); } }
                 }
-                head := HorizontalLayout {
-                    height: 54px;
-                    padding-bottom: 14px;
-                    spacing: 16px;
-                    Heading {
-                        text: root.found ? Tr.get("settings", Tr.rev) : Settings.title;
-                        font-size: 26px;
-                        font-weight: Theme.fw-heavy;
-                        letter-spacing: -0.52px;
-                        vertical-alignment: center;
-                        wrap: no-wrap;
-                        overflow: elide;
-                        horizontal-stretch: 1;
+                VerticalLayout {
+                    property <float> shown: Settings.bare ? 0 : 1;
+                    animate shown { duration: Settings.bare || Theme.veils ? 0ms : Theme.dur(220ms); easing: Theme.ease-out; }
+                    opacity: self.shown;
+                    head := HorizontalLayout {
+                        height: 54px;
+                        padding-bottom: 14px;
+                        spacing: 16px;
+                        Heading {
+                            text: root.found ? Tr.get("settings", Tr.rev) : Settings.title;
+                            font-size: 26px;
+                            font-weight: Theme.fw-heavy;
+                            letter-spacing: -0.52px;
+                            vertical-alignment: center;
+                            wrap: no-wrap;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if !root.found && Settings.can-restore: RestoreButton { }
                     }
-                    if !root.found && Settings.can-restore: RestoreButton { }
-                }
-                // --- strona początkowa ---
-                if root.home: quick := Rectangle {
-                    property <int> cols: root.main-w >= 900px ? 4 : root.main-w >= 620px ? 3 : 2;
-                    property <length> tile: (root.main-w - (self.cols - 1) * 14px) / self.cols;
-                    property <int> n: Settings.groups[0].rows.length;
-                    height: ceil(self.n / self.cols) * (104px + 14px);
-                    for r[i] in Settings.groups[0].rows: QuickTile {
-                        x: mod(i, quick.cols) * (quick.tile + 14px);
-                        y: floor(i / quick.cols) * (104px + 14px);
-                        width: quick.tile;
-                        item: r;
-                        icon: Icons.all[Icons.start[i]];
+                    // --- strona początkowa ---
+                    if root.home: quick := Rectangle {
+                        property <int> cols: root.main-w >= 900px ? 4 : root.main-w >= 620px ? 3 : 2;
+                        property <length> tile: (root.main-w - (self.cols - 1) * 14px) / self.cols;
+                        property <int> n: Settings.groups[0].rows.length;
+                        height: ceil(self.n / self.cols) * (104px + 14px);
+                        for r[i] in Settings.groups[0].rows: QuickTile {
+                            x: mod(i, quick.cols) * (quick.tile + 14px);
+                            y: floor(i / quick.cols) * (104px + 14px);
+                            width: quick.tile;
+                            item: r;
+                            icon: Icons.all[Icons.start[i]];
+                        }
                     }
-                }
-                if root.home: VerticalLayout {
-                    for p in Settings.picks: VerticalLayout {
-                        padding-bottom: 12px;
-                        Plate {
-                            property <bool> tall: root.main-w < 640px;
-                            height: self.tall ? pick-name.preferred-height + 12px + grid.height + 32px : max(grid.height, pick-name.preferred-height) + 32px;
-                            pick-name := Heading {
-                                x: 18px;
-                                y: parent.tall ? 16px : (parent.height - self.height) / 2;
-                                width: parent.tall ? parent.width - 36px : 150px;
-                                text: p.title;
-                                font-size: 14.5px;
-                            }
-                            grid := PickGrid {
-                                x: parent.tall ? 18px : 186px;
-                                y: parent.tall ? 16px + pick-name.height + 12px : (parent.height - self.height) / 2;
-                                width: parent.width - self.x - 18px;
-                                max-w: 140px;
-                                set: p;
-                                picked(v) => { Settings.picked(p.id, v); }
+                    if root.home: VerticalLayout {
+                        for p in Settings.picks: VerticalLayout {
+                            padding-bottom: 12px;
+                            Plate {
+                                property <bool> tall: root.main-w < 640px;
+                                height: self.tall ? pick-name.preferred-height + 12px + grid.height + 32px : max(grid.height, pick-name.preferred-height) + 32px;
+                                pick-name := Heading {
+                                    x: 18px;
+                                    y: parent.tall ? 16px : (parent.height - self.height) / 2;
+                                    width: parent.tall ? parent.width - 36px : 150px;
+                                    text: p.title;
+                                    font-size: 14.5px;
+                                }
+                                grid := PickGrid {
+                                    x: parent.tall ? 18px : 186px;
+                                    y: parent.tall ? 16px + pick-name.height + 12px : (parent.height - self.height) / 2;
+                                    width: parent.width - self.x - 18px;
+                                    max-w: 140px;
+                                    set: p;
+                                    picked(v) => { Settings.picked(p.id, v); }
+                                }
                             }
                         }
                     }
-                }
-                // --- wyniki szukania ---
-                if root.found: VerticalLayout {
-                    spacing: 16px;
-                    for g in Settings.groups: VerticalLayout {
-                        spacing: 8px;
-                        HorizontalLayout {
+                    // --- wyniki szukania ---
+                    if root.found: VerticalLayout {
+                        spacing: 16px;
+                        for g in Settings.groups: VerticalLayout {
+                            spacing: 8px;
+                            HorizontalLayout {
+                                alignment: start;
+                                path := Text {
+                                    text: g.title;
+                                    font-size: 13.5px;
+                                    font-weight: Theme.fw-bold;
+                                    color: path-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                                    animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                                    path-ta := Press {
+                                        label: g.title;
+                                        clicked => {
+                                            Settings.open-cat(g.cat);
+                                            scroll.to-top();
+                                            root.turned(0);
+                                        }
+                                    }
+                                }
+                            }
+                            RowsCard {
+                                rows: g.rows;
+                                reveal(y, h) => { root.show(y, h); }
+                            }
+                        }
+                    }
+                    // --- karty działu ---
+                    if !root.home && !root.found: cards := HorizontalLayout {
+                        property <int> n: root.main-w >= 640px ? 2 : 1;
+                        spacing: 16px;
+                        alignment: start;
+                        for k in cards.n: VerticalLayout {
+                            width: (root.main-w - (cards.n - 1) * 16px) / cards.n;
                             alignment: start;
-                            path := Text {
-                                text: g.title;
-                                font-size: 13.5px;
-                                font-weight: Theme.fw-bold;
-                                color: path-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
-                                animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
-                                path-ta := Press {
-                                    label: g.title;
-                                    clicked => {
-                                        Settings.open-cat(g.cat);
-                                        scroll.to-top();
-                                        root.turned(0);
+                            for g in Settings.groups: VerticalLayout {
+                                if cards.n == 1 || g.col == k: VerticalLayout {
+                                    padding-bottom: 16px;
+                                    PanelCard {
+                                        group: g;
+                                        reveal(y, h) => { root.show(y, h); }
+                                        goal(y) => { root.show-card(y); }
                                     }
                                 }
                             }
                         }
-                        RowsCard {
-                            rows: g.rows;
-                            reveal(y, h) => { root.show(y, h); }
-                        }
                     }
-                }
-                // --- karty działu ---
-                if !root.home && !root.found: cards := HorizontalLayout {
-                    property <int> n: root.main-w >= 640px ? 2 : 1;
-                    spacing: 16px;
-                    alignment: start;
-                    for k in cards.n: VerticalLayout {
-                        width: (root.main-w - (cards.n - 1) * 16px) / cards.n;
-                        alignment: start;
-                        for g in Settings.groups: VerticalLayout {
-                            if cards.n == 1 || g.col == k: VerticalLayout {
-                                padding-bottom: 16px;
-                                PanelCard {
-                                    group: g;
-                                    reveal(y, h) => { root.show(y, h); }
-                                    goal(y) => { root.show-card(y); }
-                                }
-                            }
-                        }
+                    if Settings.empty != "": Quiet {
+                        height: 120px;
+                        text: Settings.empty;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
                     }
-                }
-                if Settings.empty != "": Quiet {
-                    height: 120px;
-                    text: Settings.empty;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
                 }
             }
         }

@@ -212,7 +212,7 @@ pub fn rows() -> Vec<SetRow> {
             rows.push(SetRow {
                 kind: if i.paired_devices > 0 { 3 } else { 0 },
                 name: format!("{}: {}", tr("remoteClients"), i.clients).into(),
-                desc: format!("{}: {}", tr("remotePaired"), i.paired_devices).into(),
+                note: format!("{}: {}", tr("remotePaired"), i.paired_devices).into(),
                 button: tr("remoteForget").into(),
                 ..row("devices")
             });

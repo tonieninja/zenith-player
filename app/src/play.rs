@@ -37,6 +37,10 @@ fn tr(key: &str) -> String {
 pub fn open_from() {
     let (id, title) = (headless::plan_value("playingFromId"), headless::plan_value("playingFrom"));
     let Some(id) = id.as_str().filter(|id| !id.is_empty()) else { return };
+    // radio bez strony wczytałoby się od nowa i zaczęło kolejkę od początku
+    if !has_page(id) {
+        return with_window(crate::playerview::open);
+    }
     let kind = if id.starts_with("UC") {
         "artist"
     } else if ["MPRE", "OLAK5uy", "spotify:album:"].iter().any(|p| id.starts_with(p)) {
@@ -44,7 +48,8 @@ pub fn open_from() {
     } else {
         "playlist"
     };
-    item(&json!({ "id": id, "type": kind, "title": title, "artist": "", "cover": "" }), &[], "", false);
+    let card = json!({ "id": id, "type": kind, "title": title, "artist": "", "cover": "" });
+    with_window(|w| crate::library::open_pin(w, &card));
 }
 
 pub fn install(w: &AppWindow) {
@@ -110,6 +115,12 @@ pub fn item<'a>(t: &Value, list: impl Into<Cow<'a, [Value]>>, title: &str, play:
         _ if kind == "track" || is_video(id) => tracks(t, list, Some(title)),
         _ => collection(t.clone(), false),
     }
+}
+
+/// Podpis przycisku na dużej karcie: wykonawca nie gra, tylko otwiera swoją stronę, jak w `item`.
+pub fn hero_label(t: &Value) -> String {
+    let opens = matches!(t["type"].as_str(), Some("artist" | "profile")) && !own_page(t["id"].as_str().unwrap_or(""));
+    tr(if opens { "ctxGoToArtist" } else { "play" })
 }
 
 // tyle Windows daje domyślnie na drugie kliknięcie
@@ -228,6 +239,21 @@ fn stirred(mut items: Vec<Value>, heard: &HashSet<String>) -> Vec<Value> {
         items.swap(i, j);
     }
     items
+}
+
+/// Wybór, który dopiero pyta sieć; gdy zanim odpowie, użytkownik puści coś innego, `current` odda inny numer.
+pub fn claim() -> u64 {
+    SEQ.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+pub fn current() -> u64 {
+    SEQ.load(Ordering::Relaxed)
+}
+
+/// Strona doczytała się do końca, a jej początek już gra: reszta idzie na koniec kolejki.
+pub fn loaded(all: Vec<Value>, title: &str) {
+    let mixed = headless::plan_value("shuffle").as_bool() == Some(true);
+    append_tail(&if mixed { smart_shuffle(all) } else { all }, 0, title);
 }
 
 /// Zatrzymuje dociąganie reszty kolekcji, żeby nie dokleiła się za nową kolejką.
@@ -557,7 +583,7 @@ pub fn artist_from(avatar: &Value, header: &Value, sections: &[Value], mode: &st
         top.clone()
     };
     let Some(first) = list.first().cloned() else {
-        return;
+        return open_page(format!("browse:{}", avatar["id"].as_str().unwrap_or("")), Some(avatar.clone()));
     };
     tracks(&first, &list, Some(&name));
     if shuffle {
@@ -569,15 +595,22 @@ pub fn artist_from(avatar: &Value, header: &Value, sections: &[Value], mode: &st
 /// Najlepszy wynik gra wykonawcę bez wchodzenia na jego stronę, jak w YouTube Music.
 pub fn artist(avatar: Value, mode: &'static str) {
     let id = avatar["id"].as_str().unwrap_or("").to_string();
+    if own_page(&id) {
+        return collection(avatar, mode == "shuffle");
+    }
+    let seq = claim();
     zp::rt::spawn(async move {
-        let page = innertube::artist_native(id).await;
+        let page = match zp::spotify_catalog::is_id(&id) {
+            true => zp::spotify_catalog::artist(&id).await,
+            false => innertube::artist_native(id).await,
+        };
         let _ = slint::invoke_from_event_loop(move || match page {
+            _ if current() != seq => {}
             Ok(p) if !p["header"].is_null() => {
                 let sections = p["sections"].as_array().cloned().unwrap_or_default();
                 artist_from(&avatar, &p["header"], &sections, mode);
             }
-            Ok(_) => {}
-            Err(_) => toast::push(&tr("loadFailed"), Tone::Error),
+            _ => toast::push(&tr("loadFailed"), Tone::Error),
         });
     });
 }
@@ -588,10 +621,8 @@ fn append_tail(all: &[Value], first: usize, title: &str) {
         return;
     }
     let (len, have) = headless::with_queue(|q, _| {
-        let ids: std::collections::HashSet<String> = q
-            .iter()
-            .filter_map(|t| t["id"].as_str().map(str::to_string))
-            .collect();
+        // utwór ze Spotify zmienił już w kolejce id na dopasowane
+        let ids: HashSet<String> = q.iter().map(|t| key(t).to_string()).collect();
         (q.len(), ids)
     });
     let tail: Vec<Value> = all[first..]
@@ -614,6 +645,15 @@ fn append_tail(all: &[Value], first: usize, title: &str) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_card_with_an_artist_opens_the_page() {
+        let label = |kind: &str, id: &str| hero_label(&json!({ "type": kind, "id": id }));
+        assert_eq!(label("artist", "UCx"), tr("ctxGoToArtist"));
+        assert_eq!(label("artist", &format!("{}x", zp::LOCAL_PAGE)), tr("play"));
+        assert_eq!(label("track", "abc-_123456"), tr("play"));
+        assert_eq!(label("album", "MPREx"), tr("play"));
+    }
 
     #[test]
     fn radios_play_and_albums_open_a_page() {

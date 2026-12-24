@@ -120,7 +120,7 @@ component PickTile inherits Rectangle {
         border-radius: root.r;
         border-width: opt.on ? 2px : 1px;
         border-color: opt.on ? Theme.accent-1 : ta.has-hover ? Theme.ink-a(0.3) : Theme.ink-a(0.14);
-        background: !root.bare ? transparent : ta.has-hover ? Theme.ink-a(0.08) : Theme.ink-a(0.04);
+        background: !root.bare ? transparent : ta.has-hover ? Theme.ink-a(ta.pressed ? 0.13 : 0.08) : Theme.ink-a(0.04);
         animate border-color, background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         if !root.bare: Rectangle {
             x: root.dot ? 4px : 3px;

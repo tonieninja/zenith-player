@@ -63,6 +63,11 @@ export function markdown(source, file, pages = {}) {
     } else if (lines[0].startsWith('- ')) {
       const items = block.split(/\n(?=- )/).map((i) => i.slice(2).replace(/\n\s*/g, ' '));
       out.push(`<ul>${items.map((i) => `<li>${put(i)}</li>`).join('')}</ul>`);
+    } else if (lines[0].startsWith('1. ')) {
+      const items = block
+        .split(/\n(?=\d+\. )/)
+        .map((i) => i.replace(/^\d+\. /, '').replace(/\n\s*/g, ' '));
+      out.push(`<ol>${items.map((i) => `<li>${put(i)}</li>`).join('')}</ol>`);
     } else if (/^(#|>|```|\d+\. |\* |!\[|<)/.test(lines[0])) {
       throw new Error(`${file}: nieobsługiwany blok „${lines[0].slice(0, 40)}”`);
     } else out.push(`<p>${put(lines.join(' '))}</p>`);

@@ -97,9 +97,8 @@ pub fn rows(entry: &str, refresh: fn()) -> Option<Vec<SetRow>> {
         rows.push(SetRow {
             kind: if place.is_some() { 2 } else { 0 },
             name: tr("dvChannel").into(),
-            desc: if none { tr("dvNoChannels") } else { String::new() }.into(),
             value: place.map(|p| p.name.clone()).unwrap_or_default().into(),
-            note: note.into(),
+            note: if none { tr("dvNoChannels") } else { note }.into(),
             tone,
             ..row("channel")
         });

@@ -13,7 +13,8 @@ pub const KEY: &str = "zenith_scrobble_apps";
 const EVERY: Duration = Duration::from_secs(5);
 /// Dłuższa przerwa między odczytami to uśpiony komputer, a nie słuchanie.
 const MAX_GAP: f64 = 10.0;
-const KEEP_FAILED: usize = 50;
+/// Kilka dni słuchania bez sieci; starszych Last.fm i tak nie przyjmuje.
+pub const KEEP_FAILED: usize = 500;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Player {
@@ -174,24 +175,29 @@ async fn scrobble(t: Listen) {
     let mut failed = FAILED.lock().await;
     let mut todo = std::mem::take(&mut *failed);
     todo.extend(["lastfm-scrobbler", "listenbrainz-scrobbler"].map(|s| (s, t.clone())));
+    let mut refused: Vec<(&str, Listen)> = Vec::new();
     for (service, t) in todo {
         if !crate::prefs::plugin_on(service) {
+            continue;
+        }
+        // po jednej odmowie bez sieci każdy następny czekałby kilkanaście sekund na to samo
+        if refused.iter().any(|r| r.0 == service) {
+            failed.push((service, t));
             continue;
         }
         let sent = match service {
             "lastfm-scrobbler" => crate::lastfm::lastfm_scrobble(t.clone()).await,
             _ => crate::listenbrainz::listenbrainz_submit(t.clone()).await,
         };
-        match sent {
-            Err(e) if e != "not connected" => {
-                crate::diag::warn(format!(
-                    "[zenith] {service}: listen from another app kept: {e}"
-                ));
-                failed.push((service, t));
-            }
-            _ => {}
+        if let Err(e) = sent {
+            crate::diag::warn(format!(
+                "[zenith] {service}: listen from another app kept: {e}"
+            ));
+            refused.push((service, t));
         }
     }
+    // odrzucony czeka na końcu, żeby następnym razem nie zatrzymał reszty
+    failed.extend(refused);
     let over = failed.len().saturating_sub(KEEP_FAILED);
     failed.drain(..over);
 }

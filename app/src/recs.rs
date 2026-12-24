@@ -102,6 +102,11 @@ pub async fn collection(card: Value, mut on_page: impl FnMut(Value) + Send) -> R
         let items: Vec<Value> = list(&rows).iter().map(crate::library::local_track).collect();
         return Ok(json!({ "status": if items.is_empty() { "empty" } else { "ok" }, "items": items }));
     }
+    // własna kolekcja z tego komputera, np. przypięta do paska
+    if id.starts_with("lib:") {
+        let items = crate::library::tracks_of(&id).await.unwrap_or_default();
+        return Ok(json!({ "status": if items.is_empty() { "empty" } else { "ok" }, "items": items }));
+    }
     if !id.starts_with("mix:") {
         let name = format!("list:{id}");
         // bez sieci kopia od razu, a nie dopiero po kilku sekundach prób

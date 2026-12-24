@@ -14,7 +14,7 @@ pub fn remote_state() -> Value {
     }
     let s = snapshot();
     v["isPlaying"] = (!s.paused && s.has_source).into();
-    v["position"] = s.t.into();
+    v["position"] = shown_position(&s).into();
     v["duration"] = s.d.unwrap_or(0.0).into();
     v["volume"] = with(|st| st.master).unwrap_or(0.8).into();
     v["muted"] = s.muted.into();
@@ -92,18 +92,20 @@ pub fn api_state() -> Value {
         let i = index(&h.plan);
         (h.plan["queue"][i].clone(), i, queue_len(&h.plan))
     });
-    let s = snapshot();
+    let s = shown_snapshot();
+    let tv = crate::cast::live().map(|c| (c.volume, c.muted));
+    let (volume, muted) = tv.unwrap_or_else(|| (master_volume(), s.muted));
     let cover = track["coverLarge"].as_str().or(track["cover"].as_str());
     serde_json::json!({
         "track": track.is_object().then(|| serde_json::json!({
             "id": track["id"], "title": track["title"], "artist": track["artist"],
             "album": track["album"], "cover": cover,
         })),
-        "position": s.t,
+        "position": shown_position(&s),
         "duration": s.d,
         "playing": !s.paused && s.has_source,
-        "muted": s.muted,
-        "volume": with(|st| st.master).unwrap_or(0.8),
+        "muted": muted,
+        "volume": volume,
         "index": i,
         "queueLength": n,
     })
@@ -147,7 +149,7 @@ pub fn api_command(c: &Value) -> bool {
         "addTrack" | "playNextTrack" => insert_track(&c["track"], c["cmd"] == "playNextTrack"),
         _ => return false,
     }
-    crate::remote::publish_headless();
+    // bez odpowiedzi od razu: telewizor wykona skok za chwilę, a stan sprzed niego cofnąłby suwak w telefonie
     true
 }
 

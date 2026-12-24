@@ -19,7 +19,8 @@ thread_local! {
 #[derive(Default)]
 struct St {
     key: &'static str,
-    before: Option<String>,
+    // „Anuluj” przywraca też źródło i drugi kolor, bo zmiana gotowego motywu rusza wszystkie trzy
+    before: Vec<(&'static str, Option<String>)>,
     all: Vec<String>,
     names: Vec<String>,
 }
@@ -28,26 +29,32 @@ fn tr(key: &str) -> String {
     zp::i18n::current().get(key).to_string()
 }
 
-fn put(key: &str, value: Option<&str>) {
+fn save(key: &str, value: Option<&str>) {
     match value.filter(|v| !v.is_empty()) {
         Some(v) => prefs::put(key, v),
         None => prefs::clear(key),
     }
+}
+
+fn put(key: &str, value: Option<&str>) {
+    if !is_font(key) {
+        crate::colors::take_over(key == crate::colors::PRIMARY);
+    }
+    save(key, value);
     crate::appearance::repaint();
 }
 
 fn start(w: &AppWindow, key: &'static str, title: &str) {
-    ST.with(|s| {
-        *s.borrow_mut() = St {
-            key,
-            before: prefs::value(key),
-            ..St::default()
-        }
-    });
+    let keys = if is_font(key) { vec![key] } else { crate::colors::KEYS.to_vec() };
+    let before = keys.into_iter().map(|k| (k, prefs::value(k))).collect();
+    ST.with(|s| *s.borrow_mut() = St { key, before, ..St::default() });
     let p = w.global::<Pick>();
     p.set_title(tr(title).into());
     p.set_fonts(is_font(key));
-    p.set_own(prefs::value(key).is_some());
+    p.set_own(match is_font(key) {
+        true => prefs::value(key).is_some(),
+        false => crate::colors::own(key == crate::colors::PRIMARY).is_some(),
+    });
 }
 
 fn is_font(key: &str) -> bool {
@@ -184,7 +191,8 @@ fn close(w: &AppWindow, keep: bool) {
     let St { key, before, .. } = ST.with(|s| s.take());
     let p = w.global::<Pick>();
     if !keep {
-        put(key, before.as_deref());
+        before.iter().for_each(|(k, v)| save(k, v.as_deref()));
+        crate::appearance::repaint();
     } else if !is_font(key) && p.get_own() {
         let hex = crate::colors::hex(&p.get_hex());
         // ostatni ruch myszy mógł jeszcze czekać na zegar

@@ -45,7 +45,7 @@ export component Checker inherits Rectangle {
     }
 }
 
-// Tło i ramka przycisku z list :is(...) skórek, nad tłem komponentu; zwykły Zenith nie rysuje nic.
+// Tło i ramka przycisku z list :is(...) skórek, nad tłem komponentu; zwykły Zenith rysuje tylko wciśnięcie.
 // `on`: wybrany albo zapisany; `radius` to zaokrąglenie komponentu, które coral i contrast zostawiają.
 export component SkinButton inherits Rectangle {
     in property <bool> hover;
@@ -53,6 +53,11 @@ export component SkinButton inherits Rectangle {
     in property <bool> on;
     in property <length> radius;
     property <string> skin: Theme.skin;
+    if skin == "": Rectangle {
+        border-radius: root.radius;
+        background: root.on ? #000000.with-alpha(root.pressed ? 0.1 : 0) : Theme.ink-a(root.pressed ? 0.1 : 0);
+        animate background { duration: Theme.dur(root.pressed ? 60ms : 150ms); easing: Theme.ease-out; }
+    }
     if skin == "coral": Rectangle {
         border-radius: root.radius;
         background: root.on ? Theme.accent-fill : Theme.fill;

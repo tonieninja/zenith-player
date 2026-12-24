@@ -1226,7 +1226,7 @@ code {
   margin-inline: auto;
   padding: clamp(36px, 7svh, 80px) var(--m) 0;
 }
-.kartka > :is(p, ul, h3) {
+.kartka > :is(p, ul, ol, h3) {
   max-width: 72ch;
 }
 .kartka :is(p, li) {
@@ -1246,6 +1246,10 @@ code {
   font-weight: 750;
   font-stretch: 112%;
   line-height: 1.25;
+}
+.kartka ol {
+  margin-top: 1em;
+  padding-inline-start: 1.6em;
 }
 .kartka ul:not(.czyste) {
   margin-top: 0.8em;

@@ -255,3 +255,8 @@ wątku okna podczas grania. Teraz każde drzewo (`if`, wiersz `for`, treść okn
 `visit_trees` to `visit_items` z miejscem na tę decyzję, `evaluate_steady` pilnuje zmian w trakcie odwiedzin
 (test `a_change_during_the_visit_is_noticed`). `app/tests/redraw.rs` porównuje 1500 losowych klatek częściowych z pełnymi.
 Szukać „Zenith:”.
+
+## Ikona zasobnika wraca sama (i-slint-core: items/system_tray/windows.rs)
+
+`update()` próbuje `NIM_MODIFY`, a gdy pasek nie zna ikony, dodaje ją przez `NIM_ADD`. Bez tego ikona odrzucona przy
+starcie (pasek jeszcze nie gotowy) nie pokazywała się już do końca pracy programu.

@@ -92,7 +92,7 @@ component FontList inherits Rectangle {
             width: root.width - 10px;
             height: root.row-h;
             border-radius: 8px * Theme.round;
-            background: self.at == Pick.cur ? Theme.ink-a(0.12) : ta.has-hover ? Theme.ink-a(0.06) : transparent;
+            background: self.at == Pick.cur ? Theme.ink-a(0.12) : ta.has-hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.06) : transparent;
             Text {
                 x: 12px;
                 width: parent.width - 48px;

@@ -119,14 +119,20 @@ fn is(file: &Path, sum: &str) -> bool {
 
 async fn download(url: &str, to: &Path) -> Result<(), String> {
     use std::io::Write;
-    let http = crate::player::client("ZenithPlayer", 120, true).ok_or("no http client")?;
-    let mut res = http.get(url).send().await.map_err(|e| e.to_string())?;
+    // wolne łącze ma dostać cały plik, a przerywa dopiero to, które stanęło
+    let stall = Duration::from_secs(30);
+    let http = crate::player::client("ZenithPlayer", 3600, true).ok_or("no http client")?;
+    let got = tokio::time::timeout(stall, http.get(url).send()).await;
+    let mut res = got.map_err(|_| "no answer")?.map_err(|e| e.to_string())?;
     if !res.status().is_success() {
         return Err(format!("HTTP {}", res.status()));
     }
     let mut out = std::fs::File::create(to).map_err(|e| e.to_string())?;
     let mut size = 0;
-    while let Some(part) = res.chunk().await.map_err(|e| e.to_string())? {
+    loop {
+        let part = tokio::time::timeout(stall, res.chunk()).await;
+        let part = part.map_err(|_| "stalled")?.map_err(|e| e.to_string())?;
+        let Some(part) = part else { break };
         size += part.len();
         if size > MAX {
             return Err("too large".into());
@@ -204,7 +210,14 @@ pub async fn find(video_id: &str) -> Option<DirectAudio> {
     let dir = dir()?;
     crate::prefs::put(USED, &now_secs().to_string());
     if !exe(&dir).is_file() {
-        if let Err(e) = refresh(repo, &dir).await {
+        // osobne zadanie: utwór przestaje czekać po 2 minutach, a plik ściąga się dalej dla następnego
+        let at = dir.clone();
+        let task = crate::rt::spawn(async move { refresh(repo, &at).await });
+        let got = match tokio::time::timeout(Duration::from_secs(120), task).await {
+            Ok(done) => done.map_err(|e| e.to_string()).and_then(|r| r),
+            Err(_) => Err("still downloading".into()),
+        };
+        if let Err(e) = got {
             crate::diag::warn(format!("[yt-dlp] not available: {e}"));
             return None;
         }

@@ -7,7 +7,6 @@ use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffe
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
-use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
 
 // okładki zostają jeszcze tyle wierszy poza oknem, żeby krótkie przewinięcie ich nie dekodowało od nowa
@@ -85,6 +84,8 @@ struct St {
     // doszły wszystkie strony; `asking` to pytanie o całą listę w toku
     whole: bool,
     asking: bool,
+    // lista puszczona, zanim doszła cała: numer wyboru, do którego kolejki dołożyć resztę
+    queued: Option<u64>,
     // okładka nagłówka: z karty albo z pierwszego utworu
     cover_from: String,
     hero: (f32, f32),
@@ -336,7 +337,7 @@ fn finished(w: &AppWindow, res: Result<Value, String>, all: Vec<Row>) {
             zp::diag::warn(format!("[app] collection: {e}"));
             let why = crate::spotify::error(&e).unwrap_or_else(|| tr("playlistOpenFailed"));
             toast::push(&why, Tone::Error);
-            set_state(w, empty);
+            set_state(w, 4);
             return;
         }
     };
@@ -357,6 +358,17 @@ fn finished(w: &AppWindow, res: Result<Value, String>, all: Vec<Row>) {
         ST.with(|st| st.borrow_mut().whole = true);
         suggestions_ready(w);
     }
+    if ST.with(|st| st.borrow_mut().queued.take()) == Some(crate::play::current()) {
+        crate::play::loaded(tracks(false), &title());
+    }
+}
+
+/// Wynik szukania na liście gra sam, więc do niego reszta nie dochodzi.
+fn started() {
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.queued = (!st.whole && st.query.is_empty()).then(crate::play::current);
+    });
 }
 
 fn set_state(w: &AppWindow, state: i32) {
@@ -1025,7 +1037,12 @@ fn open_row(at: usize, toggle: bool) {
         Some((st.rows[i].value(), all.iter().position(|&x| x == i).unwrap_or(at)))
     });
     if let Some((t, at)) = picked {
+        let was = crate::play::current();
         crate::play::row_of(&t, tracks(false), &title(), false, page_id().as_deref(), at);
+        // pierwsze z dwóch kliknięć jeszcze nic nie puszcza
+        if crate::play::current() != was {
+            started();
+        }
     }
 }
 
@@ -1040,48 +1057,7 @@ fn play(mode: &str) {
         "shuffle" => crate::play::shuffled(list, &title(), page.as_deref()),
         _ => crate::play::tracks_of(&first, &list, Some(&title()), page.as_deref(), 0),
     }
-}
-
-/// Na koniec tego, co użytkownik dołożył sam; pusta kolejka zaczyna grać od razu.
-fn enqueue(list: Vec<Value>) {
-    if list.is_empty() {
-        return;
-    }
-    let name = title();
-    let (len, at) = headless::with_queue(|q, index| {
-        let mut i = index + 1;
-        while i < q.len() && q[i]["added"].as_bool() == Some(true) {
-            i += 1;
-        }
-        (q.len(), i.min(q.len()))
-    });
-    if len == 0 {
-        crate::play::tracks(&list[0], &list, Some(&name));
-        return;
-    }
-    let insert: Vec<Value> = list
-        .into_iter()
-        .map(|mut t| {
-            t["added"] = json!(true);
-            if let Some(o) = t.as_object_mut() {
-                o.remove("similar");
-                o.remove("suggested");
-            }
-            t
-        })
-        .collect();
-    let edit = headless::QueueEdit {
-        base: headless::queue_rev(),
-        full: false,
-        start: at,
-        delete: 0,
-        insert,
-        index: None,
-    };
-    if headless::edit_queue(edit).is_ok() {
-        crate::player::poke();
-        toast::push(&tr("ctxQueued").replace("{title}", &name), Tone::Success);
-    }
+    started();
 }
 
 /// inLibrary bez konta: zapisane na tym komputerze (zenith_guest_library) albo stan ze strony.
@@ -1378,6 +1354,7 @@ fn sort_menu(w: &AppWindow, anchor: [f32; 4]) {
         c.set_sort_label(sort_label(by, album).into());
         c.set_desc(false);
         keep_order();
+        crate::veil::view(w);
         reshow(w, true);
     });
 }
@@ -1545,7 +1522,10 @@ pub fn install(w: &AppWindow) {
     });
     c.on_open(|at, toggle| open_row(at.max(0) as usize, toggle));
     c.on_play(|mode| play(mode.as_str()));
-    c.on_queue(|| with_kept(enqueue));
+    c.on_queue(|| {
+        let name = title();
+        with_kept(move |list| crate::library::enqueue(list, name, false));
+    });
     c.on_download(|| {
         let id = ST.with(|st| st.borrow().id.clone());
         // przerwanie pobierania nie czeka na całą listę
@@ -1566,6 +1546,7 @@ pub fn install(w: &AppWindow) {
             });
             w.global::<Coll>().set_desc(desc);
             keep_order();
+            crate::veil::view(w);
             reshow(w, true);
         })
     });

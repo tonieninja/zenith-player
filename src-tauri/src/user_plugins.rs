@@ -83,9 +83,58 @@ pub struct Manifest {
     /// Najstarszy Zenith, z którym działa; puste to każdy.
     #[serde(default)]
     pub min_zenith: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings: Vec<Setting>,
 }
 
-pub const API_VERSION: u32 = 1;
+/// Wybór w Ustawieniach pod wtyczką: przełącznik, a z `options` lista tekstów albo liczb.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub struct Setting {
+    pub key: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<Value>,
+    pub default: Value,
+}
+
+impl Setting {
+    fn takes(&self, v: &Value) -> bool {
+        if self.options.is_empty() {
+            v.is_boolean()
+        } else {
+            self.options.contains(v)
+        }
+    }
+
+    fn valid(&self) -> bool {
+        let text = |s: &str| !s.trim().is_empty() && s.len() <= 60;
+        let key = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        let option = |v: &Value| v.is_number() || v.as_str().is_some_and(text);
+        text(&self.key)
+            && self.key.chars().all(key)
+            && text(&self.name)
+            && self.options.len() != 1
+            && self.options.len() <= 20
+            && self.options.iter().all(option)
+            && self.takes(&self.default)
+    }
+}
+
+/// Zapisane wybory; brak albo wartość, której nowa wersja wtyczki już nie zna, to domyślna.
+fn chosen(dir: &Path, m: &Manifest) -> Map<String, Value> {
+    let mut saved: Map<String, Value> = read_capped(&dir.join(CHOSEN), 16 << 10)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let one = |s: &Setting| {
+        let v = saved.remove(&s.key).filter(|v| s.takes(v));
+        (s.key.clone(), v.unwrap_or_else(|| s.default.clone()))
+    };
+    m.settings.iter().map(one).collect()
+}
+
+const CHOSEN: &str = "settings.json";
+pub const API_VERSION: u32 = 2;
 
 fn first_api() -> u32 {
     1
@@ -134,6 +183,13 @@ pub fn validate(m: &Manifest) -> Result<(), String> {
         .find(|p| !PERMISSIONS.contains(&p.as_str()))
     {
         return Err(format!("unknown permission: {p}"));
+    }
+    let keys: std::collections::HashSet<_> = m.settings.iter().map(|s| &s.key).collect();
+    let ok = m.settings.iter().all(Setting::valid) && keys.len() == m.settings.len();
+    if !ok || m.settings.len() > 12 || (!m.settings.is_empty() && m.api_version < 2) {
+        return Err(
+            "settings: up to 12, each with its own key, a name and a default, apiVersion 2".into(),
+        );
     }
     if m.api_version > API_VERSION || newer(&m.min_zenith, env!("CARGO_PKG_VERSION")) {
         return Err("needs a newer Zenith".into());
@@ -286,7 +342,7 @@ impl Host {
                     .load(std::sync::atomic::Ordering::SeqCst)
                     .then_some(())
                     .ok_or("not ready")?;
-                crate::local_api::run(&clean).map_err(str::to_string)?;
+                crate::local_api::run(&clean);
                 Ok(None)
             }
             "get" | "set" => {
@@ -315,11 +371,12 @@ impl Host {
 }
 
 // natywny most znika z globalnego zakresu, zanim ruszy kod wtyczki; uprawnienia i tak sprawdza Host
-const PRELUDE: &str = r#"(perms) => {
+const PRELUDE: &str = r#"(perms, settings) => {
   const native = globalThis.__native;
   delete globalThis.__native;
   const handlers = {};
   const z = {
+    settings: Object.freeze(settings),
     on(event, fn) {
       if (typeof fn === 'function') (handlers[event] ||= []).push(fn);
     },
@@ -372,7 +429,9 @@ struct Loaded {
 }
 
 /// Osobny proces na wtyczkę: błąd ani wyłom w jednej nie sięga drugiej.
-fn load(m: &Manifest, code: &str, storage_path: Option<PathBuf>) -> Result<Loaded, String> {
+fn load(m: &Manifest, code: &str, dir: Option<&Path>) -> Result<Loaded, String> {
+    let storage_path = dir.map(|d| d.join("storage.json"));
+    let settings = chosen(dir.unwrap_or(Path::new("")), m);
     let storage = m.permissions.iter().any(|p| p == "storage").then(|| {
         let path = storage_path.unwrap_or_default();
         let map = read_capped(&path, MAX_STORAGE as u64)
@@ -397,7 +456,7 @@ fn load(m: &Manifest, code: &str, storage_path: Option<PathBuf>) -> Result<Loade
         full: false,
         must_lock: true,
     })?;
-    let prelude = format!("({PRELUDE})({})", json!(m.permissions));
+    let prelude = format!("({PRELUDE})({}, {})", json!(m.permissions), json!(settings));
     for code in [prelude.as_str(), code] {
         js.eval(code, LOAD_BUDGET_MS, &|op, a, b| host.call(op, a, b))?;
     }
@@ -425,7 +484,7 @@ fn emit(p: &mut Loaded, event: &str, payload: &Value) {
 
 fn load_from(root: &Path, m: &Manifest) -> Option<Loaded> {
     let dir = root.join(&m.id);
-    let r = read_source(&dir, m).and_then(|code| load(m, &code, Some(dir.join("storage.json"))));
+    let r = read_source(&dir, m).and_then(|code| load(m, &code, Some(&dir)));
     set_error(&m.id, r.as_ref().err().cloned());
     r.ok()
 }
@@ -550,13 +609,15 @@ fn swap_in(root: &Path, id: &str, tmp: &Path) -> Result<(), String> {
     let dest = root.join(id);
     let old = root.join(format!("{id}.old"));
     let io = |e: std::io::Error| e.to_string();
-    let storage = dest.join("storage.json");
-    match std::fs::metadata(&storage) {
-        Ok(_) => {
-            std::fs::copy(&storage, tmp.join("storage.json")).map_err(io)?;
+    for name in ["storage.json", CHOSEN] {
+        let kept = dest.join(name);
+        match std::fs::metadata(&kept) {
+            Ok(_) => {
+                std::fs::copy(&kept, tmp.join(name)).map_err(io)?;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.to_string()),
     }
     let _ = std::fs::remove_dir_all(&old);
     if dest.exists() {
@@ -586,6 +647,7 @@ pub struct PluginInfo {
     manifest: Manifest,
     enabled: bool,
     error: Option<String>,
+    chosen: Map<String, Value>,
 }
 
 fn infos(root: &Path) -> Vec<PluginInfo> {
@@ -596,6 +658,7 @@ fn infos(root: &Path) -> Vec<PluginInfo> {
         .map(|m| PluginInfo {
             enabled: on.contains(&m.id),
             error: errors.get(&m.id).cloned(),
+            chosen: chosen(&root.join(&m.id), &m),
             manifest: m,
         })
         .collect()
@@ -659,6 +722,26 @@ pub fn set_enabled(id: String, on: bool) -> Result<Vec<PluginInfo>, String> {
     Ok(infos(&root))
 }
 
+/// Wtyczka rusza od nowa z nową wartością w `zenith.settings`.
+pub fn set_setting(id: String, key: &str, value: Value) -> Result<Vec<PluginInfo>, String> {
+    let root = root().ok_or("not ready")?;
+    let _ops = lock(&OPS);
+    let m = installed(&root)
+        .into_iter()
+        .find(|m| m.id == id)
+        .ok_or("not installed")?;
+    if !m.settings.iter().any(|s| s.key == key && s.takes(&value)) {
+        return Err("unknown setting".into());
+    }
+    let dir = root.join(&m.id);
+    let mut all = chosen(&dir, &m);
+    all.insert(key.into(), value);
+    crate::fsx::write_atomic(&dir.join(CHOSEN), json!(all).to_string())
+        .map_err(|e| e.to_string())?;
+    wait_reloaded(reload(Some(&id)));
+    Ok(infos(&root))
+}
+
 pub fn remove(id: String) -> Result<Vec<PluginInfo>, String> {
     let root = root().ok_or("not ready")?;
     let _ops = lock(&OPS);
@@ -690,7 +773,30 @@ mod tests {
             main: "main.js".into(),
             api_version: 1,
             min_zenith: String::new(),
+            settings: Vec::new(),
         }
+    }
+
+    #[test]
+    fn settings_reach_the_script_and_old_values_fall_back() {
+        let dir = std::env::temp_dir().join(format!("zenith-plugin-set-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut m = manifest(&[]);
+        m.settings = serde_json::from_value(json!([
+            { "key": "loud", "name": "Loud", "default": false },
+            { "key": "secs", "name": "Seconds", "options": [30, 60], "default": 60 },
+        ]))
+        .unwrap();
+        assert!(validate(&m).is_err(), "needs apiVersion 2");
+        m.api_version = 2;
+        assert!(validate(&m).is_ok());
+        std::fs::write(dir.join(CHOSEN), r#"{"loud":true,"secs":45}"#).unwrap();
+        let mut p = load(&m, "", Some(&dir)).unwrap();
+        let seen = eval(&mut p, "JSON.stringify(zenith.settings)");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(seen.as_deref(), Some(r#"{"loud":true,"secs":60}"#));
+        m.settings[1].default = json!(45);
+        assert!(validate(&m).is_err(), "the default is not on the list");
     }
 
     fn eval(p: &mut Loaded, code: &str) -> Option<String> {
@@ -879,11 +985,11 @@ mod tests {
         let dir = temp("store");
         let path = dir.join("storage.json");
         let code = "zenith.on('tick', () => { for (let i = 0; i < 500; i++) zenith.storage.set('n', i); });";
-        let mut p = load(&manifest(&["storage"]), code, Some(path.clone())).unwrap();
+        let mut p = load(&manifest(&["storage"]), code, Some(&dir)).unwrap();
         assert!(!path.exists());
         emit(&mut p, "tick", &json!({}));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"n":499}"#);
-        let mut again = load(&manifest(&["storage"]), "", Some(path)).unwrap();
+        let mut again = load(&manifest(&["storage"]), "", Some(&dir)).unwrap();
         assert_eq!(storage(&mut again, "n").as_deref(), Some("499"));
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -250,9 +250,7 @@ fn settled(w: &AppWindow, mut t: Value, f: impl FnOnce(&AppWindow, Value) + 'sta
 
 fn play(t: Value, shuffle: bool) {
     match s(&t, "type") {
-        "artist" if !s(&t, "id").starts_with(zp::media_server::PAGE) => {
-            crate::play::artist(t, if shuffle { "shuffle" } else { "radio" })
-        }
+        "artist" => crate::play::artist(t, if shuffle { "shuffle" } else { "radio" }),
         _ => crate::play::collection(t, shuffle),
     }
 }

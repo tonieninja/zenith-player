@@ -87,6 +87,20 @@ fn cancel_start() -> bool {
     true
 }
 
+/// Wstrzymana stacja zapełniałaby dysk, a „graj” ma dać to, co leci teraz, więc jej źródło znika od razu.
+fn hush() {
+    run_cmd(Cmd::Pause);
+    if on_air() {
+        run_cmd(Cmd::ClearSrc);
+    }
+}
+
+fn pause() {
+    hush();
+    save_state();
+    announce(false);
+}
+
 /// Stan silnika z punktu widzenia kolejki: wybrany utwór już się ładuje, choć w decku siedzi jeszcze poprzedni.
 fn snapshot() -> Snapshot {
     let mut s = super::snapshot();
@@ -439,7 +453,6 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
     // bez sieci padłby i następny, więc utwór czeka na miejscu; ogon poprzedniego bez nowego adresu dogra do końca
     if is_headless() && !off_limits && !reachable().await {
         if !overtaken() && (replaced || starting().is_some() || super::snapshot().paused) {
-            tell_failed(&id, Some("network"), true);
             resume_when_online(i, None);
         }
         return;
@@ -733,9 +746,7 @@ pub fn on_tick(s: &Snapshot) {
             Some(plugins::Act::Seek(t)) => return seek_to(t),
             Some(plugins::Act::Next) => return action("next"),
             Some(plugins::Act::Pause) => {
-                run_cmd(Cmd::Pause);
-                save_state();
-                announce(false);
+                pause();
                 return;
             }
             None => {}
@@ -821,7 +832,9 @@ pub fn on_tick(s: &Snapshot) {
         h(|h| h.prefetched_for = Some(next));
         if let Some(u) = &again {
             preroll_or_retry(u, fading, next);
-        } else if let Some(id) = h(|h| track_id(&h.plan, next)) {
+        } else if let Some(id) = h(|h| track_id(&h.plan, next)).filter(|id| !crate::live::is_id(id))
+        {
+            // stacji tu nie ma, bo wczytana z wyprzedzeniem pobierałaby się dalej także na pauzie
             crate::rt::spawn(async move {
                 let id = clips::settle(next).await.unwrap_or(id);
                 // przejście bez wczytanego decku startuje z opóźnieniem i ucina koniec poprzedniego
@@ -1067,18 +1080,21 @@ pub fn action(action: &str) {
                 } else {
                     crate::rt::spawn(async {
                         // zerwany strumień nie ruszy z tego samego adresu: świeży i ta sama sekunda
-                        if play().await.is_err() {
-                            let (i, t) = h(|h| (index(&h.plan), h.cur_t));
-                            return spawn_once(recover(i, t, true));
+                        match play().await {
+                            // pauza w trakcie wczytywania sama ogłosiła stan
+                            Err(e) if e.starts_with("AbortError") => return,
+                            Err(_) => {
+                                let (i, t) = h(|h| (index(&h.plan), h.cur_t));
+                                return spawn_once(recover(i, t, true));
+                            }
+                            Ok(_) => {}
                         }
                         save_state();
                         announce(true);
                     });
                 }
             } else {
-                run_cmd(Cmd::Pause);
-                save_state();
-                announce(false);
+                pause();
             }
         }
         "next" => {
@@ -1132,12 +1148,15 @@ pub fn action(action: &str) {
                         o.insert("loopMode".into(), m.into());
                     }
                 });
-                media_meta(!snapshot().paused);
+                save_state();
+                media_meta(!shown_snapshot().paused);
             } else {
                 crate::host::deliver("zenith-tray-action", action, true);
             }
         }
     }
+    // głośność i wyciszenie z okna widać też w telefonie
+    crate::remote::publish_changed();
 }
 
 fn set_volume(v: f64) {
@@ -1230,9 +1249,16 @@ pub fn switch_dub(dub: &str) {
             return;
         }
         let s = snapshot();
+        let ab = with(|st| st.ab).flatten();
         // adres jest ten sam, więc bez tego silnik wziąłby gotowy plik w starym języku
         run_cmd(Cmd::ClearSrc);
         run_cmd(Cmd::SetSrc { url });
+        if let Some((a, b)) = ab {
+            run_cmd(Cmd::Loop {
+                a: Some(a),
+                b: Some(b),
+            });
+        }
         run_cmd(Cmd::Seek {
             t: shown_position(&s),
         });
@@ -1271,7 +1297,7 @@ pub fn load_paused(i: usize) {
         h.resume = None;
         (track_id(&h.plan, i), MANUAL.load(Ordering::SeqCst))
     });
-    let Some(id) = id.filter(|_| crate::cast::live().is_none()) else {
+    let Some(id) = id.filter(|id| crate::cast::live().is_none() && !crate::live::is_id(id)) else {
         return;
     };
     crate::rt::spawn(async move {

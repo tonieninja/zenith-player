@@ -129,6 +129,53 @@ fn row(p: &Value, armed: Option<&str>) -> SetRow {
     }
 }
 
+const SET: &str = "user-plugin-set:";
+
+/// Wiersz wtyczki, a pod włączoną jej własne ustawienia.
+fn with_settings(p: &Value, armed: Option<&str>) -> Vec<SetRow> {
+    let mut out = vec![row(p, armed)];
+    let own = p["settings"].as_array().filter(|_| p["enabled"].as_bool() == Some(true));
+    out.extend(own.into_iter().flatten().map(|o| {
+        let now = &p["chosen"][s(o, "key")];
+        SetRow {
+            id: format!("{SET}{}:{}", s(p, "id"), s(o, "key")).into(),
+            name: s(o, "name").into(),
+            sub: 1,
+            kind: if now.is_boolean() { 1 } else { 2 },
+            on: now.as_bool().unwrap_or(false),
+            value: plain(now).into(),
+            ..Default::default()
+        }
+    }));
+    out
+}
+
+fn plain(v: &Value) -> String {
+    v.as_str().map_or_else(|| v.to_string(), str::to_string)
+}
+
+/// Wtyczka, klucz i możliwe wartości ustawienia z wiersza `id`.
+fn setting(id: &str) -> Option<(String, String, Vec<Value>, Value)> {
+    let (plugin, key) = id.strip_prefix(SET)?.split_once(':')?;
+    let p = list().into_iter().find(|p| p["id"] == plugin)?;
+    let o = p["settings"].as_array()?.iter().find(|o| o["key"] == key)?;
+    let options = o["options"].as_array().cloned().unwrap_or_default();
+    Some((plugin.into(), key.into(), options, p["chosen"][key].clone()))
+}
+
+pub fn select_of(id: &str) -> Option<(Vec<(String, String)>, String)> {
+    let (_, _, options, now) = setting(id)?;
+    Some((options.iter().map(|v| (plain(v), plain(v))).collect(), plain(&now)))
+}
+
+pub fn choose(id: &str, value: &str) -> bool {
+    let Some((plugin, key, options, _)) = setting(id) else { return false };
+    if let Some(v) = options.into_iter().find(|v| plain(v) == value) {
+        run(true, move || zp::user_plugins::set_setting(plugin, &key, v));
+    }
+    true
+}
+
 /// Wtyczki ze sklepu, których tu nie ma albo są w starszej wersji.
 fn shop(mine: &[Value]) -> Vec<SetRow> {
     ST.with(|st| {
@@ -202,7 +249,7 @@ pub fn rows(header: Option<SetRow>, only_on: bool) -> Vec<SetRow> {
     out.extend(
         all.iter()
             .filter(|p| !only_on || p["enabled"].as_bool() == Some(true))
-            .map(|p| row(p, armed.as_deref())),
+            .flat_map(|p| with_settings(p, armed.as_deref())),
     );
     if !only_on {
         out.extend(shop(&all));
@@ -282,6 +329,10 @@ pub fn press(id: &str) -> bool {
 }
 
 pub fn toggle(id: &str) -> bool {
+    if let Some((plugin, key, _, now)) = setting(id) {
+        run(true, move || zp::user_plugins::set_setting(plugin, &key, Value::Bool(now != true)));
+        return true;
+    }
     let Some(plugin) = id.strip_prefix("user-plugin:") else {
         return false;
     };

@@ -3,7 +3,8 @@ import { Theme } from "theme.slint";
 import { KeyArea, Press, SlideKeys } from "press.slint";
 import { Menu, TrackCtx } from "menu.slint";
 import { Fx } from "effects.slint";
-import { Fly, Swap } from "fly.slint";
+import { Fly, Swap, Renew } from "fly.slint";
+import { RowArea } from "rows.slint";
 import { SkinButton, Bevel, Wall, Blocks } from "skin.slint";
 import { Tr } from "shell.slint";
 import { WithTip } from "tip.slint";
@@ -181,7 +182,7 @@ component ControlButton inherits Rectangle {
         box: root.width;
         box-h: root.height;
         // scale(1.15) na hover: renderer programowy nie skaluje, więc rośnie sama ikona (SVG zostaje ostre)
-        size: ta.has-hover && !pixel ? root.size * 1.15 : root.size;
+        size: pixel || !(ta.has-hover || ta.pressed) ? root.size : root.size * (ta.pressed ? 0.94 : 1.15);
         animate size { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         colorize: pixel ? Theme.text-primary : active ? Theme.text-strong : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
         animate colorize { duration: Theme.dur(200ms); }
@@ -248,7 +249,8 @@ component ExtraButton inherits Rectangle {
     Icon {
         source: icon;
         box: root.size + 2 * root.pad;
-        size: root.size;
+        size: root.size * (ta.pressed && Theme.skin != "pixel" ? 0.86 : 1);
+        animate size { duration: Theme.dur(150ms); easing: Theme.ease-spring; }
         opacity: root.enabled ? 1 : 0.4;
         colorize: root.tint;
         animate colorize { duration: Theme.dur(200ms); }
@@ -297,11 +299,11 @@ component PlayButton inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     // coral: sam znak 30 px bez koła; fjord na akcencie, contrast na primary, pixel płytka 34 × 28 px
     property <string> skin: Theme.skin;
-    property <length> side: ta.has-hover ? 40px * 1.12 : 40px;
+    property <length> side: 40px * (ta.pressed ? 0.96 : ta.has-hover ? 1.12 : 1);
     animate side { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
     // 1 to pauza, 0 trójkąt; w drodze jeden znak maleje i gaśnie, a drugi rośnie
     property <float> k: Now.playing ? 1 : 0;
-    animate k { duration: Theme.dur(180ms); easing: Theme.ease-out; }
+    animate k { duration: Theme.dur(200ms); easing: Theme.ease-out; }
     property <length> sign: (skin == "coral" ? 30px : 24px) * (skin == "pixel" ? 1 : root.side / 40px);
     property <color> ink: skin == "coral" || skin == "pixel" ? Theme.text-primary : skin == "fjord" ? Theme.on-accent : Theme.on-primary;
     width: skin == "pixel" ? 34px : 40px;
@@ -578,22 +580,23 @@ export component PlayerBar inherits Rectangle {
         y: 1px + (parent.height - 1px - self.height) / 2;
         height: cover.height + 12px;
         border-radius: 12px * Theme.round;
-        background: now-ta.has-hover || who-ta.has-hover ? Theme.ink-a(0.07) : transparent;
-        animate background { duration: Theme.dur(200ms); easing: Theme.ease-out; }
-        now-ta := Press {
-            label: Now.title + ", " + Now.artist;
-            radius: parent.border-radius;
-            clicked => {
+        background: now-ta.has-hover || who-ta.has-hover ? Theme.ink-a(now-ta.pressed ? 0.11 : 0.07) : transparent;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        fresh := Renew { key: Now.title + "\n" + Now.artist; }
+        now-ta := RowArea {
+            function open() {
                 if Now.has-cover {
                     Fly.take(Now.cover, cover.absolute-position.x, cover.absolute-position.y, cover.width, cover.height, "player");
                 }
                 Now.action("open-player");
             }
-            pointer-event(e) => {
-                if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
-                    TrackCtx.open("now", 0, 0, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-                }
-            }
+            radius: parent.border-radius;
+            accessible-role: button;
+            accessible-label: Now.title + ", " + Now.artist;
+            accessible-action-default => { self.open(); }
+            clicked => { self.open(); }
+            enter => { self.open(); }
+            menu(x, y) => { TrackCtx.open("now", 0, 0, x, y); }
         }
         cover := Rectangle {
             x: 10px;
@@ -629,7 +632,10 @@ export component PlayerBar inherits Rectangle {
         }
         VerticalLayout {
             x: cover.x + cover.width + 14px;
+            y: 4px * (1 - fresh.e);
             width: max(0, parent.width - self.x - 10px);
+            height: parent.height;
+            opacity: 0.35 + 0.65 * fresh.e;
             visible: self.width > 24px;
             alignment: center;
             spacing: 0;
@@ -868,7 +874,7 @@ export component PlayerBar inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 height: 34px;
                 border-radius: 10px * Theme.round;
-                background: Now.saved ? Theme.ink-a(0.1) : fav-ta.has-hover ? Theme.ink-a(0.08) : transparent;
+                background: Now.saved ? Theme.ink-a(0.1) : fav-ta.has-hover ? Theme.ink-a(fav-ta.pressed ? 0.13 : 0.08) : transparent;
                 animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 Icon {
                     source: Now.saved ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");

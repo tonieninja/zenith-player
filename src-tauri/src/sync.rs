@@ -108,10 +108,14 @@ fn current(c: &Connection, out: &Outside) -> rusqlite::Result<Vec<Now>> {
     for (id, v) in out.eps.iter().flatten().filter(|(id, _)| relay::yt_id(id)) {
         put("ep", id.clone(), v.clone(), None);
     }
-    let mut q = c.prepare("SELECT name, rule FROM lib_collections ORDER BY id")?;
-    for r in q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
-        let (name, rule): (String, Option<String>) = r?;
-        put("col", name, json!({ "rule": rule }), None);
+    let mut q = c.prepare("SELECT id, name, rule FROM lib_collections ORDER BY id")?;
+    for r in q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))? {
+        let (id, name, rule): (i64, String, Option<String>) = r?;
+        // kolekcja z samych plików tego komputera byłaby na drugim pusta
+        let songs = songs_of(c, id)?;
+        if rule.is_some() || songs.is_empty() || songs.iter().any(|id| relay::yt_id(id)) {
+            put("col", name, json!({ "rule": rule }), None);
+        }
     }
     let mut q = c.prepare(
         "SELECT i.video_id || ':' || c.name FROM lib_collection_items i
@@ -461,6 +465,12 @@ fn save_track(c: &Connection, v: &Value) -> rusqlite::Result<()> {
     Ok(())
 }
 
+fn songs_of(c: &Connection, collection: i64) -> rusqlite::Result<Vec<String>> {
+    c.prepare_cached("SELECT video_id FROM lib_collection_items WHERE collection_id=?1")?
+        .query_map([collection], |r| r.get(0))?
+        .collect()
+}
+
 fn apply_one(c: &Connection, (kind, key, t, dead, v): &Item) -> rusqlite::Result<()> {
     let (id, rest) = key.split_once(':').unwrap_or((key, ""));
     let s = |k: &str| {
@@ -477,7 +487,21 @@ fn apply_one(c: &Connection, (kind, key, t, dead, v): &Item) -> rusqlite::Result
                 .query_map([key], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
             for id in ids {
-                crate::library::drop_collection(c, id)?;
+                let (sent, mine): (Vec<_>, Vec<_>) = songs_of(c, id)?
+                    .into_iter()
+                    .partition(|id| relay::yt_id(id));
+                if mine.is_empty() {
+                    crate::library::drop_collection(c, id)?;
+                    continue;
+                }
+                // plików z dysku drugi komputer nie widział, więc jego usunięcie ich nie dotyczy
+                for song in sent {
+                    c.execute(
+                        "DELETE FROM lib_collection_items WHERE collection_id=?1 AND video_id=?2",
+                        params![id, song],
+                    )?;
+                    crate::library::forget_unsaved(c, &song)?;
+                }
             }
         }
         ("col", false) => {
@@ -1035,6 +1059,32 @@ mod tests {
         add(&b, "Rock", 1);
         swap(&a, &b);
         assert_eq!(list(&a, "Rock"), [song(2), song(1)]);
+    }
+
+    #[test]
+    fn files_of_this_computer_outlive_a_collection_removed_on_another() {
+        let (a, b) = (computer(), computer());
+        add(&a, "Rock", 1);
+        swap(&a, &b);
+        let rock = collection(&b, "Rock").unwrap();
+        b.execute(
+            "INSERT INTO lib_tracks(video_id, title, artist, added_at, artist_key)
+               VALUES('file:C:/x.flac', 'X', 'Y', 1, 'y')",
+            [],
+        )
+        .unwrap();
+        b.execute(
+            "INSERT INTO lib_collection_items(collection_id, video_id, pos) VALUES(?1, 'file:C:/x.flac', 9)",
+            [rock],
+        )
+        .unwrap();
+        crate::library::drop_collection(&a, collection(&a, "Rock").unwrap()).unwrap();
+        assert_eq!(swap(&a, &b), 0);
+        assert_eq!(list(&b, "Rock"), ["file:C:/x.flac"]);
+        let left: i64 = a
+            .query_row("SELECT COUNT(*) FROM lib_collections", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     #[test]

@@ -219,6 +219,14 @@ fn close(window: &AppWindow, tray: bool) {
     if !tray || !plugin_on("system-tray") {
         return zenith::shell::quit();
     }
+    if !zenith::tray::reachable() {
+        // muzyka gra dalej, a okno czeka na pasku zadań; zamknięcie zminimalizowanego kończy program
+        if window.window().is_minimized() {
+            return zenith::shell::quit();
+        }
+        zenith_player_lib::diag::warn("[zenith] the taskbar runs as administrator and refused the tray icon".into());
+        return window.window().set_minimized(true);
+    }
     let first = FIRST.swap(false, std::sync::atomic::Ordering::Relaxed);
     if first && zenith_player_lib::prefs::value(ASKED).as_deref() != Some("1") {
         let t = zenith_player_lib::i18n::current();
@@ -383,7 +391,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     // bez zasobnika nie byłoby jak wrócić do okna, więc wtedy start z autostartu też je pokazuje
     zenith::place::restore(&window);
-    if !(tray && zenith_player_lib::launched_minimized(&args)) {
+    if !(tray && zenith_player_lib::launched_minimized(&args) && zenith::tray::reachable()) {
         window.show()?;
         zenith::tray::first_shown(&window);
     } else {

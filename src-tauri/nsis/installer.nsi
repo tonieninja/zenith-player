@@ -548,6 +548,13 @@ FunctionEnd
 
 Function RunMainBinary
   HideWindow
+  ; Przy wyłączonym UAC explorer.exe obniża uprawnienia programu, a pasek zadań odrzuca wtedy jego ikonę
+  ReadRegDWORD $0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" "EnableLUA"
+  ${If} $0 == 0
+    nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
+    Pop $0
+    Return
+  ${EndIf}
   ; Przez explorer.exe Zenith startuje jak ze skrótu; jako dziecko instalatora potrafi zginąć razem z nim
   Exec '"$WINDIR\explorer.exe" "$INSTDIR\${MAINBINARYNAME}.exe"'
   StrCpy $1 0

@@ -11,6 +11,7 @@ import { MonoBox, MonoLine } from "mono.slint";
 import { WithTip } from "tip.slint";
 import { PickSet } from "picks.slint";
 import { SetTile, LayoutTiles } from "layouts.slint";
+import { LineInput } from "line.slint";
 
 // pozycja .local-files-folder pod wierszem: nazwa, dopisek z prawej i przycisk
 export struct SetItem {
@@ -153,6 +154,8 @@ export global Settings {
     callback revealed();
     // zmieniony dział (lewy górny róg treści, szerokość, kierunek) i karta wyższa o ostatnią liczbę od `y` w dół
     callback turned(length, length, length, int);
+    // treść schowana na jedną klatkę przy zmianie działu; bez kompozytora wyłania się sama
+    in property <bool> bare;
     callback grown(length, length, length, length);
 }
 
@@ -252,18 +255,14 @@ export component SearchField inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
-    input := TextInput {
+    input := LineInput {
         x: 13px + 16px + 8px;
         width: parent.width - self.x - (Settings.query != "" ? 8px + 24px + 8px : 8px);
-        height: parent.height;
         text <=> Settings.query;
-        single-line: true;
         font-size: 13px;
         font-weight: Theme.fw-semi;
-        color: Theme.text-primary;
-        selection-background-color: Theme.fade(Theme.accent-2, 0.4);
-        vertical-alignment: center;
-        accessible-label: Settings.placeholder;
+        ink: Theme.text-primary;
+        label: Settings.placeholder;
         edited => { Settings.search(self.text); }
         key-pressed(e) => {
             if e.text == Key.Escape && self.text != "" {
@@ -279,7 +278,7 @@ export component SearchField inherits Rectangle {
         width: 24px;
         height: 24px;
         border-radius: 7px * Theme.round;
-        background: clear.has-hover ? Theme.ink-a(0.1) : transparent;
+        background: clear.has-hover ? Theme.ink-a(clear.pressed ? 0.15 : 0.1) : transparent;
         animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         Icon {
             size: 14px;
@@ -357,10 +356,10 @@ export component RowButton inherits Rectangle {
     height: Theme.lh(12.5px) + 16px + (primary ? 0 : 2px);
     opacity: root.disabled ? (root.primary ? 0.4 : 0.45) : 1;
     face := Rectangle {
-        property <length> lift: root.primary && root.hover && Theme.lifts ? -1px : 0;
+        property <length> lift: root.primary && root.hover && !ta.pressed && Theme.lifts ? -2px : 0;
         // czerwony stan „na pewno?” zostaje we własnych kolorach
         property <bool> skinned: Theme.skin != "" && !root.armed;
-        animate lift { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
+        animate lift { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         y: lift;
         border-radius: 10px * Theme.round;
         border-width: root.primary ? 0 : 1px;
@@ -368,7 +367,7 @@ export component RowButton inherits Rectangle {
         background: skinned ? transparent : root.primary ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
             : root.armed ? #ef444429
             : ta.pressed && !root.disabled ? Theme.ink-a(0.18) : root.hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
-        animate background { duration: Theme.dur(120ms); }
+        animate background { duration: Theme.dur(150ms); }
         opacity: root.primary && ta.pressed && !root.disabled ? 0.85 : 1;
         drop-shadow-offset-y: root.primary ? 8px : 0;
         drop-shadow-blur: root.primary ? 22px : 0;
@@ -411,7 +410,7 @@ component SelectBox inherits Rectangle {
     border-radius: 10px * Theme.round;
     border-width: 1px;
     border-color: Theme.face(root.open || ta.pressed ? Theme.ink-a(0.35) : ta.has-hover ? Theme.ink-a(0.24) : Theme.ink-a(0.12));
-    animate border-color { duration: Theme.dur(120ms); }
+    animate border-color { duration: Theme.dur(150ms); }
     background: Theme.face(Theme.raised-2);
     SkinButton {
         hover: ta.has-hover;
@@ -532,19 +531,15 @@ component RowInput inherits Rectangle {
         color: Theme.text-muted;
         vertical-alignment: center;
     }
-    input := TextInput {
+    input := LineInput {
         x: root.pad;
         width: parent.width - root.pad - 13px;
-        height: parent.height;
         text: root.value;
-        single-line: true;
         input-type: root.password ? InputType.password : InputType.text;
         font-size: 13px;
         font-weight: Theme.fw-semi;
-        color: Theme.text-primary;
-        selection-background-color: Theme.fade(Theme.accent-2, 0.4);
-        vertical-alignment: center;
-        accessible-label: root.placeholder;
+        ink: Theme.text-primary;
+        label: root.placeholder;
         edited => { root.edited(self.text); }
         accepted => { root.accepted(); }
     }
@@ -631,7 +626,7 @@ component SourceChip inherits Rectangle {
     border-radius: Theme.pill;
     border-width: 1px;
     border-color: root.source.on ? Theme.ink-a(0.3) : Theme.ink-a(0.1);
-    background: root.source.on ? Theme.ink-a(0.16) : ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    background: root.source.on ? Theme.ink-a(0.16) : ta.has-hover ? Theme.ink-a(ta.pressed ? 0.15 : 0.1) : Theme.ink-a(0.05);
     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     label := Text {
         text: root.source.name;
@@ -672,7 +667,7 @@ component HitList inherits Rectangle {
             for h in root.hits: Rectangle {
                 height: chips.preferred-height + 12px;
                 border-radius: 8px * Theme.round;
-                background: over.has-hover ? Theme.ink-a(0.06) : transparent;
+                background: over.has-hover ? Theme.ink-a(over.pressed ? 0.11 : 0.06) : transparent;
                 animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 over := TouchArea { }
                 Text {
@@ -826,6 +821,7 @@ component RowView inherits Rectangle {
     property <bool> found;
     callback reveal(length, length);
     callback expand();
+    callback toggle();
     init => { found = true; }
     // tło panelu składa się z kilku wierszy: ułamkowa wysokość zostawiałaby między nimi jaśniejszą szczelinę
     height: root.sub ? Math.round((root.top + root.body-h + root.bottom) / 1px) * 1px : max(46px, 18px + body-h);
@@ -1054,7 +1050,7 @@ component RowView inherits Rectangle {
             border-radius: 10px * Theme.round;
             border-width: tile.on ? 2px : 1px;
             border-color: tile.on ? Theme.accent-1 : Theme.ink-a(0.12);
-            background: tile-ta.has-hover ? Theme.ink-a(0.08) : Theme.ink-a(0.04);
+            background: tile-ta.has-hover ? Theme.ink-a(tile-ta.pressed ? 0.13 : 0.08) : Theme.ink-a(0.04);
             animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             accessible-role: button;
             accessible-checked: tile.on;
@@ -1110,7 +1106,7 @@ component RowView inherits Rectangle {
             border-radius: 12px * Theme.round;
             border-width: 2px;
             border-color: tile.on ? Theme.accent-1 : transparent;
-            background: taste-ta.has-hover ? Theme.ink-a(0.06) : transparent;
+            background: taste-ta.has-hover ? Theme.ink-a(taste-ta.pressed ? 0.11 : 0.06) : transparent;
             animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             accessible-role: button;
             accessible-checked: tile.on;
@@ -1199,7 +1195,7 @@ component RowView inherits Rectangle {
             Switch {
                 on: item.on;
                 label: item.name;
-                toggled => { Settings.toggle(item.id); }
+                toggled => { root.toggle(); }
             }
         }
     }
@@ -1330,7 +1326,7 @@ component RowView inherits Rectangle {
             y: (parent.height - 24px) / 2;
             on: item.on;
             label: item.name;
-            toggled => { Settings.toggle(item.id); }
+            toggled => { root.toggle(); }
         }
         sel := SelectBox {
             x: parent.width - self.width;
@@ -1363,7 +1359,7 @@ component RowView inherits Rectangle {
             visible: !item.unavailable && (item.kind == 2 || item.kind == 3 || item.kind == 5) && item.button-2 != "";
             x: item.kind == 5 ? parent.width - self.width : ctl.side-x + root.icon-w;
             y: ((ctl.split ? ctl.line-h : parent.height) - self.height) / 2;
-            disabled: item.kind == 5 && item.disabled;
+            disabled: item.kind != 3 && item.disabled;
             text: item.button-2;
             clicked => { Settings.press(item.id, 2); }
         }
@@ -1453,6 +1449,12 @@ export component RowsCard inherits Rectangle {
         Settings.expand(id);
         root.grown(y, was);
     }
+    // włączona wtyczka od razu pokazuje swoje opcje
+    function toggle(id: string, y: length) {
+        let was = root.height;
+        Settings.toggle(id);
+        root.grown(y, was);
+    }
     VerticalLayout {
         padding: root.bare ? 0 : 1px;
         for r[i] in root.rows: VerticalLayout {
@@ -1477,6 +1479,7 @@ export component RowsCard inherits Rectangle {
                         item: r;
                         reveal(y, h) => { root.reveal(y, h); }
                         expand => { root.expand(r.id, self.absolute-position.y + self.height); }
+                        toggle => { root.toggle(r.id, self.absolute-position.y + self.height); }
                     }
                 }
             }

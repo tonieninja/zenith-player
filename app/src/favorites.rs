@@ -222,14 +222,10 @@ pub fn toggle_dislike_of(pick: Option<&Value>) {
         if let Err(e) = zp::db_rate(rid, if down { -1 } else { 0 }, title, artist) {
             zp::diag::warn(format!("[app] rating: {e}"));
         }
-        if let Some(body) = body {
-            if zp::prefs::favorites_save(body).is_err() {
-                let _ = slint::invoke_from_event_loop(|| {
-                    toast::push(&tr("pmSaveFailed"), Tone::Error);
-                });
-            }
-        }
     });
+    if let Some(body) = body {
+        save(body);
+    }
     let status = if down { "DISLIKE" } else { "INDIFFERENT" };
     let sync = zp::innertube::rate_status_native(id.clone(), status);
     zp::rt::spawn(async move {
@@ -266,6 +262,7 @@ fn entry(t: &Value) -> Value {
         "albumId",
         "album",
         "explicit",
+        "durationSec",
     ];
     for k in keys {
         if let Some(v) = t.get(k).filter(|v| !v.is_null()) {
@@ -273,6 +270,16 @@ fn entry(t: &Value) -> Value {
         }
     }
     Value::Object(o)
+}
+
+/// Treść idzie do kolejki zapisu już w wątku okna; z puli starsza lista potrafiła nadpisać nowszą.
+fn save(body: String) {
+    let saved = zp::prefs::favorites_save_later(body);
+    zp::rt::spawn(async move {
+        if saved.await.is_err() {
+            let _ = slint::invoke_from_event_loop(|| toast::push(&tr("pmSaveFailed"), Tone::Error));
+        }
+    });
 }
 
 /// Serce w odtwarzaczu, zasobnik, skrót globalny, `--like` i pilot.
@@ -305,6 +312,7 @@ pub fn toggle_of(pick: Option<&Value>) {
             let full = s.list.len() >= MAX;
             let e = entry(&track);
             s.list.insert(0, e);
+            s.list.truncate(MAX);
             Some(if full { "favsFull" } else { "addedToFavs" })
         } else if was {
             s.list.retain(|t| t["id"].as_str() != Some(&id));
@@ -312,8 +320,7 @@ pub fn toggle_of(pick: Option<&Value>) {
         } else {
             None
         };
-        let body = note
-            .map(|_| serde_json::to_string(&s.list[..s.list.len().min(MAX)]).unwrap_or_default());
+        let body = note.map(|_| serde_json::to_string(&s.list).unwrap_or_default());
         let text = |k: &str| track[k].as_str().unwrap_or("").to_string();
         Some((id, like, text("title"), text("artist"), note, body))
     });
@@ -338,14 +345,7 @@ pub fn toggle_of(pick: Option<&Value>) {
         }
     });
     if let Some(body) = body {
-        let save = zp::prefs::favorites_save_later(body);
-        zp::rt::spawn(async move {
-            if save.await.is_err() {
-                let _ = slint::invoke_from_event_loop(|| {
-                    toast::push(&tr("pmSaveFailed"), Tone::Error);
-                });
-            }
-        });
+        save(body);
     }
     let sync = zp::innertube::rate_native(id, like);
     zp::rt::spawn(async move {
@@ -377,16 +377,18 @@ pub fn merge(tracks: &[Value]) {
             .chain(all)
             .filter(|t| t["id"].as_str().is_some_and(|id| !id.is_empty() && seen.insert(id.to_string())))
             .collect();
-        Some(serde_json::to_string(&s.list[..s.list.len().min(MAX)]).unwrap_or_default())
+        // plik z dłuższą listą następny start uznałby za uszkodzony
+        let full = s.list.len() > MAX;
+        s.list.truncate(MAX);
+        Some((serde_json::to_string(&s.list).unwrap_or_default(), full))
     });
     with_window(show);
     crate::library::favorites_changed();
-    let Some(body) = body else { return };
-    zp::rt::spawn_blocking(move || {
-        if zp::prefs::favorites_save(body).is_err() {
-            let _ = slint::invoke_from_event_loop(|| toast::push(&tr("pmSaveFailed"), Tone::Error));
-        }
-    });
+    let Some((body, full)) = body else { return };
+    if full {
+        toast::push(&tr("favsFull"), Tone::Info);
+    }
+    save(body);
 }
 
 /// Zmiany z drugiego komputera: konto już je zna, bo tamten komputer je tam wysłał.
@@ -403,9 +405,10 @@ pub fn synced(items: Vec<zp::sync::Item>) {
         (body, done)
     });
     if let Some(body) = body {
+        let saved = zp::prefs::favorites_save_later(body);
         zp::rt::spawn(async move {
             // spis dopiero po zapisie, inaczej brak w pliku wyglądałby na usunięcie zrobione tutaj
-            if zp::prefs::favorites_save_later(body).await.is_ok() {
+            if saved.await.is_ok() {
                 let _ = zp::rt::spawn_blocking(move || zp::sync::recorded(done)).await;
             }
         });
@@ -417,7 +420,7 @@ pub fn synced(items: Vec<zp::sync::Item>) {
             ST.with(|s| s.borrow_mut().disliked = down.into_iter().collect());
         });
     });
-    crate::library::shelf_changed();
+    crate::library::refresh_shelf();
     crate::library::reload();
 }
 
@@ -467,8 +470,9 @@ pub fn relike(tracks: &[Value], places: &[(usize, Value)]) -> Vec<Value> {
             s.down &= id(t) != s.id();
         }
         restore(&mut s.list, &fresh, places);
-        let body = serde_json::to_string(&s.list[..s.list.len().min(MAX)]).unwrap_or_default();
-        Some((body, s.list.len() > MAX))
+        let full = s.list.len() > MAX;
+        s.list.truncate(MAX);
+        Some((serde_json::to_string(&s.list).unwrap_or_default(), full))
     });
     let Some((body, full)) = done else { return Vec::new() };
     if full {
@@ -540,17 +544,13 @@ fn rate_all(tracks: &[Value], like: bool, body: Option<String>) {
         })
         .collect();
     let ids: Vec<String> = rated.iter().map(|r| r.0.clone()).collect();
+    if let Some(body) = body {
+        save(body);
+    }
     zp::rt::spawn_blocking(move || {
         for (id, title, artist) in rated {
             if let Err(e) = zp::db_rate(id, i32::from(like), title, artist) {
                 zp::diag::warn(format!("[app] rating: {e}"));
-            }
-        }
-        if let Some(body) = body {
-            if zp::prefs::favorites_save(body).is_err() {
-                let _ = slint::invoke_from_event_loop(|| {
-                    toast::push(&tr("pmSaveFailed"), Tone::Error);
-                });
             }
         }
     });
@@ -610,6 +610,7 @@ mod tests {
         let e = entry(&t);
         assert_eq!(e["type"], "track");
         assert_eq!(e["explicit"], true);
-        assert!(e.get("album").is_none() && e.get("durationSec").is_none());
+        assert_eq!(e["durationSec"], 3);
+        assert!(e.get("album").is_none());
     }
 }

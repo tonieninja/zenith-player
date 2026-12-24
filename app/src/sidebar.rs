@@ -48,7 +48,8 @@ fn lists(user: &[Value], cols: &[Value]) -> Vec<Value> {
         .filter(|p| !matches!(p["id"].as_str(), Some("VLLM" | "LM")))
         .cloned()
         .chain(cols.iter().map(|c| {
-            json!({ "id": format!("lib:{}", c["id"]), "type": "playlist", "title": c["name"], "artist": "", "cover": "" })
+            json!({ "id": format!("lib:{}", c["id"]), "type": "playlist", "title": c["name"], "artist": "", "cover": "",
+                "rule": c["rule"] })
         }))
         .collect()
 }
@@ -187,6 +188,7 @@ pub fn render(w: &AppWindow) {
             has_cover: cover.is_some(),
             cover: cover.unwrap_or_default(),
             round: t["type"] == "artist",
+            drop: takes(t),
             indent,
             dim,
             n,
@@ -209,6 +211,7 @@ pub fn render(w: &AppWindow) {
     }
     rows.push(PlRow {
         kind: "fav".into(),
+        drop: true,
         title: tr("favs").into(),
         icon: "heart".into(),
         n,
@@ -308,6 +311,13 @@ fn fetch(url: String, px: u32) {
             with_window(render);
         });
     });
+}
+
+/// Lista, do której można dołożyć utwór: kolekcja bez reguły albo własna playlista z konta.
+fn takes(t: &Value) -> bool {
+    let id = text(t, "id");
+    let own = || ST.with(|s| s.borrow().user.iter().any(|p| p["id"] == t["id"]));
+    if id.starts_with("lib:") { t["rule"].is_null() } else { crate::playlists::editable_id(&id) && own() }
 }
 
 /// Playlisty konta z ostatniego `load_user`; bez konta puste.
@@ -580,6 +590,12 @@ pub fn install(w: &AppWindow) {
                     library::open_pin(&w, &item);
                 }
             }
+        }
+    });
+    let weak = w.as_weak();
+    pls.on_slid(move |x, y, wide, h, dy| {
+        if let Some(w) = weak.upgrade().filter(|_| h > 0.0) {
+            crate::veil::start(&w, [x, y, wide, h], crate::veil::Kind::Slide { from: (0.0, dy.clamp(-h, h)), fade: false });
         }
     });
     let weak = w.as_weak();

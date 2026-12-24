@@ -2,6 +2,8 @@ use super::*;
 
 pub(super) static RADIO_BUSY: AtomicBool = AtomicBool::new(false);
 pub(super) static RADIO_RETRY: AtomicU64 = AtomicU64::new(0);
+// ktoś chce radia, a poprzednie pytanie jeszcze odczekuje odmowę
+static RADIO_WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 /// Bez okna nikt inny nie dociągnie radia: 2 utwory przed końcem Rust dokleja do 25 nowych z radia bieżącego.
 pub(super) fn extend_radio() {
@@ -18,8 +20,11 @@ pub(super) fn extend_radio() {
         return;
     };
     // po utworze czy po kolejce i tak stajemy, a dopięte radio odsunęłoby koniec kolejki
-    if !wanted || plugins::sleep_holds(true) || RADIO_BUSY.swap(true, Ordering::SeqCst) {
+    if !wanted || plugins::sleep_holds(true) {
         return;
+    }
+    if RADIO_BUSY.swap(true, Ordering::SeqCst) {
+        return RADIO_WAKE.notify_one();
     }
     crate::rt::spawn(async move {
         let picked = match radio_after(&id, &seed, &cfg).await {
@@ -34,12 +39,12 @@ pub(super) fn extend_radio() {
                     "[zaudio] headless: radio failed ({e}), retry in {wait}s"
                 ));
                 // nowo wybrany utwór pyta od razu, a nie dopiero po czekaniu za poprzedni
-                for _ in 0..wait {
-                    tokio::time::sleep(Duration::from_secs(1)).await;
-                    if h(|h| track_id(&h.plan, index(&h.plan))).as_ref() != Some(&id) {
-                        break;
+                let other = async {
+                    while h(|h| track_id(&h.plan, index(&h.plan))).as_ref() == Some(&id) {
+                        RADIO_WAKE.notified().await;
                     }
-                }
+                };
+                let _ = tokio::time::timeout(Duration::from_secs(wait), other).await;
                 RADIO_BUSY.store(false, Ordering::SeqCst);
                 if is_headless() {
                     extend_radio();

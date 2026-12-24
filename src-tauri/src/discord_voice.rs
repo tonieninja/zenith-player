@@ -152,20 +152,47 @@ pub fn start(place: Place) {
     let Some(l) = login() else {
         return set(State::Failed("no bot".into()));
     };
-    let (tx, rx) = watch::channel(false);
+    let (tx, mut rx) = watch::channel(false);
     *lock(&STOP) = Some(tx);
     set(State::Joining);
     crate::rt::spawn(async move {
-        let end = match run(&l.token, &place, rx).await {
-            Ok(()) => State::Off,
-            Err(e) => State::Failed(e),
+        let mut tries = 0;
+        let end = loop {
+            let done = run(&l.token, &place, rx.clone()).await;
+            LISTENING.store(false, Ordering::Relaxed);
+            let Err(e) = done else { break State::Off };
+            if rx.has_changed().unwrap_or(true) {
+                break State::Off;
+            }
+            // tylko zerwane nadawanie wraca samo; nieudane wejście od razu widzi ten, kto je włączył
+            tries = if state() == State::On {
+                1
+            } else {
+                tries + i32::from(tries > 0)
+            };
+            let Some(wait) = again_in(&e, tries) else {
+                break State::Failed(e);
+            };
+            set(State::Joining);
+            tokio::select! {
+                _ = rx.changed() => break State::Off,
+                () = tokio::time::sleep(wait) => {}
+            }
         };
-        LISTENING.store(false, Ordering::Relaxed);
+        // bez tego `is_closed` niżej widziałby jeszcze nasz odbiornik
+        drop(rx);
         // nowsze nadawanie ma już własny stan
         if lock(&STOP).as_ref().is_none_or(|s| s.is_closed()) {
             set(end);
         }
     });
+}
+
+/// Discord co jakiś czas zrywa połączenie i każe wejść od nowa; 0 prób oznacza, że nadawania jeszcze nie było.
+fn again_in(error: &str, tries: i32) -> Option<Duration> {
+    let for_good = matches!(error, "bad token" | "left the channel" | "bad id");
+    let go = !for_good && (1..=10).contains(&tries);
+    go.then(|| Duration::from_secs(1 << tries.min(5)))
 }
 
 pub fn stop() {
@@ -402,6 +429,16 @@ impl MediaSource for Feed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dropped_connection_is_tried_again_but_a_kicked_bot_stays_out() {
+        let secs = |e, tries| again_in(e, tries).map(|d| d.as_secs());
+        assert_eq!(secs("connection lost", 0), None);
+        assert_eq!(secs("connection lost", 1), Some(2));
+        assert_eq!(secs("no answer from Discord", 10), Some(32));
+        assert_eq!(secs("connection lost", 11), None);
+        assert_eq!(secs("left the channel", 1), None);
+    }
 
     #[test]
     fn missing_sound_is_silence_and_a_pile_is_dropped() {

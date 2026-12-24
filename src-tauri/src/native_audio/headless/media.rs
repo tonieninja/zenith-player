@@ -40,12 +40,12 @@ pub fn now_playing(force: bool) {
         return;
     }
     LAST_NOW_MS.store(now, Ordering::SeqCst);
-    let s = snapshot();
+    let s = shown_snapshot();
     let rate = with(|st| st.rate).unwrap_or(1.0);
     crate::host::emit(
         "zenith-headless-now",
         serde_json::json!({
-            "track": track, "t": s.t, "d": s.d, "playing": !s.paused, "rate": rate,
+            "track": track, "t": shown_position(&s), "d": s.d, "playing": !s.paused, "rate": rate,
             "volume": shown_volume(),
         }),
     );
@@ -70,11 +70,7 @@ pub fn pause_local() {
     if !available() || cancel_start() || snapshot().paused {
         return;
     }
-    run_cmd(Cmd::Pause);
-    if is_headless() {
-        save_state();
-        announce(false);
-    }
+    pause();
 }
 
 pub(super) fn announce(playing: bool) {
@@ -121,7 +117,7 @@ pub(super) fn media_meta(playing: bool) {
     if !on {
         return;
     }
-    let s = snapshot();
+    let s = shown_snapshot();
     let art = track["coverLarge"]
         .as_str()
         .or_else(|| track["cover"].as_str())
@@ -135,7 +131,7 @@ pub(super) fn media_meta(playing: bool) {
             .map(|a| crate::scrobble_clean::credited_artist(a).to_string()),
         art,
         playing && !s.paused,
-        s.t,
+        shown_position(&s),
         s.d.unwrap_or(0.0),
         with(|st| st.master),
         None,
@@ -156,12 +152,27 @@ pub(super) fn media_meta(playing: bool) {
 /// Okno zmieniło ustawienia Discorda: status od razu, a po wyłączeniu wtyczki znika z profilu.
 pub fn discord_refresh() {
     if h(|h| h.plan["discordClientId"].is_string()) {
-        discord_presence(!snapshot().paused);
+        discord_presence(!shown_snapshot().paused);
     } else {
         crate::rt::spawn(async {
             let _ = crate::discord::discord_disconnect().await;
         });
     }
+}
+
+/// Discord uruchomiony w trakcie utworu dostaje status w pół minuty, a nie dopiero przy następnym utworze.
+fn wait_for_discord() {
+    static WAITING: AtomicBool = AtomicBool::new(false);
+    if WAITING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    crate::rt::spawn(async {
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        WAITING.store(false, Ordering::SeqCst);
+        if !shown_snapshot().paused && crate::discord::discord_status() == "no-discord" {
+            discord_presence(true);
+        }
+    });
 }
 
 pub(super) fn discord_presence(playing: bool) {
@@ -175,7 +186,7 @@ pub(super) fn discord_presence(playing: bool) {
     let Some(client_id) = cid.filter(|_| !plugins::is_private()) else {
         return;
     };
-    let s = snapshot();
+    let s = shown_snapshot();
     let payload = crate::discord::PresencePayload {
         client_id,
         title: track["title"].as_str().unwrap_or("").to_string(),
@@ -205,7 +216,9 @@ pub(super) fn discord_presence(playing: bool) {
     std::thread::spawn(move || loop {
         let next = latest().take();
         if let Some(p) = next {
-            let _ = crate::discord::discord_update_presence(p);
+            if crate::discord::discord_update_presence(p).is_err() {
+                wait_for_discord();
+            }
             continue;
         }
         BUSY.store(false, Ordering::SeqCst);

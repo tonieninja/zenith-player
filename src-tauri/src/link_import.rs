@@ -537,7 +537,9 @@ fn parse_spotify_one(kind: &'static str, html: &str) -> Result<LinkMeta, String>
                 .collect::<Vec<_>>()
                 .join(", ")
         })
-        .unwrap_or_default();
+        .filter(|a| !a.is_empty())
+        // album ma wykonawcę tylko w podtytule
+        .unwrap_or_else(|| text(e, "/subtitle"));
     let title = text(e, "/name");
     if title.is_empty() {
         return Err("not_found".into());
@@ -550,7 +552,7 @@ fn parse_spotify_one(kind: &'static str, html: &str) -> Result<LinkMeta, String>
     })
 }
 
-/// Link Spotify z wyszukiwarki: utwór i wykonawca z nazwą do szukania, playlista i album tylko z rodzajem.
+/// Link Spotify z wyszukiwarki: utwór, wykonawca i album z nazwą do szukania, playlista tylko z rodzajem.
 pub async fn spotify_link_meta_native(url: String) -> Result<LinkMeta, String> {
     if url.len() > 2048 {
         return Err("unsupported".into());
@@ -568,6 +570,11 @@ pub async fn spotify_link_meta_native(url: String) -> Result<LinkMeta, String> {
             )
             .await?;
             parse_spotify_one(kind, &html)
+        }
+        Link::Spotify("album", id) => {
+            let http = Http::net().ok_or("network")?;
+            let url = format!("https://open.spotify.com/embed/album/{id}");
+            parse_spotify_one("album", &get(&http, &url).await?)
         }
         Link::Spotify(kind, _) => Ok(LinkMeta {
             kind,

@@ -62,7 +62,7 @@ component Line inherits Rectangle {
     property <bool> hover: ta.has-hover || x.has-hover;
     height: 12px + texts.preferred-height + 12px;
     border-radius: 10px * Theme.round;
-    background: root.hover ? Theme.ink-a(0.07) : transparent;
+    background: root.hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.07) : transparent;
     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     ta := Press {
         label: root.item.title + ", " + root.item.sub + ", " + root.item.when;

@@ -137,12 +137,24 @@ pub fn color_tiles() -> Vec<crate::ui::SetTile> {
         on: src == id,
         ..Default::default()
     };
+    let color = |c: Rgba| slint::Color::from_argb_f32(1.0, c.r, c.g, c.b);
+    // próbka pokazuje oba własne kolory, a bez nich domyślne stylu
+    let mine = |primary| {
+        let key = if primary { "zenith_color_primary" } else { "zenith_color_secondary" };
+        stored(key).or_else(|| hex(&default_color(primary))).map(color).unwrap_or_default()
+    };
+    let own = crate::ui::SetTile {
+        a: color(rgb(if is_light() { 0xffffff } else { 0x0b0d14 })),
+        b: mine(true),
+        c: mine(false),
+        swatch: true,
+        ..plain("own", "colorSourceOwn")
+    };
     let mut out = vec![
-        plain("own", "colorSourceOwn"),
+        own,
         plain("cover", "colorSourceCover"),
         plain("system", "colorSourceSystem"),
     ];
-    let color = |c: Rgba| slint::Color::from_argb_f32(1.0, c.r, c.g, c.b);
     out.extend(PALETTES.iter().zip(PALETTE_NAMES).map(|(p, name)| crate::ui::SetTile {
         name: name.into(),
         a: color(rgb(p.3)),
@@ -202,10 +214,16 @@ pub fn tile_source(i: usize) -> Option<&'static str> {
         .or_else(|| PALETTES.get(i.checked_sub(3)?).map(|p| p.0))
 }
 
-/// Paleta i okładka mają własny kolor przycisków; dodatkowy kolor ma sens tylko przy własnych i okładce.
-pub fn color_rows_shown() -> (bool, bool) {
+/// Kolor, który zamiast własnego daje gotowy motyw, system albo okładka.
+pub fn given_color(primary: bool) -> Option<String> {
     let src = source();
-    (palette(&src).is_none(), src == "own" || src == "cover")
+    let c = match palette(&src) {
+        Some(p) => Some(if primary { p.0 } else { p.1 }),
+        None if src == "system" && !primary => system_accent(),
+        None if src == "cover" && !primary => COVER.get().map(to_rgba),
+        None => None,
+    };
+    c.map(hex_of)
 }
 
 /// Kolor stylu, a bez niego biel albo granat i #4d8cff.

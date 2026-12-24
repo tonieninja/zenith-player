@@ -242,6 +242,8 @@ const RESET: &[(&str, &[&str])] = &[
     ("region", &["zenith_region"]),
     ("podcasts", &[crate::effects::EPISODE_SPEED]),
     ("start-page", &["zenith_start_page"]),
+    // przeniesiony z 4.x wybór stałej głośności zmienia wartość domyślną „pamiętaj głośność”
+    ("remember-session", &["zenith_volume_fixed_on"]),
     ("auto-update", &["zenith_auto_update_install"]),
     ("yt-dlp", &[zp::ytdlp::CHANNEL]),
     ("theme", &["zenith_theme"]),
@@ -609,7 +611,6 @@ fn backup_run(path: Option<std::path::PathBuf>) {
                         },
                         4000,
                     );
-                    // kolejka z kopii przegrywa z bieżącą, bo silnik zapisuje ją przy zamknięciu
                     slint::Timer::single_shot(
                         std::time::Duration::from_millis(wait),
                         crate::shell::restart,
@@ -1120,7 +1121,7 @@ const THEMES: [(&str, &str); 3] = [
     ("light", "themeLight"),
     ("system", "themeSystem"),
 ];
-const SKINS: [(&str, &str); 8] = [
+pub(crate) const SKINS: [(&str, &str); 8] = [
     ("zenith", "Zenith"),
     ("coral", "Coral"),
     ("fjord", "Fjord"),
@@ -1348,7 +1349,7 @@ pub(crate) fn select_of(id: &str) -> Option<(Vec<(String, String)>, String)> {
             saved_zoom().to_string(),
         ),
         _ => {
-            if let Some(found) = crate::plugin_opts::select_of(id) {
+            if let Some(found) = crate::plugin_opts::select_of(id).or_else(|| crate::user_plugins::select_of(id)) {
                 return Some(found);
             }
             let key = quality_key(id)?;
@@ -1436,6 +1437,10 @@ fn own_row(e: &Entry, r: &mut SetRow) {
     if let Some(v) = chosen(e.id) {
         r.kind = 2;
         r.value = v.into();
+        if e.id == "zoom" {
+            r.button_2 = tr("settingsRestore").into();
+            r.disabled = saved_zoom() == 1.0;
+        }
         return;
     }
     match e.id {
@@ -1447,6 +1452,8 @@ fn own_row(e: &Entry, r: &mut SetRow) {
             let f = font(if e.id == "font" { crate::pick::FONT } else { crate::pick::LYRICS_FONT });
             r.kind = 2;
             r.note = font_note(&f);
+            r.button_2 = tr("settingsRestore").into();
+            r.disabled = f.is_empty();
             r.value = if f.is_empty() { tr("fontDefault") } else { f }.into();
         }
         "balance" => {
@@ -1839,28 +1846,32 @@ fn rows(e: &'static Entry, open_options: bool, target: &str) -> Vec<SetRow> {
     all
 }
 
-thread_local! {
-    // wyliczenie urządzeń trwa, więc lista żyje do następnego otwarcia ustawień
-    static DEVICES: RefCell<Option<Vec<(String, String)>>> = const { RefCell::new(None) };
+// Windows wylicza wyjścia dźwięku do ćwierć sekundy, więc lista powstaje obok; None przed pierwszą
+static DEVICES: std::sync::Mutex<Option<Vec<(String, String)>>> = std::sync::Mutex::new(None);
+
+fn check_outputs() {
+    zp::rt::spawn_blocking(|| {
+        let list = Some(zp::native_audio::zaudio_output_devices());
+        let old = std::mem::replace(&mut *DEVICES.lock().unwrap_or_else(|p| p.into_inner()), list.clone());
+        if old != list {
+            let _ = slint::invoke_from_event_loop(refresh);
+        }
+    });
 }
 
 /// Odłączone urządzenie zostaje na liście z dopiskiem, żeby zapisany wybór nie znikał po cichu.
 fn output_options(cur: &str) -> (Vec<(String, String)>, String) {
-    let list = DEVICES.with(|d| {
-        d.borrow_mut()
-            .get_or_insert_with(zp::native_audio::zaudio_output_devices)
-            .clone()
-    });
+    let list = DEVICES.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let known = list.is_some();
+    let list = list.unwrap_or_default();
     let cur = cur.to_string();
     let missing = !cur.is_empty() && !list.iter().any(|(id, _)| *id == cur);
     let mut opts = vec![(String::new(), tr("audioOutputSystem"))];
     opts.extend(list);
     if missing {
         let name = cur.strip_prefix("sink:").unwrap_or(&cur);
-        opts.push((
-            cur.clone(),
-            format!("{name} ({})", tr("audioOutputMissing")),
-        ));
+        let name = if known { format!("{name} ({})", tr("audioOutputMissing")) } else { name.to_string() };
+        opts.push((cur.clone(), name));
     }
     (opts, cur)
 }
@@ -2109,7 +2120,7 @@ fn check_notify() {
 /// Otwiera dział: „settings” zaczyna od najczęstszych, „plugins” od własnych wtyczek, „settings:cat:id” od wiersza.
 pub fn open(w: &AppWindow, tab: &str, arg: &str) {
     let (cat, id) = arg.split_once(':').unwrap_or((arg, ""));
-    DEVICES.with(|d| d.borrow_mut().take());
+    check_outputs();
     FONTS.with(|f| f.borrow_mut().take());
     MANUAL.with(|m| m.borrow_mut().take());
     crate::plugin_opts::forget_files();
@@ -2159,7 +2170,10 @@ fn pick(i: usize) {
 pub(crate) fn applied(id: &str) {
     match id {
         "audio-output" => crate::sound::output(),
-        "beta-updates" => crate::update::channel_changed(),
+        "beta-updates" => crate::update::choice_changed(),
+        "auto-update" if prefs::value("zenith_auto_update_install").as_deref() == Some("0") => {
+            crate::update::choice_changed()
+        }
         "theme" | "skin" | "window-glass" | "font" | "lyrics-font" | "colors" | "starred" | "ambient-glow" => {
             #[cfg(windows)]
             if matches!(id, "theme" | "window-glass") {
@@ -2304,6 +2318,7 @@ fn toggle(id: &str) {
         || crate::vst::toggle(id)
         || crate::dvoice::toggle(id)
         || crate::remote::toggle(id)
+        || crate::room::toggle(id)
         || crate::lyricsrc::toggle(id)
         || crate::vocals::toggle(id)
         || crate::account::toggle(id)
@@ -2387,7 +2402,8 @@ pub(crate) fn choose(id: &str, value: &str) {
         "window-glass" => prefs::put("zenith_glass", value),
         "region" => zp::set_region(value),
         "equalizer:preset" => crate::eq::choose(value),
-        _ if crate::scrobblers::choose(id, value)
+        _ if crate::user_plugins::choose(id, value)
+            || crate::scrobblers::choose(id, value)
             || crate::vocals::choose(id, value)
             || crate::vst::choose(id, value)
             || crate::dvoice::choose(id, value) =>
@@ -2582,6 +2598,15 @@ fn press(id: &str, which: i32) {
             }
             None => pick_folder(),
         },
+        ("font" | "lyrics-font", 2) => {
+            prefs::clear(if id == "font" { crate::pick::FONT } else { crate::pick::LYRICS_FONT });
+            crate::appearance::repaint();
+            rerender();
+        }
+        ("zoom", 2) => {
+            with_window(|w| set_zoom(w, 1.0));
+            rerender();
+        }
         ("playlist-manager", _) => crate::playlists::open(),
         ("move-music", _) => crate::transfer::open_move(None),
         _ if crate::account::press(id, which)
@@ -2748,6 +2773,14 @@ fn restore(w: &AppWindow) {
             "app-icon" => crate::app_icon::apply(w),
             "autostart" => autostart(false, false),
             "karaoke" => crate::vocals::limits_changed(),
+            // sam wyłącznik: lista efektów i ich pokrętła zostają
+            "vst" if zp::native_audio::vst::chain().iter().any(|p| p.0.on) => _ = crate::vst::toggle(e.id),
+            "discord-voice" => zp::discord_voice::stop(),
+            "downloads" => {
+                zp::heard::limit_changed();
+                crate::autodl::soon();
+                crate::topbar::refresh();
+            }
             "lastfm-scrobbler" | "listenbrainz-scrobbler" => zp::watch_other_players(),
             _ => {}
         }
@@ -2765,11 +2798,15 @@ pub fn install(w: &AppWindow) {
     let s = w.global::<Settings>();
     s.on_pick(|i| pick(i.max(0) as usize));
     s.on_search(|q| {
-        ST.with(|st| {
+        let was = ST.with(|st| {
             let mut st = st.borrow_mut();
-            st.query = q.to_string();
             disarm(&mut st);
+            std::mem::replace(&mut st.query, q.to_string())
         });
+        // wejście w wyniki i powrót przenikają się; kolejne litery już nie
+        if was.trim().is_empty() != q.trim().is_empty() {
+            with_window(crate::veil::view);
+        }
         rerender();
     });
     s.on_toggle(|id| toggle(&id));

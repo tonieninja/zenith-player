@@ -118,6 +118,9 @@ async fn call(
     let body = crate::rules::body(res, 4 << 20).await?;
     let v: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
     if let Some(err) = v.get("error") {
+        if err.as_i64() == Some(INVALID_SESSION) {
+            session_gone(&c.session);
+        }
         return Err(format!(
             "last.fm {}: {}",
             err,
@@ -125,6 +128,25 @@ async fn call(
         ));
     }
     Ok(v)
+}
+
+const INVALID_SESSION: i64 = 9;
+
+/// Konto cofnęło Zenithowi dostęp: ustawienia mają pokazać „Połącz”, a odsłuchy czekają na nowe połączenie.
+fn session_gone(used: &str) {
+    // w trakcie zapytania ktoś mógł połączyć konto na nowo
+    let same = load().is_ok_and(|c| !used.is_empty() && c.session == used);
+    if !same {
+        return;
+    }
+    if let Ok(s) = lastfm_logout() {
+        let name = if s.service == LIBREFM {
+            "Libre.fm"
+        } else {
+            "Last.fm"
+        };
+        crate::host::emit("zenith-scrobble-lost", name);
+    }
 }
 
 /// Ostatni utwór każdego znajomego; bez połączonego konta pusto i bez sieci.

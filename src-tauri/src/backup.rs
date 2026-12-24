@@ -452,6 +452,10 @@ pub fn import_native(path: &Path) -> Result<usize, String> {
     for (k, v) in &r.prefs {
         crate::prefs::put(k, v);
     }
+    // kolejkę mają w sobie tylko kopie z 4.x
+    if crate::from4::queue(0).is_some() {
+        crate::native_audio::headless::yield_queue();
+    }
     crate::db::with(crate::library::adopt_folders)?;
     Ok(r.skipped)
 }
@@ -482,9 +486,8 @@ fn import(body: &str) -> Result<Restored, String> {
         &crate::prefs::favorites_read()?.body,
         &[&v["favorites"], &in_prefs],
     );
-    let favorites = (!favorites.is_empty()).then(|| Value::from(favorites).to_string());
-    if let Some(body) = &favorites {
-        crate::prefs::favorites_save(body.clone())?;
+    if !favorites.is_empty() {
+        crate::prefs::favorites_save(Value::from(favorites).to_string())?;
     }
     let (skipped, ids) = if v["db"].is_object() {
         let (_, skipped, ids) = crate::db::with(|c| restore(c, &v["db"]))?;
@@ -501,11 +504,8 @@ fn import(body: &str) -> Result<Restored, String> {
                 .collect()
         })
         .unwrap_or_default();
-    // lista z kopii nadpisałaby nowsze ulubione
+    // ulubione są już w pliku; w ustawieniach trafiłyby do następnych kopii i wróciły po zdjęciu serca
     prefs.remove("zenith_saved_tracks");
-    if let Some(body) = favorites {
-        prefs.insert("zenith_saved_tracks".into(), body);
-    }
     if let Some(shelf) = prefs.get_mut("zenith.playlistFolders") {
         if let Ok(v) = serde_json::from_str(shelf) {
             *shelf = renumber(v, &ids).to_string();

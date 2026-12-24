@@ -102,7 +102,7 @@ component Pill inherits Rectangle {
     height: 7px * 2 + 17px + 2 * self.border-width;
     background: Theme.face(touch.has-hover ? Theme.fade(Theme.accent-2, 0.12) : root.signed ? #4cd9641c : Theme.ink-a(0.04));
     border-color: root.active ? Theme.accent-1 : Theme.face(touch.has-hover ? Theme.fade(Theme.accent-2, 0.35) : root.signed ? #4cd96459 : Theme.ink-a(0.08));
-    animate background, border-color { duration: Theme.dur(180ms); easing: Theme.ease-out; }
+    animate background, border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     SkinButton {
         hover: touch.has-hover;
         pressed: touch.pressed;
@@ -121,7 +121,7 @@ component Pill inherits Rectangle {
         width: parent.width;
         height: parent.height;
         y: touch.has-hover && skin != "fjord" && skin != "pixel" ? -1px : 0;
-        animate y { duration: Theme.dur(180ms); easing: Theme.ease-spring; }
+        animate y { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         padding-left: root.pad-x + root.border-width;
         padding-right: root.pad-x + root.border-width;
         spacing: 7px;
@@ -439,7 +439,23 @@ export component AppWindow inherits Window {
     changed icons => { Nav.icons = self.icons; Brand.needed(); }
     changed sidebar-w => { Brand.needed(); }
     property <bool> modal: Pm.open || Form.open || LibDlg.open || Mv.open || Onb.open || RadioMany.open || Lic.open || Pick.open || Studio.open;
-    changed modal => { Keys.modal(self.modal); }
+    // każde okno ma swój bit, więc przejście robi też to otwarte nad innym albo zamiast niego
+    property <int> layers: (Pm.open ? 1 : 0) + (Pm.open && Pm.confirm ? 2 : 0) + (Form.open ? 4 : 0) + (LibDlg.open ? 8 : 0)
+        + (Mv.open ? 16 : 0) + (Onb.open ? 32 : 0) + (RadioMany.open ? 64 : 0) + (Lic.open ? 128 : 0) + (Pick.open ? 256 : 0)
+        + (Studio.open ? 512 : 0) + (Top.login-busy ? 1024 : 0);
+    changed layers => { Keys.modal(self.modal); }
+    // co pokazuje otwarta strona: szkielet, treść, „pusto” albo błąd; w wynikach także filtr i jego pusta lista
+    property <int> phase: Nav.tab == "home" ? Home.state
+        : Nav.tab == "search" ? Results.state + 10 * Results.chip + (Results.rows.length == 0 ? 1000 * (1 + Results.more) : 0)
+        : Nav.tab == "library" ? Lib.mode
+        : Nav.tab == "collection" ? Coll.state
+        : Nav.tab == "browse" ? Browse.state
+        : Nav.tab == "recap" ? Recap.state
+        : Nav.tab == "settings" || Nav.tab == "player" ? 0 : Explore.state;
+    changed phase => { Pages.turned(); }
+    // tam, gdzie przejść nie robi kompozytor, strona z listą rozjaśnia się w całości
+    out property <float> fresh: Pages.gone ? 0 : 1;
+    animate fresh { duration: Pages.gone || Theme.veils ? 0ms : Theme.dur(220ms); easing: Theme.ease-out; }
     in property <length> sidebar-w: Theme.stage ? 0px : icons ? 80px : clamp(self.width * 18%, 220px, 280px);
     // odstęp pod paskiem odtwarzacza: ukryty panel systemu nie zasłania przycisków
     in property <length> panel-gap;
@@ -578,6 +594,7 @@ export component AppWindow inherits Window {
             vh: root.height;
         }
         if Nav.tab == "search": ResultsView {
+            opacity: root.fresh;
             x: root.view-x;
             y: root.view-y;
             width: root.view-w;
@@ -602,6 +619,7 @@ export component AppWindow inherits Window {
             vh: root.height;
         }
         if Nav.tab == "collection": CollView {
+            opacity: root.fresh;
             x: root.view-x;
             y: root.view-y;
             width: root.view-w;
@@ -624,6 +642,7 @@ export component AppWindow inherits Window {
             vw: root.width;
         }
         if Nav.tab == "library": LibraryView {
+            opacity: root.fresh;
             x: root.view-x;
             y: root.view-y;
             width: root.view-w;
@@ -815,6 +834,26 @@ export component AppWindow inherits Window {
             y: 0;
             width: root.width;
             height: root.height;
+        }
+        if Rows.carried: Rectangle {
+            x: min(root.width - self.width - 8px, Rows.x + 14px);
+            y: min(root.height - self.height - 8px, Rows.y + 12px);
+            width: min(260px, name.preferred-width + 24px);
+            height: 34px;
+            border-radius: 10px * Theme.round;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Rows.over != "" ? Theme.accent-1 : Theme.ink-a(0.16);
+            name := Text {
+                x: 12px;
+                width: parent.width - 24px;
+                text: Rows.title;
+                font-size: 13px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
         }
         // nad oknami dialogowymi, bo ich listy rozwijane to też to menu; pole i lista w px logicznych okna
         menu := MenuLayer {

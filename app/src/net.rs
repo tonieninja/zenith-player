@@ -26,8 +26,10 @@ pub fn watch() {
     // Linux i macOS: jądro samo mówi, czy jest droga w świat, więc nie trzeba osobnego kodu na każdy system
     #[cfg(not(windows))]
     std::thread::spawn(|| loop {
-        set(!has_route());
-        std::thread::sleep(std::time::Duration::from_secs(5));
+        let off = !has_route();
+        set(off);
+        // powrót sieci ma być widać od razu; jej brak i tak pierwsze zgłasza pobieranie
+        std::thread::sleep(std::time::Duration::from_secs(if off { 5 } else { 30 }));
     });
 }
 

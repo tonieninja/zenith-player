@@ -18,6 +18,7 @@ const ALL_MAX: usize = 48;
 #[derive(Default)]
 struct St {
     query: String,
+    exact: bool,
     // 0 szkielet, 1 wyniki, 2 brak wyników, 3 błąd; jak Results.state
     state: i32,
     seq: u64,
@@ -313,7 +314,8 @@ fn set_more(w: &AppWindow, more: i32) {
     ST.with(|st| st.borrow_mut().more = more);
     let r = w.global::<Results>();
     r.set_more(more);
-    r.set_filtered_empty(ST.with(|st| st.borrow().items.is_empty()));
+    // „Wszystko” ma swoje wiersze w sekcjach, a `items` to tylko strona filtra
+    r.set_filtered_empty(ST.with(|st| st.borrow().filter.is_some() && st.borrow().items.is_empty()));
 }
 
 /// Otwiera wyniki zapytania; to samo zapytanie z gotowymi wynikami zostaje bez ponownego pytania.
@@ -336,6 +338,7 @@ fn search(w: &AppWindow, query: String, exact: bool) {
         let thumbs = std::mem::take(&mut st.thumbs);
         *st = St {
             query: query.clone(),
+            exact,
             seq: st.seq + 1,
             // okładki tych samych pozycji wracają przy ponownym wyszukiwaniu, reszta odpada z nowym stanem
             thumbs: if thumbs.len() > 400 {
@@ -349,6 +352,7 @@ fn search(w: &AppWindow, query: String, exact: bool) {
     });
     let r = w.global::<Results>();
     set_state(w, 0);
+    set_more(w, 0);
     r.set_chips(ModelRc::default());
     r.set_fix(Default::default());
     r.set_chip(0);
@@ -677,8 +681,8 @@ pub fn install(w: &AppWindow) {
     });
     r.on_retry(|| {
         with_window(|w| {
-            let q = ST.with(|st| st.borrow().query.clone());
-            search(w, q, false);
+            let (q, exact) = ST.with(|st| (st.borrow().query.clone(), st.borrow().exact));
+            search(w, q, exact);
         })
     });
     let weak = w.as_weak();

@@ -17,6 +17,7 @@ export global Home {
     in property <[string]> hero-lines;
     in property <string> hero-id;
     in property <string> hero-artist;
+    in property <string> hero-play;
     in property <bool> hero-explicit;
     in property <image> hero-cover;
     in property <bool> has-hero-cover;
@@ -34,6 +35,8 @@ export global Home {
     callback open(int, int, bool);
     callback page(int, int);
     callback hide(int);
+    // kolumna strony (x, y, szerokość) dojeżdża od dołu o wysokość ukrytej półki
+    callback slid(length, length, length, length);
     callback more-of(int);
     // półka, liczba kolumn, szerokość miniatury
     callback layout(int, int, length);
@@ -89,6 +92,7 @@ export component HomeView inherits Rectangle {
                 lines: Home.hero-lines;
                 song: Home.hero-id;
                 artist: Home.hero-artist;
+                play-text: Home.hero-play;
                 explicit: Home.hero-explicit;
                 cover: Home.hero-cover;
                 has-cover: Home.has-hero-cover;
@@ -121,7 +125,15 @@ export component HomeView inherits Rectangle {
             vw: root.vw;
             layout(i, cols, thumb) => { Home.layout(i, cols, thumb); }
             page(i, d) => { Home.page(i, d); }
-            hide(i) => { Home.hide(i); }
+            hide(i) => {
+                // po ukryciu półka znika z drzewa, więc jej miejsce czyta się przed nim
+                let x = self.absolute-position.x;
+                let y = self.absolute-position.y;
+                let wide = self.width;
+                let gone = self.height;
+                Home.hide(i);
+                Home.slid(x, y, wide, gone);
+            }
             open(i, j, play) => { Home.open(i, j, play); }
             menu(i, j, x, y) => { TrackCtx.open("home", i, j, x, y); }
             more-of(i) => { Home.more-of(i); }
