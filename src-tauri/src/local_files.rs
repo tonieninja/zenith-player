@@ -1195,8 +1195,26 @@ pub fn bind(id: &str, artist: &str, title: &str, duration: Option<f64>) -> bool 
     }
 }
 
-fn lossless(p: &Path) -> bool {
-    crate::pcm_file::name(p).is_some()
+fn lossless_quality(path: &Path) -> Option<(u32, u32)> {
+    let file = cue::real(path);
+    let ext = file.extension()?.to_str()?.to_ascii_lowercase();
+    if !matches!(ext.as_str(), "m4a" | "flac" | "wav") {
+        crate::pcm_file::name(file)?;
+        let pcm = crate::pcm_file::Pcm::open(path).ok()?;
+        return Some((u32::from(pcm.bits), pcm.rate));
+    }
+    let audio = probe(file)?;
+    let p = &audio.format.default_track()?.codec_params;
+    use symphonia::core::codecs::*;
+    let bits = match p.codec {
+        CODEC_TYPE_ALAC => u32::from(*p.extra_data.as_deref()?.get(5)?),
+        CODEC_TYPE_FLAC | CODEC_TYPE_PCM_U8 | CODEC_TYPE_PCM_S16LE | CODEC_TYPE_PCM_S24LE
+        | CODEC_TYPE_PCM_S32LE => p.bits_per_sample?,
+        CODEC_TYPE_PCM_F32LE => 32,
+        CODEC_TYPE_PCM_F64LE => 64,
+        _ => return None,
+    };
+    Some((bits, p.sample_rate?))
 }
 
 /// To samo nagranie bezstratne z biblioteki na dysku.
@@ -1220,10 +1238,16 @@ fn find_lossless(
         ))
     })?;
     let fits = |(p, artist, title, secs): &(PathBuf, String, String, f64)| {
-        lossless(p) && crate::media_server::lossless::same(want, title, artist, *secs) && there(p)
+        crate::media_server::lossless::same(want, title, artist, *secs)
+            && there(p)
+            && !in_cloud(cue::real(p))
     };
-    let found = rows.flatten().find(fits);
-    Ok(found.map(|r| r.0))
+    Ok(rows
+        .flatten()
+        .filter(fits)
+        .filter_map(|(path, ..)| lossless_quality(&path).map(|quality| (quality, path)))
+        .max()
+        .map(|(_, path)| path))
 }
 
 pub fn bound(id: &str) -> Option<PathBuf> {
@@ -1350,8 +1374,21 @@ mod tests {
         put("a.mp3", 296.0);
         put("long.flac", 310.0);
         assert_eq!(find_lossless(&c, &want).unwrap(), None);
-        let good = put("b.FLAC", 295.4);
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let aac = put("a.m4a", 296.0);
+        std::fs::copy(fixtures.join("tone.m4a"), &aac).unwrap();
+        assert_eq!(find_lossless(&c, &want).unwrap(), None);
+        let good = put("b.M4A", 295.4);
+        std::fs::copy(fixtures.join("tone_alac.m4a"), &good).unwrap();
+        assert_eq!(lossless_quality(&good), Some((16, 44100)));
+        assert_eq!(find_lossless(&c, &want).unwrap(), Some(good.clone()));
+        let better = put("c.FLAC", 296.0);
+        std::fs::copy(fixtures.join("surround51.flac"), &better).unwrap();
+        assert_eq!(lossless_quality(&better), Some((16, 48000)));
+        assert_eq!(find_lossless(&c, &want).unwrap(), Some(better.clone()));
+        std::fs::remove_file(better).unwrap();
         assert_eq!(find_lossless(&c, &want).unwrap(), Some(good));
+        assert!(lossless_quality(&fixtures.join("tone.wav")).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
