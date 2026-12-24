@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 5.0.1 (2026-12-24)
 
 - the crash on some songs with Japanese lyrics and furigana is fixed
 - Windows: the icon next to the clock shows up after _Run Zenith_ in the installer, also with User Account Control turned off, and when there is no place for the icon, closing the window minimizes it instead of hiding it for good
