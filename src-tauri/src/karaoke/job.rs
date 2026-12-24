@@ -1,9 +1,11 @@
 //! Separacja w osobnym procesie: crash ONNX Runtime albo brak pamięci kończy tylko jego, a odtwarzacz gra dalej.
 
-use super::net::{by_id, split, Model, Net, Split, SR};
+use super::net::{by_id, half, split, write_floats, Model, Net, SR};
 use super::runtime::{self, Engine};
+use crate::audio_export::mp3_from_blocks;
 use std::cell::RefCell;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::fs::File;
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -47,7 +49,7 @@ impl Worker {
         // ślad sprzed tygodnia nie może udawać powodu dzisiejszej awarii
         let _ = std::fs::remove_dir_all(&trace);
         let said = std::fs::create_dir_all(&trace)
-            .and_then(|()| std::fs::File::create(trace.join(crate::crash::CHILD_SAID)));
+            .and_then(|()| File::create(trace.join(crate::crash::CHILD_SAID)));
         let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
         cmd.arg(FLAG)
             .args([lib.as_os_str(), model.as_os_str()])
@@ -176,25 +178,10 @@ fn lines(out: impl Read + Send + 'static) -> Receiver<String> {
 
 /// Próbki utworu prosto na dysk, bo pięć minut w pamięci okna to ponad 100 MB.
 pub fn decode_to(url: &str, to: &Path, secs: u32, stop: &dyn Fn() -> bool) -> Result<(), String> {
-    let f = std::fs::File::create(to).map_err(|e| e.to_string())?;
-    let mut f = std::io::BufWriter::with_capacity(1 << 18, f);
-    crate::native_audio::pcm(url, SR, secs, stop, &mut |v| write_f32(&mut f, v))?;
+    let f = File::create(to).map_err(|e| e.to_string())?;
+    let mut f = BufWriter::with_capacity(1 << 18, f);
+    crate::native_audio::pcm(url, SR, secs, stop, &mut |v| write_floats(&mut f, v))?;
     f.flush().map_err(|e| e.to_string())
-}
-
-fn write_f32(f: &mut impl Write, v: &[f32]) -> Result<(), String> {
-    v.iter()
-        .try_for_each(|x| f.write_all(&x.to_le_bytes()))
-        .map_err(|e| e.to_string())
-}
-
-fn read_f32(p: &Path) -> Result<Vec<f32>, String> {
-    let b = std::fs::read(p).map_err(|e| e.to_string())?;
-    Ok(b.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| f32::from_le_bytes(*c))
-        .collect())
 }
 
 /// Karta oddaje pierwszeństwo pulpitowi i oknom, bo liczenie zajmuje ją w całości i animacje gubiły klatki.
@@ -208,6 +195,17 @@ fn yield_the_card() -> bool {
     const BELOW_NORMAL: i32 = 1;
     // SAFETY: dwie liczby bez wskaźników, a -1 to stały uchwyt własnego procesu
     unsafe { D3DKMTSetProcessSchedulingPriorityClass(THIS_PROCESS, BELOW_NORMAL) == 0 }
+}
+
+/// Po pierwszym kawałku wagi sieci i kompilator shaderów są już na karcie, a w RAM nikt ich więcej nie czyta.
+#[cfg(windows)]
+fn page_out() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetProcessWorkingSetSize(process: isize, min: usize, max: usize) -> i32;
+    }
+    // SAFETY: -1 to stały uchwyt własnego procesu, a para (-1, -1) tylko opróżnia zestaw roboczy
+    unsafe { SetProcessWorkingSetSize(-1, usize::MAX, usize::MAX) };
 }
 
 /// Wejście procesu potomnego; zwraca false w zwykłym starcie aplikacji.
@@ -240,7 +238,16 @@ pub fn run_child() -> bool {
         let mut e = Engine::open_at(Path::new(lib), Path::new(model), net, gpu == "1")?;
         writeln!(out, "{TAG}gpu {}", u8::from(e.gpu)).map_err(|e| e.to_string())?;
         out.flush().map_err(|e| e.to_string())?;
-        let mut model = |x: Vec<f32>| e.infer(x).map_err(|e| format!("model: {e}"));
+        #[cfg(windows)]
+        let mut first = e.gpu;
+        let mut model = |x: Vec<f32>| {
+            let y = e.infer(x).map_err(|e| format!("model: {e}"));
+            #[cfg(windows)]
+            if std::mem::take(&mut first) {
+                page_out();
+            }
+            y
+        };
         serve(jobs, &mut out, net, &mut model)
     })();
     if let Err(e) = r {
@@ -285,18 +292,53 @@ fn one(
     model: &mut Model<'_>,
     progress: &dyn Fn(f32),
 ) -> Result<(), String> {
-    let Split { backing, vocals } = split(net, read_f32(src)?, model, progress, &|| false)?;
+    let r = halves(net, src, back, voc, model, progress);
+    let _ = std::fs::remove_file(given(src));
+    r
+}
+
+/// Wynik sieci czeka obok utworu; „part” każe go skasować przy starcie, gdy proces zginie w trakcie.
+pub fn given(src: &Path) -> PathBuf {
+    src.with_extension("given.part")
+}
+
+fn halves(
+    net: &Net,
+    src: &Path,
+    back: &Path,
+    voc: &Path,
+    model: &mut Model<'_>,
+    progress: &dyn Fn(f32),
+) -> Result<(), String> {
+    let e = |e: std::io::Error| e.to_string();
+    let given = given(src);
+    let n = src.metadata().map_err(e)?.len() / 8;
+    let mut song = File::open(src).map_err(e)?;
+    let mut to = BufWriter::new(File::create(&given).map_err(e)?);
+    let peak = split(
+        net,
+        &mut song,
+        n as usize,
+        &mut to,
+        model,
+        progress,
+        &|| false,
+    )?;
+    to.flush().map_err(e)?;
+    let blocks = |vocals: bool| {
+        let (song, given) = (File::open(src).map_err(e)?, File::open(&given).map_err(e)?);
+        Ok::<_, String>(half(net, song, given, vocals, peak))
+    };
     // dwa wątki, bo zapis obu plików po kolei trwał dłużej niż samo liczenie na karcie
     std::thread::scope(|s| {
-        let v = s.spawn(|| crate::audio_export::mp3_from_channels(&vocals, SR, voc));
+        let v = s.spawn(|| mp3_from_blocks(blocks(true)?, SR, voc));
         match back.extension().is_some_and(|x| x == RAW) {
             true => {
-                let mut f = std::fs::File::create(back).map(std::io::BufWriter::new);
-                let f = f.as_mut().map_err(|e| e.to_string())?;
-                write_f32(f, &backing)?;
-                f.flush().map_err(|e| e.to_string())?;
+                let mut f = BufWriter::new(File::create(back).map_err(e)?);
+                blocks(false)?.try_for_each(|b| write_floats(&mut f, &b?))?;
+                f.flush().map_err(e)?;
             }
-            false => crate::audio_export::mp3_from_pcm(&backing, SR, back)?,
+            false => mp3_from_blocks(blocks(false)?, SR, back)?,
         }
         v.join().map_err(|_| "crashed".to_string())?
     })
@@ -333,11 +375,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("a.in.part");
         let tone = super::super::net::tests::sine(3.0, 220.0);
-        write_f32(&mut std::fs::File::create(&src).unwrap(), &tone).unwrap();
-        assert_eq!(
-            read_f32(&src).unwrap().len(),
-            (3.0 * SR as f32) as usize * 2
-        );
+        write_floats(&mut File::create(&src).unwrap(), &tone).unwrap();
         let (back, voc) = (dir.join("a.part"), dir.join("a.voc.part"));
         let job = format!("{}\t{}\t{}", src.display(), back.display(), voc.display());
         let mut out = Vec::new();
@@ -354,6 +392,7 @@ mod tests {
         assert_eq!(got.last().map(String::as_str), Some("ok"));
         assert!(got.iter().all(|l| !l.contains("WebGPU")));
         assert!(back.metadata().unwrap().len() > 1000 && voc.metadata().unwrap().len() > 1000);
+        assert!(!given(&src).exists());
 
         let mut out = Vec::new();
         let bad = format!(

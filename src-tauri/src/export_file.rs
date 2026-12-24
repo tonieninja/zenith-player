@@ -142,6 +142,7 @@ fn playlist_text(
                     album: Some(text(e, "album")).filter(|a| !a.is_empty()),
                     duration_sec: e["durationSec"].as_f64(),
                     cover: None,
+                    explicit: None,
                 })
                 .collect();
             Ok(("m3u8", crate::m3u::write(name, &tracks)))

@@ -18,13 +18,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
-// 10 minut to ~420 MB próbek w szczycie; dłuższe są mixami, a nie piosenkami do śpiewania
-// na 32 bitach połowa, bo tyle ciągłych bloków po ~200 MB rzadko mieści się w przestrzeni adresowej
-const MAX_SECS: u32 = if cfg!(target_pointer_width = "32") {
-    300
-} else {
-    600
-};
+// dłuższe są mixami, a nie piosenkami do śpiewania
+const MAX_SECS: u32 = 600;
 /// Ten sam napis oddaje dekoder, gdy długość wyszła dopiero w trakcie czytania.
 const TOO_LONG: &str = "too long";
 const INSTALL: &str = "install";
@@ -281,7 +276,9 @@ fn separate(id: &str, engine: &mut Option<Worker>) -> Result<(), String> {
     let input = out.with_extension("in.part");
     let r = job::decode_to(&url, &input, MAX_SECS, &stop)
         .and_then(|()| split_with(id, net, engine, &input, &out, &stop));
-    let _ = std::fs::remove_file(&input);
+    for p in [job::given(&input), input] {
+        let _ = std::fs::remove_file(p);
+    }
     r?;
     prune(dir);
     Ok(())

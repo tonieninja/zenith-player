@@ -459,7 +459,15 @@ fn on_gpu(b: Builder, env: &Environment) -> Result<(Builder, bool), String> {
     if card.is_empty() {
         return Ok((b, false));
     }
-    Ok((b.with_devices(card, None).map_err(|e| e.to_string())?, true))
+    // domyślne „bucket” zaokrągla bufory w górę; ta sama prędkość i wynik, a pamięci karty 230 MB mniej
+    let b = b
+        .with_devices(card, None)
+        .map_err(|e| e.to_string())?
+        .with_config_entry(
+            "ep.webgpuexecutionprovider.storageBufferCacheMode",
+            "simple",
+        );
+    Ok((b.map_err(|e| e.to_string())?, true))
 }
 #[cfg(not(any(all(windows, not(target_arch = "x86")), target_os = "linux")))]
 fn on_gpu(b: Builder, _env: &Environment) -> Result<(Builder, bool), String> {
@@ -483,7 +491,10 @@ fn start(lib: &Path) -> Result<Environment, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::net::{split, tests::sine, NETS};
+    use super::super::net::{
+        tests::{both, sine},
+        NETS,
+    };
     use super::*;
 
     #[test]
@@ -517,9 +528,7 @@ mod tests {
                 let mut e = Engine::with(&env, &models.join(net.file), net, gpu).unwrap();
                 let pcm = sine(8.0, 220.0);
                 let t = std::time::Instant::now();
-                let out = split(net, pcm.clone(), &mut |x| e.infer(x), &|_| {}, &|| false)
-                    .unwrap()
-                    .backing;
+                let [out, _] = both(net, &pcm, &mut |x| e.infer(x), false).unwrap();
                 let (a, b) = (rms(&pcm), rms(&out));
                 eprintln!(
                     "{} gpu {}: 8 s in {:?}, {a} -> {b}",

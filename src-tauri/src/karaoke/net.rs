@@ -1,5 +1,7 @@
+use crate::audio_export::MP3_BLOCK;
 use realfft::num_complex::Complex32;
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
+use std::io::{Read, Write};
 use std::sync::Arc;
 
 pub const SR: u32 = 44_100;
@@ -268,83 +270,98 @@ impl<'a> Stft<'a> {
 
 pub type Model<'a> = dyn FnMut(Vec<f32>) -> Result<Vec<f32>, String> + 'a;
 
-// nieudana zwykła alokacja to abort całej aplikacji, którego catch_unwind w worker() nie złapie
-fn zeros(len: usize) -> Result<Vec<f32>, String> {
-    let mut v = Vec::new();
-    v.try_reserve_exact(len)
-        .map_err(|_| "out of memory".to_string())?;
-    v.resize(len, 0.0);
-    Ok(v)
+/// Do `n` liczb z surowego pliku; mniej znaczy, że plik się skończył.
+pub fn floats(r: &mut impl Read, n: usize) -> Result<Vec<f32>, String> {
+    let mut b = Vec::with_capacity(4 * n);
+    let got = r.take(4 * n as u64).read_to_end(&mut b);
+    got.map_err(|e| e.to_string())?;
+    let all = b.as_chunks::<4>().0.iter();
+    Ok(all.map(|c| f32::from_le_bytes(*c)).collect())
 }
 
-/// Podkład przeplatany i wokal jako osobne kanały; razem dają oryginał.
-#[derive(Debug, PartialEq)]
-pub struct Split {
-    pub backing: Vec<f32>,
-    pub vocals: [Vec<f32>; 2],
+pub fn write_floats(f: &mut impl Write, v: &[f32]) -> Result<(), String> {
+    v.iter()
+        .try_for_each(|x| f.write_all(&x.to_le_bytes()))
+        .map_err(|e| e.to_string())
 }
 
-/// Utwór przechodzi przez sieć kawałkami z zakładką; z każdego zostaje środek bez zniekształconych brzegów.
+/// Utwór (`n` próbek) idzie przez sieć kawałkami z zakładką, a do `given` ich środek bez zniekształconych brzegów.
+/// Zwraca najgłośniejszą próbkę podkładu; w pamięci leży jeden kawałek, bo cały utwór zajmował ponad 140 MB.
 pub fn split(
     net: &Net,
-    pcm: Vec<f32>,
+    song: &mut impl Read,
+    n: usize,
+    given: &mut impl Write,
     model: &mut Model<'_>,
     progress: &dyn Fn(f32),
     stop: &dyn Fn() -> bool,
-) -> Result<Split, String> {
-    let n = pcm.len() / 2;
+) -> Result<f32, String> {
     if n == 0 {
         return Err("empty".into());
     }
     let (chunk, step, lead) = (net.chunk(), net.step(), net.margin + net.fade);
     let count = (n + net.fade).div_ceil(step);
-    let len = (count - 1) * step + chunk;
-    let mut ch = [zeros(len)?, zeros(len)?];
-    for (i, [l, r]) in pcm.as_chunks::<2>().0.iter().enumerate() {
-        ch[0][lead + i] = *l;
-        ch[1][lead + i] = *r;
-    }
-    drop(pcm);
     let stft = Stft::new(net);
-    let mut out = zeros(2 * n)?;
+    let mut ch = [vec![0f32; chunk], vec![0f32; chunk]];
+    let mut out = vec![0f32; 2 * chunk];
+    let mut peak = 1f32;
+    // próbki kawałka, które już są na miejscu: na początku cisza, potem koniec poprzedniego
+    let mut have = lead;
     for k in 0..count {
         if stop() {
             return Err("cancelled".into());
         }
-        let at = k * step;
-        let y = model(stft.spec([&ch[0][at..at + chunk], &ch[1][at..at + chunk]]))?;
-        let w = stft.wave(&y);
-        for i in net.margin..chunk - net.margin {
-            let Some(to) = (at + i).checked_sub(lead).filter(|to| *to < n) else {
-                continue;
-            };
-            let g = net.gain * net.weight(i);
-            out[2 * to] += g * w[0][i];
-            out[2 * to + 1] += g * w[1][i];
-        }
-        progress((k + 1) as f32 / count as f32);
-    }
-    // w miejscu, bo trzeci bufor na cały utwór przekroczyłby szczyt pamięci z MAX_SECS
-    for (c, v) in ch.iter_mut().enumerate() {
-        v.drain(..lead);
-        v.truncate(n);
-        for (i, x) in v.iter_mut().enumerate() {
-            let given = out[2 * i + c];
-            if net.gives_vocals {
-                out[2 * i + c] = *x - given;
-                *x = given;
-            } else {
-                *x -= given;
+        let fresh = floats(song, 2 * (chunk - have))?;
+        for (c, v) in ch.iter_mut().enumerate() {
+            for (i, x) in v[have..].iter_mut().enumerate() {
+                *x = fresh.get(2 * i + c).copied().unwrap_or(0.0);
             }
         }
+        let w = stft.wave(&model(stft.spec([&ch[0], &ch[1]]))?);
+        for i in net.margin..chunk - net.margin {
+            let g = net.gain * net.weight(i);
+            out[2 * i] += g * w[0][i];
+            out[2 * i + 1] += g * w[1][i];
+        }
+        // dalej jest już tylko przenikanie, do którego dołoży się następny kawałek
+        let end = net.margin + step;
+        let ready = if k == 0 { lead } else { net.margin }..end.min(n + lead - k * step);
+        for i in ready.clone() {
+            for (c, v) in ch.iter().enumerate() {
+                let g = out[2 * i + c];
+                let back = if net.gives_vocals { v[i] - g } else { g };
+                peak = peak.max(back.abs());
+            }
+        }
+        write_floats(given, &out[2 * ready.start..2 * ready.end])?;
+        out.copy_within(2 * end..2 * (end + net.fade), 2 * net.margin);
+        out[2 * lead..].fill(0.0);
+        ch.iter_mut().for_each(|v| v.copy_within(step.., 0));
+        have = chunk - step;
+        progress((k + 1) as f32 / count as f32);
     }
-    let peak = out.iter().fold(1f32, |m, v| m.max(v.abs()));
-    out.iter_mut()
-        .chain(ch.iter_mut().flatten())
-        .for_each(|v| *v /= peak);
-    Ok(Split {
-        backing: out,
-        vocals: ch,
+    Ok(peak)
+}
+
+/// Sam wokal albo sam podkład, blokami dla kodera MP3; razem dają oryginał.
+pub fn half(
+    net: &Net,
+    mut song: impl Read,
+    mut given: impl Read,
+    vocals: bool,
+    peak: f32,
+) -> impl Iterator<Item = Result<Vec<f32>, String>> {
+    let whole = net.gives_vocals == vocals;
+    std::iter::from_fn(move || {
+        let block = floats(&mut given, 2 * MP3_BLOCK).and_then(|mut v| {
+            if !whole {
+                let x = floats(&mut song, v.len())?;
+                v.iter_mut().zip(x).for_each(|(g, x)| *g = x - *g);
+            }
+            v.iter_mut().for_each(|g| *g /= peak);
+            Ok(v)
+        });
+        Some(block).filter(|b| b.as_ref().map_or(true, |v| !v.is_empty()))
     })
 }
 
@@ -361,10 +378,24 @@ pub mod tests {
             .collect()
     }
 
-    #[test]
-    fn a_buffer_too_big_for_memory_is_an_error_not_a_crash() {
-        assert_eq!(zeros(4), Ok(vec![0.0; 4]));
-        assert_eq!(zeros(usize::MAX / 2), Err("out of memory".into()));
+    /// Podkład i wokal z utworu w pamięci, oba przeplatane.
+    pub fn both(
+        net: &Net,
+        pcm: &[f32],
+        model: &mut Model<'_>,
+        stop: bool,
+    ) -> Result<[Vec<f32>; 2], String> {
+        let (mut song, mut given) = (Vec::new(), Vec::new());
+        write_floats(&mut song, pcm)?;
+        let n = pcm.len() / 2;
+        let peak = split(net, &mut &song[..], n, &mut given, model, &|_| {}, &|| stop)?;
+        let side = |vocals| {
+            let blocks = half(net, &song[..], &given[..], vocals, peak);
+            blocks
+                .collect::<Result<Vec<_>, _>>()
+                .map(|b: Vec<_>| b.concat())
+        };
+        Ok([side(false)?, side(true)?])
     }
 
     #[test]
@@ -378,9 +409,8 @@ pub mod tests {
                 calls += 1;
                 Ok(x)
             };
-            let s = split(net, pcm.clone(), &mut same, &|_| {}, &|| false).unwrap();
-            let vocals: Vec<f32> = (0..pcm.len()).map(|i| s.vocals[i % 2][i / 2]).collect();
-            let out = if net.gives_vocals { vocals } else { s.backing };
+            let [backing, vocals] = both(net, &pcm, &mut same, false).unwrap();
+            let out = if net.gives_vocals { vocals } else { backing };
             assert_eq!(out.len(), pcm.len());
             assert!(
                 calls > 1,
@@ -412,15 +442,12 @@ pub mod tests {
         // model, który uznaje jedną trzecią dźwięku za podkład, a trzykrotny wynik przekracza pełną skalę
         for (share, peak) in [(1.0 / 3.0, 1.0), (3.0, 1.5)] {
             let mut model = |x: Vec<f32>| Ok(x.iter().map(|v| v * share).collect());
-            let s = split(net, pcm.clone(), &mut model, &|_| {}, &|| false).unwrap();
-            let loudest = s.backing.iter().fold(0f32, |m, v| m.max(v.abs()));
+            let [backing, vocals] = both(net, &pcm, &mut model, false).unwrap();
+            let loudest = backing.iter().fold(0f32, |m, v| m.max(v.abs()));
             assert!(loudest <= 1.0, "{loudest}");
-            for i in (2 * net.n_fft..pcm.len() / 2 - 2 * net.n_fft).step_by(97) {
-                for c in 0..2 {
-                    let sum = s.backing[2 * i + c] + s.vocals[c][i];
-                    let want = pcm[2 * i + c] / peak;
-                    assert!((sum - want).abs() < 0.02, "{share}: {sum} {want}");
-                }
+            for i in (4 * net.n_fft..pcm.len() - 4 * net.n_fft).step_by(97) {
+                let (sum, want) = (backing[i] + vocals[i], pcm[i] / peak);
+                assert!((sum - want).abs() < 0.02, "{share}: {sum} {want}");
             }
         }
     }
@@ -429,11 +456,11 @@ pub mod tests {
     fn stopping_and_model_errors_end_the_job() {
         let net = &NETS[0];
         let pcm = sine(1.0, 440.0);
-        let stopped = split(net, pcm.clone(), &mut |x| Ok(x), &|_| {}, &|| true);
+        let stopped = both(net, &pcm, &mut |x| Ok(x), true);
         assert_eq!(stopped, Err("cancelled".into()));
-        let failed = split(net, pcm, &mut |_| Err("boom".into()), &|_| {}, &|| false);
+        let failed = both(net, &pcm, &mut |_| Err("boom".into()), false);
         assert_eq!(failed, Err("boom".into()));
-        assert!(split(net, Vec::new(), &mut |x| Ok(x), &|_| {}, &|| false).is_err());
+        assert!(both(net, &[], &mut |x| Ok(x), false).is_err());
     }
 
     #[test]
