@@ -173,8 +173,13 @@ jobs:
         with: { persist-credentials: false }
       - name: build AppImage (Arch Linux, glibc bundled by quick-sharun)
         run: |
-          docker build --platform linux/${{ matrix.arch }} --build-arg BASE=${{ matrix.base }} \
-            -f Dockerfile.linux -t zenith-appimage .
+          # limit zapytań do API GitHuba (403) na wspólnym adresie runnera mija najpóźniej po godzinie
+          for i in 1 2 3 4; do
+            docker build --platform linux/${{ matrix.arch }} --build-arg BASE=${{ matrix.base }} \
+              -f Dockerfile.linux -t zenith-appimage . && break
+            [ "$i" -lt 4 ] || exit 1
+            sleep 600
+          done
           docker run --rm --platform linux/${{ matrix.arch }} -v "$PWD:/src" -e CI zenith-appimage
       # wynik poza workspace, do którego kontener pisał, i tylko zwykłe pliki, żeby nie dorzucił nic do wydania
       - run: |
@@ -493,9 +498,13 @@ jobs:
           fi
           gh release download "$last" --pattern 'Zenith_*_x64-setup.exe' --dir update/old
           cd update
-          MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout key.pem -out cert.pem \
-            -subj '/CN=github.com' -addext 'subjectAltName=DNS:github.com,DNS:api.github.com'
-          powershell -NoProfile -Command 'Import-Certificate -FilePath cert.pem -CertStoreLocation Cert:\LocalMachine\Root'
+          # rustls odrzuca urząd w roli serwera (CaUsedAsEndEntity), stąd osobny urząd i certyfikat serwera
+          export MSYS_NO_PATHCONV=1
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout ca.key -out ca.pem -subj '/CN=update-smoke'
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout key.pem -out cert.pem -CA ca.pem -CAkey ca.key \
+            -subj '/CN=github.com' -addext 'subjectAltName=DNS:github.com,DNS:api.github.com' \
+            -addext 'basicConstraints=critical,CA:FALSE'
+          powershell -NoProfile -Command 'Import-Certificate -FilePath ca.pem -CertStoreLocation Cert:\LocalMachine\Root'
           echo ready=true >> "$GITHUB_OUTPUT"
       - if: steps.last.outputs.ready == 'true'
         run: pnpm qa update
