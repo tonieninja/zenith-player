@@ -527,7 +527,8 @@ fn parse_spotify_one(kind: &'static str, html: &str) -> Result<LinkMeta, String>
                 .collect::<Vec<_>>()
                 .join(", ")
         })
-        .unwrap_or_default();
+        .filter(|a| !a.is_empty())
+        .unwrap_or_else(|| text(e, "/subtitle"));
     let title = text(e, "/name");
     if title.is_empty() {
         return Err("not_found".into());
@@ -557,6 +558,11 @@ pub async fn spotify_link_meta_native(url: String) -> Result<LinkMeta, String> {
             )
             .await?;
             parse_spotify_one(kind, &html)
+        }
+        Link::Spotify("album", id) => {
+            let http = Http::net().ok_or("network")?;
+            let url = format!("https://open.spotify.com/embed/album/{id}");
+            parse_spotify_one("album", &get(&http, &url).await?)
         }
         Link::Spotify(kind, _) => Ok(LinkMeta {
             kind,

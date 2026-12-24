@@ -45,6 +45,7 @@ struct St {
     stage: Option<String>,
     shown: String,
     rested: bool,
+    scale: f32,
     up_urls: Vec<String>,
     thumbs: HashMap<String, Image>,
     gen: u64,
@@ -264,6 +265,14 @@ pub fn install(w: &AppWindow) {
 }
 
 pub fn on_tick(w: &AppWindow, track: &Value) {
+    let k = scale(w);
+    let was = ST.with(|s| std::mem::replace(&mut s.borrow_mut().scale, k));
+    if was != k && was > 0.0 {
+        render_art(w);
+        spine(w);
+        crate::lyricsview::restyle(w);
+        crate::video::place();
+    }
     let id = track["id"].as_str().unwrap_or("").to_string();
     let rev = headless::queue_rev();
     let (track_changed, queue_changed) = ST.with(|s| {
@@ -334,6 +343,7 @@ pub fn rest(w: &AppWindow) {
 }
 
 pub fn wake(w: &AppWindow) {
+    crate::lyricsview::back(w);
     if ST.with(|s| std::mem::take(&mut s.borrow_mut().rested) && !s.borrow().id.is_empty()) {
         let track = headless::current_track();
         load_art(w, &track, covers::url(&track, Size::Big), ST.with(|s| s.borrow().gen));

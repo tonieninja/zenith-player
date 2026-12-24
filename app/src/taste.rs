@@ -16,6 +16,7 @@ struct Pick {
 thread_local! {
     static PICKS: RefCell<Option<Vec<Pick>>> = const { RefCell::new(None) };
     static LOADING: Cell<bool> = const { Cell::new(false) };
+    static FAILED: Cell<bool> = const { Cell::new(false) };
     static ON: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static BUSY: Cell<bool> = const { Cell::new(false) };
     static COVERS: RefCell<HashMap<String, Image>> = RefCell::default();
@@ -39,6 +40,7 @@ fn load() {
     }
     zp::rt::spawn(async {
         let got = zp::innertube::taste_native().await;
+        let failed = got.is_err();
         let picks: Vec<Pick> = got
             .ok()
             .and_then(|v| v.as_array().cloned())
@@ -55,6 +57,7 @@ fn load() {
         let urls: Vec<String> = picks.iter().map(|p| p.cover.clone()).collect();
         let _ = slint::invoke_from_event_loop(move || {
             LOADING.set(false);
+            FAILED.set(failed);
             PICKS.with(|s| *s.borrow_mut() = Some(picks));
             crate::settings::refresh();
             covers(urls);
@@ -109,6 +112,12 @@ pub fn rows() -> Vec<SetRow> {
                 ..row("status")
             });
         }
+        Some(_) if FAILED.get() => rows.push(SetRow {
+            kind: 3,
+            desc: tr("loadFailed").into(),
+            button: tr("retry").into(),
+            ..row("retry")
+        }),
         Some(t) if t.is_empty() => rows.push(SetRow {
             desc: tr("tasteEmpty").into(),
             ..row("status")
@@ -163,6 +172,10 @@ pub fn item(id: &str, i: usize) -> bool {
 }
 
 pub fn press(id: &str) -> bool {
+    if id == "music-taste:retry" {
+        PICKS.set(None);
+        return true;
+    }
     if id != "music-taste:save" {
         return false;
     }

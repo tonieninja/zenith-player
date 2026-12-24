@@ -8,6 +8,24 @@ thread_local! {
     static TRAY: RefCell<Option<(Tray, slint::Timer)>> = const { RefCell::new(None) };
 }
 
+#[cfg(windows)]
+pub fn reachable() -> bool {
+    use windows::core::w;
+    use windows::Win32::Foundation::{E_ACCESSDENIED, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, RegisterWindowMessageW};
+    // SAFETY: literały zakończone zerem
+    let sent = unsafe {
+        let Ok(bar) = FindWindowW(w!("Shell_TrayWnd"), None) else { return true };
+        PostMessageW(Some(bar), RegisterWindowMessageW(w!("ZenithPing")), WPARAM(0), LPARAM(0))
+    };
+    !sent.is_err_and(|e| e.code() == E_ACCESSDENIED)
+}
+
+#[cfg(not(windows))]
+pub fn reachable() -> bool {
+    true
+}
+
 pub fn ready() -> bool {
     TRAY.with(|t| t.borrow().is_some())
 }

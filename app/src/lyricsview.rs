@@ -136,6 +136,7 @@ thread_local! {
     static ASKED: Cell<Option<Extra>> = const { Cell::new(None) };
     static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static AGAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SHOWN: Cell<u32> = const { Cell::new(0) };
     static HOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -432,6 +433,16 @@ fn explain(kind: Extra) {
     }
 }
 
+pub fn back(w: &AppWindow) {
+    let gone = ST.with(|s| {
+        let s = s.borrow();
+        s.rail.is_none() && s.state == 1 && s.area[2] > 0.0
+    });
+    if gone && crate::engine::visible() {
+        rebuild_after_frame(w);
+    }
+}
+
 pub fn rested(w: &AppWindow) {
     with_rail(w, |_, _| Ok(()));
 }
@@ -448,9 +459,20 @@ pub fn restyle(w: &AppWindow) {
 }
 
 fn show_lines(w: &AppWindow) {
+    let turn = SHOWN.get().wrapping_add(1);
+    SHOWN.set(turn);
+    let (area, kana) = ST.with(|s| {
+        let s = s.borrow();
+        let n = if s.state == 2 { s.plain.len() } else { 0 };
+        (s.area, (0..n).map(|i| s.ruby(i)).collect::<Vec<_>>())
+    });
+    let ruby = plain_ruby(w, area, &kana);
+    if SHOWN.get() != turn {
+        return;
+    }
     let (lines, subs) = ST.with(|s| {
         let s = s.borrow();
-        let mut ruby = plain_ruby(w, &s).into_iter();
+        let mut ruby = ruby.into_iter();
         let lines: Vec<PlainLine> = s
             .plain
             .iter()
@@ -480,9 +502,9 @@ fn show_lines(w: &AppWindow) {
     rebuild(w);
 }
 
-fn plain_ruby(w: &AppWindow, s: &St) -> Vec<Option<(slint::Image, f32)>> {
-    let width = s.area[2];
-    if s.state != 2 || width <= 0.0 || (0..s.plain.len()).all(|i| s.ruby(i).is_none()) {
+fn plain_ruby(w: &AppWindow, area: [f32; 4], kana: &[Option<Ruby>]) -> Vec<Option<(slint::Image, f32)>> {
+    let width = area[2];
+    if width <= 0.0 || kana.iter().all(Option::is_none) {
         return Vec::new();
     }
     let k = w.window().scale_factor();
@@ -495,15 +517,16 @@ fn plain_ruby(w: &AppWindow, s: &St) -> Vec<Option<(slint::Image, f32)>> {
     };
     let theme = w.global::<Theme>();
     let vw = w.window().size().to_logical(k).width;
-    let fs = font(vw, 0.02, 17.0, 24.0, page(w, s.area));
+    let fs = font(vw, 0.02, 17.0, 24.0, page(w, area));
     let ink = theme.get_text_primary();
     let t = &p.tile;
     t.set_family(theme.get_lyrics_font());
-    (0..s.plain.len())
-        .map(|i| {
-            let ruby = s.ruby(i)?;
+    kana.iter()
+        .enumerate()
+        .map(|(i, ruby)| {
+            let ruby = ruby.as_ref()?;
             let text: String = ruby.iter().map(|p| p.0.as_str()).collect();
-            let (tile, _, pad) = p.ruby(&ruby, Vec::new(), fs, ink, 1.45, || {
+            let (tile, _, pad) = p.ruby(ruby, Vec::new(), fs, ink, 1.45, || {
                 t.set_text(text.into());
                 t.set_font_size(fs);
                 t.set_weight(560);
@@ -849,7 +872,7 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
     if ST.with(|s| s.borrow().gen) != gen {
         return;
     }
-    let (state, hint) = match &res {
+    let (state, hint, same) = match &res {
         Ok(r) => {
             let from: Vec<_> = r.synced.iter().flatten().collect();
             let synced = crate::karaoke::with_breaks(
@@ -887,12 +910,14 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
             } else {
                 3
             };
-            ST.with(|s| {
+            let times: Vec<f64> = synced.iter().map(|l| l.0).collect();
+            let same = ST.with(|s| {
                 let mut s = s.borrow_mut();
+                let same = (s.state, &s.times, &s.lines, &s.plain, &s.timing) == (state, &times, &lines, &plain, &timing);
                 let before = s.texts();
                 s.state = state;
                 s.last = Some(r.clone());
-                s.times = synced.iter().map(|l| l.0).collect();
+                s.times = times;
                 s.lines = lines;
                 s.plain = plain;
                 s.timing = timing;
@@ -901,6 +926,7 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
                     s.trans = None;
                     s.ruby = None;
                 }
+                same
             });
             want(Extra::Roman, 0);
             want(Extra::Trans, 0);
@@ -910,12 +936,12 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
                 Some(f) => zenith_player_lib::lyrics::reason_text(&f.reason),
                 None => String::new(),
             };
-            (state, hint)
+            (state, hint, same)
         }
         Err(e) => {
             zp::diag::warn(format!("[app] lyrics: {e}"));
             ST.with(|s| s.borrow_mut().state = 3);
-            (3, String::new())
+            (3, String::new(), false)
         }
     };
     with_window(|w| {
@@ -930,7 +956,9 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
         show_title(w);
         l.set_state(state);
         l.set_hint(hint.into());
-        show_lines(w);
+        if !same {
+            show_lines(w);
+        }
         sync(w);
     });
 }
@@ -1018,6 +1046,9 @@ fn sync(w: &AppWindow) {
         s.idx = idx;
         (idx, changed, until_change(&s.times, t, idx))
     });
+    if !crate::engine::visible() && ST.with(|s| s.borrow().rail.is_some()) {
+        rebuild(w);
+    }
     with_rail(w, |r, _| {
         r.set_clock(t, rate)?;
         if changed {
@@ -1095,7 +1126,7 @@ fn build(w: &AppWindow) {
     });
     let old = ST.with(|s| s.borrow_mut().rail.take());
     w.global::<Lyrics>().set_thumb_h(0.0);
-    if area[2] <= 0.0 || area[3] <= 0.0 || state != 1 || asking || HOLD.get() {
+    if area[2] <= 0.0 || area[3] <= 0.0 || state != 1 || asking || HOLD.get() || !crate::engine::visible() {
         let Some(old) = old else { return };
         if state == 0 && area[2] > 0.0 && !HOLD.get() && crate::veil::allowed(w) {
             let _ = old.leave();

@@ -1,7 +1,13 @@
 use super::*;
 
+const VOLUME_CURVE: f64 = 5.0 / 3.0;
+
 pub(super) fn volume_gain(v: f64) -> f64 {
-    v.clamp(0.0, 1.0).powi(3)
+    v.clamp(0.0, 1.0).powf(VOLUME_CURVE)
+}
+
+pub fn volume_from(v: f64, was: f64) -> f64 {
+    v.clamp(0.0, 1.0).powf(was / VOLUME_CURVE)
 }
 
 pub(super) fn apply_volume(st: &State, i: usize) {
@@ -335,6 +341,22 @@ pub(super) fn fail(d: &mut Deck) -> bool {
 }
 
 static TWICE: AtomicBool = AtomicBool::new(false);
+static ALONE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+
+pub(super) fn alone_too_long(
+    since: &mut Option<(Instant, bool)>,
+    alone: bool,
+    now: Instant,
+) -> bool {
+    if !alone {
+        *since = None;
+        return false;
+    }
+    let (at, told) = since.get_or_insert((now, false));
+    let due = !*told && now.saturating_duration_since(*at) >= Duration::from_secs(2);
+    *told |= due;
+    due
+}
 
 pub(super) fn watch_decks(e: &Engine) {
     let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
@@ -412,11 +434,20 @@ pub(super) fn watch_decks(e: &Engine) {
     } else if !twice {
         TWICE.store(false, Ordering::Relaxed);
     }
-    if out.is_empty() {
+    let waits = st.decks[active].want_play && output::NO_DEVICE.load(Ordering::SeqCst);
+    let tell = alone_too_long(
+        &mut ALONE.lock().unwrap_or_else(|p| p.into_inner()),
+        waits,
+        Instant::now(),
+    );
+    if out.is_empty() && !tell {
         return;
     }
     let snap = snap_of(&st);
     drop(st);
+    if tell {
+        crate::host::emit("zaudio-no-device", ());
+    }
     for k in out {
         emit(k, snap.clone());
     }

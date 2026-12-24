@@ -1,8 +1,9 @@
 use super::dsp::{Eq, Feed, Limiter, Night, Peq, PeqBand, Reverb, Spread};
 use super::exclusive::{self, OutFmt, Sample};
+use super::scene::Scene;
 use super::sinks;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -252,6 +253,7 @@ pub struct Mixer {
     peq: Peq,
     peq_ver: u64,
     lim: Limiter,
+    scene: Scene,
     rev: Reverb,
     night: Night,
     feed: Feed,
@@ -271,6 +273,12 @@ pub fn set_reverb(wet: f64) {
         0.0
     };
     REVERB_WET.store((wet as f32).to_bits(), Ordering::Relaxed);
+}
+
+static SCENE: AtomicU8 = AtomicU8::new(super::scene::OFF);
+
+pub fn set_scene(kind: u8) {
+    SCENE.store(kind.min(super::scene::BASS), Ordering::Relaxed);
 }
 
 static NIGHT: AtomicBool = AtomicBool::new(false);
@@ -300,6 +308,7 @@ fn shaped() -> bool {
         || FEED.load(Ordering::Relaxed)
         || f32::from_bits(BALANCE.load(Ordering::Relaxed)) != 0.0
         || f32::from_bits(REVERB_WET.load(Ordering::Relaxed)) > 0.0
+        || SCENE.load(Ordering::Relaxed) != super::scene::OFF
 }
 
 static EQ_BANDS: Mutex<(u64, Vec<f64>, f64)> = Mutex::new((0, Vec::new(), 0.0));
@@ -426,6 +435,7 @@ impl Mixer {
             peq: Peq::new(sr as f64),
             peq_ver: 0,
             lim: Limiter::new(sr),
+            scene: Scene::new(sr),
             rev: Reverb::new(sr),
             night: Night::new(sr),
             feed: Feed::new(sr),
@@ -476,6 +486,7 @@ impl Mixer {
         !shaped()
             && self.eq.idle()
             && self.peq.is_flat()
+            && self.scene.idle()
             && !self.rev.sounds()
             && self.night.idle()
             && self.feed.idle()
@@ -594,6 +605,7 @@ impl Mixer {
             self.peq.process(out);
             self.eq.process(out);
             self.vst.process(out);
+            self.scene.process(out, SCENE.load(Ordering::Relaxed));
             let wet = f32::from_bits(REVERB_WET.load(Ordering::Relaxed));
             if wet > 0.0 || self.rev.sounds() {
                 self.rev.process(out, wet);
@@ -883,30 +895,22 @@ fn wanted(decks: &[Arc<DeckOut>; 2], cur: Option<u64>) -> Option<u64> {
         .or(cur)
 }
 
-pub fn start() -> bool {
+pub fn start() {
     if OUT.get().is_some() {
-        return true;
+        return;
     }
     let fake = std::env::var("ZENITH_AUDIO_SINK").as_deref() == Ok("fake");
-    let sr = if fake || cfg!(windows) {
-        48000
-    } else {
-        match probe_device() {
-            Some(sr) => sr,
-            None => return false,
-        }
-    };
     let (tx, rx) = channel::<Msg>();
     let decks = [Arc::new(DeckOut::default()), Arc::new(DeckOut::default())];
     let _ = OUT.set(Out {
         decks: decks.clone(),
-        sr: AtomicU32::new(sr),
+        sr: AtomicU32::new(48000),
         tx: Mutex::new(tx),
     });
     std::thread::Builder::new()
         .name("zaudio-out".into())
         .spawn(move || {
-            if cfg!(windows) && !fake {
+            if !fake {
                 if let (Some(sr), Some(o)) = (probe_device(), OUT.get()) {
                     o.sr.store(sr, Ordering::Relaxed);
                 }
@@ -1004,7 +1008,6 @@ pub fn start() -> bool {
             }
         })
         .ok();
-    true
 }
 
 #[derive(Default)]

@@ -283,6 +283,7 @@
       "sprawdz": "Anda bisa memeriksa file: bandingkan dengan <code>SHA256SUMS</code> dari rilis yang sama, atau jalankan <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Hasilnya menunjukkan apakah GitHub membuatnya dari kode ini."
     },
     "scoop": "Di Windows juga dengan Scoop:",
+    "brew": "Di macOS juga dengan Homebrew:",
     "wszystkie": "Semua file dan versi lama",
     "wydano": "Dirilis {data}. <a>Apa yang berubah</a>",
     "sprawdzone": "Pada pemeriksaan otomatis {data}, lagu diputar dengan lancar."

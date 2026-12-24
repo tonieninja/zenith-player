@@ -117,6 +117,17 @@ pub fn account_changed() {
     soon();
 }
 
+pub fn on() -> bool {
+    liked_on() || mix_size() > 0 || !lists().is_empty()
+}
+
+pub fn off() {
+    prefs::put(LIKED, "0");
+    prefs::put(SIZE, "0");
+    put_lists(&[]);
+    change(|m| m.clear());
+}
+
 fn liked_on() -> bool {
     prefs::value(LIKED).as_deref() == Some("1")
 }
@@ -130,7 +141,7 @@ fn id_of(t: &Value) -> String {
 }
 
 fn run() {
-    let idle = !liked_on() && mix_size() == 0 && lists().is_empty() && marks().values().all(|v| v == "skip" || v == "liked");
+    let idle = !on() && marks().values().all(|v| v == "skip" || v == "liked");
     if idle || BUSY.replace(true) {
         return;
     }

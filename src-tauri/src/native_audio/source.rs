@@ -386,6 +386,11 @@ pub(super) fn youtube_reachable() -> bool {
         .is_ok_and(|r| r.status().is_success())
 }
 
+pub(super) fn on_disk(b: &Buf) -> bool {
+    let d = b.lock();
+    d.done && matches!(d.bytes, Store::Disk(..))
+}
+
 fn fail(b: &Buf, e: String) {
     b.lock().err = Some(e);
     b.cv.notify_all();
@@ -430,6 +435,7 @@ fn download(b: &Buf, url: &str) {
         let mut d = b.lock();
         (d.key, d.mime) = (Some(t.key), "audio/ogg".into());
     }
+    let live = crate::live::is_id(url.rsplit('/').next().unwrap_or(""));
     let mut tries = 0u64;
     let mut from = 0u64;
     loop {
@@ -531,13 +537,15 @@ fn download(b: &Buf, url: &str) {
             b.cv.notify_all();
             return;
         }
-        match pump(b, resp, from) {
+        let began = std::time::Instant::now();
+        match pump(b, resp, from, live) {
             Pump::Again(at) => {
                 tries = 0;
                 from = at;
             }
             Pump::Broken(at) => {
-                tries = if at > from { 1 } else { tries + 1 };
+                let flows = at > from && (!live || began.elapsed().as_secs() >= 10);
+                tries = if flows { 1 } else { tries + 1 };
                 from = at;
                 if tries > 5 {
                     fail(b, "connection dropped".into());
@@ -554,7 +562,7 @@ enum Pump {
     Broken(u64),
 }
 
-fn pump(b: &Buf, mut resp: reqwest::blocking::Response, start: u64) -> Pump {
+fn pump(b: &Buf, mut resp: reqwest::blocking::Response, start: u64, live: bool) -> Pump {
     let mut chunk = vec![0u8; 64 * 1024];
     let mut at = start;
     loop {
@@ -562,6 +570,7 @@ fn pump(b: &Buf, mut resp: reqwest::blocking::Response, start: u64) -> Pump {
             return Pump::Again(at);
         }
         match resp.read(&mut chunk) {
+            Ok(0) if live => return Pump::Broken(at),
             Ok(0) => {
                 let mut d = b.lock();
                 if d.total.is_none() {
@@ -753,6 +762,32 @@ pub(super) mod tests {
             }
         });
         format!("http://127.0.0.1:{port}/a")
+    }
+
+    #[test]
+    fn a_station_that_hangs_up_is_called_again_and_a_song_just_ends() {
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let r = BufReader::new(c.try_clone().unwrap());
+                let _ = r.lines().map_while(Result::ok).find(|l| l.is_empty());
+                let _ = c.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+                let _ = c.write_all(&[7; 1000]);
+            }
+        });
+        let song = open(&format!("http://{at}/live/x/aaaaaaaaaaa"));
+        song.wait_header().unwrap();
+        assert_eq!(song.progress(), (1000, Some(1000)));
+        let station = open(&format!("http://{at}/live/x/aaaaaaaaaaR"));
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        while station.progress().0 < 3000 && std::time::Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let (have, total) = station.progress();
+        assert!(have >= 3000 && total.is_none(), "{have} {total:?}");
+        station.cancel();
     }
 
     #[test]

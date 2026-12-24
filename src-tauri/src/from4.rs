@@ -137,6 +137,13 @@ pub fn asks_about_reports() -> bool {
     value(CAME_FROM).as_deref() == Some("4") && value(crate::crash_send::PREF).is_none()
 }
 
+pub fn secrets_left_behind() -> bool {
+    let empty = |plugin, key| plugin_choice(plugin) == Some(true) && value(key).is_none();
+    cfg!(not(windows))
+        && (empty("webhook", "zenith_webhook_url")
+            || empty("remote-control", crate::remote::PIN_KEY))
+}
+
 pub fn queue(newer_than: u64) -> Option<Value> {
     let read = |k: &str| value(k).and_then(|v| serde_json::from_str::<Value>(&v).ok());
     let (saved, place) = (read(QUEUE)?, read(PLACE).unwrap_or_default());

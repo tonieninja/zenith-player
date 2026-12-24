@@ -29,6 +29,17 @@ pub fn deeplink_register(on: bool) -> Result<(), String> {
     imp::register(on, &exe)
 }
 
+pub fn repair() {
+    if cfg!(debug_assertions)
+        || !imp::handler().is_some_and(|h| crate::autostart::gone(&imp::program(&h)))
+    {
+        return;
+    }
+    if let Err(e) = deeplink_register(true) {
+        crate::diag::warn(format!("[zenith] zenith:// links not fixed: {e}"));
+    }
+}
+
 #[cfg(windows)]
 pub(crate) fn forget(exe: &std::path::Path) {
     if imp::handler().is_some_and(|h| h.eq_ignore_ascii_case(&imp::command(exe))) {
@@ -81,6 +92,10 @@ mod imp {
         format!("\"{}\" \"%1\"", exe.display())
     }
 
+    pub fn program(command: &str) -> String {
+        command.split('"').nth(1).unwrap_or_default().to_string()
+    }
+
     pub fn handler() -> Option<String> {
         let mut buf = [0u16; 1024];
         let mut len = std::mem::size_of_val(&buf) as u32;
@@ -118,17 +133,31 @@ mod imp {
 mod imp {
     const FILE: &str = "zenith-url-handler.desktop";
 
-    pub fn register(on: bool, exe: &std::path::Path) -> Result<(), String> {
-        if std::env::var_os("FLATPAK_ID").is_some() {
-            return Ok(());
-        }
-        let dir = std::env::var_os("XDG_DATA_HOME")
+    fn dir() -> Option<std::path::PathBuf> {
+        std::env::var_os("XDG_DATA_HOME")
             .map(std::path::PathBuf::from)
             .or_else(|| {
                 std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".local/share"))
             })
-            .ok_or("no home")?
-            .join("applications");
+            .map(|d| d.join("applications"))
+    }
+
+    pub fn handler() -> Option<String> {
+        let body = std::fs::read_to_string(dir()?.join(FILE)).ok()?;
+        body.lines()
+            .find_map(|l| l.strip_prefix("Exec="))
+            .map(str::to_string)
+    }
+
+    pub fn program(exec: &str) -> String {
+        crate::autostart::exec_program(exec)
+    }
+
+    pub fn register(on: bool, exe: &std::path::Path) -> Result<(), String> {
+        if std::env::var_os("FLATPAK_ID").is_some() {
+            return Ok(());
+        }
+        let dir = dir().ok_or("no home")?;
         let file = dir.join(FILE);
         if !on {
             let _ = std::fs::remove_file(&file);
@@ -151,6 +180,14 @@ mod imp {
 mod imp {
     pub fn register(_on: bool, _exe: &std::path::Path) -> Result<(), String> {
         Err("unsupported".into())
+    }
+
+    pub fn handler() -> Option<String> {
+        None
+    }
+
+    pub fn program(_: &str) -> String {
+        String::new()
     }
 }
 
@@ -178,5 +215,12 @@ mod tests {
         let args = ["zenith.exe", "--flag", "zenith://play?v=HyHNuVaZJ-k"];
         assert_eq!(from_args(&args).as_deref(), Some("HyHNuVaZJ-k"));
         assert_eq!(from_args(&["zenith.exe"]), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_registered_command_gives_back_its_program() {
+        let exe = std::path::Path::new(r"D:\Moje programy\Zenith.exe");
+        assert_eq!(imp::program(&imp::command(exe)), exe.to_string_lossy());
     }
 }

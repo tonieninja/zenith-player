@@ -87,6 +87,13 @@ impl Inner {
         unsafe { Shell_NotifyIconW(message, &data) }.as_bool()
     }
 
+    // Zenith: zajęty Eksplorator potrafi odrzucić dodanie, a wtedy sama zmiana nie ma czego zmieniać.
+    fn update(&self) {
+        if !self.notify(NIM_MODIFY) {
+            self.notify(NIM_ADD);
+        }
+    }
+
     fn activate(&self, entry_index: usize) {
         let Some(item_rc) = self.self_weak.upgrade() else { return };
         let Some(tray) = item_rc.downcast::<super::SystemTrayIcon>() else { return };
@@ -206,7 +213,7 @@ impl PlatformTray {
         // wnd-proc routing all survive). Unlike the SNI backend there's no
         // recreation and no flicker.
         self.inner.visible.set(visible);
-        self.inner.notify(NIM_MODIFY);
+        self.inner.update();
     }
 
     pub fn set_icon(&self, icon: &Image) {
@@ -214,14 +221,14 @@ impl PlatformTray {
         // fails, leave the previous icon in place rather than blanking it.
         let Ok(new_hicon) = create_hicon(icon) else { return };
         let old = self.inner.hicon.replace(new_hicon);
-        self.inner.notify(NIM_MODIFY);
+        self.inner.update();
         // The shell keeps its own copy of the icon.
         let _ = unsafe { DestroyIcon(old) };
     }
 
     pub fn set_tooltip(&self, tooltip: &str) {
         *self.inner.tip.borrow_mut() = HSTRING::from(tooltip);
-        self.inner.notify(NIM_MODIFY);
+        self.inner.update();
     }
 
     pub fn set_title(&self, _title: &str) {

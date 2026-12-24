@@ -43,3 +43,24 @@ export component Swap inherits Rectangle {
         animate opacity { duration: Theme.dur(250ms); easing: Theme.ease-out; }
     }
 }
+
+export component Renew inherits Rectangle {
+    in property <string> key;
+    property <duration> t0;
+    property <bool> running;
+    property <float> p: running ? clamp((animation-tick() - t0) / 500ms, 0, 1) : 1;
+    out property <float> e: 1 - (1 - p) * (1 - p) * (1 - p) * (1 - p);
+    width: 0px;
+    height: 0px;
+    changed key => {
+        if !Theme.still {
+            t0 = animation-tick();
+            running = true;
+        }
+    }
+    Timer {
+        interval: 520ms;
+        running: root.running;
+        triggered => { root.running = false; }
+    }
+}

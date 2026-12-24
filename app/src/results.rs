@@ -15,6 +15,7 @@ const ALL_MAX: usize = 48;
 #[derive(Default)]
 struct St {
     query: String,
+    exact: bool,
     state: i32,
     seq: u64,
     sections: Vec<Value>,
@@ -296,7 +297,7 @@ fn set_more(w: &AppWindow, more: i32) {
     ST.with(|st| st.borrow_mut().more = more);
     let r = w.global::<Results>();
     r.set_more(more);
-    r.set_filtered_empty(ST.with(|st| st.borrow().items.is_empty()));
+    r.set_filtered_empty(ST.with(|st| st.borrow().filter.is_some() && st.borrow().items.is_empty()));
 }
 
 pub fn open(w: &AppWindow, query: &str) {
@@ -318,6 +319,7 @@ fn search(w: &AppWindow, query: String, exact: bool) {
         let thumbs = std::mem::take(&mut st.thumbs);
         *st = St {
             query: query.clone(),
+            exact,
             seq: st.seq + 1,
             thumbs: if thumbs.len() > 400 {
                 HashMap::new()
@@ -330,6 +332,7 @@ fn search(w: &AppWindow, query: String, exact: bool) {
     });
     let r = w.global::<Results>();
     set_state(w, 0);
+    set_more(w, 0);
     r.set_chips(ModelRc::default());
     r.set_fix(Default::default());
     r.set_chip(0);
@@ -645,8 +648,8 @@ pub fn install(w: &AppWindow) {
     });
     r.on_retry(|| {
         with_window(|w| {
-            let q = ST.with(|st| st.borrow().query.clone());
-            search(w, q, false);
+            let (q, exact) = ST.with(|st| (st.borrow().query.clone(), st.borrow().exact));
+            search(w, q, exact);
         })
     });
     let weak = w.as_weak();

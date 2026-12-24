@@ -14,14 +14,32 @@ pub fn save_state() {
     if !WAITING.swap(true, Ordering::SeqCst) {
         crate::rt::spawn_blocking(|| {
             WAITING.store(false, Ordering::SeqCst);
+            crate::remote::publish_changed();
             save_now();
         });
+    }
+}
+
+static YIELDED: AtomicBool = AtomicBool::new(false);
+
+pub fn yield_queue() {
+    let Some(p) = state_path() else { return };
+    let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
+    YIELDED.store(true, Ordering::SeqCst);
+    let kept = serde_json::json!({ "ext": plugins::persist() });
+    if let Err(e) = crate::fsx::write_atomic(&p, kept.to_string()) {
+        crate::diag::warn(format!(
+            "[zenith] queue from the backup may not return: {e}"
+        ));
     }
 }
 
 fn save_now() -> bool {
     let Some(p) = state_path() else { return false };
     let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
+    if YIELDED.load(Ordering::SeqCst) {
+        return false;
+    }
     let s = snapshot();
     #[derive(serde::Serialize)]
     #[serde(rename_all = "camelCase")]
@@ -104,10 +122,14 @@ pub fn save_on_quit() {
 }
 
 pub(in super::super) fn read_saved(p: &std::path::Path) -> (Value, Option<Value>) {
-    let mut disk = std::fs::read_to_string(p)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or(Value::Null);
+    let mut disk = match std::fs::read(p) {
+        Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
+            crate::diag::warn(format!("[zenith] saved queue set aside: {e}"));
+            let _ = std::fs::rename(p, p.with_extension("json.broken"));
+            Value::Null
+        }),
+        Err(_) => Value::Null,
+    };
     let ext = disk.as_object_mut().and_then(|o| o.remove("ext"));
     if ext.is_some() {
         let _ = crate::fsx::write_atomic(p, disk.to_string());

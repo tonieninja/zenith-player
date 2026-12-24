@@ -407,6 +407,12 @@ impl Engine {
         let b = Session::builder(env)
             .map_err(|e| e.to_string())?
             .with_intra_threads(threads)
+            .map_err(|e| e.to_string())?
+            .with_intra_op_spinning(false)
+            .map_err(|e| e.to_string())?
+            .with_memory_pattern(false)
+            .map_err(|e| e.to_string())?
+            .with_config_entry("session.enable_cpu_mem_arena", "0")
             .map_err(|e| e.to_string())?;
         let (mut b, gpu) = if gpu { on_gpu(b, env)? } else { (b, false) };
         let run = b.commit_from_file(model).map_err(|e| e.to_string())?;

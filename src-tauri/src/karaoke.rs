@@ -22,7 +22,7 @@ const MAX_SECS: u32 = if cfg!(target_pointer_width = "32") {
 };
 const TOO_LONG: &str = "too long";
 const INSTALL: &str = "install";
-const IDLE: Duration = Duration::from_secs(30);
+const IDLE: Duration = Duration::from_secs(5);
 
 static LIMIT_MB: AtomicU64 = AtomicU64::new(512);
 static NET: AtomicUsize = AtomicUsize::new(0);
@@ -362,6 +362,7 @@ fn worker() {
     }
     let mut engine: Option<Worker> = None;
     loop {
+        let idle_since = std::time::Instant::now();
         let id = {
             let (m, cv) = work();
             let mut w = m.lock().unwrap_or_else(|e| e.into_inner());
@@ -373,13 +374,17 @@ fn worker() {
                     w = cv.wait(w).unwrap_or_else(|e| e.into_inner());
                     continue;
                 }
-                let (back, waited) = cv.wait_timeout(w, IDLE).unwrap_or_else(|e| e.into_inner());
-                w = back;
-                if waited.timed_out() && next_job(&w).is_none() {
+                let left = IDLE.saturating_sub(idle_since.elapsed());
+                if left.is_zero() || !ON.load(Ordering::SeqCst) {
                     drop(w);
                     engine = None;
                     w = m.lock().unwrap_or_else(|e| e.into_inner());
+                    continue;
                 }
+                w = cv
+                    .wait_timeout(w, left)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
             }
         };
         let r = std::panic::catch_unwind(AssertUnwindSafe(|| separate(&id, &mut engine)))

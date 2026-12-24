@@ -21,6 +21,8 @@ pub fn loop_start(heat: &[(f64, f64)], d: f64) -> f64 {
     best.map_or(to.min(d * 0.35), |b| b.0)
 }
 
+const SWAP: &str = "zenith_video_song";
+
 #[derive(Default)]
 pub(crate) struct St {
     wanted: String,
@@ -91,6 +93,10 @@ pub fn install(w: &AppWindow) {
     });
 }
 
+pub fn place() {
+    imp::place();
+}
+
 fn track() -> Value {
     headless::current_track()
 }
@@ -124,6 +130,7 @@ pub fn choose(video: bool) {
             s.wanted.clear();
             s.swap.take()
         });
+        let back = back.or_else(|| serde_json::from_str(&zp::prefs::value(SWAP)?).ok());
         if let Some((_, song)) = back.filter(|(v, _)| *v == id) {
             swap_version(song);
         }
@@ -156,9 +163,10 @@ fn find_twin(song: Value) {
         let vid = video["id"].as_str().unwrap_or("").to_string();
         ST.with(|s| {
             let mut s = s.borrow_mut();
-            s.swap = Some((vid.clone(), song));
-            s.wanted = vid;
+            s.swap = Some((vid.clone(), song.clone()));
+            s.wanted.clone_from(&vid);
         });
+        zp::prefs::put_later(SWAP, serde_json::json!([vid, song]).to_string());
         swap_version(video);
     });
 }

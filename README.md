@@ -130,6 +130,12 @@ scoop bucket add zenith https://github.com/tonieninja/scoop-zenith
 scoop install zenith/zenith
 ```
 
+On macOS with [Homebrew](https://brew.sh):
+
+```
+brew install --cask tonieninja/tap/zenith-player
+```
+
 > [!NOTE]
 > The builds aren't signed yet, so the system will warn you. On Windows click More info → Run anyway. On macOS open Zenith
 > once, then System Settings → Privacy & Security → Open Anyway.
@@ -201,6 +207,7 @@ token and closes after a few seconds ([privacy](PRIVACY.md)).
 
 - I don't have a Mac. The macOS build comes out of GitHub Actions and I've never run it myself, so expect rough edges and
   [tell me](https://github.com/tonieninja/zenith-player/issues/new/choose) about them.
+- Windows 8.1 and older don't work, and the deb and rpm need a system from 2022 or newer (Ubuntu 22.04, Debian 12, Fedora 36).
 - VST3 effects work only on Windows. Bit-perfect output on Linux is new and nobody has tried it on a real sound card yet.
 - I have neither YouTube Premium nor Spotify Premium, so 256 kb/s and playing straight from Spotify still wait for someone
   who can confirm them.

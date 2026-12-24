@@ -2,8 +2,59 @@
 
 ## Unreleased
 
+- the crash on some songs with Japanese lyrics and furigana is fixed
+- Windows: the icon next to the clock shows up after _Run Zenith_ in the installer, also with User Account Control turned off, and when there is no place for the icon, closing the window minimizes it instead of hiding it for good
+- the small window next to the clock is new: the whole queue in a list you can scroll, the time, shuffle and repeat
+- new presets, Sped up and Vaporwave, and four sounds that go with any speed: 8D, Party next door, Old radio and Bass boosted
+- sections in Settings change smoothly, and opening Playback and sound no longer stops the window for a moment
+- pages, lists, dialogs, folders, covers and the song in the bottom bar fade or slide instead of jumping, buttons react when you press them, and every long list has a scroll bar
+- with _Reduce motion_ on, placeholders, the moving bars and the karaoke pulse stand still too
+- keyboard and screen readers: synced lyrics, Up next, the playlist manager, the mini player and the lyrics overlay work with the arrows and Enter, and Escape closes the lyrics search and cancels signing in
+- a failed update starts the old version again and says so, a downloaded one survives turning the computer off, and it waits while the network is metered
+- your local library stays when its drive is disconnected, and files from outside it still play after a restart
+- the host of a listening room decides if guests can add songs
+- a link to a Spotify album finds the album, a live station can look up the song that's on, and Audio goes back from the music video after a restart too
+- one library on several computers: removing or renaming a collection on one of them no longer takes away the files from your disk that were in it on another
+- when the big _Featured for you_ card on Home is an artist, an album or a playlist, its button opens the artist or plays the list instead of trying to play it as a song
+- drag a song onto one of your playlists in the sidebar
+- a playlist that couldn't be copied or merged to the end no longer leaves a half of itself on your account
+- the keys that open a row's menu, select rows and move them can't be taken by your own shortcut any more
+- Settings, Colors: your primary and secondary color stand at the top, _My own_ shows them on its tile, changing one starts from the theme you have on, and colors, font and interface size each have a _Restore defaults_ button
+- save the style and colors you have now as your own theme, and share it as a line of text
+- your own plugins can have settings, shown under them in the list
+- playing on a TV: the sleep timer pauses it, a song the TV can't load is skipped and Zenith says so, guests of a listening room keep hearing the music, live stations play, _Next_ pressed twice skips two songs, and after you disconnect the same song waits on the computer
+- karaoke gives its memory back right after you turn it off, and 5 seconds after the last song is ready. It used to keep more than 1 GB for half a minute, or for as long as the queue kept changing. On the processor the light model needs a third of the memory it did, and it no longer slows the window down
+- the volume slider: half of it now sounds half as loud, so the part below 20% is no longer almost silent. The loudness you had stays, the slider only moves to a new place
+- a live station that drops the connection comes back by itself, and a paused one stops downloading
+- without a network the song waits for as long as it takes, and one more short break in the same song no longer skips it
+- Zenith says when there is no sound device, and when Last.fm or ListenBrainz stops accepting plays. The missed ones, up to 500, go out after you connect again
+- the bot in a Discord voice channel comes back after a dropped connection, and zenith.local keeps working after you change the network
+- restoring a backup from 4.x brings the queue back
+- Linux and macOS: the music starts when headphones are plugged in later, and Zenith notices a running 4.x instead of working on the same files next to it
+- plugins, the Stream Deck and the local API can like, shuffle, set the sleep timer, play a song again and jump to a place in the queue
 - lossless: when you have a song in several files, the one with the best quality plays, ALAC in .m4a counts too, and a copy that is only in the cloud or on a disconnected drive is skipped
 - when YouTube refuses the best Opus, the next pick is AAC at 129 kb/s, and "stable volume" copies come last
+- starting a long playlist before it has loaded plays all of it, and picking another song while a radio or a link is still loading keeps your pick
+- the pause on a song that's playing pauses it in search results and in every section of the Library, instead of starting it over
+- without a network, playlists, comments and _Choose artists_ say so and offer to try again instead of looking empty, and _Go to artist_ works for files from your disk
+- hearts clicked quickly one after another all stay after a restart, and a heart you took off no longer comes back with a restored backup
+- _Remove all_ in Downloads also stops keeping playlists downloaded, so nothing downloads itself again
+- a playlist with the same song in it twice plays from the one you clicked, and _Remove selected_ in the queue takes out the right songs after you move them
+- a playlist saved to CSV by Zenith can be read back, and older M3U files find songs with letters like ł and é in the name
+- pausing or picking another song while a broken stream reconnects is respected, and an A-B loop stays when you turn karaoke on or off
+- the phone remote shows shuffle, the sleep timer, volume and mute as they are, also while a TV plays
+- turning updates off also drops the one that was already downloaded, and your Discord status comes back by itself after a private session or when Discord starts later than Zenith
+- with a shared library, collections from the other computer now show in the sidebar right away
+- Settings show who is in your listening room, which headphone profile is loaded and how many phones are paired, without hovering
+- text longer than its field now scrolls while you type, in search, Settings and every other field
+- a download that fails without internet says so instead of "no stream for this track"
+- recordings from OBS and ffmpeg (fragmented `.m4a`) show their length, and you can move around in them
+- Favorites show the length of songs saved on this computer
+- a crash report goes out only after a real crash. Zenith could also send one after it had closed normally
+- _Restore defaults_ in Playback and sound stops VST effects and the Discord bot too, and in a low window you can reach every section of Settings
+- canceling sign-in no longer lets its window pop up a moment later, and on Linux the window closes when you're done
+- lyrics take less memory of Desktop Window Manager on Windows and let the processor rest between lines, and a minimized window gives all of it back
+- the player, lyrics and music video stay sharp after you move the window to a screen with another scaling
 - a little more of the highest treble when 44.1 kHz music plays on a 48 kHz sound card
 
 ## 5.0.0 (2026-12-24)

@@ -38,6 +38,7 @@ struct St {
     sort: i32,
     threads: Vec<Thread>,
     next: Option<String>,
+    last: (Option<String>, bool),
     busy: bool,
     failed: bool,
     avatars: HashMap<String, Image>,
@@ -86,9 +87,8 @@ pub fn install(w: &AppWindow) {
         }
     });
     c.on_retry(|| {
-        let next = ST.with(|s| s.borrow().next.clone());
-        let add = next.is_some();
-        load(next, add);
+        let (token, add) = ST.with(|s| s.borrow().last.clone());
+        load(token, add);
     });
     c.on_toggle(|t, r| {
         ST.with(|s| {
@@ -186,6 +186,7 @@ fn load(token: Option<String>, add: bool) {
         }
         s.busy = true;
         s.failed = false;
+        s.last = (token.clone(), add);
         (s.id.clone(), s.gen, s.epoch)
     });
     render();

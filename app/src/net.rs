@@ -23,8 +23,9 @@ pub fn watch() {
     os::watch();
     #[cfg(not(windows))]
     std::thread::spawn(|| loop {
-        set(!has_route());
-        std::thread::sleep(std::time::Duration::from_secs(5));
+        let off = !has_route();
+        set(off);
+        std::thread::sleep(std::time::Duration::from_secs(if off { 5 } else { 30 }));
     });
 }
 

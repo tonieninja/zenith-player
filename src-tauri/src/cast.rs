@@ -282,6 +282,7 @@ struct Session {
     launching: Option<Instant>,
     pending: Option<Pending>,
     waiting: Option<(u64, Reply, Instant)>,
+    later: Option<Value>,
     poll_at: Instant,
 }
 
@@ -373,17 +374,21 @@ impl Session {
                 start,
                 autoplay,
                 reply,
-            } => self.load(
-                link,
-                Pending {
+            } => {
+                self.later = None;
+                let p = Pending {
                     media,
                     start,
                     autoplay,
                     reply,
-                },
-            ),
+                };
+                self.load(link, p)
+            }
             Cmd::Media(mut v) => {
                 let (Some((tid, _)), Some(mid)) = (self.app.clone(), self.media_id) else {
+                    if matches!(v["type"].as_str(), Some("PLAY" | "PAUSE")) {
+                        self.later = Some(v);
+                    }
                     return Ok(());
                 };
                 v["requestId"] = json!(self.next());
@@ -502,7 +507,14 @@ impl Session {
                     let _ = p.reply.send(Err(why));
                 }
             }
-            (NS_MEDIA, "MEDIA_STATUS") => self.media_status(&v),
+            (NS_MEDIA, "MEDIA_STATUS") => {
+                self.media_status(&v);
+                if self.media_id.is_some() && self.waiting.is_none() {
+                    if let Some(v) = self.later.take() {
+                        self.command(link, Cmd::Media(v))?;
+                    }
+                }
+            }
             (NS_MEDIA, "LOAD_FAILED" | "LOAD_CANCELLED" | "INVALID_REQUEST" | "ERROR") => {
                 let req = v["requestId"].as_u64();
                 if self.waiting.as_ref().map(|w| w.0) == req {
@@ -658,6 +670,7 @@ fn run(dev: Device, session: u64, rx: Receiver<Cmd>, emit: Emit) {
         launching: None,
         pending: None,
         waiting: None,
+        later: None,
         poll_at: Instant::now(),
     };
     s.emit();
@@ -776,10 +789,6 @@ pub fn live() -> Option<Status> {
         s.time = s.time.min(s.duration);
     }
     Some(s)
-}
-
-pub async fn load_track(t: &Value) -> Result<Status, String> {
-    load_track_at(t, 0.0, true).await
 }
 
 pub async fn load_track_at(t: &Value, start: f64, autoplay: bool) -> Result<Status, String> {
@@ -1015,7 +1024,11 @@ pub async fn cast_load(
     crate::stream::validate_video_id(&id).map_err(|_| "not castable".to_string())?;
     let aac = AAC.load(Ordering::SeqCst);
     let ours = crate::local_files::is_local_id(&id) || crate::downloads::only_saved();
-    let mut url = if ours {
+    let live = crate::live::is_id(&id);
+    let station = crate::live::address(&id).filter(|_| live);
+    let mut url = if live {
+        station.clone().ok_or("no stream")?.0
+    } else if ours {
         share(&id).await?
     } else {
         let found = match aac {
@@ -1030,15 +1043,20 @@ pub async fn cast_load(
     let (album, cover) = (album.unwrap_or_default(), cover.unwrap_or_default());
     for retry in [false, true] {
         let (reply, rx) = tokio::sync::oneshot::channel();
+        let mut media = media(&url, &title, &artist, &album, &cover);
+        if let Some((_, mime)) = &station {
+            media["streamType"] = "LIVE".into();
+            media["contentType"] = (*mime).into();
+        }
         send(Cmd::Load {
-            media: media(&url, &title, &artist, &album, &cover),
+            media,
             start: start.max(0.0),
             autoplay,
             reply,
         })?;
         match rx.await.map_err(|_| "cast closed".to_string())? {
             Err(e) if !retry && e.starts_with("LOAD_FAILED") => {
-                url = if ours {
+                url = if ours || live {
                     return Err(e);
                 } else if aac {
                     aac_url(&id).await?
@@ -1113,6 +1131,7 @@ mod tests {
                     reply,
                 }),
                 waiting: None,
+                later: None,
                 poll_at: Instant::now(),
             };
             (s, rx)

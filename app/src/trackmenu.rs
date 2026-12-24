@@ -192,6 +192,9 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
     }
     if zp::live::is_id(&id) {
         items.retain(|m| matches!(m.key.as_str(), "select" | "next" | "queue" | "like" | "remove-here"));
+        if on_air(&t).is_some() {
+            items.push(item("on-air", SEP, tr("ctxFindOnAir")));
+        }
     }
     let adds = crate::library::add_items(std::slice::from_ref(&t));
     let names: Vec<(String, String)> = adds
@@ -240,6 +243,11 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
             "tweak" => crate::form::tweak(w, &t),
             "scrobble" => crate::form::scrobble(w, &t),
             "credits" => crate::form::credits(w, &t),
+            "on-air" => {
+                if let Some(song) = on_air(&t) {
+                    crate::suggest::submit(w, &song);
+                }
+            }
             "tags" => crate::form::tags(w, std::slice::from_ref(&t)),
             "file-tags" => crate::form::file_tags(w, &t),
             "pm" => crate::playlists::open(),
@@ -275,9 +283,16 @@ fn dub_items(id: &str) -> Vec<MenuItem> {
     dubs.into_iter().map(one).collect()
 }
 
+fn on_air(t: &Value) -> Option<String> {
+    let now = headless::with_queue(|q, i| q.get(i).cloned())?;
+    let song = s(&now, "artist");
+    (s(&now, "id") == s(t, "id") && song.contains(" - ")).then_some(song)
+}
+
 pub(crate) fn enqueue(t: &Value, next: bool) {
-    if zp::together::propose(t) {
-        toast::push_for(&tr("togetherSent").replace("{title}", &s(t, "title")), Tone::Success, 2200);
+    if let Some(sent) = zp::together::propose(t) {
+        let (key, tone) = if sent { ("togetherSent", Tone::Success) } else { ("togetherClosed", Tone::Info) };
+        toast::push_for(&tr(key).replace("{title}", &s(t, "title")), tone, 2200);
         return;
     }
     let empty = headless::with_queue(|q, _| q.is_empty());
@@ -322,12 +337,16 @@ fn later(w: &AppWindow, t: &Value) {
 
 fn radio(t: &Value) {
     let id = s(t, "id");
+    let seq = crate::play::claim();
     let task = zp::rt::spawn(innertube::radio_native(id.clone(), true, None));
     let _ = slint::spawn_local(async move {
         let list: Vec<Value> = match task.await {
             Ok(Ok(v)) => v.as_array().cloned().unwrap_or_default(),
             _ => Vec::new(),
         };
+        if crate::play::current() != seq {
+            return;
+        }
         match list.iter().find(|x| x["id"] == id.as_str()).or(list.first()).cloned() {
             Some(seed) => {
                 crate::play::tracks(&seed, &list, None);
@@ -400,6 +419,7 @@ pub fn go_artist(t: &Value) {
         return crate::play::item(&page, &[], "", false);
     }
     let name = first_artist(t);
+    let query = name.clone();
     let open = move |aid: String| {
         let page = json!({ "id": aid, "type": "artist", "title": name, "artist": "", "cover": "" });
         crate::play::item(&page, &[], "", false);
@@ -408,12 +428,16 @@ pub fn go_artist(t: &Value) {
     if !known.is_empty() {
         return open(known);
     }
-    let task = zp::rt::spawn(innertube::track_refs_native(s(t, "id")));
+    let id = s(t, "id");
     let _ = slint::spawn_local(async move {
-        if let Ok(Ok(r)) = task.await {
-            if let Some(aid) = r["artistId"].as_str().filter(|a| !a.is_empty()) {
-                open(aid.to_string());
-            }
+        let refs = match crate::playerview::video_id(&id) {
+            true => zp::rt::spawn(innertube::track_refs_native(id)).await.ok().and_then(Result::ok).unwrap_or_default(),
+            false => Value::Null,
+        };
+        match refs["artistId"].as_str().filter(|a| !a.is_empty()) {
+            Some(aid) => open(aid.to_string()),
+            None if !query.is_empty() => crate::play::open_page(format!("search:{query}"), None),
+            None => {}
         }
     });
 }

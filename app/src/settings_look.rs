@@ -227,13 +227,13 @@ pub(super) fn install(w: &AppWindow) {
     let weak = w.as_weak();
     s.on_turned(move |x, y, wd, way| {
         if let Some(w) = weak.upgrade() {
-            crate::veil::below(&w, [x, y, wd], way as f32 * 14.0, true);
+            crate::veil::swap(&w, [x, y, wd], way as f32 * 16.0);
         }
     });
     let weak = w.as_weak();
     s.on_grown(move |x, y, wd, by| {
         if let Some(w) = weak.upgrade() {
-            crate::veil::below(&w, [x, y, wd], -by, false);
+            crate::veil::below(&w, [x, y, wd], -by);
         }
     });
 }

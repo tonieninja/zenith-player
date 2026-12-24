@@ -171,7 +171,7 @@ fn pick(w: &AppWindow, key: &str) {
             let name = ST.with(|s| s.borrow().devices.iter().find(|d| d.id == id).map(|d| d.name.clone()));
             let Some(name) = name else { return };
             let snap = headless::shown_snapshot();
-            let back = (snap.t, !snap.paused && snap.has_source);
+            let back = (headless::shown_position(&snap), !snap.paused && snap.has_source);
             let started = zp::cast_connect(id, |s: &CastStatus| {
                 let s = s.clone();
                 let _ = slint::invoke_from_event_loop(move || on_status(&s));
@@ -206,9 +206,18 @@ fn show(w: &AppWindow) {
     crate::player::poke();
 }
 
+fn not_loaded() -> &'static str {
+    let ours = headless::api_state()["track"]["id"].as_str().is_some_and(zp::is_local_id);
+    if ours || zp::only_saved() {
+        "castFileBlocked"
+    } else {
+        "castLoadFailed"
+    }
+}
+
 pub fn load_failed(error: &str) {
     let Some(device) = ST.with(|s| s.borrow().device.clone()) else { return };
-    let key = if error == "not castable" { "castNotCastable" } else { "castLoadFailed" };
+    let key = if error == "not castable" { "castNotCastable" } else { not_loaded() };
     crate::toast::push(&tr(key).replace("{device}", &device), crate::toast::Tone::Error);
 }
 
@@ -296,7 +305,7 @@ fn on_status(s: &CastStatus) {
         std::mem::replace(&mut st.idle, idle.clone())
     });
     if idle == "ERROR" && before != "ERROR" {
-        crate::toast::push(&tr("castLoadFailed").replace("{device}", &s.device), crate::toast::Tone::Error);
+        crate::toast::push(&tr(not_loaded()).replace("{device}", &s.device), crate::toast::Tone::Error);
     }
     crate::player::poke();
 }

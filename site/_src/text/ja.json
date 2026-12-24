@@ -286,6 +286,7 @@
       "sprawdz": "ファイルを確かめるには、同じリリースの <code>SHA256SUMS</code> と比べるか、<code>gh attestation verify &lt;ファイル&gt; --repo tonieninja/zenith-player</code> を実行します。このソースから GitHub がビルドしたものかどうかがわかります。"
     },
     "scoop": "Windows では Scoop も使えます：",
+    "brew": "macOS では Homebrew も使えます：",
     "wszystkie": "すべてのファイルと旧バージョン",
     "wydano": "公開日：{data}。<a>変更点</a>",
     "sprawdzone": "{data} の自動チェックで、曲は問題なく再生されました。"

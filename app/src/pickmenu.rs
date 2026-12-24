@@ -110,7 +110,7 @@ pub fn open(w: &AppWindow, src: &str, tracks: Vec<Value>, anchor: [f32; 4]) {
     });
 }
 
-fn like(tracks: Vec<Value>, on: bool) {
+pub(crate) fn like(tracks: Vec<Value>, on: bool) {
     let (done, places, text) = match on {
         true => (crate::favorites::like(&tracks), Vec::new(), tr("pmAdded").replace("{name}", &tr("favs"))),
         false => {

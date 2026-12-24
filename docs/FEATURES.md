@@ -42,7 +42,8 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
   at the song's own sample rate and bit depth. When something gets in its way, Zenith says what
 - A waveform in the seek bar, drawn from the loudness of the whole song
 - Eight styles for the whole window (Zenith, Coral, Fjord, Pixel, Black and white, Mono, Gazette and Brut) and 43 color
-  themes that go with any of them, from Hatsune Miku and Kasane Teto to Espresso and Terminal
+  themes that go with any of them, from Hatsune Miku and Kasane Teto to Espresso and Terminal. What you set up
+  yourself can be saved as a theme and shared as a line of text
 - Six layouts of the player: Classic, Tabs, Poster, Just lyrics, Shelf and Cinema, which fills the window with the colors of the cover
 - A dark or light theme, or the same one as your system, in your own colors or in those of the playing cover or of
   your wallpaper
@@ -53,6 +54,8 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
   a volume of its own for any song
 - Speed with the pitch kept, or the key moved up or down by semitones, plus an A-B loop, a sleep timer and a
   bass boost, with a limiter so loud presets don't clip
+- One click for Slowed + reverb, Nightcore, Sped up or Vaporwave, and four sounds that go with any speed: 8D, Party
+  next door, Old radio and Bass boosted
 - Cast to a Chromecast, Google TV, DLNA receiver (most smart TVs, Kodi), FCast receiver or AirPlay TV, also one that
   asks for a PIN
 - Zenith on the Cast list of the YouTube Music app: pick songs on your phone and they play on the computer
@@ -84,11 +87,11 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 - Playlists you can edit, merge and reorder, with a cover of your own, synced back to YouTube Music, plus local
   folders for the sidebar
 - Select songs with Ctrl and Shift in search, the Library, playlists and the queue, then queue them, add them to
-  a playlist or remove them together
+  a playlist or remove them together. One song can be dragged onto a playlist in the sidebar
 - A library on your computer: collections in folders and tags for any song, sorted by title, artist, plays or
   last played
-- Pin up to six playlists, albums or artists to the top of the sidebar, drag your playlists into your own order and
-  hide the ones you never open
+- Pin up to six playlists, albums or artists to the top of the sidebar, move your playlists up and down in the
+  list and hide the ones you never open
 - Suggestions under your own playlists, each with an Add button
 - Play counts in lists: YouTube's total and how many times you played the song yourself
 - Your earlier YouTube Music plays from Google Takeout, so the Recap starts with years of listening; single songs
@@ -96,8 +99,8 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 - Smart playlists that fill themselves by a rule: the songs you spent the most time on this month, the ones you
   haven't heard in a while or the newest in your library, also by tempo, genre, year or a word in the title
 - Your own server: Plex, Jellyfin, Navidrome or another one that speaks OpenSubsonic, played in the original files
-- Lossless instead of YouTube: when a song you play is on your server or among your files as FLAC or WAV, it plays from
-  there. You choose which goes first
+- Lossless instead of YouTube: when a song you play is on your server or among your files as FLAC, ALAC or WAV, it
+  plays from there. You choose which goes first
 - Your own files (FLAC, ALAC, WavPack, APE, DSD, WAV, MP3, Opus, Ogg and M4A, also a whole album in one file with a CUE
   sheet): any YouTube Music song that matches a file by artist, title and length plays
   from the disk, with the same playlists and covers. The files also get their own category in the Library,
@@ -147,7 +150,7 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 - Settings (Ctrl+,) start with the things people change most and have a search that shows the switch right away
 - Ctrl+K finds songs, pages and commands from one box
 - Your own plugins: a folder with a manifest and a script, run in a sandbox with only the permissions it asks for. The
-  plugin store in Settings has a few to start with, and next to it are ready themes
+  plugin store in _Settings → System and updates_ has two to start with, and ready themes are in _Language and look_
 - Updates download in the background and install when you close Zenith; with the .msi, .deb and .rpm Zenith
   offers the update and you install it yourself
 - Beta versions, if you turn them on in Settings, come a few days before everyone else gets the update

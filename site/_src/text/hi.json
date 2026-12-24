@@ -277,6 +277,7 @@
       "sprawdz": "फ़ाइल जांचने के लिए उसे उसी रिलीज़ के <code>SHA256SUMS</code> से मिलाएं, या <code>gh attestation verify &lt;फ़ाइल&gt; --repo tonieninja/zenith-player</code> चलाएं। इससे पता चलता है कि फ़ाइल GitHub ने इसी सोर्स से बनाई है या नहीं।"
     },
     "scoop": "Windows पर Scoop से भी:",
+    "brew": "macOS पर Homebrew से भी:",
     "wszystkie": "सभी फ़ाइलें और पुराने वर्शन",
     "wydano": "{data} को जारी। <a>क्या बदला</a>",
     "sprawdzone": "{data} की अपने आप होने वाली जांच में गाने ठीक चले।"

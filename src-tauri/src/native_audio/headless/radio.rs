@@ -2,6 +2,7 @@ use super::*;
 
 pub(super) static RADIO_BUSY: AtomicBool = AtomicBool::new(false);
 pub(super) static RADIO_RETRY: AtomicU64 = AtomicU64::new(0);
+static RADIO_WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 pub(super) fn extend_radio() {
     if !engine().is_some_and(|e| e.live) || crate::together::guest() {
@@ -16,8 +17,11 @@ pub(super) fn extend_radio() {
     let Some(id) = seed["id"].as_str().map(str::to_string) else {
         return;
     };
-    if !wanted || plugins::sleep_holds(true) || RADIO_BUSY.swap(true, Ordering::SeqCst) {
+    if !wanted || plugins::sleep_holds(true) {
         return;
+    }
+    if RADIO_BUSY.swap(true, Ordering::SeqCst) {
+        return RADIO_WAKE.notify_one();
     }
     crate::rt::spawn(async move {
         let picked = match radio_after(&id, &seed, &cfg).await {
@@ -30,12 +34,12 @@ pub(super) fn extend_radio() {
                 crate::diag::warn(format!(
                     "[zaudio] headless: radio failed ({e}), retry in {wait}s"
                 ));
-                for _ in 0..wait {
-                    tokio::time::sleep(Duration::from_secs(1)).await;
-                    if h(|h| track_id(&h.plan, index(&h.plan))).as_ref() != Some(&id) {
-                        break;
+                let other = async {
+                    while h(|h| track_id(&h.plan, index(&h.plan))).as_ref() == Some(&id) {
+                        RADIO_WAKE.notified().await;
                     }
-                }
+                };
+                let _ = tokio::time::timeout(Duration::from_secs(wait), other).await;
                 RADIO_BUSY.store(false, Ordering::SeqCst);
                 if is_headless() {
                     extend_radio();

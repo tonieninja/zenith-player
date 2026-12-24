@@ -75,6 +75,19 @@ fn cancel_start() -> bool {
     true
 }
 
+fn hush() {
+    run_cmd(Cmd::Pause);
+    if on_air() {
+        run_cmd(Cmd::ClearSrc);
+    }
+}
+
+fn pause() {
+    hush();
+    save_state();
+    announce(false);
+}
+
 fn snapshot() -> Snapshot {
     let mut s = super::snapshot();
     if let Some(t) = starting() {
@@ -393,7 +406,6 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
     let off_limits = crate::downloads::off_limits(&id);
     if is_headless() && !off_limits && !reachable().await {
         if !overtaken() && (replaced || starting().is_some() || super::snapshot().paused) {
-            tell_failed(&id, Some("network"), true);
             resume_when_online(i, None);
         }
         return;
@@ -662,9 +674,7 @@ pub fn on_tick(s: &Snapshot) {
             Some(plugins::Act::Seek(t)) => return seek_to(t),
             Some(plugins::Act::Next) => return action("next"),
             Some(plugins::Act::Pause) => {
-                run_cmd(Cmd::Pause);
-                save_state();
-                announce(false);
+                pause();
                 return;
             }
             None => {}
@@ -739,7 +749,8 @@ pub fn on_tick(s: &Snapshot) {
         h(|h| h.prefetched_for = Some(next));
         if let Some(u) = &again {
             preroll_or_retry(u, fading, next);
-        } else if let Some(id) = h(|h| track_id(&h.plan, next)) {
+        } else if let Some(id) = h(|h| track_id(&h.plan, next)).filter(|id| !crate::live::is_id(id))
+        {
             crate::rt::spawn(async move {
                 let id = clips::settle(next).await.unwrap_or(id);
                 let url = match resolve(&id).await {
@@ -970,18 +981,20 @@ pub fn action(action: &str) {
                     });
                 } else {
                     crate::rt::spawn(async {
-                        if play().await.is_err() {
-                            let (i, t) = h(|h| (index(&h.plan), h.cur_t));
-                            return spawn_once(recover(i, t, true));
+                        match play().await {
+                            Err(e) if e.starts_with("AbortError") => return,
+                            Err(_) => {
+                                let (i, t) = h(|h| (index(&h.plan), h.cur_t));
+                                return spawn_once(recover(i, t, true));
+                            }
+                            Ok(_) => {}
                         }
                         save_state();
                         announce(true);
                     });
                 }
             } else {
-                run_cmd(Cmd::Pause);
-                save_state();
-                announce(false);
+                pause();
             }
         }
         "next" => {
@@ -1033,12 +1046,14 @@ pub fn action(action: &str) {
                         o.insert("loopMode".into(), m.into());
                     }
                 });
-                media_meta(!snapshot().paused);
+                save_state();
+                media_meta(!shown_snapshot().paused);
             } else {
                 crate::host::deliver("zenith-tray-action", action, true);
             }
         }
     }
+    crate::remote::publish_changed();
 }
 
 fn set_volume(v: f64) {
@@ -1124,8 +1139,15 @@ pub fn switch_dub(dub: &str) {
             return;
         }
         let s = snapshot();
+        let ab = with(|st| st.ab).flatten();
         run_cmd(Cmd::ClearSrc);
         run_cmd(Cmd::SetSrc { url });
+        if let Some((a, b)) = ab {
+            run_cmd(Cmd::Loop {
+                a: Some(a),
+                b: Some(b),
+            });
+        }
         run_cmd(Cmd::Seek {
             t: shown_position(&s),
         });
@@ -1162,7 +1184,7 @@ pub fn load_paused(i: usize) {
         h.resume = None;
         (track_id(&h.plan, i), MANUAL.load(Ordering::SeqCst))
     });
-    let Some(id) = id.filter(|_| crate::cast::live().is_none()) else {
+    let Some(id) = id.filter(|id| crate::cast::live().is_none() && !crate::live::is_id(id)) else {
         return;
     };
     crate::rt::spawn(async move {

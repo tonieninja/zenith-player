@@ -292,6 +292,7 @@
       "sprawdz": "Plik możesz sprawdzić: porównaj go z <code>SHA256SUMS</code> z tego samego wydania albo uruchom <code>gh attestation verify &lt;plik&gt; --repo tonieninja/zenith-player</code>. Zobaczysz, czy zbudował go GitHub z tego kodu."
     },
     "scoop": "Na Windows także przez Scoop:",
+    "brew": "Na macOS także przez Homebrew:",
     "wszystkie": "Wszystkie pliki i starsze wersje",
     "wydano": "Wydana {data}. <a>Co się zmieniło</a>",
     "sprawdzone": "Automatyczny test z {data} odtworzył piosenki bez błędów."

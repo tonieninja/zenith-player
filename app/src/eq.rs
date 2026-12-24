@@ -617,7 +617,7 @@ pub fn rows() -> Vec<SetRow> {
         SetRow {
             id: "equalizer:peq".into(),
             name: tr("peqTitle").into(),
-            desc: match &profile {
+            note: match &profile {
                 Some(name) => format!("{name}. {}", tr("peqMarks")),
                 None => tr("peqNone"),
             }

@@ -335,6 +335,90 @@ mod imp {
     use std::io::Write;
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    #[derive(Clone)]
+    struct Second(Arc<Mutex<Handler>>);
+
+    impl Second {
+        fn call(&self, args: Vec<String>, cwd: String) {
+            (self.0.lock().unwrap_or_else(|p| p.into_inner()))(args, cwd);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    mod old {
+        use super::Second;
+        use zbus::blocking::{connection::Builder, Connection};
+
+        struct Door(Second);
+
+        #[zbus::interface(name = "org.SingleInstance.DBus")]
+        impl Door {
+            fn execute_callback(&self, args: Vec<String>, cwd: String) {
+                self.0.call(args, cwd);
+            }
+        }
+
+        pub(super) fn take(id: &str, second: &Second) -> bool {
+            static OURS: std::sync::OnceLock<Connection> = std::sync::OnceLock::new();
+            let name = format!("{id}.SingleInstance");
+            let path = format!("/{}", name.replace('.', "/").replace('-', "_"));
+            let got = Builder::session()
+                .and_then(|b| b.name(name.as_str()))
+                .and_then(|b| b.serve_at(path.as_str(), Door(second.clone())))
+                .and_then(|b| {
+                    b.replace_existing_names(false)
+                        .allow_name_replacements(false)
+                        .build()
+                });
+            match got {
+                Ok(c) => {
+                    let _ = OURS.set(c);
+                    true
+                }
+                Err(e) => !matches!(e, zbus::Error::NameTaken),
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    mod old {
+        use super::*;
+
+        pub(super) fn take(id: &str, second: &Second) -> bool {
+            let path = format!("/tmp/{}_si.sock", id.replace(['.', '-'], "_"));
+            if UnixStream::connect(&path).is_ok() {
+                return false;
+            }
+            let _ = std::fs::remove_file(&path);
+            let Ok(listener) = UnixListener::bind(&path) else {
+                return true;
+            };
+            let second = second.clone();
+            std::thread::spawn(move || {
+                for s in listener.incoming().flatten() {
+                    let mut text = String::new();
+                    let read = s.take(MAX).read_to_string(&mut text).is_ok();
+                    if let Some((cwd, args)) = text.split_once("\0\0").filter(|_| read) {
+                        second.call(args.split('\0').map(String::from).collect(), cwd.into());
+                    }
+                }
+            });
+            true
+        }
+    }
+
+    fn shut_out_old(id: &str, second: &Second) -> bool {
+        for wait in [500, 1000, 1500] {
+            if old::take(id, second) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(wait));
+        }
+        old::take(id, second)
+    }
 
     fn socket_path(id: &str) -> PathBuf {
         let mut dir = std::env::var_os("XDG_RUNTIME_DIR")
@@ -367,12 +451,21 @@ mod imp {
                 }
             }
         };
+        let second = Second(Arc::new(Mutex::new(on_second)));
+        if !shut_out_old(id, &second) {
+            let _ = std::fs::remove_file(&path);
+            rfd::MessageDialog::new()
+                .set_title("Zenith")
+                .set_description(crate::i18n::current().get("oldRunning"))
+                .show();
+            return false;
+        }
         std::thread::Builder::new()
             .name("zenith-single".into())
             .spawn(move || {
                 for s in listener.incoming().flatten() {
                     if let Some((args, cwd)) = decode(s) {
-                        on_second(args, cwd);
+                        second.call(args, cwd);
                     }
                 }
             })

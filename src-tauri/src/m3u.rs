@@ -165,7 +165,7 @@ fn read(path: &Path) -> Result<String, String> {
         return Err("playlist too big".into());
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(crate::lyrics::own_file::decode(&bytes))
 }
 
 #[cfg(windows)]

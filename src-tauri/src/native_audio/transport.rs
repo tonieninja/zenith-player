@@ -82,6 +82,9 @@ pub enum Cmd {
     Reverb {
         wet: f64,
     },
+    Scene {
+        kind: u8,
+    },
     SkipSilence {
         on: bool,
     },
@@ -112,7 +115,9 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
         let rate = st.rate;
         match cmd {
             Cmd::SetSrc { url } => {
-                st.ab = None;
+                if st.decks[a].src != url {
+                    st.ab = None;
+                }
                 cancel_fade(&mut st);
                 if st.decks[1 - a].src == url && fresh_preroll(&st.decks[1 - a]) {
                     clear_deck(&mut st.decks[a]);
@@ -190,6 +195,7 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
             }
             Cmd::Eq { bands, bass } => output::set_eq(&bands, bass),
             Cmd::Reverb { wet } => output::set_reverb(wet),
+            Cmd::Scene { kind } => output::set_scene(kind),
             Cmd::SkipSilence { on } => decode::SKIP_SILENCE.store(on, Ordering::SeqCst),
             Cmd::TrimTails { on } => decode::TRIM_TAILS.store(on, Ordering::SeqCst),
             Cmd::Listening {

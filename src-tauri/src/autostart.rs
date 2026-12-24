@@ -70,7 +70,7 @@ fn translocated(exe: &Path) -> bool {
         .any(|c| c.as_os_str() == "AppTranslocation")
 }
 
-fn gone(program: &str) -> bool {
+pub(crate) fn gone(program: &str) -> bool {
     let p = Path::new(program);
     p.is_absolute() && !p.exists()
 }
@@ -247,7 +247,7 @@ pub(crate) fn exec_arg(a: &str) -> String {
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn exec_program(exec: &str) -> String {
+pub(crate) fn exec_program(exec: &str) -> String {
     let exec = exec.replace(r"\\", r"\");
     let (mut out, mut quoted, mut it) = (String::new(), false, exec.chars());
     while let Some(c) = it.next() {

@@ -1,5 +1,5 @@
 use crate::user_plugins::{self, Manifest, PluginInfo};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -14,7 +14,7 @@ pub struct Item {
     code: String,
 }
 
-#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 pub struct Look {
     pub name: String,
     #[serde(default)]

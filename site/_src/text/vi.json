@@ -280,6 +280,7 @@
       "sprawdz": "Bạn có thể kiểm tra một tệp: so với <code>SHA256SUMS</code> của cùng bản phát hành, hoặc chạy <code>gh attestation verify &lt;tệp&gt; --repo tonieninja/zenith-player</code>. Kết quả cho biết GitHub có dựng tệp từ mã nguồn này không."
     },
     "scoop": "Trên Windows cũng có thể dùng Scoop:",
+    "brew": "Trên macOS cũng có thể dùng Homebrew:",
     "wszystkie": "Mọi tệp và các phiên bản cũ",
     "wydano": "Phát hành ngày {data}. <a>Có gì thay đổi</a>",
     "sprawdzone": "Trong lần kiểm tra tự động ngày {data}, các bài hát phát bình thường."

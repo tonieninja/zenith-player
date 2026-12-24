@@ -71,6 +71,15 @@ impl RackData {
         }
     }
 
+    fn inherit(&mut self, old: &Self) {
+        if self.kind != old.kind {
+            return;
+        }
+        (self.fit, self.thumb, self.near, self.range, self.epoch) = (old.fit, old.thumb, old.near, old.range, old.epoch);
+        let (total, per) = self.steps();
+        self.start = old.start.min(total.saturating_sub(per));
+    }
+
     fn cols(&self) -> usize {
         self.fit.min(self.items.len().div_ceil(LIST_ROWS)).max(1)
     }
@@ -546,17 +555,13 @@ fn push_rack(w: &AppWindow, r: RackData) {
     sync(w, i);
 }
 
-fn set_rack(w: &AppWindow, i: usize, r: RackData) {
-    let row = row_of(&r);
+fn set_rack(w: &AppWindow, i: usize, mut r: RackData) {
     ST.with(|st| {
         if let Some(old) = st.borrow_mut().racks.get_mut(i) {
+            r.inherit(old);
             *old = r;
         }
     });
-    let m = racks();
-    if i < m.row_count() {
-        m.set_row_data(i, row);
-    }
     sync(w, i);
 }
 
@@ -888,6 +893,7 @@ fn show_hero(w: &AppWindow) {
     ex.set_hero_eyebrow(eyebrow.to_uppercase().into());
     ex.set_hero_id(hero["id"].as_str().unwrap_or("").into());
     ex.set_hero_artist(hero["artist"].as_str().unwrap_or("").into());
+    ex.set_hero_play(crate::play::hero_label(&hero).into());
     ex.set_hero_explicit(hero["explicit"].as_bool().unwrap_or(false));
     hero_lines(w);
     let side = (240.0 * w.window().scale_factor()).round() as u32;
@@ -1536,6 +1542,18 @@ mod tests {
         r.start = 1;
         assert_eq!(r.visible()[0]["id"], "4");
         assert_eq!(r.visible().len(), 6);
+    }
+
+    #[test]
+    fn replaced_shelf_keeps_its_columns_and_page() {
+        let mut old = shelf(10, None);
+        (old.fit, old.start) = (4, 4);
+        let mut new = shelf(6, None);
+        new.inherit(&old);
+        assert_eq!((new.start, new.visible().len()), (2, 4));
+        let mut list = shelf(6, Some("list"));
+        list.inherit(&old);
+        assert_eq!(list.fit, 0);
     }
 
     #[test]
