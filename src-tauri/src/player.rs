@@ -666,7 +666,9 @@ fn candidates(data: &Value) -> Vec<Candidate> {
                 _ if track["audioIsDefault"] == false => -2000,
                 _ => 0,
             };
-            let score = format_score(fmt) - if audio_only { 0 } else { 1000 } + language;
+            // ściśnięta dynamika („stable volume”) przegrywa z każdym zwykłym plikiem ok. 130 kb/s
+            let drc = if fmt["isDrc"] == true { 25 } else { 0 };
+            let score = format_score(fmt) - if audio_only { 0 } else { 1000 } + language - drc;
             if format_score(fmt) <= 0 {
                 continue;
             }
@@ -849,7 +851,7 @@ fn is_progressive_url(url: &str) -> bool {
 
 fn format_score(fmt: &Value) -> i32 {
     let itag = fmt.get("itag").and_then(|v| v.as_i64()).unwrap_or(0);
-    let best = best_score(fmt, itag);
+    let best = best_score(fmt, itag, crate::native_audio::available());
     match (crate::quality::tier(), itag) {
         (Tier::High, _) => best,
         // dalej na liście, bo utwór bez innych formatów i tak ma zagrać
@@ -863,19 +865,19 @@ fn format_score(fmt: &Value) -> i32 {
     }
 }
 
-fn best_score(fmt: &Value, itag: i64) -> i32 {
+fn best_score(fmt: &Value, itag: i64, native: bool) -> i32 {
     let mime = fmt
         .get("mimeType")
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if crate::native_audio::available() {
+    if native {
         match itag {
             // 774 to Opus ~256 kb/s, YouTube podaje go tylko kontom Premium
             774 => return 125,
+            141 => return 122,
+            // Opus 250 i 249 ma 67 i 50 kb/s, więc po odmowie 251 lepszy jest AAC 129 kb/s
             251 => return 120,
-            250 => return 115,
-            249 => return 112,
             _ => {}
         }
     }
@@ -2123,6 +2125,27 @@ mod tests {
         assert_eq!(first(Tier::Low).await, "249");
         let normal = first(Tier::Normal).await;
         assert!(matches!(normal.as_str(), "251" | "140"), "{normal}");
+    }
+
+    #[test]
+    fn the_best_sounding_file_goes_first_and_squashed_ones_wait() {
+        let mut itags = [139, 249, 250, 140, 251, 141, 774];
+        itags.sort_by_key(|i| std::cmp::Reverse(super::best_score(&json!({}), *i, true)));
+        assert_eq!(itags, [774, 141, 251, 140, 250, 249, 139]);
+        let fmt = |name: &str, itag: u32, drc: bool| json!({ "itag": itag, "mimeType": "audio/webm", "isDrc": drc, "url": format!("https://g.example/{name}") });
+        let data = json!({"streamingData": {"adaptiveFormats": [
+            fmt("251-drc", 251, true), fmt("140-drc", 140, true), fmt("140", 140, false), fmt("251", 251, false),
+        ]}});
+        let urls: Vec<_> = super::candidates(&data)
+            .into_iter()
+            .map(|c| c.url)
+            .collect();
+        assert!(urls[..2].iter().all(|u| !u.ends_with("drc")), "{urls:?}");
+        assert_eq!(
+            urls.len(),
+            4,
+            "gdy zostanie tylko ściśnięta, i tak ma zagrać"
+        );
     }
 
     #[test]
