@@ -583,8 +583,8 @@ impl Limiter {
     }
 }
 
-// 32 próbki ścinały z 44,1 na 48 kHz prawie 4 dB przy 20 kHz, 64 ścinają 0,7 dB
-const TAPS: usize = 64;
+// z 44,1 na 48 kHz przy 20 kHz 64 próbki ścinają 0,65 dB, 96 tylko 0,09 dB za 0,1% rdzenia więcej
+const TAPS: usize = 96;
 const PHASES: usize = 256;
 
 pub struct Resampler {
@@ -1707,7 +1707,7 @@ mod tests {
         let mut out = Vec::new();
         r.process(&tone, &mut out);
         let lost = db(rms(&out[out.len() / 4..out.len() / 2]), rms(&tone));
-        assert!(lost > -1.0, "20 kHz at {lost} dB");
+        assert!(lost > -0.2, "20 kHz at {lost} dB");
     }
 
     #[test]
