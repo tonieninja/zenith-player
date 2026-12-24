@@ -61,8 +61,8 @@ fn memory(model: &str, gpu: bool) -> String {
         ("best", false) => 6.4,
         ("balanced", true) => 2.1,
         ("balanced", false) => 4.5,
-        (_, true) => 1.5,
-        (_, false) => 2.4,
+        (_, true) => 1.2,
+        (_, false) => 0.9,
     };
     let name = MODELS.iter().find(|m| m.0 == model).unwrap_or(&MODELS[0]).1;
     tr("karaokeMemory")
@@ -409,7 +409,10 @@ pub fn toggle_vocals() {
         let ask = crate::library::Ask {
             title: tr("karaokeVocals"),
             text: memory(&m, on_gpu()),
-            ok: tr("ytmHistoryAskYes"),
+            ok: match st.models.iter().find(|x| x.id == m && !x.installed) {
+                Some(x) => tr("karaokeDownload").replace("{mb}", &x.download_mb.to_string()),
+                None => tr("ytmHistoryAskYes"),
+            },
             cancel: tr("pmCancel"),
             ..Default::default()
         };

@@ -663,7 +663,7 @@ mod imp {
     use std::rc::Rc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::Arc;
-    use windows::core::{Interface, Result, GUID, HSTRING};
+    use windows::core::{w, Interface, Result, GUID, HSTRING};
     use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO,
@@ -672,6 +672,7 @@ mod imp {
     use windows::Win32::Media::MediaFoundation::*;
     use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    use windows::Win32::System::LibraryLoader::LoadLibraryW;
     use windows::Win32::System::Variant::{VARIANT, VT_I4, VT_I8};
     use windows::Win32::UI::WindowsAndMessaging::{UpdateLayeredWindow, ULW_ALPHA};
     struct Live {
@@ -872,7 +873,9 @@ mod imp {
         // SAFETY: COM i Media Foundation tylko na tym wątku; czytnik znika w `run`, zanim padnie MFShutdown
         unsafe {
             let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-            let result = match com && MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok() {
+            // Windows N nie ma tej biblioteki, a wywołanie z brakującej (/DELAYLOAD) zamknęłoby program
+            let media = LoadLibraryW(w!("mfplat.dll")).is_ok();
+            let result = match com && media && MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok() {
                 true => {
                     let r = run(gen, path, heat, stop, size);
                     let _ = MFShutdown();
