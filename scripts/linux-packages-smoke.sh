@@ -5,7 +5,7 @@ set -euo pipefail
 bundle="$(cd "$1" && pwd)"
 scripts="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work" "${logs:-}"' EXIT
 
 # spisy i paczki leżą w wydaniu obok siebie, więc apt dostaje taki sam płaski katalog
 cp "$bundle"/deb/*.deb "$bundle"/repo/* "$work"
@@ -14,11 +14,14 @@ tar -xzf "$bundle/repo/rpm-repo.tar.gz" -C "$work/rpm"
 # mktemp daje 700, a apt czyta repozytorium jako użytkownik _apt
 chmod -R a+rX "$work"
 
+# wszystkie systemy naraz, bo każdy głównie pobiera; dziennik osobny, żeby się nie mieszały
+logs="$(mktemp -d)"
+names=() pids=()
 box() {
-  echo "== $1"
   docker run --rm -v "$work:/repo:ro" -v "$bundle:/bundle:ro" -v "$scripts:/scripts:ro" "$1" bash -euc '
     whole() { if ldd "$1" | grep "not found"; then exit 1; fi; }
-    '"$2"
+    '"$2" > "$logs/${#pids[@]}" 2>&1 &
+  names+=("$1") pids+=("$!")
 }
 
 apt='
@@ -66,3 +69,11 @@ archive='
 '
 box ubuntu:22.04 "$archive"
 box debian:13 "$archive"
+
+bad=0
+for i in "${!pids[@]}"; do
+  if wait "${pids[$i]}"; then said=ok; else said=FAILED bad=1; fi
+  echo "== ${names[$i]}: $said"
+  cat "$logs/$i"
+done
+exit "$bad"

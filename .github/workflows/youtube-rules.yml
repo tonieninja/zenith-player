@@ -35,7 +35,7 @@ jobs:
         if: steps.make.outputs.changed == 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
+          sudo apt-get install -y build-essential cmake pkg-config libgtk-3-dev \
             libudev-dev libasound2-dev
           export ZENITH_RULES="$PWD/rules.json"
           cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run

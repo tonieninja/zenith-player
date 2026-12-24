@@ -22,17 +22,13 @@ env:
   APP_BUILD: cargo build --release --locked --manifest-path app/Cargo.toml --target-dir src-tauri/target
   # bez informacji debugowania dwa katalogi target mieszczą się na dysku runnera
   CARGO_PROFILE_DEV_DEBUG: '0'
+  # z pamięci zapisanej przez tag albo PR nie skorzysta nikt inny, a wypycha z limitu 10 GB tę z main
+  SAVE_CACHE: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
 jobs:
+  # testy nie zależą od architektury, więc idą raz, na x64
   linux:
-    strategy:
-      fail-fast: false
-      matrix:
-        # arm64 dochodzi tylko przy paczkach; testy nie zależą od architektury, więc idą raz, na x64
-        runner: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && fromJSON('["ubuntu-22.04", "ubuntu-22.04-arm"]') || fromJSON('["ubuntu-22.04"]') }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
-    env:
-      TESTS: ${{ matrix.runner == 'ubuntu-22.04' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -42,8 +38,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { toolchain: 1.100.0 }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: "src-tauri\napp" }
-      - name: system deps
+        with: { workspaces: "src-tauri\napp", save-if: '${{ env.SAVE_CACHE }}' }
+      - &linux-deps
+        name: system deps
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -53,36 +50,45 @@ jobs:
             libfontconfig1-dev libxkbcommon-dev libwayland-dev \
             rpm
       - run: pnpm install --frozen-lockfile
-      - if: env.TESTS == 'true'
-        run: pnpm test
-      - if: env.TESTS == 'true'
-        run: pnpm typecheck
-      - if: env.TESTS == 'true'
-        run: pnpm lint
-      - if: env.TESTS == 'true'
-        run: pnpm format:check
-      - if: env.TESTS == 'true'
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - if: env.TESTS == 'true'
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-      - if: env.TESTS == 'true'
-        run: cargo test --manifest-path src-tauri/Cargo.toml
-      - if: env.TESTS == 'true'
-        run: cargo clippy --manifest-path app/Cargo.toml --all-targets -- -D warnings
-      - if: env.TESTS == 'true'
-        run: cargo test --manifest-path app/Cargo.toml
+      - run: pnpm test
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: cargo clippy --manifest-path app/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --manifest-path app/Cargo.toml
       - name: e2e (phone remote page, Playwright)
-        if: env.TESTS == 'true'
         run: |
           pnpm exec playwright install --with-deps chromium
           pnpm e2e
+
+  linux-bundle:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: pnpm }
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with: { toolchain: 1.100.0 }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: 'app -> ../src-tauri/target', save-if: '${{ env.SAVE_CACHE }}' }
+      - *linux-deps
+      - run: pnpm install --frozen-lockfile
       - name: build
-        if: env.BUNDLE == 'true'
         env:
           ZENITH_APP_ID: com.zenithplayer.desktop
         run: . scripts/release-flags.sh && $APP_BUILD
       - name: deb and rpm
-        if: env.BUNDLE == 'true'
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -96,7 +102,6 @@ jobs:
           mkdir -p src-tauri/target/release/bundle/sbom
           node scripts/dependencies.mjs sbom > src-tauri/target/release/bundle/sbom/zenith-sbom.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.BUNDLE == 'true'
         with:
           name: bundle-${{ matrix.runner }}
           path: |
@@ -124,7 +129,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { toolchain: 1.100.0 }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: '${{ matrix.dir }}', key: '${{ matrix.cmd }}' }
+        with: { workspaces: '${{ matrix.dir }}', key: '${{ matrix.cmd }}', save-if: '${{ env.SAVE_CACHE }}' }
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: cargo ${{ matrix.cmd }}
@@ -140,13 +145,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { toolchain: 1.100.0 }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: "src-tauri\napp" }
+        with: { workspaces: "src-tauri\napp", save-if: '${{ env.SAVE_CACHE }}' }
       - run: cargo clippy --manifest-path app/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path app/Cargo.toml
       # piaskownicy macOS nie sprawdzi żaden inny system
       - run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- js_box harden
 
-  # Ubuntu i Debian wyłączają łatką dmabuf WebKitGTK na NVIDII (całe UI na CPU), a jammy stoi na WebKitGTK 2.50.4
+  # Arch, bo Ubuntu i Debian psują łatką WebKitGTK na NVIDII, a na nim stoi okno logowania Google
   linux-appimage:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     strategy:
@@ -217,21 +222,22 @@ jobs:
       - name: start AppImage (${{ matrix.arch }}) on ${{ matrix.image }}
         run: bash scripts/appimage-smoke.sh dl/appimage/*.AppImage
 
-  macos:
+  # każda architektura na swojej maszynie: jedna po drugiej budowały się dłużej niż cała reszta wydania
+  macos-build:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
     runs-on: macos-latest
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 22, cache: pnpm }
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with: { toolchain: 1.100.0, targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
+        with: { toolchain: 1.100.0, targets: '${{ matrix.target }}' }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: 'app -> ../src-tauri/target' }
-      - run: pnpm install --frozen-lockfile
+        with: { workspaces: 'app -> ../src-tauri/target', key: '${{ matrix.target }}', save-if: '${{ env.SAVE_CACHE }}' }
       - name: build
         env:
           ZENITH_APP_ID: com.zenithplayer.desktop
@@ -241,10 +247,37 @@ jobs:
           # bez niego dekoder teledysków na Macach z procesorem Intela działa bez SIMD
           brew install nasm
           . scripts/release-flags.sh
-          for t in aarch64-apple-darwin x86_64-apple-darwin; do $APP_BUILD --target "$t"; done
+          $APP_BUILD --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-${{ matrix.target }}
+          path: src-tauri/target/${{ matrix.target }}/release/zenith-player
+          retention-days: 1
+
+  macos:
+    needs: macos-build
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: pnpm }
+      # `tauri bundle` pyta cargo o katalogi projektu
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with: { toolchain: 1.100.0 }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: 'macos-*', path: bin }
+      - name: universal binary
+        run: |
           out=src-tauri/target/universal-apple-darwin/release
           mkdir -p "$out"
-          lipo -create -output "$out/zenith-player" src-tauri/target/{aarch64,x86_64}-apple-darwin/release/zenith-player
+          lipo -create -output "$out/zenith-player" bin/*/zenith-player
+          # artefakt gubi prawo do uruchamiania
+          chmod +x "$out/zenith-player"
+          lipo "$out/zenith-player" -verify_arch arm64 x86_64
       - name: dmg
         shell: bash
         env:
@@ -286,7 +319,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { toolchain: 1.100.0, targets: '${{ matrix.target }}' }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: 'app -> ../src-tauri/target', key: '${{ matrix.target }}' }
+        with: { workspaces: 'app -> ../src-tauri/target', key: '${{ matrix.target }}', save-if: '${{ env.SAVE_CACHE }}' }
       - run: pnpm install --frozen-lockfile
       # MSI przyjmuje same liczby, więc 4.11.0-rc.2 ma w nim numer 4.11.0.2
       - name: MSI version of a release candidate
@@ -424,7 +457,8 @@ jobs:
             out/msi/*.msi*
             out/portable/*
 
-  # ostatnie wydanie na czystym Windows samo pobiera i instaluje wersję z tagu, a dane muszą zostać
+  # ostatnie wydanie na czystym Windows samo pobiera i instaluje tę wersję, a dane muszą zostać
+  # bez podpisu stare wydanie nie przyjmie aktualizacji
   update-smoke:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: windows
@@ -432,8 +466,6 @@ jobs:
     timeout-minutes: 20
     env:
       UPDATE_DIR: ${{ github.workspace }}/update
-      # bez podpisu albo bez nowego numeru wersji stare wydanie nie przyjmie aktualizacji
-      RUN: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -444,7 +476,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: bundle-windows-x64, path: dl }
       - name: last release, this installer and a certificate for a local github.com
-        if: env.RUN == 'true'
+        id: last
+        if: env.SIGNED == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -453,17 +486,23 @@ jobs:
           find dl -path '*/nsis/*' -type f -exec cp {} update/nsis/ \;
           last=$(gh release list --exclude-drafts --exclude-pre-releases --limit 5 --json tagName \
             --jq 'map(.tagName) - [env.GITHUB_REF_NAME] | first')
+          # próba z numerem już wydanej wersji: aktualizator nie widzi nic nowego, więc nie ma czego sprawdzać
+          if [ "$last" = "v$(node -p "require('./src-tauri/tauri.conf.json').version")" ]; then
+            echo "::notice::$last is already out, the update was not checked"
+            exit 0
+          fi
           gh release download "$last" --pattern 'Zenith_*_x64-setup.exe' --dir update/old
           cd update
           MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout key.pem -out cert.pem \
             -subj '/CN=github.com' -addext 'subjectAltName=DNS:github.com,DNS:api.github.com'
           powershell -NoProfile -Command 'Import-Certificate -FilePath cert.pem -CertStoreLocation Cert:\LocalMachine\Root'
-      - if: env.RUN == 'true'
+          echo ready=true >> "$GITHUB_OUTPUT"
+      - if: steps.last.outputs.ready == 'true'
         run: pnpm qa update
 
   release:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: [linux, linux-appimage, linux-appimage-smoke, macos, windows, windows-app, update-smoke]
+    needs: [linux, linux-bundle, linux-appimage, linux-appimage-smoke, macos, windows, windows-app, update-smoke]
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     permissions:
