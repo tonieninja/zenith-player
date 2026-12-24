@@ -559,7 +559,7 @@ impl Limiter {
     }
 }
 
-const TAPS: usize = 64;
+const TAPS: usize = 96;
 const PHASES: usize = 256;
 
 pub struct Resampler {
@@ -1644,7 +1644,7 @@ mod tests {
         let mut out = Vec::new();
         r.process(&tone, &mut out);
         let lost = db(rms(&out[out.len() / 4..out.len() / 2]), rms(&tone));
-        assert!(lost > -1.0, "20 kHz at {lost} dB");
+        assert!(lost > -0.2, "20 kHz at {lost} dB");
     }
 
     #[test]
