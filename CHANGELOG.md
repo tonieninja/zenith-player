@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- lossless: when you have a song in several files, the one with the best quality plays, ALAC in .m4a counts too, and a copy that is only in the cloud or on a disconnected drive is skipped
+- when YouTube refuses the best Opus, the next pick is AAC at 129 kb/s, and "stable volume" copies come last
+- a little more of the highest treble when 44.1 kHz music plays on a 48 kHz sound card
+
 ## 5.0.0 (2026-12-24)
 
 - the window is native now, with no web page inside: about 30 MB of memory with a song playing instead of 170 MB in 4.10.2, about 20 MB from the tray, and 0.6 s from a click to a window you can use
