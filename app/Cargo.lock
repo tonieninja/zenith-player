@@ -11729,7 +11729,7 @@ dependencies = [
 
 [[package]]
 name = "zenith"
-version = "5.0.0"
+version = "5.0.1"
 dependencies = [
  "arboard",
  "global-hotkey",
@@ -11763,7 +11763,7 @@ dependencies = [
 
 [[package]]
 name = "zenith-player"
-version = "5.0.0"
+version = "5.0.1"
 dependencies = [
  "aes",
  "alsa",
@@ -11844,7 +11844,7 @@ dependencies = [
 
 [[package]]
 name = "zenith-ui"
-version = "5.0.0"
+version = "5.0.1"
 dependencies = [
  "slint",
  "slint-build",
