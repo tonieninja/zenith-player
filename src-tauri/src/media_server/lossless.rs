@@ -103,7 +103,7 @@ pub async fn url(id: &str) -> Option<String> {
             answered(alive);
             crate::stream_proxy::server_url(id).filter(|_| alive)
         }
-        Hit::File(p) if p.is_file() => crate::stream_proxy::lossless_url(id),
+        Hit::File(p) if crate::local_files::there(&p) => crate::stream_proxy::lossless_url(id),
         Hit::File(_) => None,
     }
 }
@@ -138,6 +138,7 @@ pub async fn look_up(t: &Value, secs: Option<f64>) -> bool {
     }
     match hit(&id) {
         Some(Hit::Nothing) => return false,
+        Some(Hit::File(p)) if !crate::local_files::there(&p) => {}
         Some(_) => return true,
         None => {}
     }
