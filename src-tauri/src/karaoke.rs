@@ -15,11 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
-const MAX_SECS: u32 = if cfg!(target_pointer_width = "32") {
-    300
-} else {
-    600
-};
+const MAX_SECS: u32 = 600;
 const TOO_LONG: &str = "too long";
 const INSTALL: &str = "install";
 const IDLE: Duration = Duration::from_secs(5);
@@ -257,7 +253,9 @@ fn separate(id: &str, engine: &mut Option<Worker>) -> Result<(), String> {
     let input = out.with_extension("in.part");
     let r = job::decode_to(&url, &input, MAX_SECS, &stop)
         .and_then(|()| split_with(id, net, engine, &input, &out, &stop));
-    let _ = std::fs::remove_file(&input);
+    for p in [job::given(&input), input] {
+        let _ = std::fs::remove_file(p);
+    }
     r?;
     prune(dir);
     Ok(())

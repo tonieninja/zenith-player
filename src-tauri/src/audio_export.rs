@@ -200,21 +200,15 @@ fn add_lyrics(part: &Path, text: &str) -> Result<(), String> {
     })
 }
 
-const MP3_BLOCK: usize = 8192;
+pub(crate) const MP3_BLOCK: usize = 8192;
 
+#[cfg(test)]
 pub fn mp3_from_pcm(pcm: &[f32], sr: u32, out: &Path) -> Result<(), String> {
-    let blocks = pcm.chunks(2 * MP3_BLOCK);
-    mp3_blocks(blocks.map(mp3lame_encoder::InterleavedPcm), sr, out)
+    mp3_from_blocks(pcm.chunks(2 * MP3_BLOCK).map(Ok), sr, out)
 }
 
-pub fn mp3_from_channels(ch: &[Vec<f32>; 2], sr: u32, out: &Path) -> Result<(), String> {
-    let blocks = ch[0].chunks(MP3_BLOCK).zip(ch[1].chunks(MP3_BLOCK));
-    let blocks = blocks.map(|(left, right)| mp3lame_encoder::DualPcm { left, right });
-    mp3_blocks(blocks, sr, out)
-}
-
-fn mp3_blocks<P: mp3lame_encoder::EncoderInput>(
-    blocks: impl Iterator<Item = P>,
+pub fn mp3_from_blocks<B: AsRef<[f32]>>(
+    blocks: impl Iterator<Item = Result<B, String>>,
     sr: u32,
     out: &Path,
 ) -> Result<(), String> {
@@ -237,7 +231,9 @@ fn mp3_blocks<P: mp3lame_encoder::EncoderInput>(
     for block in blocks {
         buf.clear();
         buf.reserve(mp3lame_encoder::max_required_buffer_size(MP3_BLOCK));
-        enc.encode_to_vec(block, &mut buf).map_err(|x| e(&x))?;
+        let block = block?;
+        let pcm = mp3lame_encoder::InterleavedPcm(block.as_ref());
+        enc.encode_to_vec(pcm, &mut buf).map_err(|x| e(&x))?;
         f.write_all(&buf).map_err(io)?;
     }
     buf.clear();
