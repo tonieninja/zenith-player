@@ -2,7 +2,7 @@
 // Tabelę i limity liczy z tego scripts/bench/frames.mjs.
 use crate::ui::{AppWindow, Nav, Now, TrackCtx};
 use slint::ComponentHandle;
-use i_slint_backend_winit::winit::monitor::MonitorHandle;
+use i_slint_backend_winit::Screen;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicI64, AtomicIsize, Ordering::Relaxed};
 use std::sync::Mutex;
@@ -14,15 +14,15 @@ use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread};
 /// PROCESS_MEMORY_COUNTERS_EX
 #[repr(C)]
 #[derive(Default)]
-struct Mem {
+pub(crate) struct Mem {
     cb: u32,
     faults: u32,
     peak: usize,
-    set: usize,
+    pub(crate) set: usize,
     pools: [usize; 4],
     page: usize,
     peak_page: usize,
-    private: usize,
+    pub(crate) private: usize,
 }
 
 #[link(name = "kernel32")]
@@ -36,8 +36,7 @@ extern "system" {
 
 thread_local! {
     static LOG: RefCell<String> = const { RefCell::new(String::new()) };
-    /// ekran inny niż ten, którego zegar podaje DWM: monitor, odstęp klatek i takt zegara
-    static SCREEN: RefCell<Option<(MonitorHandle, Duration, i64)>> = const { RefCell::new(None) };
+    static MAIN: RefCell<slint::Weak<AppWindow>> = RefCell::default();
     static WAS: RefCell<(Vec<serde_json::Value>, usize)> = const { RefCell::new((Vec::new(), 0)) };
 }
 
@@ -66,28 +65,41 @@ fn log(line: std::fmt::Arguments) {
     });
 }
 
-/// Początek etapu `name`; pusty kończy poprzedni.
-fn mark(name: &str) {
+/// Pamięć tego procesu; same zera, gdy system odmówi.
+pub(crate) fn memory() -> Mem {
     let mut m = Mem { cb: size_of::<Mem>() as u32, ..Default::default() };
     // SAFETY: struktura ma rozmiar podany w `cb`, uchwyt bieżącego procesu
     unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut m, m.cb) };
-    let vblank = SCREEN.with_borrow(|s| {
-        let (monitor, every, hz) = s.as_ref()?;
-        let ago = i_slint_backend_winit::last_vblank(monitor, *every)?.elapsed();
-        Some(ticks() - (ago.as_nanos() as i128 * *hz as i128 / 1_000_000_000) as i64)
-    });
-    if let Some(at) = vblank {
-        log(format_args!("screen,{at}"));
-    }
+    m
+}
+
+/// Początek etapu `name`; pusty kończy poprzedni.
+fn mark(name: &str) {
+    // etapy zastępują rękę użytkownika
+    crate::engine::touched();
+    let m = memory();
     let (t, p) = cycles();
     log(format_args!("mark,{name},{},{t},{p},{}", ticks(), m.private));
 }
 
 static WATCHED: AtomicIsize = AtomicIsize::new(0);
 /// Początek malowania każdej klatki, chwila, w której jej piksele były w oknie, i ostatnie odświeżenie przed nią.
-static SHOWN: Mutex<Vec<(i64, i64, u64)>> = Mutex::new(Vec::new());
+static SHOWN: Mutex<Vec<(i64, i64, i64)>> = Mutex::new(Vec::new());
 static PAINTING: AtomicI64 = AtomicI64::new(0);
 static BEGUN: AtomicI64 = AtomicI64::new(0);
+
+/// Zegar ekranu okna i takt licznika; DWM po bezruchu myli się o milisekundę i zgubione klatki byłyby zmyślone.
+static SCREEN: Mutex<Option<(Screen, i64)>> = Mutex::new(None);
+
+/// Ostatnie odświeżenie ekranu z oknem.
+fn vblank() -> i64 {
+    let screen = SCREEN.lock().unwrap_or_else(|p| p.into_inner());
+    let own = screen.as_ref().and_then(|(s, hz)| {
+        let ago = s.vblank()?.elapsed().as_nanos() as i128;
+        Some(ticks() - (ago * i128::from(*hz) / 1_000_000_000) as i64)
+    });
+    own.unwrap_or_else(|| timing().qpcVBlank as i64)
+}
 
 fn timing() -> DWM_TIMING_INFO {
     let mut t = DWM_TIMING_INFO { cbSize: size_of::<DWM_TIMING_INFO>() as u32, ..Default::default() };
@@ -96,26 +108,27 @@ fn timing() -> DWM_TIMING_INFO {
     t
 }
 
-/// Każda klatka: cykle wątku okna i czy animacja poprosi o następną; chwilę dopisuje `finish`, bo maluje inny wątek.
-fn watch(hwnd: isize) {
+/// Każda klatka obu okien: cykle wątku i czy animacja poprosi o następną; chwilę dopisuje `finish`, bo maluje inny wątek.
+fn watch(w: &AppWindow, hwnd: isize) {
     i_slint_backend_winit::finish_frame();
     WATCHED.store(hwnd, Relaxed);
+    MAIN.set(w.as_weak());
     use i_slint_backend_winit::Stage;
-    i_slint_backend_winit::each_frame(|hwnd, stage| {
-        if hwnd != WATCHED.load(Relaxed) {
-            return;
+    i_slint_backend_winit::each_frame(|hwnd, stage| match stage {
+        Stage::Begun => BEGUN.store(ticks(), Relaxed),
+        Stage::Painting => PAINTING.store(ticks(), Relaxed),
+        Stage::Shown => {
+            let at = (PAINTING.load(Relaxed), ticks(), vblank());
+            SHOWN.lock().unwrap_or_else(|p| p.into_inner()).push(at);
         }
-        match stage {
-            Stage::Begun => BEGUN.store(ticks(), Relaxed),
-            Stage::Painting => PAINTING.store(ticks(), Relaxed),
-            Stage::Shown => {
-                let at = (PAINTING.load(Relaxed), ticks(), timing().qpcVBlank);
-                SHOWN.lock().unwrap_or_else(|p| p.into_inner()).push(at);
-            }
-            Stage::Done => {
-                let more = i_slint_core::animations::CURRENT_ANIMATION_DRIVER.with(|d| d.has_active_animations());
-                log(format_args!("frame,{},{},{}", BEGUN.load(Relaxed), cycles().0, u8::from(more)));
-            }
+        Stage::Done => {
+            let mini = hwnd != WATCHED.load(Relaxed);
+            // ten sam warunek, po którym pętla zdarzeń prosi o następną klatkę; sam sterownik nie widzi animacji okna
+            let more = match mini {
+                true => crate::mini::animating(),
+                false => MAIN.with_borrow(|w| w.upgrade().is_some_and(|w| w.window().has_active_animations())),
+            };
+            log(format_args!("frame,{},{},{},{}", BEGUN.load(Relaxed), cycles().0, u8::from(more), u8::from(mini)));
         }
     });
 }
@@ -127,7 +140,8 @@ fn finish() -> String {
     let mut shown = shown.iter();
     let line = |l: &str| match l.strip_prefix("frame,").and_then(|l| l.split_once(',')) {
         Some((begun, rest)) => shown.next().map_or(String::new(), |(painting, t, vblank)| {
-            format!("frame,{t},{rest},{vblank},{begun},{painting}\n")
+            let (rest, window) = rest.rsplit_once(',').unwrap_or((rest, "0"));
+            format!("frame,{t},{rest},{vblank},{begun},{painting},{window}\n")
         }),
         None => format!("{l}\n"),
     };
@@ -179,18 +193,19 @@ pub fn start(w: &AppWindow) {
         wait(7000);
         ui(Box::new(|w| {
             let Some(h) = crate::chrome::hwnd_of(w) else { return };
-            let (mut hz, t) = (0, timing());
+            let mut hz = 0;
             // SAFETY: wskaźnik na zmienną lokalną
             unsafe { QueryPerformanceFrequency(&mut hz) };
             use i_slint_backend_winit::WinitWindowAccessor;
             let screen = w.window().with_winit_window(|ww| ww.current_monitor()?.refresh_rate_millihertz()).flatten();
-            let (vblank, period) = (t.qpcVBlank, t.qpcRefreshPeriod);
-            let size = w.window().size();
-            log(format_args!("info,{hz},{vblank},{period},{},{}x{}", screen.unwrap_or(0), size.width, size.height));
-            let other = screen.filter(|s| (period as i64 * i64::from(*s) / hz / 10 - 100).abs() > 2);
             let monitor = w.window().with_winit_window(|ww| ww.current_monitor()).flatten();
-            SCREEN.set(monitor.zip(other).map(|(m, s)| (m, Duration::from_nanos(1_000_000_000_000 / u64::from(s)), hz)));
-            watch(h.0 as isize);
+            let clock = monitor.zip(screen.filter(|s| *s > 0)).and_then(|(m, s)| {
+                Some((Screen::open(&m, Duration::from_nanos(1_000_000_000_000 / u64::from(s)))?, hz))
+            });
+            *SCREEN.lock().unwrap_or_else(|p| p.into_inner()) = clock;
+            let (vblank, period, size) = (vblank(), timing().qpcRefreshPeriod, w.window().size());
+            log(format_args!("info,{hz},{vblank},{period},{},{}x{}", screen.unwrap_or(0), size.width, size.height));
+            watch(w, h.0 as isize);
         }));
         // etap: ruch, potem `ms` na jego dokończenie
         let step = |name: &'static str, ms: u64, f: fn(&AppWindow)| {

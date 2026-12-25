@@ -73,6 +73,21 @@ describe('frames.mjs', () => {
     expect(rows[0]).toMatchObject({ shown: 60, lost: 0, twice: 0 });
   });
 
+  it('counts a second window apart from the first one', () => {
+    const at = (ms, window) => `frame,${ms * 1000},0,1,0,0,0,${window}`;
+    // główne okno co odświeżenie, mini co drugie
+    const frames = [at(1, 0), at(2, 1), at(6, 0), at(11, 0), at(12, 1), at(16, 0)];
+    const text = [
+      'info,1000000,0,5000,200000,1x1',
+      'mark,mini,0,0,0,0',
+      ...frames,
+      'mark,,20000,0,0,0',
+    ];
+    const [main, mini] = measure(text.join('\n'), 1000).rows;
+    expect(main).toMatchObject({ name: 'mini', shown: 4, lost: 0 });
+    expect(mini).toMatchObject({ name: 'mini (window 2)', shown: 2, lost: 1, first: 2, cpu: 0 });
+  });
+
   it('reports only what is over its limit', () => {
     const { rows } = measure(log(), 1000);
     expect(broken(rows)).toEqual([]);

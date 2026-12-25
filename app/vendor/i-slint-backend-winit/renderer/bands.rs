@@ -27,7 +27,9 @@ thread_local! {
     /// Zenith: jednorazowe wywołania po najbliższej klatce okna, gdy jej piksele są już na powierzchni okna.
     static AFTER: std::cell::RefCell<Vec<(isize, Box<dyn FnOnce()>)>> = const { std::cell::RefCell::new(Vec::new()) };
     static ON_MIRROR: std::cell::RefCell<Option<Box<dyn Fn()>>> = const { std::cell::RefCell::new(None) };
-    /// nowe lustro nie ma pikseli, dopóki Slint nie przemaluje jego obszaru, więc następna klatka idzie w całości
+    /// nowe lustra (okno i prostokąt) nie mają pikseli, dopóki Slint nie przemaluje ich obszaru
+    static BLANK: std::cell::RefCell<Vec<(isize, [usize; 4])>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// zmiana przezroczystości dotyczy każdego piksela, więc następna klatka idzie w całości
     pub(crate) static REPAINT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// okno z materiałem DWM za sobą dostaje alfę pikseli (premultiplied), inaczej pełne krycie
     static TRANSLUCENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -61,9 +63,14 @@ pub fn mirror(id: u32, hwnd: isize, rect: Option<[usize; 4]>) {
         m.retain(|x| x.id != id);
         if let Some(r @ [x0, y0, x1, y1]) = rect.filter(|r| r[2] > r[0] && r[3] > r[1]) {
             m.push(Mirror { id, hwnd, rect: r, px: vec![0; (x1 - x0) * (y1 - y0)], dirty: false });
-            REPAINT.with(|f| f.set(true));
+            BLANK.with(|b| b.borrow_mut().push((hwnd, r)));
         }
     });
+}
+
+/// Zenith: obszary okna `hwnd`, które następna klatka ma przemalować dla nowych luster.
+pub(crate) fn blank(hwnd: isize) -> Vec<[usize; 4]> {
+    BLANK.with(|b| b.borrow_mut().extract_if(.., |x| x.0 == hwnd).map(|x| x.1).collect())
 }
 
 /// Piksele lustra (premultiplied BGRA, szerokość, wysokość), jeśli zmieniły się od ostatniego pobrania.
@@ -145,16 +152,41 @@ struct Painter {
 static TOOK: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
-    /// klatka oddana do malowania; zwalnia ją wątek, który ją złożył, bo ma w sobie `Rc`
-    static LAST: std::cell::RefCell<Option<Box<PreparedFrame>>> = const { std::cell::RefCell::new(None) };
-    static FROM: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    /// okno i jego klatka oddana do malowania; zwalnia ją wątek, który ją złożył, bo ma w sobie `Rc`
+    static LAST: std::cell::RefCell<Option<(isize, Box<PreparedFrame>)>> = const { std::cell::RefCell::new(None) };
+    /// okna w ruchu, każde z chwilą, na którą czekają jego następne piksele
+    static FROM: std::cell::RefCell<Vec<(isize, Instant)>> = const { std::cell::RefCell::new(Vec::new()) };
     /// ile okno czekało na poprzednią klatkę i na odświeżenie, odkąd ktoś ostatnio pytał
     static IDLE: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+    /// kiedy piksele klatki malowanej przez wątek okna były w oknie; praca zlecona po niej trwa nawet 4 ms dłużej
+    static SHOWN: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
 
-/// Zenith: piksele następnej klatki nie trafią do okna przed `at`, bo zastąpiłyby poprzednią, zanim ekran ją pokaże.
-pub(crate) fn not_before(at: Option<Instant>) {
-    FROM.set(at);
+/// Zenith: chwila z `SHOWN` od ostatniego pytania; None, gdy klatkę maluje inny wątek.
+pub(crate) fn shown() -> Option<Instant> {
+    SHOWN.take()
+}
+
+/// Zenith: następna klatka okna `key` czeka do `at`, bo zastąpiłaby poprzednią, zanim ekran ją pokaże.
+pub(crate) fn not_before(key: isize, at: Option<Instant>) {
+    FROM.with(|f| {
+        let mut f = f.borrow_mut();
+        f.retain(|x| x.0 != key && moving(x.1));
+        f.extend(at.map(|a| (key, a)));
+    });
+}
+
+/// Okno zamknięte w trakcie ruchu zostawia swoją chwilę w przeszłości.
+fn moving(at: Instant) -> bool {
+    at.elapsed() < Duration::from_millis(50)
+}
+
+pub(crate) fn key(window: &winit::window::Window) -> isize {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match window.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+        _ => 0,
+    }
 }
 
 /// Zenith: czekanie okna od ostatniego pytania; nie jest pracą nad klatką, więc nie ma przyspieszać następnej.
@@ -220,10 +252,20 @@ pub fn finish_frame() {
     drop(LAST.take());
 }
 
-/// Ile jeszcze potrwa malowanie oddanej klatki, sądząc po poprzednich.
-pub fn to_paint() -> Duration {
-    let busy = LAST.with(|l| l.borrow().is_some());
-    Duration::from_nanos(if busy { TOOK.load(Ordering::Relaxed) } else { 0 })
+fn painting(key: isize) -> bool {
+    LAST.with(|l| l.borrow().as_ref().is_some_and(|l| l.0 == key))
+}
+
+/// Jak `finish_frame`, ale klatka innego okna maluje się dalej.
+pub(crate) fn finish_own(key: isize) {
+    if painting(key) {
+        finish_frame();
+    }
+}
+
+/// Ile jeszcze potrwa malowanie oddanej klatki okna `key`, sądząc po poprzednich.
+pub(crate) fn to_paint(key: isize) -> Duration {
+    Duration::from_nanos(if painting(key) { TOOK.load(Ordering::Relaxed) } else { 0 })
 }
 
 /// Zwalnia pomalowaną klatkę bez czekania: trzyma piksele przewijanej treści, które po ruchu mają wrócić do systemu.
@@ -254,8 +296,13 @@ pub struct Bands {
 }
 
 impl Bands {
-    pub fn new(width: usize, height: usize) -> Option<Self> {
-        let lanes = height.div_ceil(ROWS).clamp(1, pool::threads() + 1);
+    /// Ile pasów potrzebuje klatka: małą rysuje jeden wątek, więc na jeden pas.
+    pub fn lanes(frame: &PreparedFrame, height: usize) -> usize {
+        let area: usize = frame.region().iter().map(|(_, s)| s.width as usize * s.height as usize).sum();
+        if area < pool::WORTH { 1 } else { height.div_ceil(ROWS).clamp(1, pool::threads() + 1) }
+    }
+
+    pub fn new(width: usize, lanes: usize) -> Option<Self> {
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -281,9 +328,8 @@ impl Bands {
         }
     }
 
-    /// Czy bufor pasuje do okna; w wyższym oknie zmieści się pas dla kolejnego wątku.
-    pub fn fits(&self, width: usize, height: usize) -> bool {
-        self.width == width && self.lanes >= height.div_ceil(ROWS).clamp(1, pool::threads() + 1)
+    pub fn fits(&self, width: usize, lanes: usize) -> bool {
+        self.width == width && self.lanes >= lanes
     }
 
     /// Maluje klatkę; dużą na osobnym wątku, a okno składa już wtedy następną.
@@ -291,23 +337,28 @@ impl Bands {
         let key = hwnd.0 as isize;
         let solid = !TRANSLUCENT.with(|t| t.get()) && !OWN_ALPHA.with(|w| w.borrow().contains(&key));
         let to = Target { hwnd: key, mem: self.mem, bits: self.bits, width: self.width, lanes: self.lanes, solid };
-        finish_frame();
         let area: usize = frame.region().iter().map(|(_, s)| s.width as usize * s.height as usize).sum();
+        // małą rysuje sam ten wątek, więc klatka drugiego okna jej nie przeszkadza
+        if area < pool::WORTH { finish_own(key) } else { finish_frame() }
         // lustra i wywołania po klatce czytają jej piksele na wątku okna
         let read = AFTER.with(|a| a.borrow().iter().any(|x| x.0 == key)) || MIRRORS.with(|m| m.borrow().iter().any(|x| x.hwnd == key));
         if !read && area >= pool::WORTH && pool::threads() > 1 {
-            let frame = LAST.with(|l| &**l.borrow_mut().insert(Box::new(frame)) as *const PreparedFrame);
+            let frame = LAST.with(|l| &*l.borrow_mut().insert((key, Box::new(frame))).1 as *const PreparedFrame);
             let p = painter();
-            *p.job.lock().unwrap_or_else(|p| p.into_inner()) = Some(Job { frame, to, from: FROM.take() });
+            let from = FROM.with(|f| f.borrow().iter().find(|x| x.0 == key).map(|x| x.1));
+            *p.job.lock().unwrap_or_else(|p| p.into_inner()) = Some(Job { frame, to, from });
             p.wake.notify_one();
             meter(key, Stage::Done);
             return;
         }
         let began = Instant::now();
-        hold(FROM.take());
+        // obok drugiego okna w ruchu bez czekania: zatrzymywałoby też jego klatki, więc oba gubiły co drugą
+        let alone = FROM.with(|f| f.borrow().iter().all(|x| x.0 == key || !moving(x.1)));
+        hold(FROM.with(|f| f.borrow().iter().find(|x| x.0 == key).map(|x| x.1)).filter(|_| alone));
         IDLE.set(IDLE.get() + began.elapsed());
         meter(key, Stage::Painting);
         to.paint(&frame);
+        SHOWN.set(Some(Instant::now()));
         meter(key, Stage::Shown);
         meter(key, Stage::Done);
         // wywołane funkcje mogą zgłosić następne, więc lista jest wolna, zanim ruszą

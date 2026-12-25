@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
@@ -27,7 +27,7 @@ pub fn create_frame_throttle(
         {
             return throttle;
         }
-        TimerBasedFrameThrottle::create(window_adapter)
+        TimerBasedFrameThrottle::create(window_adapter, _winit_window)
     }
 }
 
@@ -48,8 +48,12 @@ struct TimerBasedFrameThrottle {
 /// odstępu: im dalej do następnego odświeżenia, tym dłuższa klatka jeszcze w swoim się zmieści.
 #[derive(Default)]
 struct Pace {
+    /// HWND okna
+    #[cfg(all(feature = "renderer-software", target_os = "windows"))]
+    key: Cell<isize>,
     period: Cell<Duration>,
-    /// odświeżenie, od którego liczy się siatka, gdy ekran okna chodzi inaczej niż ten, którego pilnuje DWM
+    screen: RefCell<Option<Screen>>,
+    /// odświeżenie, od którego liczy się siatka; bez zegara ekranu początek ruchu
     grid: Cell<Option<Instant>>,
     began: Cell<Option<Instant>>,
     /// zwykły czas klatki od jej początku do pikseli w oknie, bez czekania
@@ -59,21 +63,28 @@ struct Pace {
 }
 
 impl Pace {
-    /// Za ile ruszyć z następną klatką; tę maluje jeszcze inny wątek, zwykle przez `paint`, a okno czekało `idle`.
-    fn next(&self, now: Instant, paint: Duration, idle: Duration) -> Option<Duration> {
+    /// Za ile ruszyć z następną klatką; ta jest w oknie od `at` albo maluje ją jeszcze inny wątek, zwykle przez `paint`,
+    /// a okno czekało `idle`.
+    fn next(&self, now: Instant, at: Instant, paint: Duration, idle: Duration) -> Option<Duration> {
         let took = (now + paint).saturating_duration_since(self.began.take()? + idle);
         let period = self.period.get();
         let usual = typical(self.usual.get(), took);
         self.usual.set(usual);
-        let shown = shown(now, self.after.get(), period, paint);
-        let own = || {
-            let since = shown.saturating_duration_since(self.grid.get().unwrap_or(now));
-            period - Duration::from_nanos((since.as_nanos() % period.as_nanos().max(1)) as u64)
-        };
-        let until = until_vblank(period, shown.saturating_duration_since(Instant::now()));
-        let vblank = shown + until.unwrap_or_else(own);
+        let vblank = self.vblank_after(shown(at, self.after.get(), period, paint));
         self.after.set(Some(vblank));
         Some((vblank + phase(period)).saturating_duration_since(now + usual))
+    }
+
+    /// Pierwsze odświeżenie po `at`.
+    fn vblank_after(&self, at: Instant) -> Instant {
+        if let Some(last) = self.screen.borrow().as_ref().and_then(Screen::vblank) {
+            self.grid.set(Some(last));
+        }
+        let period = self.period.get();
+        let grid = self.grid.get().unwrap_or(at);
+        let rest = |d: Duration| Duration::from_nanos((d.as_nanos() % period.as_nanos().max(1)) as u64);
+        // siatka z tej chwili może być już za klatką oddaną przed długą pracą
+        if grid > at { at + rest(grid - at) } else { at + period - rest(at - grid) }
     }
 }
 
@@ -101,10 +112,14 @@ fn typical(was: Duration, took: Duration) -> Duration {
 }
 
 impl TimerBasedFrameThrottle {
-    fn create(window_adapter: Weak<WinitWindowAdapter>) -> Box<dyn FrameThrottle> {
+    fn create(window_adapter: Weak<WinitWindowAdapter>, _window: &winit::window::Window) -> Box<dyn FrameThrottle> {
+        let pace = Rc::new(Pace::default());
         #[cfg(all(feature = "renderer-software", target_os = "windows"))]
-        crate::renderer::pool::hurry();
-        Box::new(Self { window_adapter, timer: Default::default(), pace: Default::default() })
+        {
+            crate::renderer::pool::hurry();
+            pace.key.set(crate::renderer::bands::key(_window));
+        }
+        Box::new(Self { window_adapter, timer: Default::default(), pace })
     }
 }
 
@@ -114,8 +129,9 @@ impl FrameThrottle for TimerBasedFrameThrottle {
             return;
         }
         winit_window.request_redraw();
-        let refresh_interval_millihertz = winit_window
-            .current_monitor()
+        let monitor = winit_window.current_monitor();
+        let refresh_interval_millihertz = monitor
+            .as_ref()
             .and_then(|monitor| monitor.refresh_rate_millihertz())
             .filter(|&millihertz| millihertz != 0)
             .unwrap_or(60000) as u64;
@@ -123,17 +139,14 @@ impl FrameThrottle for TimerBasedFrameThrottle {
         let timer = Rc::downgrade(&self.timer);
         // Zenith: 1000 / 144 to 6,944 ms, a nie 6
         let interval = Duration::from_nanos(1_000_000_000_000 / refresh_interval_millihertz);
-        let start = until_vblank(interval, Duration::ZERO)
-            .map(|_| Instant::now())
-            .or_else(|| last_vblank(&winit_window.current_monitor()?, interval))
-            .unwrap_or_else(Instant::now);
         self.pace.period.set(interval);
-        self.pace.grid.set(Some(start));
+        self.pace.screen.replace(monitor.and_then(|m| Screen::open(&m, interval)));
+        self.pace.grid.set(Some(Instant::now()));
         self.pace.began.set(Some(Instant::now()));
         self.pace.after.set(None);
         #[cfg(all(feature = "renderer-software", target_os = "windows"))]
         {
-            crate::renderer::bands::not_before(None);
+            crate::renderer::bands::not_before(self.pace.key.get(), None);
             crate::renderer::bands::idled();
         }
         let pace = self.pace.clone();
@@ -150,11 +163,8 @@ impl FrameThrottle for TimerBasedFrameThrottle {
                 pace.began.set(Some(Instant::now()));
                 // właściwą chwilę następnej klatki ustawi `drawn`; ta jest na wypadek, gdyby okno się nie narysowało
                 if let Some(timer) = timer.upgrade() {
-                    let own = || {
-                        let late = (start.elapsed().as_nanos() % interval.as_nanos()) as u64;
-                        interval - Duration::from_nanos(late)
-                    };
-                    timer.set_interval(until_vblank(interval, Duration::ZERO).unwrap_or_else(own));
+                    let now = Instant::now();
+                    timer.set_interval(pace.vblank_after(now) - now);
                 }
             } else {
                 // Showing a hidden window draws it.
@@ -162,7 +172,11 @@ impl FrameThrottle for TimerBasedFrameThrottle {
                 adapter.cancel_pending_redraw();
                 // ostatnia klatka ruchu trzyma piksele przewijanej treści
                 #[cfg(all(feature = "renderer-software", target_os = "windows"))]
-                crate::renderer::bands::finish_frame();
+                {
+                    crate::renderer::bands::finish_own(pace.key.get());
+                    crate::renderer::bands::not_before(pace.key.get(), None);
+                }
+                pace.screen.take();
                 if let Some(timer) = timer.upgrade() {
                     timer.stop();
                 }
@@ -172,110 +186,124 @@ impl FrameThrottle for TimerBasedFrameThrottle {
 
     fn drawn(&self) {
         #[cfg(all(feature = "renderer-software", target_os = "windows"))]
-        let (left, idle) = (crate::renderer::bands::to_paint(), crate::renderer::bands::idled());
+        let (left, idle) = (crate::renderer::bands::to_paint(self.pace.key.get()), crate::renderer::bands::idled());
         #[cfg(not(all(feature = "renderer-software", target_os = "windows")))]
         let (left, idle) = (Duration::ZERO, Duration::ZERO);
-        let wait = self.pace.next(Instant::now(), left, idle);
+        let now = Instant::now();
         #[cfg(all(feature = "renderer-software", target_os = "windows"))]
-        crate::renderer::bands::not_before(self.pace.after.get().filter(|_| wait.is_some() && self.timer.running()));
+        let at = crate::renderer::bands::shown().unwrap_or(now);
+        #[cfg(not(all(feature = "renderer-software", target_os = "windows")))]
+        let at = now;
+        let wait = self.pace.next(now, at, left, idle);
+        #[cfg(all(feature = "renderer-software", target_os = "windows"))]
+        crate::renderer::bands::not_before(
+            self.pace.key.get(),
+            self.pace.after.get().filter(|_| wait.is_some() && self.timer.running()),
+        );
         if self.timer.running() {
             wait.into_iter().for_each(|w| self.timer.set_interval(w));
         } else {
             // klatka spoza zegara: nikt później nie zwolni jej pamięci
             #[cfg(all(feature = "renderer-software", target_os = "windows"))]
-            crate::renderer::bands::finish_frame();
+            crate::renderer::bands::finish_own(self.pace.key.get());
         }
     }
 }
 
-/// Zenith: od chwili za `ahead` do następnego odświeżenia; None na ekranie innym niż ten, którego pilnuje DWM.
+/// D3DKMT_GETSCANLINE
 #[cfg(target_os = "windows")]
-fn until_vblank(interval: Duration, ahead: Duration) -> Option<Duration> {
-    use windows::Win32::Graphics::Dwm::{DWM_TIMING_INFO, DwmGetCompositionTimingInfo};
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn QueryPerformanceCounter(ticks: *mut i64) -> i32;
-        fn QueryPerformanceFrequency(ticks: *mut i64) -> i32;
-    }
-    let mut info =
-        DWM_TIMING_INFO { cbSize: size_of::<DWM_TIMING_INFO>() as u32, ..Default::default() };
-    let (mut now, mut freq) = (0, 0);
-    // SAFETY: wskaźniki na zmienne lokalne
-    unsafe {
-        DwmGetCompositionTimingInfo(Default::default(), &mut info).ok()?;
-        QueryPerformanceCounter(&mut now);
-        QueryPerformanceFrequency(&mut freq);
-    }
-    let (period, vblank) = (info.qpcRefreshPeriod as i64, info.qpcVBlank as i64);
-    let nanos = |ticks: i64| (ticks as i128 * 1_000_000_000 / freq.max(1) as i128) as u64;
-    if period <= 0 || nanos(period).abs_diff(interval.as_nanos() as u64) > nanos(period) / 50 {
-        return None;
-    }
-    let then = now + (ahead.as_nanos() as i128 * freq as i128 / 1_000_000_000) as i64;
-    Some(Duration::from_nanos(nanos(period - (then - vblank).rem_euclid(period))))
+#[repr(C)]
+#[derive(Default)]
+struct Scan {
+    adapter: u32,
+    source: u32,
+    blank: u8,
+    line: u32,
 }
 
-/// Zenith: ostatnie odświeżenie innego ekranu niż główny, z numeru wysyłanej linii: DWM podaje zegar tylko głównego.
 #[cfg(target_os = "windows")]
-pub fn last_vblank(monitor: &winit::monitor::MonitorHandle, interval: Duration) -> Option<Instant> {
-    /// D3DKMT_OPENADAPTERFROMHDC
-    #[repr(C)]
-    #[derive(Default)]
-    struct Open {
-        dc: isize,
-        adapter: u32,
-        luid: [u32; 2],
-        source: u32,
-    }
-    /// D3DKMT_GETSCANLINE
-    #[repr(C)]
-    #[derive(Default)]
-    struct Scan {
-        adapter: u32,
-        source: u32,
-        blank: u8,
-        line: u32,
-    }
-    #[link(name = "gdi32")]
-    unsafe extern "system" {
-        fn CreateDCW(driver: *const u16, device: *const u16, port: *const u16, mode: *const u8) -> isize;
-        fn DeleteDC(dc: isize) -> i32;
-        fn D3DKMTOpenAdapterFromHdc(open: *mut Open) -> i32;
-        fn D3DKMTGetScanLine(scan: *mut Scan) -> i32;
-        fn D3DKMTCloseAdapter(adapter: *const u32) -> i32;
-    }
-    let name: Vec<u16> = monitor.name()?.encode_utf16().chain([0]).collect();
-    let null = std::ptr::null();
-    let mut open = Open::default();
-    let mut scan = Scan::default();
-    // SAFETY: nazwa kończy się zerem, struktury żyją do końca funkcji, a DC i adapter są zwalniane zaraz po użyciu
-    let ok = unsafe {
-        open.dc = CreateDCW(name.as_ptr(), null, null, std::ptr::null());
-        let found = open.dc != 0 && D3DKMTOpenAdapterFromHdc(&mut open) == 0;
-        DeleteDC(open.dc);
-        found && {
-            (scan.adapter, scan.source) = (open.adapter, open.source);
-            let read = D3DKMTGetScanLine(&mut scan) == 0;
-            D3DKMTCloseAdapter(&open.adapter);
-            read
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    fn D3DKMTGetScanLine(scan: *mut Scan) -> i32;
+    fn D3DKMTCloseAdapter(adapter: *const u32) -> i32;
+}
+
+/// Zenith: zegar ekranu z numeru wysyłanej linii (6 µs na odczyt). DWM podaje tylko główny ekran, a po bezruchu
+/// przez ok. 100 ms myli się o milisekundę i podaje odstęp dłuższy nawet o 17%.
+#[cfg(target_os = "windows")]
+pub struct Screen {
+    adapter: u32,
+    source: u32,
+    lines: u32,
+    period: Duration,
+}
+
+#[cfg(target_os = "windows")]
+impl Screen {
+    /// None, gdy system nie podaje linii tego ekranu, np. przez pulpit zdalny.
+    pub fn open(monitor: &winit::monitor::MonitorHandle, period: Duration) -> Option<Self> {
+        /// D3DKMT_OPENADAPTERFROMHDC
+        #[repr(C)]
+        #[derive(Default)]
+        struct Open {
+            dc: isize,
+            adapter: u32,
+            luid: [u32; 2],
+            source: u32,
         }
-    };
-    // wygaszanie to ok. 4% linii
-    let lines = monitor.size().height * 26 / 25;
-    if !ok || lines == 0 {
-        return None;
+        #[link(name = "gdi32")]
+        unsafe extern "system" {
+            fn CreateDCW(driver: *const u16, device: *const u16, port: *const u16, mode: *const u8) -> isize;
+            fn DeleteDC(dc: isize) -> i32;
+            fn D3DKMTOpenAdapterFromHdc(open: *mut Open) -> i32;
+        }
+        let name: Vec<u16> = monitor.name()?.encode_utf16().chain([0]).collect();
+        let null = std::ptr::null();
+        let mut open = Open::default();
+        // SAFETY: nazwa kończy się zerem, struktura żyje do końca funkcji, a DC jest zwalniane zaraz po użyciu
+        let found = unsafe {
+            open.dc = CreateDCW(name.as_ptr(), null, null, std::ptr::null());
+            let found = open.dc != 0 && D3DKMTOpenAdapterFromHdc(&mut open) == 0;
+            DeleteDC(open.dc);
+            found
+        };
+        // wygaszanie to ok. 4% linii
+        let lines = monitor.size().height * 26 / 25;
+        let screen = found.then_some(Self { adapter: open.adapter, source: open.source, lines, period })?;
+        (lines > 0).then_some(screen)
     }
-    Instant::now().checked_sub(interval * scan.line.min(lines) / lines)
+
+    /// Ostatnie odświeżenie; None, gdy ekran zniknął albo sterownik wstał od nowa.
+    pub fn vblank(&self) -> Option<Instant> {
+        let mut scan = Scan { adapter: self.adapter, source: self.source, ..Default::default() };
+        // SAFETY: wskaźnik na zmienną lokalną, adapter otwarty do Drop
+        if unsafe { D3DKMTGetScanLine(&mut scan) } != 0 {
+            return None;
+        }
+        Instant::now().checked_sub(self.period * scan.line.min(self.lines) / self.lines)
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for Screen {
+    fn drop(&mut self) {
+        // SAFETY: uchwyt z `open`, zwalniany raz
+        unsafe { D3DKMTCloseAdapter(&self.adapter) };
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
-fn last_vblank(_: &winit::monitor::MonitorHandle, _: Duration) -> Option<Instant> {
-    None
-}
+pub enum Screen {}
 
 #[cfg(not(target_os = "windows"))]
-fn until_vblank(_: Duration, _: Duration) -> Option<Duration> {
-    None
+impl Screen {
+    pub fn open(_: &winit::monitor::MonitorHandle, _: Duration) -> Option<Self> {
+        None
+    }
+
+    pub fn vblank(&self) -> Option<Instant> {
+        match *self {}
+    }
 }
 
 struct WinitBasedFrameThrottle;
@@ -340,6 +368,19 @@ mod tests {
     fn frames_that_show_nothing_do_not_delay_the_next_one() {
         let still = [[(8000, 2500); 4].as_slice(), &[(700, 0); 12], &[(2900, 2600); 3]].concat();
         assert_eq!(lost(&still), 1, "tylko te po 8 ms");
+    }
+
+    #[test]
+    fn a_refresh_is_counted_from_the_grid() {
+        let (zero, ms) = (Instant::now(), Duration::from_millis);
+        let pace = Pace { period: Cell::new(ms(5)), grid: Cell::new(Some(zero)), ..Default::default() };
+        assert_eq!(pace.vblank_after(zero + ms(12)), zero + ms(15));
+        assert_eq!(pace.vblank_after(zero + ms(15)), zero + ms(20));
+        assert_eq!(pace.vblank_after(zero - ms(7)), zero - ms(5));
+        // praca po klatce trwała 4 ms, a sama klatka zdążyła na swoje odświeżenie
+        pace.began.set(Some(zero));
+        assert_eq!(pace.next(zero + ms(8), zero + ms(4), ms(0), ms(0)), Some(ms(0)));
+        assert_eq!(pace.after.get(), Some(zero + ms(5)));
     }
 
     #[test]

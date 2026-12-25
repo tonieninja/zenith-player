@@ -18,7 +18,8 @@ const at = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.l
 export function measure(text, mhz) {
   let info;
   let step;
-  let prev;
+  let second;
+  let prev = [];
   let base = 0;
   let acted = false;
   let near = 0;
@@ -26,6 +27,22 @@ export function measure(text, mhz) {
   let own = false;
   const steps = new Map();
   const late = [];
+  const open = (name, start) => {
+    const row = steps.get(name) ?? {
+      name,
+      shown: 0,
+      twice: 0,
+      lost: 0,
+      work: [],
+      first: [],
+      time: 0,
+      cycles: 0,
+      mb: 0,
+      start: [],
+    };
+    steps.set(name, row);
+    return Object.assign(row, start, { waiting: true });
+  };
   for (const line of text.trim().split(/\r?\n/)) {
     const [kind, ...v] = line.split(',');
     if (kind === 'info') {
@@ -49,59 +66,48 @@ export function measure(text, mhz) {
         step.cycles += all - step.all;
         step.mb = Math.max(step.mb, bytes / 2 ** 20);
       }
-      step = undefined;
-      prev = undefined;
+      step = second = undefined;
+      prev = [];
       if (v[0]) {
-        step = steps.get(v[0]) ?? {
-          name: v[0],
-          shown: 0,
-          twice: 0,
-          lost: 0,
-          work: [],
-          first: [],
-          time: 0,
-          cycles: 0,
-          mb: 0,
-          start: [],
-        };
-        steps.set(v[0], step);
-        Object.assign(step, { from: t, all, waiting: true });
+        step = open(v[0], { from: t, all });
         base = thread;
       }
     } else if (kind === 'act') {
       base = Number(v[1]);
       acted = true;
     } else if (kind === 'frame' && step) {
-      const [t, thread, more, last = info.vblank, begun, painting] = v.map(Number);
+      const [t, thread, more, last = info.vblank, begun, painting, window = 0] = v.map(Number);
       const vblank = own ? info.vblank : last;
       // zegar ekranu odbiega od podanej częstotliwości, więc siatka idzie za ostatnim odświeżeniem przed klatką
       turn += Math.round((vblank - near) / info.period);
       near = vblank;
       const slot = turn + Math.floor((t - vblank) / info.period);
-      if (step.waiting) {
-        step.first.push(((t - step.from) / info.freq) * 1000);
-        step.start.push(thread - base);
-        step.waiting = false;
-        step.shown++;
+      // mini okno rysuje się osobno: przerwa jednego okna nie jest przerwą drugiego
+      if (window) second ??= open(`${step.name} (window 2)`, { from: step.from });
+      const row = window ? second : step;
+      const was = prev[window];
+      if (row.waiting) {
+        row.first.push(((t - row.from) / info.freq) * 1000);
+        row.start.push(thread - base);
+        row.waiting = false;
+        row.shown++;
       } else {
         // samotna klatka po przerwie niesie też pracę zegarów z tej przerwy; tę widać w CPU
-        if (prev.more || acted || slot - prev.slot <= 2) step.work.push(thread - base);
+        if (was.more || acted || slot - was.slot <= 2) row.work.push(thread - base);
         // dwie klatki między odświeżeniami: pierwszej nikt nie zobaczy
-        if (slot === prev.slot) step.twice++;
-        else step.shown++;
-        const lost = prev.more ? Math.max(0, slot - prev.slot - 1) : 0;
-        step.lost += lost;
+        if (slot === was.slot) row.twice++;
+        else row.shown++;
+        const lost = was.more ? Math.max(0, slot - was.slot - 1) : 0;
+        row.lost += lost;
         if (lost) {
           const ms = (from, to) => (((to - from) / info.freq) * 1000).toFixed(1);
-          const parts = `${ms(prev.t, begun)} + ${ms(begun, painting)} + ${ms(painting, t)}`;
-          late.push(
-            `${step.name}, ${ms(step.from, t)} ms: ${lost} lost, ${ms(prev.t, t)} = ${parts}`
-          );
+          const parts = `${ms(was.t, begun)} + ${ms(begun, painting)} + ${ms(painting, t)}`;
+          late.push(`${row.name}, ${ms(row.from, t)} ms: ${lost} lost, ${ms(was.t, t)} = ${parts}`);
         }
       }
       base = thread;
       acted = false;
-      prev = { t, slot, more };
+      prev[window] = { t, slot, more };
     }
   }
   const ms = (c) => c / (mhz * 1000);
@@ -118,7 +124,7 @@ export function measure(text, mhz) {
       max: work.at(-1) ?? 0,
       start: s.start.length ? Math.max(...s.start.map(ms)) : 0,
       first: s.first.length ? Math.max(...s.first) : 0,
-      cpu: (100 * ms(s.cycles)) / ((s.time / info.freq) * 1000),
+      cpu: s.time ? (100 * ms(s.cycles)) / ((s.time / info.freq) * 1000) : 0,
       mb: s.mb,
     };
   });

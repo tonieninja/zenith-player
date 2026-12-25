@@ -69,7 +69,7 @@ pub fn offscreen<R>(f: impl FnOnce() -> R) -> R {
 pub use winitwindowadapter::{set_zoom, zoom};
 
 #[cfg(target_os = "windows")]
-pub use frame_throttle::last_vblank;
+pub use frame_throttle::Screen;
 
 /// Zenith: lustra prostokątów okna dla warstw kompozytora (vendor/PATCHES.md).
 #[cfg(all(feature = "renderer-software", target_os = "windows"))]
