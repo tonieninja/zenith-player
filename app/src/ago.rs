@@ -114,7 +114,7 @@ pub fn ago(at_ms: i64) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64);
-    ago_at(at_ms, &zp::innertube::native_lang(), now, offset)
+    format!("\u{2068}{}\u{2069}", ago_at(at_ms, &zp::innertube::native_lang(), now, offset))
 }
 
 pub fn weekday(y: i32, m: u32, d: u32, lang: &str) -> &'static str {

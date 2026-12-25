@@ -308,18 +308,24 @@ fn to_save() -> Vec<Value> {
 
 fn go(id: String, mut page: Value) {
     let key = if page["type"] == "artist" { "artistId" } else { "albumId" };
-    let task = crate::playerview::video_id(&id).then(|| zp::rt::spawn(innertube::track_refs_native(id)));
+    let task = crate::playerview::video_id(&id).then(|| zp::rt::spawn(innertube::radio_native(id.clone(), true, None)));
     let from = crate::shell::at();
     let _ = slint::spawn_local(async move {
-        let refs = match task {
+        let list = match task {
             Some(t) => t.await.ok().and_then(Result::ok).unwrap_or_default(),
             None => Value::Null,
         };
+        let tracks = list.as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let song = tracks.iter().find(|t| t["id"] == id.as_str()).or(tracks.first()).unwrap_or(&Value::Null);
         if crate::shell::at() != from {
             return;
         }
-        if refs[key].as_str().is_some_and(|p| !p.is_empty()) {
-            page["id"] = refs[key].clone();
+        if !s(song, key).is_empty() {
+            page["id"] = song[key].clone();
+            if key == "albumId" {
+                page["artist"] = "".into();
+                ["cover", "coverSmall", "coverLarge"].iter().for_each(|k| page[*k] = song[*k].clone());
+            }
             return crate::play::item(&page, &[], "", false);
         }
         let query = format!("{} {}", s(&page, "artist"), s(&page, "title"));

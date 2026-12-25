@@ -164,6 +164,35 @@ impl Skin {
     }
 }
 
+#[cfg(windows)]
+pub fn han_fallback(lang: &str) {
+    use slint::fontique_012::fontique::{FallbackKey, GenericFamily, Script};
+    thread_local!(static DONE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) });
+    let was = DONE.replace(lang.to_string());
+    if was == lang {
+        return;
+    }
+    let all = ["Microsoft YaHei UI", "Microsoft JhengHei UI", "Yu Gothic UI", "Malgun Gothic"];
+    let first = match lang {
+        "zh-CN" => 0,
+        "zh-TW" => 1,
+        "ko" => 3,
+        _ => 2,
+    };
+    let mut c = slint::fontique_012::shared_collection();
+    let rest = all.iter().enumerate().filter(|(i, _)| *i != first).map(|(_, n)| *n);
+    let ids: Vec<_> = std::iter::once(all[first]).chain(rest).filter_map(|n| c.family_id(n)).collect();
+    if !ids.is_empty() {
+        c.set_fallbacks(FallbackKey::new(Script::from_bytes(*b"Hani"), None), ids.into_iter());
+    }
+    if let Some(id) = c.family_id("Segoe UI Symbol").filter(|_| was.is_empty()) {
+        c.append_generic_families(GenericFamily::SansSerif, std::iter::once(id));
+    }
+}
+
+#[cfg(not(windows))]
+pub fn han_fallback(_lang: &str) {}
+
 pub const PIXEL_FONT: &str = "Zenith Pixel";
 
 pub fn register_pixel_font() -> &'static str {
