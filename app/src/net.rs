@@ -13,6 +13,7 @@ fn set(off: bool) {
             if !off {
                 crate::account::online();
                 crate::home::online();
+                crate::covers::online();
             }
         });
     }

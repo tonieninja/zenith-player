@@ -17,6 +17,7 @@ export global TrackCtx {
 
 export global Menu {
     in property <bool> open;
+    in property <bool> handed;
     in property <int> turn;
     in property <length> max-h: 260px;
     in property <string> owner;
@@ -203,6 +204,9 @@ export component MenuLayer inherits Rectangle {
                 }
                 if e.text == Key.End {
                     root.move(root.count - 1);
+                    return accept;
+                }
+                if e.text == " " && Menu.typed(e.text) {
                     return accept;
                 }
                 if (e.text == Key.Return || e.text == " ") && Menu.cur >= 0 && Menu.cur < root.count {

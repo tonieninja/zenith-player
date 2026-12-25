@@ -131,6 +131,10 @@ pub async fn create() -> Result<(), String> {
     let server = relay::me().0;
     let code = new_code().ok_or("no random numbers")?;
     start(code, server, true).await?;
+    if !send(json!({ "type": "open" })).await {
+        close();
+        return Err("relay refused".into());
+    }
     crate::rt::spawn(tell());
     Ok(())
 }

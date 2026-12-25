@@ -541,6 +541,13 @@ export component TourLayer inherits Rectangle {
     property <length> hw: target.w + 16px;
     property <length> hh: target.h + 16px;
     property <length> ring: max(root.width, root.height) * 2;
+    function next() {
+        if root.last {
+            Onb.finish();
+        } else {
+            Onb.tour-by(1);
+        }
+    }
     if target.w > 2px && target.h > 2px: Rectangle {
         x: root.hx - root.ring;
         y: root.hy - root.ring;
@@ -560,6 +567,10 @@ export component TourLayer inherits Rectangle {
         key-pressed(e) => {
             if e.text == Key.Escape {
                 Onb.finish();
+                return accept;
+            }
+            if e.text == Key.Return {
+                root.next();
                 return accept;
             }
             reject
@@ -587,6 +598,8 @@ export component TourLayer inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 padding-bottom: 10px;
+                padding-right: 34px;
+                height: 26px + 10px;
                 Image {
                     width: 20px;
                     source: @image-url("icons/headphones.svg");
@@ -600,32 +613,6 @@ export component TourLayer inherits Rectangle {
                     color: Theme.text-secondary;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
-                }
-                Rectangle {
-                    width: 26px;
-                    height: 26px;
-                    border-radius: 8px * Theme.round;
-                    background: close.has-hover ? Theme.ink-a(close.pressed ? 0.11 : 0.06) : transparent;
-                    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
-                    accessible-role: button;
-                    accessible-label: Tr.get("onbSkip", Tr.rev);
-                    accessible-action-default => { Onb.finish(); }
-                    Image {
-                        width: 18px;
-                        height: 18px;
-                        source: @image-url("icons/x.svg");
-                        colorize: close.has-hover ? Theme.text-primary : Theme.text-secondary;
-                        animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
-                    }
-                    close := KeyArea {
-                        radius: parent.border-radius;
-                        mouse-cursor: pointer;
-                        clicked => { Onb.finish(); }
-                    }
-                    WithTip {
-                        text: parent.accessible-label;
-                        over: close.has-hover || close.focused;
-                    }
                 }
             }
             Text {
@@ -668,14 +655,36 @@ export component TourLayer inherits Rectangle {
                 }
                 OnbButton {
                     text: Tr.get(root.last ? "onbDone" : "onbNext", Tr.rev);
-                    clicked => {
-                        if root.last {
-                            Onb.finish();
-                        } else {
-                            Onb.tour-by(1);
-                        }
-                    }
+                    clicked => { root.next(); }
                 }
+            }
+        }
+        Rectangle {
+            x: parent.width - 18px - self.width;
+            y: 18px;
+            width: 26px;
+            height: 26px;
+            border-radius: 8px * Theme.round;
+            background: close.has-hover ? Theme.ink-a(close.pressed ? 0.11 : 0.06) : transparent;
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            accessible-role: button;
+            accessible-label: Tr.get("onbSkip", Tr.rev);
+            accessible-action-default => { Onb.finish(); }
+            Image {
+                width: 18px;
+                height: 18px;
+                source: @image-url("icons/x.svg");
+                colorize: close.has-hover ? Theme.text-primary : Theme.text-secondary;
+                animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            }
+            close := KeyArea {
+                radius: parent.border-radius;
+                mouse-cursor: pointer;
+                clicked => { Onb.finish(); }
+            }
+            WithTip {
+                text: parent.accessible-label;
+                over: close.has-hover || close.focused;
             }
         }
     }
