@@ -46,6 +46,8 @@ echo "--- processes"
 ps -eo pid,args | grep zenith | grep -v grep || true
 echo "--- windows"
 xwininfo -root -tree | grep -i zenith || true
+# okno pisze stderr do własnego pliku, stąd błędy bibliotek wczytanych po starcie
+find "$HOME" -path "*/crash/stderr.txt" -exec cat {} + >>"$log" 2>/dev/null || true
 echo "--- log (last 60 lines)"
 tail -n 60 "$log"
 kill "$pid" 2>/dev/null || true
