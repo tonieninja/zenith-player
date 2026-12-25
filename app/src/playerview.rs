@@ -5,7 +5,7 @@ use image::RgbImage;
 use serde_json::Value;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, VecModel};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use zenith_player_lib as zp;
@@ -36,6 +36,28 @@ pub const LAYOUTS: [(&str, &str); 6] = [
 const ART_PX: u32 = 544;
 const POSTER_PX: u32 = 1080;
 
+/// Okładka w pliku: rozpakowana ma do 3,5 MB, a potrzebna jest tylko do liczenia obrazków.
+struct Cover {
+    file: Vec<u8>,
+    size: (u32, u32),
+}
+
+impl Cover {
+    fn new(file: Vec<u8>) -> Option<Self> {
+        let size = image::ImageReader::new(std::io::Cursor::new(&file)).with_guessed_format().ok()?.into_dimensions().ok()?;
+        Some(Self { file, size })
+    }
+
+    fn none() -> Self {
+        Self { file: Vec::new(), size: (240, 240) }
+    }
+
+    fn open(&self) -> RgbImage {
+        let img = image::load_from_memory(&self.file).map(|i| i.into_rgb8());
+        img.unwrap_or_else(|_| covers::placeholder(self.size.0))
+    }
+}
+
 #[derive(Default)]
 struct St {
     id: String,
@@ -46,7 +68,7 @@ struct St {
     meta: f32,
     title_fs: f32,
     spine: [f32; 2],
-    src: Option<Arc<RgbImage>>,
+    src: Option<Arc<Cover>>,
     // utwór (gen), dla którego poszło już zapytanie o większą okładkę
     sharp: u64,
     src_url: String,
@@ -85,6 +107,9 @@ thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
     static UP: Rc<VecModel<UpRow>> = Rc::new(VecModel::default());
     static REL: Rc<VecModel<RelRow>> = Rc::new(VecModel::default());
+    // o te utwory kolejka już zapytała, także gdy YouTube nie znał długości
+    static ASKED: RefCell<HashSet<String>> = RefCell::default();
+    static ASK: slint::Timer = slint::Timer::default();
 }
 
 fn with_window(f: impl FnOnce(&AppWindow)) {
@@ -191,7 +216,7 @@ pub fn backdrop(w: &AppWindow) {
 }
 
 /// Okładka, z której trzeba policzyć nowe tło sceny; None, gdy obecne jest aktualne.
-fn stale_scene() -> Option<Arc<RgbImage>> {
+fn stale_scene() -> Option<Arc<Cover>> {
     ST.with(|s| {
         let mut s = s.borrow_mut();
         let src = s.src.clone().filter(|_| s.stage.as_ref() != Some(&s.src_url))?;
@@ -205,7 +230,7 @@ pub fn scene(then: impl FnOnce(&AppWindow) + Send + 'static) {
     let Some(src) = stale_scene() else { return with_window(then) };
     let url = ST.with(|s| s.borrow().src_url.clone());
     zp::rt::spawn_blocking(move || {
-        let img = covers::stage(&src);
+        let img = covers::stage(&src.open());
         let _ = slint::invoke_from_event_loop(move || {
             with_window(|w| {
                 if let Some(img) = img.filter(|_| ST.with(|s| s.borrow().stage.as_ref() == Some(&url))) {
@@ -378,9 +403,13 @@ pub fn rest(w: &AppWindow) {
 pub fn wake(w: &AppWindow) {
     crate::lyricsview::back(w);
     if ST.with(|s| std::mem::take(&mut s.borrow_mut().rested) && !s.borrow().id.is_empty()) {
-        let track = headless::current_track();
-        load_art(w, &track, covers::url(&track, Size::Big), ST.with(|s| s.borrow().gen));
+        reload_art(w);
     }
+}
+
+fn reload_art(w: &AppWindow) {
+    let track = headless::current_track();
+    load_art(w, &track, covers::url(&track, Size::Big), ST.with(|s| s.borrow().gen));
 }
 
 fn load_art(w: &AppWindow, track: &Value, url: String, gen: u64) {
@@ -394,7 +423,7 @@ fn load_art(w: &AppWindow, track: &Value, url: String, gen: u64) {
     if url.is_empty() {
         ST.with(|s| {
             let mut s = s.borrow_mut();
-            s.src = Some(Arc::new(covers::placeholder(240)));
+            s.src = Some(Arc::new(Cover::none()));
             s.src_url = url;
         });
         render_art(w);
@@ -403,7 +432,7 @@ fn load_art(w: &AppWindow, track: &Value, url: String, gen: u64) {
     let others = [Size::Medium, Size::Small].map(|s| covers::url(track, s));
     // bok 544 px wystarcza, a większą okładkę Slint i tak powiększa dwuliniowo
     zp::rt::spawn(async move {
-        let mut bytes = cover_cache::get(covers::cache_px(ART_PX), url.clone()).await.ok();
+        let (mut bytes, lost) = covers::get(covers::cache_px(ART_PX), url.clone()).await;
         // bez sieci zostaje mniejsza okładka z paska albo z listy
         let small = std::iter::once(&url).chain(&others).flat_map(|u| [480, 240, 120].map(|px| (px, u)));
         for (px, u) in small {
@@ -411,7 +440,7 @@ fn load_art(w: &AppWindow, track: &Value, url: String, gen: u64) {
                 bytes = cover_cache::cached(px, u).await;
             }
         }
-        let img = bytes.and_then(|b| Some(image::load_from_memory(&b).ok()?.into_rgb8()));
+        let img = bytes.and_then(Cover::new);
         let full = img.is_some();
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|s| s.borrow().gen != gen || s.borrow().rested) {
@@ -419,7 +448,7 @@ fn load_art(w: &AppWindow, track: &Value, url: String, gen: u64) {
             }
             ST.with(|s| {
                 let mut s = s.borrow_mut();
-                s.src = Some(Arc::new(img.unwrap_or_else(|| covers::placeholder(240))));
+                s.src = Some(Arc::new(img.unwrap_or_else(Cover::none)));
                 // szara nuta zapisana pod tym adresem zostałaby także po powrocie sieci
                 s.src_url = if full { url } else { String::new() };
             });
@@ -427,6 +456,22 @@ fn load_art(w: &AppWindow, track: &Value, url: String, gen: u64) {
                 render_art(w);
                 sharpen(w);
             });
+            if lost {
+                covers::later(move || {
+                    let same = ST.with(|s| {
+                        let mut s = s.borrow_mut();
+                        let same = s.gen == gen;
+                        if same {
+                            // pod tym adresem może już stać mniejsza okładka z pamięci
+                            (s.src_url, s.sharp) = (String::new(), 0);
+                        }
+                        same
+                    });
+                    if same {
+                        with_window(reload_art);
+                    }
+                });
+            }
         });
     });
 }
@@ -436,7 +481,7 @@ fn sharpen(w: &AppWindow) {
     let k = scale(w);
     let ask = ST.with(|s| {
         let mut s = s.borrow_mut();
-        let small = s.src.as_ref().is_some_and(|i| i.width().min(i.height()) <= ART_PX);
+        let small = s.src.as_ref().is_some_and(|i| i.size.0.min(i.size.1) <= ART_PX);
         let asked = s.sharp == s.gen || s.src_url.is_empty();
         if asked || !small || s.art[0].max(s.art[1]) * k <= ART_PX as f32 || !big_art() {
             return None;
@@ -447,11 +492,11 @@ fn sharpen(w: &AppWindow) {
     let Some((url, gen)) = ask else { return };
     zp::rt::spawn(async move {
         let Ok(bytes) = cover_cache::get(POSTER_PX, url).await else { return };
-        let Some(img) = image::load_from_memory(&bytes).ok().map(|i| i.into_rgb8()) else { return };
+        let Some(img) = Cover::new(bytes) else { return };
         let _ = slint::invoke_from_event_loop(move || {
             let fresh = ST.with(|s| {
                 let mut s = s.borrow_mut();
-                let bigger = s.gen == gen && s.src.as_ref().is_some_and(|old| img.width() > old.width());
+                let bigger = s.gen == gen && s.src.as_ref().is_some_and(|old| img.size.0 > old.size.0);
                 if bigger {
                     s.src = Some(Arc::new(img));
                 }
@@ -487,6 +532,7 @@ fn render_art(w: &AppWindow) {
     let sigma = GLOW_BLUR * k * GLOW_RES;
     let pad = (3.0 * sigma).ceil() as u32;
     zp::rt::spawn_blocking(move || {
+        let src = src.open();
         let art_img = covers::fit_img(&src, pw, ph, 1.0)
             .map(|i| SharedPixelBuffer::clone_from_slice(i.as_raw(), pw, ph));
         let glow = covers::glow(&src, gw, gh, 0.3, pad, sigma);
@@ -498,10 +544,12 @@ fn render_art(w: &AppWindow) {
             if ST.with(|s| s.borrow().src_url != url) {
                 return;
             }
-            with_window(|w| {
+            let new = ST.with(|s| std::mem::replace(&mut s.borrow_mut().shown, url.clone()) != url);
+            let all = scene.is_some();
+            let put = move |w: &AppWindow| {
                 let p = w.global::<Playing>();
-                if ST.with(|s| std::mem::replace(&mut s.borrow_mut().shown, url.clone()) != url) {
-                    melt(w, scene.is_some());
+                if ST.with(|s| s.borrow().shown != url) {
+                    return;
                 }
                 if let Some(b) = scene {
                     p.set_stage(Image::from_rgb8(b));
@@ -519,16 +567,17 @@ fn render_art(w: &AppWindow) {
                     p.set_glow(Image::from_rgba8(g));
                 }
                 p.set_glow_pad(pad as f32 / (k * GLOW_RES));
-            });
+            };
+            with_window(|w| if new { melt(w, all, put) } else { put(w) });
         });
     });
 }
 
 /// Zmiana utworu: poprzednia okładka, a na scenie całe okno, gaśnie nad nową klatką.
-fn melt(w: &AppWindow, all: bool) {
+fn melt(w: &AppWindow, all: bool, put: impl FnOnce(&AppWindow) + 'static) {
     let p = w.global::<Playing>();
     if w.global::<Nav>().get_tab() != "player" || !p.get_has_art() || p.get_video_shown() || w.global::<crate::ui::Fly>().get_on() {
-        return;
+        return put(w);
     }
     let size = w.window().size().to_logical(scale(w));
     // poświata i cień wychodzą poza okładkę
@@ -537,7 +586,7 @@ fn melt(w: &AppWindow, all: bool) {
         true => [0.0, 0.0, size.width, size.height],
         false => [p.get_art_x() - m, p.get_art_y() - m, p.get_art_w() + 2.0 * m, p.get_art_h() + 2.0 * m],
     };
-    crate::veil::start(w, area, crate::veil::Kind::Melt);
+    crate::veil::under(w, area, crate::veil::Kind::Melt, put);
 }
 
 /// Tytuł łamie się i mierzy czcionką okna, więc liczy się od nowa także po zmianie stylu albo czcionki.
@@ -626,7 +675,37 @@ fn title_lines(w: &AppWindow) {
         .set_title_lines(ModelRc::new(VecModel::from(lines)));
 }
 
+/// Półki z YouTube („Szybkie typy”, „Powiązane”) nie podają długości utworów, więc kolejka dopytuje o nie sama.
+pub fn lengths() {
+    let missing: Vec<String> = ASKED.with_borrow(|asked| {
+        headless::with_queue(|q, i| {
+            let (played, ahead) = q.split_at(i.min(q.len()));
+            let bare = ahead.iter().chain(played).filter(|t| t["durationSec"].as_f64().unwrap_or(0.0) <= 0.0);
+            let ids = bare.filter_map(|t| t["id"].as_str()).filter(|id| video_id(id) && !asked.contains(*id));
+            ids.take(UP_NEXT).map(String::from).collect()
+        })
+    });
+    if missing.is_empty() {
+        return;
+    }
+    // pytanie nie konkuruje ze startem utworu, a seria zmian kolejki daje jedno
+    ASK.with(|t| {
+        t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(1500), move || {
+            let ids = missing.clone();
+            zp::rt::spawn(async move {
+                let Ok(got) = zp::innertube::tracks_by_id_native(ids.clone()).await else { return };
+                let _ = slint::invoke_from_event_loop(move || {
+                    // YouTube pomija utwory, których nie zna; o nie też nie pyta się drugi raz
+                    ASKED.with_borrow_mut(|asked| asked.extend(ids));
+                    headless::set_lengths(&got);
+                });
+            });
+        });
+    });
+}
+
 fn up_next(w: &AppWindow) {
+    lengths();
     let (index, tracks) = headless::upcoming(UP_NEXT);
     let urls: Vec<String> = tracks.iter().map(|t| covers::url(t, Size::Small)).collect();
     ST.with(|s| {
@@ -751,12 +830,7 @@ fn show_related(w: &AppWindow, data: Option<Value>) {
 
 fn fetch_thumb(url: String, px: u32) {
     zp::rt::spawn(async move {
-        let bytes = match url.is_empty() {
-            true => None,
-            false => cover_cache::get(covers::cache_px(px), url.clone())
-                .await
-                .ok(),
-        };
+        let (bytes, lost) = covers::get(covers::cache_px(px), url.clone()).await;
         let fitted = move || {
             let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
             fit.unwrap_or_else(|| covers::stub(px, px))
@@ -790,6 +864,13 @@ fn fetch_thumb(url: String, px: u32) {
                     }
                 }
             });
+            if lost {
+                covers::later(move || {
+                    if ST.with(|s| s.borrow().up_urls.contains(&url) || s.borrow().rel_urls.contains(&url)) {
+                        fetch_thumb(url, px);
+                    }
+                });
+            }
         });
     });
 }
@@ -844,6 +925,16 @@ fn leave(w: &AppWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cover_kept_as_a_file_opens_in_its_size() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        RgbImage::from_pixel(30, 20, image::Rgb([9, 8, 7])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let c = Cover::new(png.into_inner()).unwrap();
+        assert_eq!((c.size, c.open().dimensions(), c.open().get_pixel(3, 3).0), ((30, 20), (30, 20), [9, 8, 7]));
+        assert!(Cover::new(b"<html>".to_vec()).is_none());
+        assert_eq!(Cover::none().open().dimensions(), (240, 240));
+    }
 
     #[test]
     fn title_keeps_two_lines_and_times_read_like_the_web() {

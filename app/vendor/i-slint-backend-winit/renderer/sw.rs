@@ -23,7 +23,10 @@ use super::WinitCompatibleRenderer;
 pub struct WinitSoftwareRenderer {
     renderer: SoftwareRenderer,
     #[cfg(target_os = "windows")]
-    bands: RefCell<Option<super::bands::Bands>>,
+    bands: Rc<RefCell<Option<super::bands::Bands>>>,
+    /// Zenith: po dużych klatkach oddaje pasy wszystkich wątków, bo zwykłym wystarcza jeden.
+    #[cfg(target_os = "windows")]
+    calm: i_slint_core::timers::Timer,
     #[cfg(target_os = "windows")]
     drawn: std::cell::Cell<Option<(u32, u32)>>,
     /// Zenith: strona, od której narysowano okno, i ile klatek po jej zmianie trzeba jeszcze rysować w całości.
@@ -105,7 +108,9 @@ impl WinitSoftwareRenderer {
         Ok(Box::new(Self {
             renderer: SoftwareRenderer::new(),
             #[cfg(target_os = "windows")]
-            bands: RefCell::new(None),
+            bands: Default::default(),
+            #[cfg(target_os = "windows")]
+            calm: Default::default(),
             #[cfg(target_os = "windows")]
             drawn: Default::default(),
             side: Default::default(),
@@ -182,7 +187,7 @@ impl super::WinitCompatibleRenderer for WinitSoftwareRenderer {
         let winit_window = surface.window().clone();
 
         #[cfg(target_os = "windows")]
-        return self.render_bands(&winit_window, width, height);
+        return self.render_bands(&winit_window, width, height, window.scale_factor());
 
         #[allow(unreachable_code)]
         surface
@@ -308,6 +313,10 @@ impl super::WinitCompatibleRenderer for WinitSoftwareRenderer {
     }
 }
 
+/// Zenith: krótsza przerwa zakładałaby pasy od nowa między kolejnymi obrotami kółka.
+#[cfg(target_os = "windows")]
+const CALM: core::time::Duration = core::time::Duration::from_secs(1);
+
 #[cfg(target_os = "windows")]
 impl WinitSoftwareRenderer {
     /// Zenith: tylko zmienione piksele, pasami prosto do powierzchni okna trzymanej przez DWM.
@@ -316,6 +325,7 @@ impl WinitSoftwareRenderer {
         winit_window: &winit::window::Window,
         width: NonZeroU32,
         height: NonZeroU32,
+        scale: f32,
     ) -> Result<DrawOutcome, PlatformError> {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
         let handle = winit_window.window_handle().map_err(|e| format!("No window handle: {e}"))?;
@@ -325,27 +335,39 @@ impl WinitSoftwareRenderer {
         let hwnd = windows::Win32::Foundation::HWND(win32.hwnd.get() as *mut core::ffi::c_void);
         super::bands::meter(win32.hwnd.get(), super::bands::Stage::Begun);
         let size = (width.get(), height.get());
-        let mut bands = self.bands.borrow_mut();
-        let (w, h) = (size.0 as usize, size.1 as usize);
-        if !bands.as_ref().is_some_and(|b| b.fits(w, h)) {
-            *bands = super::bands::Bands::new(w, h);
-        }
-        let Some(bands) = bands.as_mut() else {
-            return Err("Cannot create the band buffer".into());
-        };
         // obszar odsłonięty przez system (okno wraca zza krawędzi ekranu) nie ma treści, więc wtedy rysujemy całość
         // SAFETY: hwnd to żywe okno tego wątku, prostokąt wyjściowy pominięty
         let exposed = unsafe { windows::Win32::Graphics::Gdi::GetUpdateRect(hwnd, None, false) }.as_bool();
+        for rect in super::bands::blank(win32.hwnd.get()) {
+            use i_slint_core::lengths::{LogicalPoint, LogicalRect};
+            let [x0, y0, x1, y1] = rect.map(|v| v as f32 / scale);
+            let rect = LogicalRect::from_points([LogicalPoint::new(x0, y0), LogicalPoint::new(x1, y1)]);
+            self.as_core_renderer().mark_dirty_region(rect.into());
+        }
         // powierzchnia okna trzyma poprzednią klatkę, dopóki rozmiar się nie zmieni
-        let fresh_mirror = super::bands::REPAINT.with(|f| f.replace(false)) || self.turned();
-        self.renderer.set_repaint_buffer_type(if self.drawn.get() == Some(size) && !exposed && !fresh_mirror {
+        let whole = super::bands::REPAINT.with(|f| f.replace(false)) || self.turned();
+        self.renderer.set_repaint_buffer_type(if self.drawn.get() == Some(size) && !exposed && !whole {
             RepaintBufferType::ReusedBuffer
         } else {
             RepaintBufferType::NewBuffer
         });
         winit_window.pre_present_notify();
         if let Some(frame) = self.renderer.prepare() {
+            let lanes = super::bands::Bands::lanes(&frame, size.1 as usize);
+            let mut bands = self.bands.borrow_mut();
+            if !bands.as_ref().is_some_and(|b| b.fits(size.0 as usize, lanes)) {
+                *bands = super::bands::Bands::new(size.0 as usize, lanes);
+            }
+            let Some(bands) = bands.as_mut() else {
+                // zmiany z tej klatki przepadły, więc następna musi być cała
+                self.drawn.set(None);
+                return Err("Cannot create the band buffer".into());
+            };
             bands.paint(hwnd, frame);
+            if lanes > 1 {
+                let bands = self.bands.clone();
+                self.calm.start(i_slint_core::timers::TimerMode::SingleShot, CALM, move || drop(bands.take()));
+            }
         }
         self.drawn.set(Some(size));
         Ok(DrawOutcome::Success)

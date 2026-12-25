@@ -1,10 +1,11 @@
 // Pasek odtwarzacza: stan z silnika, odświeżany wtedy, gdy postęp przesunie się o piksel.
+use crate::covers;
 use crate::ui::{AppWindow, Lyrics, Nav, Now};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
 use std::cell::RefCell;
 use std::time::Duration;
 use zenith_player_lib::native_audio::{self as na, headless};
-use zenith_player_lib::{self as zp, cover_cache, prefs};
+use zenith_player_lib::{self as zp, prefs};
 
 #[derive(Default)]
 struct Shown {
@@ -139,10 +140,7 @@ pub fn set_glows(w: &AppWindow) {
 
 fn load_cover(url: String, px: u32) {
     zp::rt::spawn(async move {
-        let bytes = match url.is_empty() {
-            true => None,
-            false => cover_cache::get(px, url.clone()).await.ok(),
-        };
+        let (bytes, lost) = covers::get(px, url.clone()).await;
         let rgba = bytes.and_then(|b| Some(image::load_from_memory(&b).ok()?.into_rgba8()));
         // okładka zmniejszona do 32 × 32 daje kolor motywu
         let color = rgba.as_ref().and_then(|r| {
@@ -163,9 +161,16 @@ fn load_cover(url: String, px: u32) {
                 now.set_has_cover(true);
                 now.set_cover(match img {
                     Some(buf) => Image::from_rgba8(buf),
-                    None => Image::from_rgb8(crate::covers::stub(px, px)),
+                    None => Image::from_rgb8(covers::stub(px, px)),
                 });
             });
+            if lost {
+                covers::later(move || {
+                    if SHOWN.with(|s| s.borrow().cover_url == url) {
+                        load_cover(url, px);
+                    }
+                });
+            }
         });
     });
 }
@@ -186,7 +191,7 @@ fn refresh(w: &AppWindow) -> Duration {
         crate::effects::episode(w, episode);
         now.set_explicit(track["explicit"].as_bool().unwrap_or(false));
         now.set_can_save(crate::playerview::video_id(&id));
-        let url = crate::covers::url(&track, crate::covers::Size::Small);
+        let url = covers::url(&track, covers::Size::Small);
         let px = if w.window().scale_factor() * 56.0 > 120.0 {
             240
         } else {
