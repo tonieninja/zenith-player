@@ -235,7 +235,7 @@ pub fn fill(r: &mut SetRow) {
     };
     let version = format!("{} {VERSION}", tr("appVersion"));
     r.kind = 3;
-    r.desc = if text.is_empty() { version } else { format!("{version} · {text}") }.into();
+    r.note = if text.is_empty() { version } else { format!("{version} · {text}") }.into();
     let busy = BUSY.get();
     r.button = tr(if busy { "checkingUpdates" } else { "checkUpdatesShort" }).into();
     r.disabled = busy;

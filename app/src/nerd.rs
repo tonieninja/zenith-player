@@ -25,6 +25,7 @@ pub fn rows(s: &Value) -> Vec<(String, String)> {
     let source = match s["source"].as_str() {
         Some("stream") => tr("nerdSourceStream"),
         Some("local") => tr("nerdSourceLocal"),
+        Some("saved") => tr("dlSaved"),
         Some("server") => tr("ownServer"),
         Some("spotify") => "Spotify".into(),
         _ => DASH.into(),
@@ -77,12 +78,21 @@ pub fn rows(s: &Value) -> Vec<(String, String)> {
     rows
 }
 
+/// Pobrany utwór z YouTube leży pod tym samym adresem co plik użytkownika, różni je tylko id.
+fn saved(src: &str) -> bool {
+    src.contains("/offline/") && src.rsplit('/').next().is_some_and(|id| !zp::is_local_id(id))
+}
+
 fn show(w: &AppWindow) {
     // okno w zasobniku albo zminimalizowane nie musi pytać silnika
     if !crate::engine::visible() {
         return;
     }
-    let got = rows(&zp::diag::nerd_stats_now());
+    let mut stats = zp::diag::nerd_stats_now();
+    if stats["source"] == "local" && saved(&zp::native_audio::active_src()) {
+        stats["source"] = "saved".into();
+    }
+    let got = rows(&stats);
     let model: Vec<NerdRow> = got.into_iter().map(|(k, v)| NerdRow { k: k.into(), v: v.into() }).collect();
     // te same wartości co sekundę nie przebudowują panelu ani jego kopii nad warstwami
     if !w.global::<Nerd>().get_rows().iter().eq(model.iter().cloned()) {

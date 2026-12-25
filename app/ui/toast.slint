@@ -151,10 +151,12 @@ component ToastItem inherits Rectangle {
 export component ToastHost inherits Rectangle {
     // dolna krawędź stosu w y rodzica
     in property <length> bottom;
+    // miejsce na przypiętą albo wysuniętą kolejkę przy prawej krawędzi
+    in property <length> right;
     col := VerticalLayout {
-        width: min(360px, root.width - 32px, self.preferred-width);
+        width: min(360px, root.width - root.right - 32px, self.preferred-width);
         height: self.preferred-height;
-        x: root.width - 18px - self.width;
+        x: root.width - root.right - 18px - self.width;
         y: root.bottom - self.height;
         spacing: 8px;
         init => { Toasts.host(self.x, self.y, self.width); }
