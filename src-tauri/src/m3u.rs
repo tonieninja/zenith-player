@@ -207,6 +207,7 @@ fn tracks_of(entries: Vec<Entry>, list_dir: &Path) -> Vec<TrackIn> {
                 album: None,
                 duration_sec: e.duration,
                 cover: None,
+                explicit: None,
             }),
             Loc::File(p) if foreign_server(&p, list_dir) && !crate::local_files::scanned(&p) => {
                 None
@@ -218,6 +219,7 @@ fn tracks_of(entries: Vec<Entry>, list_dir: &Path) -> Vec<TrackIn> {
                 album: t.album,
                 duration_sec: t.duration,
                 cover: None,
+                explicit: None,
             }),
         })
         .collect()
@@ -350,6 +352,7 @@ mod tests {
             album: None,
             duration_sec: Some(200.4),
             cover: None,
+            explicit: None,
         };
         let out = write(
             "Mix",

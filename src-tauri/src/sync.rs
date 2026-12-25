@@ -299,7 +299,7 @@ fn scan_plays(c: &Connection, now: i64, seq: &mut i64) -> rusqlite::Result<()> {
 
 fn track_of(c: &Connection, id: &str) -> rusqlite::Result<Value> {
     c.prepare_cached(
-        "SELECT title, artist, album, duration, cover, added_at FROM lib_tracks WHERE video_id=?1",
+        "SELECT title, artist, album, duration, cover, added_at, explicit FROM lib_tracks WHERE video_id=?1",
     )?
     .query_row([id], |r| {
         Ok(json!({
@@ -310,6 +310,7 @@ fn track_of(c: &Connection, id: &str) -> rusqlite::Result<Value> {
             "durationSec": r.get::<_, Option<f64>>(3)?,
             "cover": r.get::<_, Option<String>>(4)?,
             "at": r.get::<_, i64>(5)?,
+            "explicit": r.get::<_, Option<bool>>(6)?,
         }))
     })
 }

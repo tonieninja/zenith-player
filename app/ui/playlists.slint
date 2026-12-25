@@ -301,6 +301,7 @@ export component PmField inherits Rectangle {
     in-out property <string> value;
     callback edited();
     callback escape();
+    public function focus-input() { input.focus(); }
     height: lbl.preferred-height + 4px + box.height;
     lbl := Text {
         x: 0;

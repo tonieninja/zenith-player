@@ -186,6 +186,9 @@ pub fn toggle_dislike_of(pick: Option<&Value>) {
         }
         let cur = id == s.id();
         let down = !(s.disliked.contains(&id) || (cur && s.down));
+        let liked = s.has(&id) || (cur && s.account) || crate::library::liked_on_account(&id);
+        let mine = s.list.iter().enumerate().filter(|(_, t)| t["id"].as_str() == Some(&id));
+        let places: Vec<_> = mine.map(|(i, t)| (i, t.clone())).collect();
         if cur {
             s.down = down;
             s.account = false;
@@ -200,9 +203,10 @@ pub fn toggle_dislike_of(pick: Option<&Value>) {
         let body = had
             .then(|| serde_json::to_string(&s.list[..s.list.len().min(MAX)]).unwrap_or_default());
         let text = |k: &str| track[k].as_str().unwrap_or("").to_string();
-        Some((id, down, text("title"), text("artist"), body, cur))
+        let (title, artist) = (text("title"), text("artist"));
+        Some((id, down, title, artist, body, cur, track, liked.then_some(places)))
     });
-    let Some((id, down, title, artist, body, cur)) = picked else {
+    let Some((id, down, title, artist, body, cur, track, heart)) = picked else {
         return;
     };
     with_window(show);
@@ -212,11 +216,20 @@ pub fn toggle_dislike_of(pick: Option<&Value>) {
         crate::autodl::soon();
     }
     crate::library::favorites_changed();
-    toast::push_for(
-        &tr(if down { "disliked" } else { "dislikeRemoved" }),
-        Tone::Success,
-        1800,
-    );
+    if down {
+        // utwór od razu przeskakuje, więc drugie Shift+L oceniłoby już następny
+        toast::push_action(&tr("disliked"), Tone::Success, 6000, &tr("undo"), move |_| {
+            if !rating(track["id"].as_str().unwrap_or("")).1 {
+                return;
+            }
+            match &heart {
+                Some(places) => drop(relike(std::slice::from_ref(&track), places)),
+                None => toggle_dislike_of(Some(&track)),
+            }
+        });
+    } else {
+        toast::push_for(&tr("dislikeRemoved"), Tone::Success, 1800);
+    }
     let rid = id.clone();
     zp::rt::spawn_blocking(move || {
         if let Err(e) = zp::db_rate(rid, if down { -1 } else { 0 }, title, artist) {

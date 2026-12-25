@@ -2,7 +2,7 @@
 use crate::queue::tracks_label;
 use crate::toast::{self, Tone};
 use crate::trackmenu::{hide, item};
-use crate::ui::{AppWindow, Coll, Lib, Menu, Queue};
+use crate::ui::{AppWindow, Coll, Lib, Menu, Queue, Results};
 use serde_json::Value;
 use slint::{ComponentHandle, Model};
 use zenith_player_lib as zp;
@@ -23,6 +23,7 @@ fn unpick(w: &AppWindow, src: &str) {
     match src {
         "queue" => w.global::<Queue>().invoke_unpick(),
         "collection" => w.global::<Coll>().invoke_unpick(),
+        "results" => w.global::<Results>().invoke_unpick(),
         _ => w.global::<Lib>().invoke_unpick(),
     }
 }
@@ -42,6 +43,7 @@ pub fn at(src: &str, i: usize) -> Option<Vec<Value>> {
         "queue" => crate::queue::picked(),
         "collection" => crate::collection::picked_rows(),
         "library" => crate::library::picked_rows(),
+        "results" => crate::results::picked_rows(),
         _ => return None,
     };
     (tracks.len() > 1 && rows.contains(&i)).then_some(tracks)
@@ -53,6 +55,7 @@ pub fn open(w: &AppWindow, src: &str, tracks: Vec<Value>, anchor: [f32; 4]) {
     let (removal, list) = match src {
         "queue" => (tr("removeFromQueue"), None),
         "collection" => (crate::collection::remove_label().unwrap_or_default(), crate::collection::list_ref()),
+        "results" => (String::new(), None),
         _ => (w.global::<Lib>().get_remove_label().to_string(), crate::library::list_ref()),
     };
     let heart = tr(if liked { "ctxRemoveFav" } else { "save" });

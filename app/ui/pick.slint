@@ -335,6 +335,7 @@ export component PickLayer inherits Rectangle {
                     spacing: 12px;
                     PmField {
                         label: Tr.get("searchGo", Tr.rev);
+                        init => { self.focus-input(); }
                         value <=> Pick.query;
                         edited => { Pick.typed(); }
                         escape => { Pick.cancel(); }

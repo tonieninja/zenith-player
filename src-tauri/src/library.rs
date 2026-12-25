@@ -1,8 +1,10 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 use crate::db::{artist_key, now_ms, title_key, with, with_idle, with_read};
+use crate::filters::Keep;
 use crate::smart::{rule_of, Rule};
 
 const SCHEMA: &str = "
@@ -14,7 +16,8 @@ CREATE TABLE IF NOT EXISTS lib_tracks(
   duration REAL,
   cover TEXT,
   added_at INTEGER NOT NULL,
-  artist_key TEXT NOT NULL
+  artist_key TEXT NOT NULL,
+  explicit INTEGER
 );
 CREATE INDEX IF NOT EXISTS lib_tracks_added ON lib_tracks(added_at DESC);
 CREATE TABLE IF NOT EXISTS lib_tags(
@@ -36,11 +39,14 @@ CREATE TABLE IF NOT EXISTS lib_collection_items(
   PRIMARY KEY(collection_id, video_id)
 );
 CREATE INDEX IF NOT EXISTS lib_items_video ON lib_collection_items(video_id);
+-- bez niego pierwsze wiersze długiej kolekcji wymagają posortowania całej
+CREATE INDEX IF NOT EXISTS lib_items_pos ON lib_collection_items(collection_id, pos);
 ";
 
 pub fn migrate(c: &Connection) {
     let _ = c.execute_batch(SCHEMA);
     let _ = c.execute_batch("ALTER TABLE lib_collections ADD COLUMN rule TEXT");
+    let _ = c.execute_batch("ALTER TABLE lib_tracks ADD COLUMN explicit INTEGER");
 }
 
 // „Wszystkie zapisane” to utwory z kolekcji albo z tagami; inaczej usunięty z kolekcji zostawał tam na zawsze.
@@ -111,6 +117,9 @@ pub struct TrackIn {
     pub album: Option<String>,
     pub duration_sec: Option<f64>,
     pub cover: Option<String>,
+    /// None, gdy źródło tego nie wie: plik M3U albo komputer ze starszą wersją.
+    #[serde(default)]
+    pub explicit: Option<bool>,
 }
 
 fn clean(s: &str, max: usize) -> String {
@@ -122,11 +131,11 @@ pub(crate) fn save_track(c: &Connection, t: &TrackIn) -> rusqlite::Result<()> {
         return Err(rusqlite::Error::InvalidQuery);
     }
     c.execute(
-        "INSERT INTO lib_tracks(video_id,title,artist,album,duration,cover,added_at,artist_key)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
+        "INSERT INTO lib_tracks(video_id,title,artist,album,duration,cover,added_at,artist_key,explicit)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
          ON CONFLICT(video_id) DO UPDATE SET title=excluded.title, artist=excluded.artist,
            artist_key=excluded.artist_key, album=COALESCE(excluded.album, album), duration=COALESCE(excluded.duration, duration),
-           cover=COALESCE(excluded.cover, cover)",
+           cover=COALESCE(excluded.cover, cover), explicit=COALESCE(excluded.explicit, explicit)",
         params![
             t.id,
             clean(&t.title, 300),
@@ -135,7 +144,8 @@ pub(crate) fn save_track(c: &Connection, t: &TrackIn) -> rusqlite::Result<()> {
             t.duration_sec,
             t.cover,
             now_ms(),
-            artist_key(&t.artist)
+            artist_key(&t.artist),
+            t.explicit
         ],
     )?;
     Ok(())
@@ -176,19 +186,72 @@ pub struct Collection {
     rule: Option<Rule>,
 }
 
+/// Ile utworów każdej listy zostaje po filtrach; `sql` daje klucz listy, id, wykonawcę i explicit.
+fn kept_counts(
+    c: &Connection,
+    sql: &str,
+    keeps: impl Fn(&str, &str, bool, &str) -> bool,
+) -> rusqlite::Result<HashMap<String, i64>> {
+    let mut out = HashMap::new();
+    let mut q = c.prepare(sql)?;
+    let mut rows = q.query([])?;
+    while let Some(r) = rows.next()? {
+        let (list, id, artist): (String, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
+        let explicit = r.get::<_, Option<bool>>(3)?.unwrap_or_default();
+        if keeps(&id, &artist, explicit, &list) {
+            *out.entry(list).or_default() += 1;
+        }
+    }
+    Ok(out)
+}
+
+const IN_COLLECTIONS: &str = "SELECT 'lib:' || i.collection_id, t.video_id, t.artist, t.explicit
+     FROM lib_collection_items i JOIN lib_tracks t ON t.video_id=i.video_id";
+const IN_TAGS: &str = "SELECT 'tag:' || g.tag, t.video_id, t.artist, t.explicit
+     FROM lib_tags g JOIN lib_tracks t ON t.video_id=g.video_id";
+
+/// Kolekcje, w których są już wszystkie podane utwory.
+pub fn lib_collections_with(ids: &[String]) -> Result<Vec<i64>, String> {
+    with_idle(|c| collections_with(c, ids))
+}
+
+fn collections_with(c: &Connection, ids: &[String]) -> rusqlite::Result<Vec<i64>> {
+    let mut q = c.prepare(
+        "SELECT collection_id FROM lib_collection_items
+         WHERE video_id IN (SELECT value FROM json_each(?1)) GROUP BY collection_id
+         HAVING COUNT(*)=(SELECT COUNT(DISTINCT value) FROM json_each(?1))",
+    )?;
+    let rows = q.query_map([json!(ids).to_string()], |r| r.get(0))?;
+    rows.collect()
+}
+
 pub fn lib_collections() -> Result<Vec<Collection>, String> {
+    // filtry czytają ustawienia z tej samej bazy, więc zanim zostanie zajęta
+    let keep = Keep::now();
     // panel boczny czeka na to przy starcie, gdy to drugie połączenie liczy statystyki
     with_idle(|c| {
+        let kept = keep
+            .any()
+            .then(|| {
+                kept_counts(c, IN_COLLECTIONS, |id, a, e, l| {
+                    keep.keeps(id, a, e, Some(l))
+                })
+            })
+            .transpose()?;
         let mut q = c.prepare(
             "SELECT c.id, c.name, c.folder, (SELECT COUNT(*) FROM lib_collection_items i WHERE i.collection_id=c.id), c.rule
              FROM lib_collections c ORDER BY c.name COLLATE NOCASE",
         )?;
         let rows = q.query_map([], |r| {
+            let id: i64 = r.get(0)?;
             Ok(Collection {
-                id: r.get(0)?,
+                id,
                 name: r.get(1)?,
                 folder: r.get(2)?,
-                count: r.get(3)?,
+                count: match &kept {
+                    Some(kept) => kept.get(&format!("lib:{id}")).copied().unwrap_or(0),
+                    None => r.get(3)?,
+                },
                 rule: r
                     .get::<_, Option<String>>(4)?
                     .and_then(|j| serde_json::from_str(&j).ok()),
@@ -327,14 +390,23 @@ pub struct TagCount {
 }
 
 pub fn lib_tags() -> Result<Vec<TagCount>, String> {
+    let keep = Keep::now();
     with_idle(|c| {
+        let kept = keep
+            .any()
+            .then(|| kept_counts(c, IN_TAGS, |id, a, e, l| keep.keeps(id, a, e, Some(l))))
+            .transpose()?;
         let mut q = c.prepare(
             "SELECT tag, COUNT(*) FROM lib_tags GROUP BY tag ORDER BY COUNT(*) DESC, tag COLLATE NOCASE",
         )?;
         let rows = q.query_map([], |r| {
+            let tag: String = r.get(0)?;
             Ok(TagCount {
-                tag: r.get(0)?,
-                count: r.get(1)?,
+                count: match &kept {
+                    Some(kept) => kept.get(&format!("tag:{tag}")).copied().unwrap_or(0),
+                    None => r.get(1)?,
+                },
+                tag,
             })
         })?;
         Ok(rows.flatten().collect())
@@ -391,6 +463,7 @@ pub struct LibTrack {
     pub plays: i64,
     pub last_played: Option<i64>,
     pub tags: Vec<String>,
+    pub explicit: bool,
 }
 
 impl LibTrack {
@@ -407,13 +480,20 @@ impl LibTrack {
             plays: 0,
             last_played: None,
             tags: Vec::new(),
+            explicit: false,
         })
     }
 }
 
 pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
     if let Some(rule) = q.collection.map_or(Ok(None), |id| rule_of(c, id))? {
-        return Ok(crate::smart::pick(c, &rule, now_ms())?.0);
+        let mut rows = crate::smart::pick(c, &rule, now_ms())?.0;
+        let mut q = c.prepare("SELECT video_id FROM lib_tracks WHERE explicit=1")?;
+        let marked: std::collections::HashSet<String> =
+            q.query_map([], |r| r.get(0))?.flatten().collect();
+        rows.iter_mut()
+            .for_each(|t| t.explicit = marked.contains(&t.id));
+        return Ok(rows);
     }
     // kolejność w kolekcji to pozycja dodania; poza kolekcją najnowsze na górze
     let (join, order) = if q.collection.is_some() {
@@ -428,7 +508,8 @@ pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
         "SELECT t.video_id, t.title, t.artist, t.album, t.duration, t.cover, t.added_at,
            (SELECT COUNT(*) FROM plays p WHERE p.video_id=t.video_id AND p.skipped=0) plays,
            (SELECT MAX(at) FROM plays p WHERE p.video_id=t.video_id) last_played,
-           (SELECT group_concat(tag, char(31)) FROM lib_tags g WHERE g.video_id=t.video_id) tags
+           (SELECT group_concat(tag, char(31)) FROM lib_tags g WHERE g.video_id=t.video_id) tags,
+           t.explicit
          FROM lib_tracks t {join}
          WHERE (:tag IS NULL OR EXISTS (SELECT 1 FROM lib_tags g WHERE g.video_id=t.video_id AND g.tag=:tag))
          ORDER BY {order}, t.rowid LIMIT :limit"
@@ -448,6 +529,7 @@ pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
                 .get::<_, Option<String>>(9)?
                 .map(|s| s.split('\u{1f}').map(String::from).collect())
                 .unwrap_or_default(),
+            explicit: r.get::<_, Option<bool>>(10)?.unwrap_or_default(),
             ..LibTrack::head(r)?
         })
     })?;
@@ -481,7 +563,59 @@ mod tests {
             album: None,
             duration_sec: Some(200.0),
             cover: None,
+            explicit: None,
         }
+    }
+
+    #[test]
+    fn an_explicit_mark_survives_a_save_that_does_not_know_it() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(crate::db::SCHEMA).unwrap();
+        migrate(&c);
+        let marked = TrackIn {
+            explicit: Some(true),
+            ..t("a", "One", "Artist")
+        };
+        save_track(&c, &marked).unwrap();
+        save_track(&c, &t("a", "One", "Artist")).unwrap();
+        save_track(&c, &t("b", "Two", "Artist")).unwrap();
+        let q = Query {
+            collection: None,
+            tag: None,
+            limit: None,
+        };
+        let mut rows = query(&c, &q).unwrap();
+        rows.sort_by(|a, b| a.id.cmp(&b.id));
+        assert_eq!(
+            rows.iter().map(|t| t.explicit).collect::<Vec<_>>(),
+            [true, false]
+        );
+    }
+
+    #[test]
+    fn counts_skip_hidden_songs_and_a_collection_knows_its_songs() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(crate::db::SCHEMA).unwrap();
+        migrate(&c);
+        for id in ["a", "b"] {
+            save_track(&c, &t(id, "One", "Artist")).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO lib_collections(id,name,created_at) VALUES(1,'Mix',0),(2,'Gym',0);
+             INSERT INTO lib_collection_items(collection_id,video_id,pos) VALUES(1,'a',0),(1,'b',1),(2,'a',0);",
+        )
+        .unwrap();
+        // „a” ukryty tylko w pierwszej kolekcji
+        let keeps = |id: &str, _: &str, _: bool, list: &str| (id, list) != ("a", "lib:1");
+        let got = kept_counts(&c, IN_COLLECTIONS, keeps).unwrap();
+        assert_eq!((got["lib:1"], got["lib:2"]), (1, 1));
+        let with = |ids: &[&str]| {
+            let ids: Vec<String> = ids.iter().map(|x| x.to_string()).collect();
+            collections_with(&c, &ids).unwrap()
+        };
+        assert_eq!(with(&["a"]), [1, 2]);
+        assert_eq!(with(&["a", "b", "a"]), [1]);
+        assert!(with(&["c"]).is_empty() && with(&[]).is_empty());
     }
 
     #[test]

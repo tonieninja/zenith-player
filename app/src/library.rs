@@ -10,11 +10,12 @@ use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+use std::sync::mpsc::SendError;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use unicode_normalization::UnicodeNormalization;
 use zenith_player_lib::native_audio::headless;
-use zenith_player_lib::{self as zp, cover_cache};
+use zenith_player_lib as zp;
 
 /// LIBRARY_CATEGORIES: id, klucz podpisu i czy bez konta znika.
 pub(crate) const CATS: [(&str, &str, bool); 15] = [
@@ -279,6 +280,8 @@ thread_local! {
     static ROWS: Rc<VecModel<LibRow>> = Rc::new(VecModel::default());
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
     static SPARE: crate::rows::Spare = crate::rows::Spare::default();
+    /// z czego powstały chipy, które stoją na stronie
+    static CHIPS: RefCell<String> = RefCell::default();
 }
 
 fn with_window(f: impl FnOnce(&AppWindow)) {
@@ -291,9 +294,11 @@ impl St {
     /// Wiersze widoku z zapasem; w siatce cały rząd ma to samo miejsce, a okno zaczyna się od jego pierwszej karty.
     fn range(&self) -> (usize, usize) {
         let ((top, h), spare) = (self.vis, SPARE.with(crate::rows::Spare::px));
+        // strona bez pierwszego układu nie zna jeszcze swojej wysokości
+        let h = if h > 0.0 { h } else { 800.0 };
         let from = self.tops.partition_point(|&t| t <= top - spare - SEC_HEAD).saturating_sub(1);
         let from = self.tops.get(from).map_or(from, |y| self.tops.partition_point(|t| t < y));
-        (from, self.tops.partition_point(|&t| t < top + h.max(800.0) + spare))
+        (from, self.tops.partition_point(|&t| t < top + h + spare))
     }
 
     fn cover_url(&self, t: &Value) -> String {
@@ -621,6 +626,12 @@ fn guest_sections(cat: &str, favorites: Vec<Value>) -> Vec<Value> {
 }
 
 pub fn format_bytes(n: u64) -> String {
+    let point = matches!(&*zp::innertube::native_lang(), "en" | "ja" | "ko" | "zh-CN" | "zh-TW" | "th" | "hi" | "ar");
+    let text = bytes(n);
+    if point { text } else { text.replace('.', ",") }
+}
+
+fn bytes(n: u64) -> String {
     let f = n as f64;
     match n {
         0..=1023 => format!("{n} B"),
@@ -682,13 +693,18 @@ fn collection_of(view: &str) -> Option<i64> {
     view.strip_prefix("lib:")?.parse().ok()
 }
 
-/// Wszystkie utwory własnej kolekcji `lib:ID`; None, gdy już jej nie ma.
+/// Utwory własnej kolekcji `lib:ID`, tagu `tag:…` albo wszystkie („all”); None, gdy kolekcji już nie ma.
 pub async fn tracks_of(view: &str) -> Option<Vec<Value>> {
-    let id = collection_of(view)?;
+    let (collection, tag) = (collection_of(view), tag_of(view).map(str::to_string));
+    if collection.is_none() && tag.is_none() && view != "all" {
+        return None;
+    }
     let read = move || {
-        let all = serde_json::to_value(zp::lib_collections().ok()?).ok()?;
-        all.as_array()?.iter().find(|c| c["id"] == id)?;
-        let q = zp::LibQuery { collection: Some(id), tag: None, limit: None };
+        if let Some(id) = collection {
+            let all = serde_json::to_value(zp::lib_collections().ok()?).ok()?;
+            all.as_array()?.iter().find(|c| c["id"] == id)?;
+        }
+        let q = zp::LibQuery { collection, tag, limit: None };
         serde_json::to_value(zp::lib_query(q).ok()?).ok()
     };
     let rows = zp::rt::spawn_blocking(read).await.ok()??;
@@ -730,10 +746,25 @@ fn library_page(st: &St) -> Option<(String, String, String)> {
     Some((id.into(), tr(title), s(first, "strapline")))
 }
 
+/// Utwory we „Wszystko” to Ulubione, więc znikają z nich te same co na ich własnej stronie; pusta sekcja też.
+fn kept_sections(mut all: Vec<Value>, keep: &zp::filters::Keep) -> Vec<Value> {
+    if keep.any() {
+        all.retain_mut(|sec| {
+            let Some(items) = sec["items"].as_array_mut() else { return true };
+            items.retain(|t| t["type"] != "track" || keep.track(t, Some("__favorites")));
+            !items.is_empty()
+        });
+    }
+    all
+}
+
 /// Sekcje w ustawionej kolejności, a na stronie „Wszystko” przypięte nad nimi.
 fn shown_library(st: &St) -> Vec<Value> {
     let sh = shelf();
     let mut own = arrange_library(&sh, &st.sections, &st.cat);
+    if st.cat == "landing" {
+        own = kept_sections(own, &zp::filters::Keep::now());
+    }
     let pins = sh["pins"].as_array().cloned().unwrap_or_default();
     if st.cat == "landing" && !pins.is_empty() {
         own.insert(
@@ -849,7 +880,6 @@ fn chips(w: &AppWindow) {
             (id.to_string(), tr(key), on)
         })
         .collect();
-    let (row, h) = lay_chips(w, &main, width, false);
     let sub: Vec<(String, String, bool)> = match cat.as_str() {
         "history" | "heard" if authed => vec![
             ("history".into(), "YouTube Music".into(), cat == "history"),
@@ -872,13 +902,19 @@ fn chips(w: &AppWindow) {
             .collect(),
         _ => Vec::new(),
     };
+    let tags = ST.with(|s| s.borrow().tags.clone());
+    // otwarcie listy przelicza widok dwa razy, a nowy model budowałby te same chipy od początku
+    let key = format!("{main:?}{sub:?}{tags:?}{width}{}", w.global::<crate::ui::Theme>().get_font());
+    if CHIPS.replace(key.clone()) == key {
+        return;
+    }
+    let (row, h) = lay_chips(w, &main, width, false);
     let (subs, sh) = lay_chips(w, &sub, width, true);
     let lib = w.global::<Lib>();
     lib.set_chips(ModelRc::new(VecModel::from(row)));
     lib.set_chips_h(h);
     lib.set_subs(ModelRc::new(VecModel::from(subs)));
     lib.set_subs_h(sh);
-    let tags = ST.with(|s| s.borrow().tags.clone());
     let (tags, th) = lay_tags(w, &tags, width);
     lib.set_tags(ModelRc::new(VecModel::from(tags)));
     lib.set_tags_h(th);
@@ -958,6 +994,7 @@ fn render(w: &AppWindow) {
     lib.set_extra(match cat.as_str() {
         "playlists" | "landing" if authed => 1,
         "uploads" | "uploadAlbums" if authed => 2,
+        "playlists" if mode == 4 => 3,
         _ => 0,
     });
     lib.set_dl_items(false);
@@ -1179,6 +1216,15 @@ fn kept_items(s: &mut St) -> Vec<Packed> {
     items
 }
 
+/// Najdłuższy czas listy z cyframi zamienionymi na 0: tyle miejsca ma jego kolumna; pusty, gdy żaden wiersz go nie ma.
+fn widest(secs: impl Iterator<Item = f64>) -> String {
+    let max = secs.fold(0.0, f64::max);
+    match max > 0.0 {
+        true => crate::player::clock(max).replace(|c: char| c.is_ascii_digit(), "0"),
+        false => String::new(),
+    }
+}
+
 /// Zwarta kolekcja: nagłówek, pasek pobranych, lista utworów z numerami.
 fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
     let lib = w.global::<Lib>();
@@ -1233,6 +1279,7 @@ fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
     };
     lib.set_page_empty(empty.into());
     lib.set_list_h(rows.len() as f32 * TRACK_ROW);
+    lib.set_time0(widest(rows.iter().map(|t| t.secs)).into());
     lib.set_dl_items(cat == "downloads" && count > 0);
     let remove = match cat.as_str() {
         "favorites" => tr("ctxRemoveFav"),
@@ -1267,28 +1314,23 @@ fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
 
 fn page_cover(url: String) {
     let px = (72.0 * scale()).round().max(1.0) as u32;
-    zp::rt::spawn(async move {
-        let bytes = cover_cache::get(covers::cache_px(px), url.clone())
-            .await
-            .ok();
-        let fitted = move || {
-            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
-            fit.unwrap_or_else(|| covers::stub(px, px))
-        };
-        let Ok(buf) = zp::rt::heavy(fitted).await else {
+    covers::thumb(url.clone(), px, move |img, lost| {
+        if ST.with(|s| s.borrow().cover != url) {
             return;
-        };
-        let _ = slint::invoke_from_event_loop(move || {
-            if ST.with(|s| s.borrow().cover != url) {
-                return;
-            }
-            with_window(|w| {
-                let lib = w.global::<Lib>();
-                lib.set_page_cover(Image::from_rgb8(buf));
-                lib.set_page_has_cover(true);
-                lib.set_page_cover_wait(false);
-            });
+        }
+        with_window(|w| {
+            let lib = w.global::<Lib>();
+            lib.set_page_cover(img);
+            lib.set_page_has_cover(true);
+            lib.set_page_cover_wait(false);
         });
+        if lost {
+            covers::later(move || {
+                if ST.with(|s| s.borrow().cover == url) {
+                    page_cover(url);
+                }
+            });
+        }
     });
 }
 
@@ -1529,8 +1571,7 @@ fn lay(w: &AppWindow, moved: bool) {
                     album: s(t, "album").into(),
                     plays: plays.0.into(),
                     plays_n: plays.1.into(),
-                    time: time.as_str().into(),
-                    time0: time.replace(|c: char| c.is_ascii_digit(), "0").into(),
+                    time: time.into(),
                     track: is_track_row(t),
                     picked: st.picked.contains(&i),
                 }
@@ -1553,44 +1594,35 @@ fn lay(w: &AppWindow, moved: bool) {
 }
 
 fn fetch(url: String, px: u32) {
-    zp::rt::spawn(async move {
-        let bytes = match url.is_empty() {
-            true => None,
-            false => cover_cache::get(covers::cache_px(px), url.clone())
-                .await
-                .ok(),
-        };
-        let fitted = move || {
-            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
-            fit.unwrap_or_else(|| covers::stub(px, px))
-        };
-        let Ok(buf) = zp::rt::heavy(fitted).await else {
-            return;
-        };
-        let _ = slint::invoke_from_event_loop(move || {
-            let img = Image::from_rgb8(buf);
-            let at: Vec<usize> = ST.with(|s| {
-                let mut s = s.borrow_mut();
-                // lista zamknięta, wiersz wypadł z okna albo okładki mają już inny rozmiar
-                if !s.asked.contains(&url) || s.px != px {
-                    return Vec::new();
-                }
-                s.thumbs.insert(url.clone(), img.clone());
-                let (from, to) = s.window;
-                (from..to.min(s.rows.len()))
-                    .filter(|&i| s.cover_url(&s.rows[i].value()) == url)
-                    .map(|i| i - from)
-                    .collect()
-            });
-            ROWS.with(|m| {
-                for i in at {
-                    if let Some(mut r) = m.row_data(i) {
-                        (r.cover, r.has_cover) = (img.clone(), true);
-                        m.set_row_data(i, r);
-                    }
-                }
-            });
+    covers::thumb(url.clone(), px, move |img, lost| {
+        let at: Vec<usize> = ST.with(|s| {
+            let mut s = s.borrow_mut();
+            // lista zamknięta, wiersz wypadł z okna albo okładki mają już inny rozmiar
+            if !s.asked.contains(&url) || s.px != px {
+                return Vec::new();
+            }
+            s.thumbs.insert(url.clone(), img.clone());
+            let (from, to) = s.window;
+            (from..to.min(s.rows.len()))
+                .filter(|&i| s.cover_url(&s.rows[i].value()) == url)
+                .map(|i| i - from)
+                .collect()
         });
+        ROWS.with(|m| {
+            for i in at {
+                if let Some(mut r) = m.row_data(i) {
+                    (r.cover, r.has_cover) = (img.clone(), true);
+                    m.set_row_data(i, r);
+                }
+            }
+        });
+        if lost {
+            covers::later(move || {
+                if ST.with(|s| s.borrow().px == px && s.borrow().asked.contains(&url)) {
+                    fetch(url, px);
+                }
+            });
+        }
     });
 }
 
@@ -2036,6 +2068,7 @@ fn load_own(cat: &str, view: &str, req: u64) {
         "collections" if !view.is_empty() => {
             let view = view.to_string();
             let rule = ST.with(|s| own_collection(&s.borrow())).map(|c| c["rule"].clone()).unwrap_or_default();
+            let (tx, rx) = std::sync::mpsc::sync_channel(0);
             let read = async move {
                 for limit in [Some(FIRST_ROWS), None] {
                     let q = zp::LibQuery {
@@ -2051,9 +2084,11 @@ fn load_own(cat: &str, view: &str, req: u64) {
                     let Some(items) = rows else { return };
                     let done = limit.is_none_or(|l| items.len() as u32 != l);
                     let sec = json!({ "id": view, "title": "", "items": if items.is_empty() { json!([]) } else { Value::Null } });
-                    after(req, move || {
-                        put(req, vec![sec], items, done);
-                    });
+                    if let Err(SendError((sec, items))) = tx.send((sec, items)) {
+                        after(req, move || {
+                            put(req, vec![sec], items, done);
+                        });
+                    }
                     if done {
                         return;
                     }
@@ -2061,6 +2096,12 @@ fn load_own(cat: &str, view: &str, req: u64) {
             };
             if rule["liked"] != true {
                 zp::rt::spawn(read);
+                // baza oddaje je w 2 ms, a szkielet na jedną klatkę zamieniałby się w wiersze w trakcie przejścia
+                let first = rule.is_null().then(|| rx.recv_timeout(Duration::from_millis(4)));
+                if let Some(Ok((sec, items))) = first {
+                    let done = items.len() as u32 != FIRST_ROWS;
+                    put(req, vec![sec], items, done);
+                }
                 return;
             }
             let _ = slint::spawn_local(async move {
@@ -2104,6 +2145,9 @@ pub(crate) fn lib_track(t: &Value) -> Value {
     }
     if let Some(d) = t["durationSec"].as_f64() {
         out["durationSec"] = json!(d);
+    }
+    if t["explicit"] == true {
+        out["explicit"] = json!(true);
     }
     out
 }
@@ -2798,6 +2842,8 @@ pub(crate) fn add_items(tracks: &[Value]) -> Vec<MenuItem> {
         })
         .collect();
     // lista z regułą układa się sama, więc dodany utwór nigdy by się w niej nie pokazał
+    let ids: Vec<String> = tracks.iter().map(|t| s(t, "id")).collect();
+    let within = zp::lib_collections_with(&ids).unwrap_or_default();
     let mut items: Vec<MenuItem> = cols
         .iter()
         .filter(|c| c["rule"].is_null())
@@ -2814,7 +2860,7 @@ pub(crate) fn add_items(tracks: &[Value]) -> Vec<MenuItem> {
                 section: section.clone(),
                 label: format!("{folder}{}", s(c, "name")).into(),
                 hint: SharedString::new(),
-                mark: false,
+                mark: c["id"].as_i64().is_some_and(|id| within.contains(&id)),
                 danger: false,
             }
         })
@@ -2861,6 +2907,33 @@ pub(crate) fn add_chosen(w: &AppWindow, key: &str, name: &str, tracks: Vec<Value
         Some(id) => add_to_collection(id, collection_name(id), tracks, Some(key.to_string())),
         None => add_to_playlist(key.to_string(), name.to_string(), tracks.iter().map(|t| s(t, "id")).collect()),
     }
+}
+
+/// Album, playlista albo wykonawca zapisany na koncie, którego da się stąd usunąć; własna playlista nie.
+pub(crate) fn removable(card: &Value) -> bool {
+    let id = card["id"].as_str().unwrap_or("");
+    let saved = ST.with(|s| {
+        let s = s.borrow();
+        // „Artyści” i „Wszystko” pokazują też wykonawców samych utworów, których nikt nie subskrybuje
+        let cats: &[&str] = match card["type"] == "artist" {
+            true => &["subscriptions"],
+            false => &["landing", "playlists", "albums", "podcasts"],
+        };
+        let mut items = s.sections.iter().flat_map(|x| x["items"].as_array().into_iter().flatten());
+        s.authed && cats.contains(&s.cat.as_str()) && items.any(|x| x["id"] == id)
+    });
+    saved && !crate::playlists::own_list(id)
+}
+
+/// Prawy przycisk na kaflu kolekcji i na tagu.
+fn tile_menu(w: &AppWindow, view: &str, anchor: [f32; 4]) {
+    let title = match (collection_of(view), tag_of(view)) {
+        (Some(id), _) => collection_name(id),
+        (_, Some(tag)) => format!("#{tag}"),
+        _ => tr("libAllSaved"),
+    };
+    let card = json!({ "id": view, "type": "playlist", "title": title, "artist": "", "cover": "" });
+    crate::cardmenu::open(w, "library", card, anchor);
 }
 
 /// Wiersz albo karta biblioteki dla menu pod prawym przyciskiem.
@@ -2919,6 +2992,8 @@ pub fn refilter() {
     // zamknięta biblioteka filtruje się przy otwarciu, a tu zaznaczyłaby w pasku kolekcję, której nie widać
     if ST.with(|s| s.borrow().open) {
         with_window(render);
+        // liczby na kafelkach kolekcji i tagów idą za filtrami
+        refresh_shelf();
     }
 }
 
@@ -3001,6 +3076,7 @@ pub(crate) fn track_in(t: &Value) -> zp::LibTrackIn {
         album: t["album"].as_str().map(str::to_string),
         duration_sec: t["durationSec"].as_f64(),
         cover,
+        explicit: t["explicit"].as_bool(),
     }
 }
 
@@ -3702,6 +3778,7 @@ pub fn install(w: &AppWindow) {
             open_library(&w, "collections", Some(&view));
         }
     });
+    lib.on_tile_menu(|view, x, y| with_window(|w| tile_menu(w, &view, [x, y, 0.0, 0.0])));
     lib.on_open(|i, play| play_row(i.max(0) as usize, play));
     let weak = w.as_weak();
     lib.on_select(move |i, ctrl, shift| {
@@ -3797,6 +3874,12 @@ mod tests {
         let from_db = vec![song("Zespol", "1"), song("Zespol feat. Ktos", "2"), song("Zespol", "3"), song("Óla", "4")];
         let titles: Vec<String> = by_artist(from_db).iter().map(|t| s(&t.value(), "title")).collect();
         assert_eq!(titles, ["4", "1", "2", "3"]);
+    }
+
+    #[test]
+    fn the_time_column_fits_the_longest_song() {
+        assert_eq!(widest([0.0, 61.0, 3725.0].into_iter()), "0:00:00");
+        assert_eq!(widest([0.0].into_iter()), "");
     }
 
     #[test]
@@ -3913,8 +3996,8 @@ mod tests {
 
     #[test]
     fn bytes_read_like_the_web() {
-        assert_eq!(format_bytes(900), "900 B");
-        assert_eq!(format_bytes(5 * 1024 * 1024 + 1), "5.0 MB");
+        assert_eq!(bytes(900), "900 B");
+        assert_eq!(bytes(5 * 1024 * 1024 + 1), "5.0 MB");
     }
 
     #[test]
