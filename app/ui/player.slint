@@ -941,7 +941,9 @@ export component PlayerBar inherits Rectangle {
                 ExtraButton {
                     icon: silent ? @image-url("icons/volume-x.svg") : Now.volume < 0.5 ? @image-url("icons/volume-1.svg") : @image-url("icons/volume-2.svg");
                     tint: silent ? Theme.danger : self.hover ? Theme.text-primary : Theme.text-secondary;
-                    label: Tr.get(silent ? "unmute" : "mute", Tr.rev);
+                    // w wąskim oknie nie ma napisu obok suwaka
+                    label: Tr.get(silent ? "unmute" : "mute", Tr.rev)
+                        + (mid ? " · " + round((Now.muted ? 0 : Now.volume) * 100) + "%" : "");
                     clicked => { Now.action("mute"); }
                 }
                 if !narrow: Rectangle {

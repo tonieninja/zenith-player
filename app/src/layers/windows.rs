@@ -14,11 +14,21 @@ use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, DIB_RGB_COLORS, SRCCOPY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, SetLayeredWindowAttributes, ShowWindow, UpdateLayeredWindow, LWA_ALPHA, SW_SHOWNA, ULW_ALPHA,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GetLayeredWindowAttributes, GetWindow, IsWindowVisible, SetLayeredWindowAttributes,
+    SetWindowPos, ShowWindow, UpdateLayeredWindow, GW_OWNER, LWA_ALPHA, SET_WINDOW_POS_FLAGS, SWP_NOACTIVATE,
+    SWP_NOCOPYBITS, SWP_NOMOVE, SWP_NOREDRAW, SWP_NOSENDCHANGING, SWP_NOZORDER, SW_SHOWNA, ULW_ALPHA, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
+/// Tyle okien zostaje na następne warstwy: jedna szyna tekstu ma ich około dwudziestu.
+const POOL: usize = 24;
+/// Sam rozmiar okna z zapasu: bez przesuwania, odmalowania i kopiowania starych pikseli.
+const RESIZE: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(
+    SWP_NOMOVE.0 | SWP_NOZORDER.0 | SWP_NOACTIVATE.0 | SWP_NOREDRAW.0 | SWP_NOCOPYBITS.0 | SWP_NOSENDCHANGING.0,
+);
+
 pub struct Compositor {
+    window: HWND,
     dev: IDCompositionDesktopDevice,
     _target: IDCompositionTarget,
     root: IDCompositionVisual2,
@@ -26,6 +36,10 @@ pub struct Compositor {
     under: IDCompositionVisual2,
     /// nakładki (menu, okna modalne) zawsze nad treścią `root`, np. nad szyną tekstu
     top: IDCompositionVisual2,
+    /// puste okna na następne warstwy
+    spare: std::cell::RefCell<Vec<HWND>>,
+    /// i na kopie z `shot`: nowe na całą stronę trwa 2 ms w pierwszych klatkach przejścia, a zmiana rozmiaru 0,9
+    shots: std::cell::RefCell<Vec<HWND>>,
 }
 
 thread_local! {
@@ -103,11 +117,14 @@ impl Compositor {
             (under, root, top)
         };
         Ok(Self {
+            window,
             dev,
             _target: target,
             root,
             under,
             top,
+            spare: Default::default(),
+            shots: Default::default(),
         })
     }
 
@@ -342,7 +359,22 @@ impl Compositor {
         w: i32,
         h: i32,
     ) -> Result<Node> {
-        self.layer_with(owner, parent, w, h, |hwnd| upload(hwnd, px, w, h))
+        let spare = self.spare.borrow_mut().pop();
+        let hwnd = spare.map_or_else(|| cloaked(owner, w, h), Ok)?;
+        self.fill(hwnd, parent, |hwnd| upload(hwnd, px, w, h))
+    }
+
+    /// Jedno puste okno na zapas, póki jest ich mniej niż `n`: samo okno trwa dłużej niż jego piksele, a wiersz ma ich
+    /// kilkanaście. Rozkłada to na osobne obiegi pętli; false, gdy zapas jest pełny.
+    pub fn stock(&self, owner: HWND, n: usize) -> Result<bool> {
+        if self.spare.borrow().len() >= n {
+            return Ok(false);
+        }
+        let hwnd = cloaked(owner, 1, 1)?;
+        self.spare.borrow_mut().push(hwnd);
+        // SAFETY: okno powstało wyżej
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNA) };
+        Ok(true)
     }
 
     /// Warstwa z tym, co okno `owner` ma teraz na powierzchni w prostokącie [x0, y0, x1, y1]; bez kopii w procesie.
@@ -350,11 +382,16 @@ impl Compositor {
         let (w, h) = ((x1 - x0) as i32, (y1 - y0) as i32);
         i_slint_backend_winit::finish_frame();
         // prosto z okna do okna: przez własną bitmapę i UpdateLayeredWindow ta sama kopia trwała 8 ms zamiast 1
-        self.layer_with(owner, Some(parent), w, h, |hwnd| {
+        let spare = self.shots.borrow_mut().pop();
+        self.fill(spare.map_or_else(|| cloaked(owner, w, h), Ok)?, Some(parent), |hwnd| {
             // SAFETY: oba okna żyją, a ich DC wracają do systemu przed wyjściem
             unsafe {
-                SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
-                let _ = ShowWindow(hwnd, SW_SHOWNA);
+                if spare.is_some() {
+                    SetWindowPos(hwnd, None, 0, 0, w, h, RESIZE)?;
+                } else {
+                    SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
+                    let _ = ShowWindow(hwnd, SW_SHOWNA);
+                }
                 let (from, to) = (GetDC(Some(owner)), GetDC(Some(hwnd)));
                 let copied = BitBlt(to, 0, 0, w, h, Some(from), x0 as i32, y0 as i32, SRCCOPY);
                 ReleaseDC(Some(hwnd), to);
@@ -367,37 +404,17 @@ impl Compositor {
         })
     }
 
-    fn layer_with(
-        &self,
-        owner: HWND,
-        parent: Option<&Node>,
-        w: i32,
-        h: i32,
-        fill: impl FnOnce(HWND) -> Result<()>,
-    ) -> Result<Node> {
+    fn fill(&self, hwnd: HWND, parent: Option<&Node>, fill: impl FnOnce(HWND) -> Result<()>) -> Result<Node> {
         // SAFETY: okno pomocnicze należy do tego wątku i żyje do Drop węzła
         unsafe {
-            let hwnd = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                w!("Static"),
-                None,
-                WS_POPUP,
-                0,
-                0,
-                w,
-                h,
-                Some(owner),
-                None,
-                None,
-                None,
-            )?;
-            // ukryte przed użytkownikiem, ale DWM dalej trzyma jego powierzchnię
-            DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, (&1i32 as *const i32).cast(), 4)?;
             if let Err(e) = fill(hwnd) {
                 let _ = DestroyWindow(hwnd);
                 return Err(e);
             }
-            let _ = ShowWindow(hwnd, SW_SHOWNA);
+            // okno z zapasu już stoi, a ponowne pokazanie trwa 0,5 ms
+            if !IsWindowVisible(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_SHOWNA);
+            }
             let surface = self.dev.CreateSurfaceFromHwnd(hwnd)?;
             let visual = self.dev.CreateVisual()?;
             visual.SetContent(&surface)?;
@@ -481,12 +498,6 @@ impl Compositor {
         // SAFETY: jak wyżej
         unsafe { self.dev.Commit() }
     }
-
-    /// Czeka najwyżej klatkę ekranu, aż ostatni commit będzie widać.
-    pub fn wait(&self) -> Result<()> {
-        // SAFETY: jak wyżej
-        unsafe { self.dev.WaitForCommitCompletion() }
-    }
 }
 
 pub struct TopClip(IDCompositionRectangleClip);
@@ -563,10 +574,52 @@ impl Drop for Node {
     fn drop(&mut self) {
         // SAFETY: wizual i rodzic z urządzenia tego wątku; zmiana wchodzi przy następnym commit
         let _ = unsafe { self.parent.RemoveVisual(&self.visual) };
-        if let Some(hwnd) = self.hwnd {
-            // SAFETY: okno utworzone w `layer` na tym wątku
+        self.hwnd.into_iter().for_each(bury);
+    }
+}
+
+thread_local!(static DEAD: std::cell::RefCell<Vec<HWND>> = const { std::cell::RefCell::new(Vec::new()) });
+
+/// Niewidoczne już okna schodzą po jednym na obieg pętli: wiersz tekstu ma ich kilka, a szyna ze dwadzieścia.
+fn bury(hwnd: HWND) {
+    let dead = DEAD.try_with(|d| {
+        d.borrow_mut().push(hwnd);
+        d.borrow().len()
+    });
+    if dead == Ok(1) {
+        close_next();
+    }
+}
+
+fn close_next() {
+    slint::Timer::single_shot(std::time::Duration::ZERO, || {
+        if let Some(hwnd) = DEAD.with(|d| d.borrow_mut().pop()).filter(|h| !reuse(*h)) {
+            // SAFETY: okno utworzone w `layer` albo `shot` na tym wątku
             let _ = unsafe { DestroyWindow(hwnd) };
         }
+        if DEAD.with(|d| !d.borrow().is_empty()) {
+            close_next();
+        }
+    });
+}
+
+/// Okno po warstwie zostaje puste na następną, bo założenie i zamknięcie nowego trwa ponad 2 ms, a to 0,2.
+fn reuse(hwnd: HWND) -> bool {
+    let Some(c) = SHARED.with(|s| s.borrow().clone()) else { return false };
+    // SAFETY: okno tego wątku; atrybuty zwraca tylko okno z `shot`, bo reszta dostaje piksele z UpdateLayeredWindow
+    unsafe {
+        if GetWindow(hwnd, GW_OWNER).ok() != Some(c.window) {
+            return false;
+        }
+        let shot = GetLayeredWindowAttributes(hwnd, None, None, None).is_ok();
+        let (mut to, most) = if shot { (c.shots.borrow_mut(), 2) } else { (c.spare.borrow_mut(), POOL) };
+        // puste zajmuje jeden piksel zamiast całej strony
+        let kept = to.len() < most
+            && if shot { SetWindowPos(hwnd, None, 0, 0, 1, 1, RESIZE) } else { upload(hwnd, &[0], 1, 1) }.is_ok();
+        if kept {
+            to.push(hwnd);
+        }
+        kept
     }
 }
 
@@ -581,27 +634,52 @@ fn inked(px: &[u32], w: i32) -> (i32, i32) {
     (cols, rows)
 }
 
+/// Okno warstwowe ukryte przed użytkownikiem, którego powierzchnię DWM i tak trzyma.
+fn cloaked(owner: HWND, w: i32, h: i32) -> Result<HWND> {
+    // SAFETY: `owner` to żywe okno tego wątku, a nowe należy do wywołującego
+    unsafe {
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+            w!("Static"),
+            None,
+            WS_POPUP,
+            0,
+            0,
+            w,
+            h,
+            Some(owner),
+            None,
+            None,
+            None,
+        )?;
+        DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, (&1i32 as *const i32).cast(), 4)?;
+        Ok(hwnd)
+    }
+}
+
 fn upload(hwnd: HWND, px: &[u32], w: i32, h: i32) -> Result<()> {
     assert_eq!(px.len(), (w * h) as usize);
     let (cx, cy) = inked(px, w);
     let bmi = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: w,
-            biHeight: -h,
+            biWidth: cx,
+            biHeight: -cy,
             biPlanes: 1,
             biBitCount: 32,
             ..Default::default()
         },
         ..Default::default()
     };
-    // SAFETY: bufor DIB ma w·h pikseli 32-bitowych i żyje do DeleteObject; DC i bitmapa zwalniane przed wyjściem
+    // SAFETY: bufor DIB ma cx·cy pikseli 32-bitowych i żyje do DeleteObject; DC i bitmapa zwalniane przed wyjściem
     unsafe {
         let dc = CreateCompatibleDC(None);
         let mut bits = std::ptr::null_mut();
         let bmp = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)?;
         let old = SelectObject(dc, bmp.into());
-        std::slice::from_raw_parts_mut(bits.cast::<u32>(), px.len()).copy_from_slice(px);
+        let (cols, all) = (cx as usize, (cx * cy) as usize);
+        let to = std::slice::from_raw_parts_mut(bits.cast::<u32>(), all).chunks_exact_mut(cols);
+        to.zip(px.chunks(w.max(1) as usize)).for_each(|(to, line)| to.copy_from_slice(&line[..cols]));
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             SourceConstantAlpha: 255,

@@ -138,6 +138,12 @@ pub fn focused() -> bool {
     MINI.with(|m| m.borrow().as_ref().is_some_and(|m| crate::notices::has_focus(m.window())))
 }
 
+/// Dla miernika klatek: czy mini okno poprosi o następną.
+#[cfg(windows)]
+pub(crate) fn animating() -> bool {
+    MINI.with(|m| m.borrow().as_ref().is_some_and(|m| m.window().has_active_animations()))
+}
+
 fn with_mini(f: impl FnOnce(&MiniWindow)) {
     if let Some(m) = MINI.with(|m| m.borrow().as_ref().map(|m| m.clone_strong())) {
         f(&m);
@@ -353,7 +359,7 @@ fn large_cover(m: &MiniWindow) {
     m.set_has_large(false);
     let px = ((288.0 * m.window().scale_factor()).round() as u32).min(544);
     zp::rt::spawn(async move {
-        let bytes = zp::cover_cache::get(crate::covers::cache_px(px), url.clone()).await.ok();
+        let (bytes, lost) = crate::covers::get(crate::covers::cache_px(px), url.clone()).await;
         let img = bytes
             .and_then(|b| Some(image::load_from_memory(&b).ok()?.into_rgb8()))
             .and_then(|i| crate::covers::fit_img(&i, px, px, 1.0))
@@ -368,6 +374,13 @@ fn large_cover(m: &MiniWindow) {
                     m.set_has_large(true);
                 }
             });
+            if lost {
+                crate::covers::later(move || {
+                    if LARGE_URL.with_borrow_mut(|u| *u == url && !std::mem::take(u).is_empty()) {
+                        with_mini(large_cover);
+                    }
+                });
+            }
         });
     });
 }

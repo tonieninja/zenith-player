@@ -15,6 +15,12 @@ use windows::Win32::Foundation::HWND;
 const SWAP_SECS: f64 = 0.24;
 /// Miękka krawędź wypełnienia (0,9 em) z pasków o malejącym kryciu: przy 26 px po ~3 px.
 const FEATHER_SLICES: usize = 8;
+/// Tyle okien zużywa śpiewany wiersz, który łamie się na dwa i ma kilka długich sylab.
+const SPARE: usize = 12;
+/// A tyle zwykły: litery, wypełnienie z blaskiem, poświata i jedna albo dwie długie sylaby.
+const SUNG: usize = 6;
+/// Dopóki trwa przejście, zamykanie okien opóźniałoby jego klatki.
+const CLOSE_AFTER: Duration = Duration::from_millis(600);
 
 /// Wypełnienie jednego wiersza ekranu: suwak jedzie z krawędzią, a treść pasków cofa się o tyle samo, więc stoi.
 struct WipeRow {
@@ -93,11 +99,31 @@ pub struct Rail {
     view: Node,
     track: Node,
     sheet: Sheet<Shown>,
+    /// niewidoczna, dopóki `draw_next` nie narysuje jej wierszy
+    pub waits: bool,
+    /// litery śpiewanego wiersza, którego warstwy powstaną w następnych obiegach pętli
+    ready: Option<(usize, State, Rc<Drawn>)>,
 }
 
 /// Zmiany warstw po zniknięciu szyny.
 pub fn flush() {
     crate::layers::windows::existing().map(|c| c.commit());
+}
+
+/// Warstwy wierszy schodzą po wierszu na obieg pętli: wszystkie naraz zajmowały całą klatkę.
+fn close(mut rows: Vec<Shown>) {
+    match rows.pop() {
+        Some(_) => slint::Timer::single_shot(Duration::ZERO, move || close(rows)),
+        None => flush(),
+    }
+}
+
+impl Drop for Rail {
+    /// Z ekranu szyna schodzi cała przy następnym commit, razem ze swoim `view`.
+    fn drop(&mut self) {
+        let rows = self.rows();
+        slint::Timer::single_shot(CLOSE_AFTER, move || close(rows));
+    }
 }
 
 impl Rail {
@@ -124,7 +150,7 @@ impl Rail {
         let track = comp.group(Some(&view))?;
         let sheet = Sheet::new(w, h, scale, style, false)
             .map_err(|e| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e))?;
-        Ok(Rail { comp, owner, view, track, sheet })
+        Ok(Rail { comp, owner, view, track, sheet, waits: false, ready: None })
     }
 
     /// Poświata ::before (miękka) albo ::after kafelka, którego lewy górny róg stoi w (x, y) wiersza.
@@ -146,22 +172,70 @@ impl Rail {
         self.comp.commit()
     }
 
-    /// Świeży tekst wchodzi łagodnie; po zmianie rozmiaru okna stoi od razu.
-    pub fn enter(&self) -> Result<()> {
+    /// Jak `set_lines`, ale wiersze rysuje `draw_next`, po jednym: wszystkie naraz zatrzymywały okno na 40 ms.
+    pub fn lay(&mut self, lines: Vec<Verse>, timing: Vec<Timing>, idx: Option<usize>) -> Result<()> {
+        self.sheet.fill(lines, timing, idx);
+        self.track.place(0.0, self.sheet.scroll.to())?;
+        self.waits = true;
+        self.view.set_opacity(0.0)
+    }
+
+    /// Następny krok szyny z `lay`: wiersz, a po ostatnim łagodne wejście i okna na zapas; false, gdy już wszystko jest.
+    pub fn draw_next(&mut self) -> Result<bool> {
+        if !self.waits {
+            return self.comp.stock(self.owner, SPARE);
+        }
+        let near = self.sheet.near(-self.sheet.scroll.now());
+        let old = |sheet: &Sheet<Shown>, i: usize| {
+            sheet.rows[i].shown.as_ref().is_none_or(|s| s.drawn != sheet.rows[i].state || s.haze != sheet.haze(i))
+        };
+        if let Some(i) = near.into_iter().find(|&i| old(&self.sheet, i)) {
+            // śpiewany wiersz to kilka okien i najwięcej liczenia, więc litery, okna i warstwy idą w osobnych obiegach
+            let state = self.sheet.rows[i].state;
+            if state == State::Active && self.ready.as_ref().is_none_or(|r| (r.0, r.1) != (i, state)) {
+                self.ready = Some((i, state, Rc::new(self.sheet.draw(i, state, self.sheet.wipes(i)))));
+                return Ok(true);
+            }
+            if state == State::Active && self.comp.stock(self.owner, SUNG)? {
+                return Ok(true);
+            }
+            self.sheet.rows[i].shown = None;
+            let ready = self.ready.take().filter(|r| (r.0, r.1) == (i, state)).map(|r| r.2);
+            let new = self.draw_new(i, ready)?;
+            self.show(i, new, 0.0, 0.0)?;
+            // wypełnienie liczy się od tej chwili, a jego animacja rusza dopiero z commit
+            self.comp.commit()?;
+            return Ok(true);
+        }
+        self.waits = false;
+        // zmiana wiersza w trakcie rysowania przestawiła te już gotowe
+        self.sync(-self.sheet.scroll.to(), 0.0)?;
         self.view.fade(&self.comp.motion(&[Step { at: 0.0, secs: 0.3, from: 0.0, to: 1.0, ease: Ease::Linear }])?)?;
-        self.comp.commit()
+        self.comp.commit()?;
+        Ok(true)
     }
 
     /// Tekst poprzedniego utworu gaśnie, a warstwy znikają, gdy już go nie widać.
-    pub fn leave(self) -> Result<()> {
+    pub fn leave(mut self) -> Result<()> {
         const OUT: f64 = 0.18;
+        if self.waits {
+            return Ok(());
+        }
         self.view.fade(&self.comp.motion(&[Step { at: 0.0, secs: OUT, from: 1.0, to: 0.0, ease: Ease::Linear }])?)?;
         self.comp.commit()?;
         slint::Timer::single_shot(Duration::from_secs_f64(OUT + 0.02), move || {
+            let rows = self.rows();
             drop(self);
             flush();
+            // okna tych wierszy przejmie tekst nowego utworu, jeśli zdążą zejść przed nim
+            close(rows);
         });
         Ok(())
+    }
+
+    /// Wiersze schodzą z szyny, żeby zamknąć się osobno.
+    fn rows(&mut self) -> Vec<Shown> {
+        self.sheet.rows.iter_mut().filter_map(|r| r.shown.take()).collect()
     }
 
     /// Wiersz pod myszą (`y` w px fizycznych od górnej krawędzi szyny, None poza nią).
@@ -232,10 +306,14 @@ impl Rail {
     /// Węzły tylko dla wierszy w zasięgu przewijania od `from` (± ćwierć ekranu), reszta zwalnia warstwy.
     /// `shift` to przeskok listy, który wiersze nadrabiają falą.
     fn sync(&mut self, from: f32, shift: f32) -> Result<()> {
+        // wiersze szyny z `lay` rysuje `draw_next`
+        if self.waits {
+            return Ok(());
+        }
         let near = self.sheet.near(from);
         self.tidy();
         // najpierw rysowanie, potem ruch: rysunek trwa milisekundy i rozjechałby wiersze ruszające razem
-        let fresh = near.iter().map(|&i| self.draw_new(i)).collect::<Result<Vec<_>>>()?;
+        let fresh = near.iter().map(|&i| self.draw_new(i, None)).collect::<Result<Vec<_>>>()?;
         for (&i, new) in near.iter().zip(fresh) {
             let wait = if shift == 0.0 { 0.0 } else { wave_wait(i, self.sheet.idx, shift > 0.0) };
             self.show(i, new, shift, wait)?;
@@ -474,8 +552,8 @@ impl Rail {
         Ok(Face { body, _text: text, wipe, at, w: d.face.w as f32 })
     }
 
-    /// Rysuje to, czego brakuje wierszowi w jego nowym stanie; bez ruchu i bez pokazywania.
-    fn draw_new(&self, i: usize) -> Result<Fresh> {
+    /// Rysuje to, czego brakuje wierszowi w jego nowym stanie, z liter `ready`, jeśli już są; bez ruchu i pokazywania.
+    fn draw_new(&self, i: usize, ready: Option<Rc<Drawn>>) -> Result<Fresh> {
         let state = self.sheet.rows[i].state;
         let karaoke = state == State::Active && self.sheet.wipes(i);
         let sh = self.sheet.rows[i].shown.as_ref();
@@ -495,7 +573,7 @@ impl Rail {
             return Ok(Fresh::default());
         }
         let kept = sh.filter(|sh| !karaoke && face_look(sh.drawn, boost) == look).and_then(|sh| sh.sharp.clone());
-        let d = kept.unwrap_or_else(|| Rc::new(self.sheet.draw(i, state, karaoke)));
+        let d = kept.or(ready).unwrap_or_else(|| Rc::new(self.sheet.draw(i, state, karaoke)));
         let made = match sh {
             None => Some(self.comp.group(Some(&self.track))?),
             Some(_) => None,
