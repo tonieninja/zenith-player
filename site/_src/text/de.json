@@ -32,10 +32,7 @@
     ],
     "mac": ["Für macOS herunterladen", "Eine .dmg für Apple Silicon und Intel, Version {wersja}"],
     "linux": ["Für Linux herunterladen", "deb, rpm, Arch oder AppImage, Version {wersja}"],
-    "telefon": [
-      "Auf den Computer holen",
-      "Teile oder kopiere den Link"
-    ]
+    "telefon": ["Auf den Computer holen", "Teile oder kopiere den Link"]
   },
   "skopiowano": "Link kopiert",
   "waga": {
@@ -45,7 +42,7 @@
     },
     "skala": "Rechtecke, so groß wie der Speicher, den jeder Player belegt",
     "jak": "Wie ich gemessen habe",
-    "pomiar": "Windows 11, Fenster offen, ein Song läuft mit Songtext auf dem Bildschirm, alle Prozesse der App zusammengezählt. Der Browser war Chromium 159 mit einem Tab, neuem Profil und ohne Erweiterungen.",
+    "pomiar": "Windows 11, Fenster offen, ein Song läuft mit Songtext auf dem Bildschirm, alle Prozesse der App zusammengezählt. Der Browser war Chromium 159 mit einem Tab, neuem Profil und ohne Erweiterungen. Die Zahlen stammen aus der Spalte „Arbeitsspeicher“ im Task-Manager.",
     "robocze": "Die Zahl für Zenith 5 stammt aus einer Testversion. Mit der fertigen Version messe ich noch einmal."
   },
   "muzyka": {
@@ -320,9 +317,9 @@
       [
         "Arbeitsspeicher bei laufendem Song",
         "rund {ram} MB",
-        "rund 130 MB, laut README",
+        "rund 80 MB, genauso gemessen",
         "keine Angabe",
-        "638 MB in Version 3.12.0, gemessen vom Autor von Aeri"
+        "rund 515 MB, genauso gemessen"
       ],
       [
         "Synchrone Songtexte",

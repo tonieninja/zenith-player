@@ -26,10 +26,7 @@
     "windows-x86": ["Unduh untuk Windows 32-bit", "Untuk Windows 10 32-bit, versi {wersja}"],
     "mac": ["Unduh untuk macOS", "Satu .dmg untuk Apple silicon dan Intel, versi {wersja}"],
     "linux": ["Unduh untuk Linux", "deb, rpm, Arch, atau AppImage, versi {wersja}"],
-    "telefon": [
-      "Kirim ke komputer",
-      "Bagikan atau salin tautannya"
-    ]
+    "telefon": ["Kirim ke komputer", "Bagikan atau salin tautannya"]
   },
   "skopiowano": "Tautan disalin",
   "waga": {
@@ -39,7 +36,7 @@
     },
     "skala": "Persegi panjang sebesar memori yang dipakai setiap pemutar",
     "jak": "Cara saya mengukur",
-    "pomiar": "Windows 11, jendela terbuka, satu lagu diputar dengan lirik di layar, semua proses aplikasi dijumlahkan. Perambannya Chromium 159 dengan satu tab, profil baru, dan tanpa ekstensi.",
+    "pomiar": "Windows 11, jendela terbuka, satu lagu diputar dengan lirik di layar, semua proses aplikasi dijumlahkan. Perambannya Chromium 159 dengan satu tab, profil baru, dan tanpa ekstensi. Angkanya diambil dari kolom Memori di Pengelola Tugas.",
     "robocze": "Angka Zenith 5 berasal dari versi uji. Saya akan mengukurnya lagi pada versi final."
   },
   "muzyka": {
@@ -146,7 +143,10 @@
           ["Mode latihan", "mengecilkan vokal, drum, bas, atau sisanya"],
           ["Efek VST3", "sampai empat milik Anda, di Windows"],
           ["Kecepatan dan nada", "masing-masing sendiri, plus gema, Slowed, dan Nightcore"],
-          ["Bit-perfect", "dengan laju sampel lagu itu sendiri, di Windows, eksperimental di Linux"],
+          [
+            "Bit-perfect",
+            "dengan laju sampel lagu itu sendiri, di Windows, eksperimental di Linux"
+          ],
           ["Mode malam", "bagian pelan naik, bagian keras turun"],
           ["Lewati bagian hening", "yang lebih dari 0,3 detik"],
           ["Mono dan keseimbangan", "suara yang sama di kedua telinga, atau lebih ke satu sisi"],
@@ -314,9 +314,9 @@
       [
         "Memori saat lagu diputar",
         "sekitar {ram} MB",
-        "sekitar 130 MB, menurut README-nya",
+        "sekitar 80 MB, diukur dengan cara yang sama",
         "tidak ada angka yang diterbitkan",
-        "638 MB untuk 3.12.0, diukur oleh pembuat Aeri"
+        "sekitar 515 MB, diukur dengan cara yang sama"
       ],
       [
         "Lirik tersinkron",

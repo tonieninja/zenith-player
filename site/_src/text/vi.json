@@ -26,10 +26,7 @@
     "windows-x86": ["Tải cho Windows 32 bit", "Cho Windows 10 32 bit, phiên bản {wersja}"],
     "mac": ["Tải cho macOS", "Một tệp .dmg cho Apple silicon và Intel, phiên bản {wersja}"],
     "linux": ["Tải cho Linux", "deb, rpm, Arch hoặc AppImage, phiên bản {wersja}"],
-    "telefon": [
-      "Gửi sang máy tính",
-      "Chia sẻ hoặc sao chép liên kết"
-    ]
+    "telefon": ["Gửi sang máy tính", "Chia sẻ hoặc sao chép liên kết"]
   },
   "skopiowano": "Đã sao chép liên kết",
   "waga": {
@@ -39,7 +36,7 @@
     },
     "skala": "Các hình chữ nhật lớn đúng bằng bộ nhớ mà mỗi trình phát chiếm",
     "jak": "Tôi đo thế nào",
-    "pomiar": "Windows 11, cửa sổ đang mở, một bài đang phát với lời trên màn hình, cộng mọi tiến trình của ứng dụng. Trình duyệt là Chromium 159 với một thẻ, hồ sơ mới và không có tiện ích.",
+    "pomiar": "Windows 11, cửa sổ đang mở, một bài đang phát với lời trên màn hình, cộng mọi tiến trình của ứng dụng. Trình duyệt là Chromium 159 với một thẻ, hồ sơ mới và không có tiện ích. Các con số lấy từ cột Bộ nhớ trong Trình quản lý tác vụ.",
     "robocze": "Con số của Zenith 5 lấy từ bản thử nghiệm. Tôi sẽ đo lại trên bản chính thức."
   },
   "muzyka": {
@@ -311,9 +308,9 @@
       [
         "Bộ nhớ khi đang phát một bài",
         "khoảng {ram} MB",
-        "khoảng 130 MB, theo README của nó",
+        "khoảng 80 MB, đo theo cùng cách",
         "không công bố con số",
-        "638 MB với bản 3.12.0, do tác giả Aeri đo"
+        "khoảng 515 MB, đo theo cùng cách"
       ],
       [
         "Lời đồng bộ",

@@ -29,10 +29,7 @@
     ],
     "mac": ["Télécharger pour macOS", "Un seul .dmg pour Apple silicon et Intel, version {wersja}"],
     "linux": ["Télécharger pour Linux", "deb, rpm, Arch ou AppImage, version {wersja}"],
-    "telefon": [
-      "L’envoyer sur l’ordinateur",
-      "Partagez ou copiez le lien"
-    ]
+    "telefon": ["L’envoyer sur l’ordinateur", "Partagez ou copiez le lien"]
   },
   "skopiowano": "Lien copié",
   "waga": {
@@ -42,7 +39,7 @@
     },
     "skala": "Des rectangles aussi grands que la mémoire prise par chaque lecteur",
     "jak": "Comment j’ai mesuré",
-    "pomiar": "Windows 11, fenêtre ouverte, un morceau en cours avec les paroles à l’écran, tous les processus de l’application additionnés. Le navigateur était Chromium 159 avec un onglet, un profil neuf et aucune extension.",
+    "pomiar": "Windows 11, fenêtre ouverte, un morceau en cours avec les paroles à l’écran, tous les processus de l’application additionnés. Le navigateur était Chromium 159 avec un onglet, un profil neuf et aucune extension. Les chiffres viennent de la colonne Mémoire du Gestionnaire des tâches.",
     "robocze": "Le chiffre de Zenith 5 vient d’une version d’essai. Je le mesurerai de nouveau sur la version finale."
   },
   "muzyka": {
@@ -161,7 +158,10 @@
           ["Mode entraînement", "baisse la voix, la batterie, la basse ou le reste"],
           ["Effets VST3", "jusqu’à quatre des vôtres, sous Windows"],
           ["Vitesse et tonalité", "chacune à part, avec réverbération, Slowed et Nightcore"],
-          ["Bit-perfect", "à la fréquence d’échantillonnage du morceau, sous Windows, expérimental sous Linux"],
+          [
+            "Bit-perfect",
+            "à la fréquence d’échantillonnage du morceau, sous Windows, expérimental sous Linux"
+          ],
           ["Mode nuit", "le calme monte, le fort baisse"],
           ["Passer les silences", "de plus de 0,3 seconde"],
           ["Mono et balance", "le même son dans les deux oreilles, ou davantage d’un côté"],
@@ -344,9 +344,9 @@
       [
         "Mémoire pendant la lecture",
         "environ {ram} Mo",
-        "environ 130 Mo, selon son README",
+        "environ 80 Mo, mesuré de la même façon",
         "aucun chiffre publié",
-        "638 Mo pour la 3.12.0, mesurés par l’auteur d’Aeri"
+        "environ 515 Mo, mesuré de la même façon"
       ],
       [
         "Paroles synchronisées",

@@ -29,10 +29,7 @@
     ],
     "mac": ["Baixar para macOS", "Um .dmg para Apple silicon e Intel, versão {wersja}"],
     "linux": ["Baixar para Linux", "deb, rpm, Arch ou AppImage, versão {wersja}"],
-    "telefon": [
-      "Mandar para o computador",
-      "Compartilhe ou copie o link"
-    ]
+    "telefon": ["Mandar para o computador", "Compartilhe ou copie o link"]
   },
   "skopiowano": "Link copiado",
   "waga": {
@@ -42,7 +39,7 @@
     },
     "skala": "Retângulos do tamanho da memória que cada player ocupa",
     "jak": "Como eu medi",
-    "pomiar": "Windows 11, janela aberta, uma música tocando com a letra na tela, todos os processos do programa somados. O navegador era o Chromium 159 com uma aba, perfil novo e sem extensões.",
+    "pomiar": "Windows 11, janela aberta, uma música tocando com a letra na tela, todos os processos do programa somados. O navegador era o Chromium 159 com uma aba, perfil novo e sem extensões. Os números são os da coluna Memória do Gerenciador de Tarefas.",
     "robocze": "O número do Zenith 5 vem de uma versão de teste. Vou medir de novo na versão final."
   },
   "muzyka": {
@@ -323,9 +320,9 @@
       [
         "Memória com uma música tocando",
         "cerca de {ram} MB",
-        "cerca de 130 MB, segundo o README",
+        "cerca de 80 MB, medido do mesmo jeito",
         "nenhum número publicado",
-        "638 MB na 3.12.0, medidos pelo autor do Aeri"
+        "cerca de 515 MB, medido do mesmo jeito"
       ],
       [
         "Letras sincronizadas",

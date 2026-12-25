@@ -29,10 +29,7 @@
     ],
     "mac": ["Descargar para macOS", "Un solo .dmg para Apple silicon e Intel, versión {wersja}"],
     "linux": ["Descargar para Linux", "deb, rpm, Arch o AppImage, versión {wersja}"],
-    "telefon": [
-      "Envíalo a tu ordenador",
-      "Comparte o copia el enlace"
-    ]
+    "telefon": ["Envíalo a tu ordenador", "Comparte o copia el enlace"]
   },
   "skopiowano": "Enlace copiado",
   "waga": {
@@ -42,7 +39,7 @@
     },
     "skala": "Rectángulos tan grandes como la memoria que ocupa cada reproductor",
     "jak": "Cómo lo medí",
-    "pomiar": "Windows 11, ventana abierta, una canción sonando con la letra en pantalla, sumados todos los procesos de la aplicación. El navegador era Chromium 159 con una pestaña, un perfil nuevo y sin extensiones.",
+    "pomiar": "Windows 11, ventana abierta, una canción sonando con la letra en pantalla, sumados todos los procesos de la aplicación. El navegador era Chromium 159 con una pestaña, un perfil nuevo y sin extensiones. Las cifras son las de la columna Memoria del Administrador de tareas.",
     "robocze": "La cifra de Zenith 5 viene de una versión de prueba. La mediré otra vez con la versión final."
   },
   "muzyka": {
@@ -149,7 +146,10 @@
             "Velocidad y tono",
             "cada uno por separado, además de reverberación, Slowed y Nightcore"
           ],
-          ["Bit-perfect", "con la frecuencia de muestreo de la canción, en Windows, experimental en Linux"],
+          [
+            "Bit-perfect",
+            "con la frecuencia de muestreo de la canción, en Windows, experimental en Linux"
+          ],
           ["Modo nocturno", "lo bajo sube y lo fuerte baja"],
           ["Saltar silencios", "de más de 0,3 segundos"],
           ["Mono y balance", "el mismo sonido en los dos oídos, o más hacia un lado"],
@@ -320,9 +320,9 @@
       [
         "Memoria con una canción sonando",
         "unos {ram} MB",
-        "unos 130 MB, según su README",
+        "unos 80 MB, medido igual",
         "no publica ninguna cifra",
-        "638 MB en la 3.12.0, medidos por el autor de Aeri"
+        "unos 515 MB, medido igual"
       ],
       [
         "Letras sincronizadas",

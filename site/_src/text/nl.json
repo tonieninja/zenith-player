@@ -26,10 +26,7 @@
     "windows-x86": ["Downloaden voor 32-bits Windows", "Voor 32-bits Windows 10, versie {wersja}"],
     "mac": ["Downloaden voor macOS", "Eén .dmg voor Apple silicon en Intel, versie {wersja}"],
     "linux": ["Downloaden voor Linux", "deb, rpm, Arch of AppImage, versie {wersja}"],
-    "telefon": [
-      "Stuur naar je computer",
-      "Deel of kopieer de link"
-    ]
+    "telefon": ["Stuur naar je computer", "Deel of kopieer de link"]
   },
   "skopiowano": "Link gekopieerd",
   "waga": {
@@ -39,7 +36,7 @@
     },
     "skala": "Rechthoeken zo groot als het geheugen dat elke speler gebruikt",
     "jak": "Hoe ik heb gemeten",
-    "pomiar": "Windows 11, venster open, één nummer dat speelt met de songtekst in beeld, alle processen van de app opgeteld. De browser was Chromium 159 met één tabblad, een nieuw profiel en zonder extensies.",
+    "pomiar": "Windows 11, venster open, één nummer dat speelt met de songtekst in beeld, alle processen van de app opgeteld. De browser was Chromium 159 met één tabblad, een nieuw profiel en zonder extensies. De getallen komen uit de kolom Geheugen in Taakbeheer.",
     "robocze": "Het getal voor Zenith 5 komt uit een testversie. Ik meet het opnieuw op de definitieve versie."
   },
   "muzyka": {
@@ -146,7 +143,10 @@
           ["Oefenmodus", "zet de zang, de drums, de bas of de rest zachter"],
           ["VST3-effecten", "tot vier van jezelf, op Windows"],
           ["Tempo en toonsoort", "elk apart, plus galm, Slowed en Nightcore"],
-          ["Bit-perfect", "met de samplefrequentie van het nummer, op Windows, experimenteel op Linux"],
+          [
+            "Bit-perfect",
+            "met de samplefrequentie van het nummer, op Windows, experimenteel op Linux"
+          ],
           ["Nachtmodus", "zachte stukken omhoog, harde omlaag"],
           ["Stilte overslaan", "langer dan 0,3 seconde"],
           ["Mono en balans", "hetzelfde geluid in beide oren, of meer naar één kant"],
@@ -314,9 +314,9 @@
       [
         "Geheugen terwijl er een nummer speelt",
         "ongeveer {ram} MB",
-        "ongeveer 130 MB, volgens de README",
+        "ongeveer 80 MB, op dezelfde manier gemeten",
         "geen getal gepubliceerd",
-        "638 MB voor 3.12.0, gemeten door de maker van Aeri"
+        "ongeveer 515 MB, op dezelfde manier gemeten"
       ],
       [
         "Meelopende songteksten",
