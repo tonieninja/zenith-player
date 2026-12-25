@@ -72,7 +72,8 @@ pub fn gauss(src: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
     let mut a = src.to_vec();
     let mut b = vec![0.0; w * h];
     for (w, h) in [(w, h), (h, w)] {
-        for s in boxes(sigma) {
+        // pudełko szerokości 1 niczego nie rozmywa, a przy małej σ takie są dwa z trzech
+        for s in boxes(sigma).into_iter().filter(|s| *s > 1) {
             box_rows(&a, &mut b, w, h, s);
             std::mem::swap(&mut a, &mut b);
         }
@@ -93,9 +94,10 @@ pub fn shrink_alpha(
     let (sw, sh) = (w.div_ceil(f) + 2 * pad, h.div_ceil(f) + 2 * pad);
     let mut out = vec![0.0; sw * sh];
     let norm = 1.0 / (255.0 * (f * f) as f32);
-    for y in 0..h {
-        for x in 0..w {
-            out[(y / f + pad) * sw + x / f + pad] += f32::from(alpha[y * w + x]) * norm;
+    for (y, row) in alpha.chunks_exact(w.max(1)).take(h).enumerate() {
+        let to = &mut out[(y / f + pad) * sw + pad..];
+        for (o, block) in to.iter_mut().zip(row.chunks(f)) {
+            block.iter().for_each(|a| *o += f32::from(*a) * norm);
         }
     }
     (out, sw, sh)
