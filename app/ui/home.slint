@@ -24,6 +24,8 @@ export global Home {
     in property <image> hero-bg;
     in property <bool> has-hero-bg;
     in property <[Shelf]> shelves;
+    // półki, które dojdą w następnych klatkach
+    in property <int> missing;
     // 0: wczytywanie, 1: gotowe, 2: pusto
     in property <int> state;
     // 0: koniec kanału, 1: jest dalej, 2: wczytuje, 3: błąd
@@ -40,6 +42,7 @@ export global Home {
     callback more-of(int);
     // półka, liczba kolumn, szerokość miniatury
     callback layout(int, int, length);
+    callback reach(int, bool);
     callback hero-size(length, length, length);
     callback load-more();
     callback retry();
@@ -124,6 +127,7 @@ export component HomeView inherits Rectangle {
             gutter: scroll.gutter;
             vw: root.vw;
             layout(i, cols, thumb) => { Home.layout(i, cols, thumb); }
+            reach(i, on) => { Home.reach(i, on); }
             page(i, d) => { Home.page(i, d); }
             hide(i) => {
                 // po ukryciu półka znika z drzewa, więc jej miejsce czyta się przed nim
@@ -138,5 +142,7 @@ export component HomeView inherits Rectangle {
             menu(i, j, x, y) => { TrackCtx.open("home", i, j, x, y); }
             more-of(i) => { Home.more-of(i); }
         }
+        // zwykła wysokość półki: pasek przewijania nie skacze, a dalsza strona nie wczytuje się przed czasem
+        if Home.missing > 0: Rectangle { height: Home.missing * 380px; }
     }
 }

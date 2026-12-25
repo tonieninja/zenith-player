@@ -639,7 +639,7 @@ component Block inherits Shimmer {
     base: 0.05;
 }
 
-// przyciski podstron nie czekają na sieć, więc szkielet pokazuje je od razu i na miejscu
+// przyciski podstron nie czekają na sieć, więc stoją na miejscu od pierwszej klatki, także nad szkieletem
 component NavPills inherits FlexboxLayout {
     in property <length> gutter;
     alignment: start;
@@ -751,9 +751,13 @@ component ListSkeleton inherits Rectangle {
 
 // szkielet strony w kształcie treści, która go zastąpi
 export component FeedSkeleton inherits VerticalLayout {
-    // home, explore, for-you, shelves, charts, live, grid, row, moods-genres
+    // home, for-you, explore (sama karta), below (półki pod nią), shelves, charts, live, grid, row, moods-genres
     in property <string> variant;
-    property <int> racks: root.variant == "moods-genres" || root.variant == "live" ? 0 : root.variant == "grid" || root.variant == "row" ? 1 : root.variant == "charts" ? 2 : 3;
+    // pod kartą tylko tyle rzędów, ile widać: każdy wydłuża klatkę po kliknięciu i tę, w której znika
+    property <int> racks: root.variant == "explore" || root.variant == "moods-genres" || root.variant == "live" ? 0
+        : root.variant == "grid" || root.variant == "row" ? 1
+        : root.variant == "charts" ? 2
+        : root.variant == "shelves" ? 3 : clamp(ceil((root.vh - (root.vh > 600px ? 500px : 200px)) / 310px), 1, 3);
     in property <length> gutter;
     in property <length> vw;
     in property <length> vh;
@@ -815,7 +819,6 @@ export component FeedSkeleton inherits VerticalLayout {
             }
         }
     }
-    if root.variant == "explore": NavPills { gutter: root.gutter; }
     if root.variant == "moods-genres": Rectangle {
         property <int> cols: max(1, floor((self.width - 2 * root.gutter + 16px) / 196px));
         property <length> tile-w: (self.width - 2 * root.gutter - (self.cols - 1) * 16px) / self.cols;
@@ -1144,7 +1147,13 @@ export component ExploreView inherits Rectangle {
                 size(w, h, s) => { Explore.hero-size(w, h, s); }
             }
         }
-        if !root.skeleton && !root.failed && Explore.page == "explore": NavPills { gutter: scroll.gutter; }
+        if root.skeleton && Explore.page == "explore": FeedSkeleton {
+            variant: "explore";
+            gutter: scroll.gutter;
+            vw: root.vw;
+            vh: root.vh;
+        }
+        if !root.failed && Explore.page == "explore": NavPills { gutter: scroll.gutter; }
         // lista innego kraju w drodze
         for r[i] in Explore.racks: RackView {
             opacity: Explore.stale ? 0.5 : 1;
@@ -1159,7 +1168,7 @@ export component ExploreView inherits Rectangle {
         }
         if root.skeleton || (!root.failed && Explore.page == "moods-genres" && Explore.groups.length == 0): FeedSkeleton {
             // „mood” i „new-releases” mają nagłówek i półki; „more” to siatka albo stacje
-            variant: Explore.live ? "live" : Explore.page == "more" ? "grid" : Explore.page == "mood" || Explore.page == "new-releases" ? "shelves" : Explore.page;
+            variant: Explore.live ? "live" : Explore.page == "explore" ? "below" : Explore.page == "more" ? "grid" : Explore.page == "mood" || Explore.page == "new-releases" ? "shelves" : Explore.page;
             gutter: scroll.gutter;
             vw: root.vw;
             vh: root.vh;

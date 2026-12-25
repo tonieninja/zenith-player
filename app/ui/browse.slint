@@ -66,6 +66,7 @@ export global Browse {
     callback all-songs();
     callback open-top(int, bool);
     callback layout(int, int, length);
+    callback reach(int, bool);
     callback page(int, int);
     callback open(int, int, bool);
     callback more-of(int);
@@ -752,6 +753,7 @@ export component BrowseView inherits Rectangle {
                 }
                 if !s.grid && !s.list: ShelfView {
                     can-hide: false;
+                    reach(i, on) => { Browse.reach(i, on); }
                     shelf: s.shelf;
                     index: i;
                     gutter: scroll.gutter;

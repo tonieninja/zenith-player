@@ -24,6 +24,7 @@ struct ShelfData {
     start: usize,
     cols: usize,
     thumb: f32,
+    reach: bool,
     epoch: i32,
     dir: i32,
     page: Rc<VecModel<Card>>,
@@ -368,9 +369,12 @@ fn clamp_av(w: &AppWindow) -> f32 {
 }
 
 fn fetch_avatar(avatar: &Value, px: u32, seq: u64) {
-    let url = covers::url(avatar, Size::Big);
+    avatar_from(covers::url(avatar, Size::Big), px, seq);
+}
+
+fn avatar_from(url: String, px: u32, seq: u64) {
     zp::rt::spawn(async move {
-        let bytes = cover_cache::get(covers::cache_px(px), url).await.ok();
+        let (bytes, lost) = covers::get(covers::cache_px(px), url.clone()).await;
         let fit = zp::rt::heavy(move || bytes.and_then(|b| covers::fit(&b, px, px, 1.0))).await;
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|st| st.borrow().seq) != seq {
@@ -387,6 +391,13 @@ fn fetch_avatar(avatar: &Value, px: u32, seq: u64) {
                 b.set_avatar(Image::from_rgb8(img));
                 b.set_avatar_loaded(true);
             });
+            if lost {
+                covers::later(move || {
+                    if ST.with(|st| st.borrow().seq) == seq {
+                        avatar_from(url, px, seq);
+                    }
+                });
+            }
         });
     });
 }
@@ -402,32 +413,30 @@ fn fetch_top_covers(px: u32, seq: u64) {
     });
     for (i, url) in urls.into_iter().enumerate().filter(|(i, _)| !ready[*i]) {
         let id = TOP.with(|m| m.row_data(i).map(|r| r.id)).unwrap_or_default().to_string();
-        zp::rt::spawn(async move {
-            let bytes = match url.is_empty() {
-                true => None,
-                false => cover_cache::get(covers::cache_px(px), url).await.ok(),
-            };
-            let fitted = move || {
-                let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
-                fit.unwrap_or_else(|| covers::stub(px, px))
-            };
-            let Ok(buf) = zp::rt::heavy(fitted).await else {
-                return;
-            };
-            let _ = slint::invoke_from_event_loop(move || {
-                if ST.with(|st| st.borrow().seq) != seq {
-                    return;
-                }
-                TOP.with(|m| {
-                    // ukrycie innego utworu mogło przesunąć wiersze, zanim okładka doszła
-                    if let Some((i, mut r)) = m.iter().enumerate().find(|(_, r)| r.id == id) {
-                        (r.cover, r.has_cover) = (Image::from_rgb8(buf), true);
-                        m.set_row_data(i, r);
-                    }
-                });
-            });
-        });
+        fetch_top(url, id, px, seq);
     }
+}
+
+fn fetch_top(url: String, id: String, px: u32, seq: u64) {
+    covers::thumb(url.clone(), px, move |img, lost| {
+        if ST.with(|st| st.borrow().seq) != seq {
+            return;
+        }
+        TOP.with(|m| {
+            // ukrycie innego utworu mogło przesunąć wiersze, zanim okładka doszła
+            if let Some((i, mut r)) = m.iter().enumerate().find(|(_, r)| r.id == id) {
+                (r.cover, r.has_cover) = (img, true);
+                m.set_row_data(i, r);
+            }
+        });
+        if lost {
+            covers::later(move || {
+                if ST.with(|st| st.borrow().seq) == seq {
+                    fetch_top(url, id, px, seq);
+                }
+            });
+        }
+    });
 }
 
 /// Baner w rozmiarze ekranu: plik do 2560 px z pamięci podręcznej, kadr liczy `fit_banner`.
@@ -517,6 +526,7 @@ fn set_shelves(sections: Vec<Value>) {
                 start: 0,
                 cols: 0,
                 thumb: 0.0,
+                reach: true,
                 epoch: 0,
                 dir: 0,
                 page: Rc::new(VecModel::default()),
@@ -529,7 +539,7 @@ fn set_shelves(sections: Vec<Value>) {
         let mut st = st.borrow_mut();
         for new in &mut data {
             if let Some(o) = st.shelves.iter().find(|o| o.title == new.title && (o.grid, o.list) == (new.grid, new.list)) {
-                (new.start, new.cols, new.thumb, new.epoch) = (o.start, o.cols, o.thumb, o.epoch);
+                (new.start, new.cols, new.thumb, new.reach, new.epoch) = (o.start, o.cols, o.thumb, o.reach, o.epoch);
                 (new.page, new.rows, new.songs) = (o.page.clone(), o.rows.clone(), o.songs.clone());
             }
         }
@@ -633,8 +643,8 @@ fn refresh(w: &AppWindow, i: usize) {
         }
         let mut cover = |t: &Value| {
             let key = cover_key(s, t, scale);
-            let img = covers::sized(covers, &key);
-            if !covers.contains_key(&key) {
+            let img = covers::sized(covers, &key).filter(|_| s.reach);
+            if s.reach && !covers.contains_key(&key) {
                 wanted.push(key);
             }
             img
@@ -679,6 +689,7 @@ fn prune(scale: f32) {
         let keep: HashSet<CoverKey> = st
             .shelves
             .iter()
+            .filter(|s| s.reach)
             .flat_map(|s| s.items[shown(s)].iter().map(|t| cover_key(s, t, scale)))
             .collect();
         covers::keep(&mut st.covers, &keep);
@@ -693,10 +704,7 @@ fn fetch_cover(key: CoverKey) {
     let (url, cw, ch, zoom) = key.clone();
     zp::rt::spawn(async move {
         let px = covers::cache_px((cw.max(ch) as f32 * zoom as f32 / 100.0) as u32);
-        let bytes = match url.is_empty() {
-            true => None,
-            false => cover_cache::get(px, url).await.ok(),
-        };
+        let (bytes, lost) = covers::get(px, url).await;
         let fitted = move || {
             let fit = bytes.and_then(|b| covers::fit(&b, cw, ch, zoom as f32 / 100.0));
             fit.unwrap_or_else(|| covers::stub(cw, ch))
@@ -722,6 +730,13 @@ fn fetch_cover(key: CoverKey) {
                     prune(w.window().scale_factor());
                 }
             });
+            if lost {
+                covers::later(move || {
+                    if ST.with(|st| st.borrow().seq == seq && st.borrow().covers.contains_key(&key)) {
+                        fetch_cover(key);
+                    }
+                });
+            }
         });
     });
 }
@@ -734,7 +749,7 @@ fn place(w: &AppWindow, key: &CoverKey) {
         let Some(img) = st.covers.get(key) else {
             return;
         };
-        for s in &st.shelves {
+        for s in st.shelves.iter().filter(|s| s.reach) {
             for (j, t) in s.items[shown(s)].iter().enumerate() {
                 if cover_key(s, t, scale) != *key {
                     continue;
@@ -759,6 +774,18 @@ fn place(w: &AppWindow, key: &CoverKey) {
             }
         }
     });
+}
+
+/// Półka zbliżyła się do okna albo od niego oddaliła, więc jej okładki się wczytują albo zwalniają pamięć.
+fn on_reach(i: usize, on: bool) {
+    let changed = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let s = st.shelves.get_mut(i);
+        s.is_some_and(|s| std::mem::replace(&mut s.reach, on) != on)
+    });
+    if changed {
+        with_window(|w| refresh(w, i));
+    }
 }
 
 fn on_layout(i: usize, cols: usize, thumb: f32) {
@@ -882,7 +909,7 @@ fn all_songs() {
     let name = Some(s(&header, "name"))
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| s(&avatar, "title"));
-    let card = json!({ "id": songs, "type": "artist", "title": name, "artist": name,
+    let card = json!({ "id": songs, "type": "playlist", "title": name, "artist": name,
         "cover": avatar["cover"], "coverSmall": avatar["coverSmall"], "coverLarge": avatar["coverLarge"] });
     crate::play::open_page(format!("collection:{songs}"), Some(card));
 }
@@ -914,7 +941,11 @@ fn subscribe() {
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| s(&avatar, "title"));
     let mut item = avatar.clone();
-    item["id"] = json!(channel);
+    // karta prowadzi na stronę wykonawcy, bo strona samego kanału nie ma jego radia
+    item["id"] = json!(ST.with(|st| st.borrow().id.clone()));
+    if s(&item, "cover").is_empty() {
+        item["cover"] = header["banner"].clone();
+    }
     item["type"] = json!("artist");
     item["title"] = json!(name);
     with_window(|w| {
@@ -964,6 +995,7 @@ pub fn install(w: &AppWindow) {
     let b = w.global::<Browse>();
     b.set_sections(ModelRc::from(SECTIONS.with(Rc::clone)));
     b.set_top(ModelRc::from(TOP.with(Rc::clone)));
+    b.on_reach(|i, on| on_reach(i.max(0) as usize, on));
     b.on_layout(|i, cols, thumb| on_layout(i.max(0) as usize, cols.max(1) as usize, thumb));
     b.on_page(|i, d| on_page(i.max(0) as usize, d));
     b.on_open(|i, j, play| on_open(i.max(0) as usize, j.max(0) as usize, play));

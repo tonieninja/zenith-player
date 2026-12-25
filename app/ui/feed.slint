@@ -245,6 +245,27 @@ export component Arrow inherits Rectangle {
     }
 }
 
+// plakietka w kolorze typu; ogólna to ink 9%
+export component KindBadge inherits Rectangle {
+    in property <string> kind;
+    in property <string> text;
+    property <color> hue: kind == "album" ? #4285f4 : kind == "playlist" ? #0f9d58 : kind == "artist" ? #f4b400
+        : kind == "profile" ? #ab47bc : kind == "podcast" ? #ff5722 : transparent;
+    width: label.preferred-width + 18px;
+    height: label.preferred-height + 6px;
+    border-radius: min(Theme.pill, self.height / 2);
+    background: hue == transparent ? Theme.ink-a(0.09) : hue.with-alpha(kind == "profile" ? 0.2 : 0.18);
+    label := Text {
+        text: root.text;
+        font-size: 10px;
+        font-weight: Theme.fw-heavy;
+        letter-spacing: 0.8px;
+        color: root.hue == transparent ? Theme.ink-a(min(1, 0.65 + Theme.text-boost)) : root.hue.mix(Theme.text-strong, 0.65);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 // karta: miniatura, tytuł i podpis po dwie linie
 export component CardView inherits Rectangle {
     in property <Card> card;
@@ -461,9 +482,17 @@ export component ShelfView inherits Rectangle {
     property <length> card-max: shelf.video ? 320px : 100000px;
     property <length> thumb: min(card-w, card-max) - 20px;
     property <bool> hover: hover-area.has-hover;
-    init => { root.layout(index, cols, thumb); }
+    // okładki półek dalszych niż pół okna czekają na dysku; przewijanie dochodzi do nich później, niż się wczytają
+    callback reach(int, bool);
+    property <bool> in-reach: self.absolute-position.y < 1.5 * Theme.win-h && self.absolute-position.y + self.height > -0.5 * Theme.win-h;
+    init => {
+        // najpierw zasięg, bo układ od razu zamawia okładki
+        root.reach(index, in-reach);
+        root.layout(index, cols, thumb);
+    }
     changed cols => { root.layout(index, cols, thumb); }
     changed thumb => { root.layout(index, cols, thumb); }
+    changed in-reach => { root.reach(index, in-reach); }
     property <length> title-size: clamp(vw * 1.6%, 18px, 22px);
     // bez strzałek nagłówek nie ma ich wysokości, więc 32 px liczy się tylko z przyciskami
     property <bool> has-right: shelf.more || shelf.can-prev || shelf.can-next || can-hide;
@@ -609,6 +638,8 @@ export global Pages {
     callback turned();
     // przejście poza kompozytorem: strony z listami rozjaśniają się od zera (`fresh` w app.slint)
     in property <bool> gone;
+    // zmiana wielkości interfejsu: środek strony zostaje na środku, choć treść ma inną wysokość
+    in property <bool> hold;
 }
 
 // ::-webkit-scrollbar: 8 px, kciuk 4 px w środku, ink 14% (28% na hover)
@@ -675,6 +706,15 @@ export component PageScroll inherits Rectangle {
     }
     property <int> top-rev: Pages.top-rev;
     changed top-rev => { fl.content-y = 0; }
+    property <bool> hold: Pages.hold;
+    property <float> mid;
+    changed hold => {
+        if root.hold {
+            root.mid = root.top > 0 && fl.content-height > 0 ? (root.top + fl.height / 2) / fl.content-height : 0;
+        } else if root.mid > 0 {
+            root.scroll-to(root.mid * fl.content-height - fl.height / 2);
+        }
+    }
     init => { Pages.y = 0; }
     public function scroll-to(y: length) {
         fl.content-y = max(fl.height - fl.content-height, min(0, -y));
@@ -773,7 +813,7 @@ export component PlayPill inherits Rectangle {
     height: max(20px, label.preferred-height) + 24px;
     // skórki: coral 8 px na --accent-fill, fjord 4 px na akcencie, pixel płytka, contrast na primary
     property <string> skin: Theme.skin;
-    property <color> ink: skin == "coral" ? #ffffff : skin == "pixel" ? Theme.text-primary : skin == "contrast" ? Theme.on-primary
+    property <color> ink: skin == "coral" ? #ffffff : skin == "pixel" ? Theme.text-primary : skin == "contrast" ? (on-dark ? Theme.night.on-primary : Theme.on-primary)
         : skin == "fjord" && !Theme.dark ? #ffffff : on-dark ? Theme.night.on-accent : Theme.on-accent;
     Rectangle {
         y: root.lift;
@@ -786,6 +826,7 @@ export component PlayPill inherits Rectangle {
         SkinButton {
             pressed: ta.pressed && (skin == "pixel" || skin == "");
             on: skin != "pixel";
+            on-dark: root.on-dark;
             radius: parent.border-radius;
         }
         Icon {
@@ -1359,6 +1400,7 @@ export component ActionPill inherits Rectangle {
         drop-shadow-blur: max(0px, -10 * root.lift);
         drop-shadow-color: #000000.with-alpha(skin == "" ? 0.4 * Theme.shade : 0);
         SkinButton {
+            on-dark: root.on-dark;
             hover: root.hot;
             pressed: ta.pressed;
             on: root.on;
