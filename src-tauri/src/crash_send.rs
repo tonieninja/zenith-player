@@ -175,7 +175,10 @@ fn no_ids(s: &str) -> String {
     let flush = |w: &mut String, out: &mut String| {
         let looks = w.len() >= 11
             && w.chars()
-                .any(|c| c.is_ascii_digit() || c == '_' || c == '-');
+                .any(|c| c.is_ascii_digit() || c == '_' || c == '-')
+            || w.len() == 11
+                && w.contains(|c: char| c.is_ascii_lowercase())
+                && w[1..].matches(|c: char| c.is_ascii_uppercase()).count() >= 3;
         out.push_str(if looks { "<id>" } else { w });
         w.clear();
     };
@@ -257,6 +260,10 @@ mod tests {
             "[zaudio] open <id> at <id>, PlaybackEnd 0xC0000005"
         );
         assert_eq!(no_ids("onnxruntime.dll+0xab033"), "onnxruntime.dll+0xab033");
+        assert_eq!(
+            no_ids("ok for aBcDefGhiJk, Voicemeeter"),
+            "ok for <id>, Voicemeeter"
+        );
     }
 
     #[test]
