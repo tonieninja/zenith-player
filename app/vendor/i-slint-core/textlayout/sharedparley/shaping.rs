@@ -171,6 +171,34 @@ impl LayoutWithoutLineBreaksBuilder {
         builder
     }
 
+    /// Zenith: the `…` in this font, or `None` if it can't be shaped for some rare reason.
+    pub(super) fn ellipsis(&self, font_context: &mut FontContext) -> Option<Ellipsis> {
+        let request = self.font_request.as_ref();
+        let spacing = request.and_then(|r| r.letter_spacing).unwrap_or_default();
+        let key = (
+            request.map(|r| FontQueryKey {
+                family: r.family.clone(),
+                weight: r.weight,
+                italic: r.italic,
+            }),
+            [self.pixel_size, spacing, LogicalLength::new(self.scale_factor.get())]
+                .map(|v| v.get().to_bits()),
+        );
+        if let Some(known) = font_context.ellipses.get(&key) {
+            return known.clone();
+        }
+        let mut layout = self.build(font_context, "…", None, None);
+        layout.break_all_lines(None);
+        let ellipsis = layout.lines().next().and_then(|line| match line.items().next()? {
+            parley::layout::PositionedLayoutItem::GlyphRun(run) => {
+                Some((run.positioned_glyphs().next()?, run.run().font().clone()))
+            }
+            _ => None,
+        });
+        font_context.ellipses.insert(key, ellipsis.clone());
+        ellipsis
+    }
+
     /// Note that the selection is deliberately absent here: it is a rendering concern, not a
     /// styling one, and baking it into the layout both makes the layout uncacheable across
     /// selection changes and makes sub-glyph selection boundaries unrepresentable. See

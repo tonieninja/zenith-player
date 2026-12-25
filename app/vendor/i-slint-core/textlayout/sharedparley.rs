@@ -39,7 +39,11 @@ pub struct FontContext {
     registered_static_fonts: HashSet<(usize, usize)>,
     /// See [`Self::query_font`].
     resolved_fonts: HashMap<FontQueryKey, Option<ResolvedFont>>,
+    /// Zenith: `…` na krój, rozmiar, skalę i odstęp liter; każdy ucinany napis układał go od nowa.
+    ellipses: HashMap<(Option<FontQueryKey>, [u32; 3]), Option<Ellipsis>>,
 }
+
+type Ellipsis = (parley::layout::Glyph, parley::FontData);
 
 /// The fields of a [`FontRequest`] that [`FontRequest::query_fontique`] matches on.
 #[derive(PartialEq, Eq, Hash)]
@@ -76,6 +80,7 @@ impl FontContext {
             inner,
             registered_static_fonts: HashSet::default(),
             resolved_fonts: HashMap::default(),
+            ellipses: HashMap::default(),
         }
     }
 
@@ -105,6 +110,7 @@ impl FontContext {
     /// collection, which the collection doesn't report, are seen from the next frame on.
     pub fn begin_frame(&mut self) {
         self.resolved_fonts.clear();
+        self.ellipses.clear();
     }
 
     pub fn register_fonts(
@@ -112,6 +118,7 @@ impl FontContext {
         data: fontique::Blob<u8>,
     ) -> Vec<(fontique::FamilyId, Vec<fontique::FontInfo>)> {
         self.resolved_fonts.clear();
+        self.ellipses.clear();
         self.inner.collection.register_fonts(data, None)
     }
 
@@ -127,6 +134,7 @@ impl FontContext {
     pub fn clear_registered_static_fonts(&mut self) {
         self.registered_static_fonts.clear();
         self.resolved_fonts.clear();
+        self.ellipses.clear();
     }
 }
 
