@@ -112,7 +112,7 @@ pub fn unpark() {
     let theme = w.global::<crate::ui::Theme>();
     theme.set_entering(true);
     if reopens(&tab) {
-        show(&w);
+        show(&w, false);
     } else {
         PARKED.set(None);
         w.global::<Nav>().set_tab(tab);
@@ -121,7 +121,7 @@ pub fn unpark() {
     theme.set_entering(false);
 }
 
-fn show(w: &AppWindow) {
+fn show(w: &AppWindow, again: bool) {
     PARKED.set(None);
     let nav = w.global::<Nav>();
     HISTORY.with(|h| {
@@ -136,7 +136,7 @@ fn show(w: &AppWindow) {
             "search" => crate::results::open(w, arg),
             "browse" => crate::browse::open(w, arg),
             "collection" => crate::collection::open(w, arg),
-            "settings" => crate::settings::open(w, raw, arg),
+            "settings" => crate::settings::open(w, raw, arg, again),
             "home" => crate::home::entered(w),
             "recap" => crate::recap::open(w),
             _ => {}
@@ -151,6 +151,9 @@ fn show(w: &AppWindow) {
         }
         if tab != "recap" {
             crate::recap::hide(w);
+        }
+        if tab != "home" {
+            crate::home::left(w);
         }
         nav.set_tab(tab.into());
         crate::cinema::restage(w);
@@ -248,9 +251,9 @@ pub fn install(w: &AppWindow) {
             crate::veil::page(&w, &from, &to, what == "back");
             crate::flight::leave(&w, &from, &to);
         }
-        show(&w);
+        show(&w, matches!(what.as_str(), "back" | "forward"));
     });
-    show(w);
+    show(w, false);
     let find = w.global::<Find>();
     find.set_can_recognize(!cfg!(target_os = "macos"));
     find.on_recognize(|| zp::tray_action("recognize"));

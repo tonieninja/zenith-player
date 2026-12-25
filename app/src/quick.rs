@@ -218,6 +218,7 @@ fn tune(q: &QuickWindow) {
     });
     let had = Cell::new(false);
     q.window().on_winit_window_event(move |_, ev| {
+        crate::engine::used(ev);
         if let winit::event::WindowEvent::Focused(on) = ev {
             if had.replace(*on) && !on {
                 slint::Timer::single_shot(Duration::from_millis(60), || {

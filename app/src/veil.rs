@@ -65,6 +65,21 @@ pub fn start(w: &AppWindow, area: [f32; 4], kind: Kind) {
     begin(w, area, kind);
 }
 
+pub fn under(w: &AppWindow, area: [f32; 4], kind: Kind, f: impl FnOnce(&AppWindow) + 'static) {
+    let on = crate::engine::visible() && begin(w, area, kind);
+    #[cfg(windows)]
+    if let Some(h) = crate::chrome::hwnd_of(w).filter(|_| on) {
+        let w = w.as_weak();
+        return i_slint_backend_winit::after_frame(h.0 as isize, move || {
+            if let Some(w) = w.upgrade() {
+                f(&w);
+            }
+        });
+    }
+    let _ = on;
+    f(w)
+}
+
 fn begin(w: &AppWindow, area: [f32; 4], kind: Kind) -> bool {
     #[cfg(windows)]
     let on = allowed(w)
@@ -91,7 +106,7 @@ pub fn page(w: &AppWindow, from: &str, to: &str, back: bool) {
     enter(w, area, page_kind(from, to, back));
 }
 
-fn page_area(w: &AppWindow) -> [f32; 4] {
+pub fn page_area(w: &AppWindow) -> [f32; 4] {
     let size = w.window().size().to_logical(w.window().scale_factor());
     let (x, y) = (w.get_sidebar_w(), w.global::<Theme>().get_titlebar_h());
     [x, y, size.width - x - w.get_dock_w(), size.height - y - w.get_player_h()]
@@ -213,7 +228,7 @@ pub fn all(w: &AppWindow) {
 pub fn install(w: &AppWindow) {
     let weak = w.as_weak();
     w.global::<Pages>().on_turned(move || {
-        if let Some(w) = weak.upgrade() {
+        if let Some(w) = weak.upgrade().filter(|_| !crate::explore::filling()) {
             view(&w);
         }
     });
@@ -314,9 +329,6 @@ mod layers {
         let old = comp.shot(owner, &group, rect)?;
         old.place(x0 as f32, y0 as f32)?;
         comp.commit()?;
-        if kind == Kind::Melt {
-            comp.wait()?;
-        }
         let id = V.with(|v| {
             let v = &mut *v.borrow_mut();
             v.1.retain(|o| o.rect != rect || over.is_some());
@@ -354,13 +366,14 @@ mod layers {
     }
 
     fn entered(w: &AppWindow, owner: HWND) {
+        thread_local!(static STAY: slint::Timer = slint::Timer::default());
         let weak = w.as_weak();
         i_slint_backend_winit::after_frame(owner.0 as isize, move || {
-            slint::Timer::single_shot(Duration::ZERO, move || {
+            STAY.with(|t| t.start(slint::TimerMode::SingleShot, Duration::from_secs_f64(time::SLIDE), move || {
                 if let Some(w) = weak.upgrade() {
                     w.global::<crate::ui::Theme>().set_entering(false);
                 }
-            });
+            }));
         });
         w.window().request_redraw();
     }

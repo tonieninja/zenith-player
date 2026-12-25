@@ -51,6 +51,7 @@ struct ShelfData {
     start: usize,
     cols: usize,
     thumb: f32,
+    reach: bool,
     epoch: i32,
     dir: i32,
     page: Rc<VecModel<Card>>,
@@ -78,6 +79,7 @@ thread_local! {
     static STATE: Box<RefCell<State>> = Box::default();
     static MODEL: Rc<VecModel<Shelf>> = Rc::new(VecModel::default());
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
+    static FILL: slint::Timer = slint::Timer::default();
 }
 
 fn with_window(f: impl FnOnce(&AppWindow)) {
@@ -357,6 +359,7 @@ pub fn load() {
                     zp::diag::warn(format!("[app] home: {e}"));
                     if !STATE.with(|s| s.borrow().loaded) {
                         with_window(|w| w.global::<Home>().set_state(2));
+                        crate::covers::later(online);
                     }
                 }
             }
@@ -422,6 +425,7 @@ fn shelf_from(s: &Value, key: String) -> ShelfData {
         start: 0,
         cols: 0,
         thumb: 0.0,
+        reach: true,
         epoch: 0,
         dir: 0,
         page: Rc::new(VecModel::default()),
@@ -477,7 +481,7 @@ fn show(
         let mut st = st.borrow_mut();
         for s in &mut shelves {
             if let Some(old) = st.shelves.iter().find(|o| o.key == s.key) {
-                (s.start, s.cols, s.thumb) = (old.start, old.cols, old.thumb);
+                (s.start, s.cols, s.thumb, s.reach) = (old.start, old.cols, old.thumb, old.reach);
             }
         }
         st.shelves = shelves;
@@ -505,6 +509,8 @@ fn show(
         });
         let more = STATE.with(|s| s.borrow().next.is_some());
         home.set_more(if more { 1 } else { 0 });
+        FILL.with(slint::Timer::stop);
+        home.set_missing(0);
         home.set_state(1);
         let n = STATE.with(|s| s.borrow().shelves.len());
         for i in 0..n {
@@ -527,6 +533,7 @@ fn put_mixes(w: &AppWindow, mixes: Option<Value>) {
         (s.loaded && !same).then(|| s.shelves.iter().position(|x| x.key == MIXES_SHELF))
     });
     let Some(old) = old else { return };
+    whole(w);
     let mut new = mixes_shown(&zp::filters::Keep::now(), &load_hidden());
     if let (Some(i), Some(new)) = (old, new.take_if(|_| old.is_some())) {
         STATE.with(|s| {
@@ -546,6 +553,7 @@ fn put_mixes(w: &AppWindow, mixes: Option<Value>) {
 }
 
 fn insert(w: &AppWindow, at: usize, s: ShelfData) {
+    whole(w);
     let row = row_of(&s);
     let at = STATE.with(|st| {
         let mut st = st.borrow_mut();
@@ -623,8 +631,8 @@ fn refresh_page(w: &AppWindow, i: usize) {
                 let (cw, ch, zoom) = cover_box(s, t, scale);
                 let url = covers::url(t, if big { Size::Big } else { Size::Medium });
                 let key = (url, cw, ch, (zoom * 100.0) as u32);
-                let img = covers::sized(covers, &key);
-                if !covers.contains_key(&key) {
+                let img = covers::sized(covers, &key).filter(|_| s.reach);
+                if s.reach && !covers.contains_key(&key) {
                     wanted.push(key);
                 }
                 card_of(t, img, s.video)
@@ -650,7 +658,7 @@ fn prune_covers(scale: f32) {
     STATE.with(|st| {
         let mut st = st.borrow_mut();
         let mut keep = HashSet::new();
-        for s in &st.shelves {
+        for s in st.shelves.iter().filter(|s| s.reach) {
             for t in s.items.iter().skip(s.start).take(s.cols) {
                 let (cw, ch, zoom) = cover_box(s, t, scale);
                 let url = covers::url(t, if big { Size::Big } else { Size::Medium });
@@ -668,10 +676,7 @@ fn fetch_cover(key: CoverKey) {
     let (url, cw, ch, zoom) = key.clone();
     zp::rt::spawn(async move {
         let px = covers::cache_px((cw.max(ch) as f32 * zoom as f32 / 100.0) as u32);
-        let bytes = match url.is_empty() {
-            true => None,
-            false => cover_cache::get(px, url).await.ok(),
-        };
+        let (bytes, lost) = covers::get(px, url).await;
         let fitted = move || {
             let fit = bytes.and_then(|b| covers::fit(&b, cw, ch, zoom as f32 / 100.0));
             fit.unwrap_or_else(|| covers::stub(cw, ch))
@@ -693,6 +698,13 @@ fn fetch_cover(key: CoverKey) {
                     prune_covers(w.window().scale_factor());
                 }
             });
+            if lost {
+                covers::later(move || {
+                    if STATE.with(|st| st.borrow().covers.contains_key(&key)) {
+                        fetch_cover(key);
+                    }
+                });
+            }
         });
     });
 }
@@ -705,7 +717,7 @@ fn place_cover(w: &AppWindow, key: &CoverKey) {
         let Some(img) = st.covers.get(key) else {
             return;
         };
-        for s in &st.shelves {
+        for s in st.shelves.iter().filter(|s| s.reach) {
             for (j, t) in s.items.iter().skip(s.start).take(s.cols).enumerate() {
                 let (cw, ch, zoom) = cover_box(s, t, scale);
                 let url = covers::url(t, if big { Size::Big } else { Size::Medium });
@@ -719,6 +731,17 @@ fn place_cover(w: &AppWindow, key: &CoverKey) {
             }
         }
     });
+}
+
+fn on_reach(i: usize, on: bool) {
+    let changed = STATE.with(|st| {
+        let mut st = st.borrow_mut();
+        let s = st.shelves.get_mut(i);
+        s.is_some_and(|s| std::mem::replace(&mut s.reach, on) != on)
+    });
+    if changed {
+        with_window(|w| refresh_page(w, i));
+    }
 }
 
 fn on_layout(i: usize, cols: usize, thumb: f32) {
@@ -878,6 +901,7 @@ fn load_more() {
 }
 
 fn append(mut sections: Vec<Value>, quick: Vec<Value>, next: Option<(String, Option<String>)>) {
+    with_window(whole);
     let keep = zp::filters::Keep::now();
     let hidden = load_hidden();
     let late = STATE.with(|st| {
@@ -946,7 +970,7 @@ fn show_hero(w: &AppWindow) {
     let small = covers::url(&hero, Size::Small);
     let id = hero["id"].clone();
     zp::rt::spawn(async move {
-        let cover = cover_cache::get(covers::cache_px(side), big).await.ok();
+        let (cover, lost) = covers::get(covers::cache_px(side), big).await;
         let cover = match cover {
             Some(b) => zp::rt::heavy(move || covers::fit(&b, side, side, 1.0))
                 .await
@@ -970,6 +994,13 @@ fn show_hero(w: &AppWindow) {
                 }
                 hero_backdrop(w);
             });
+            if lost {
+                covers::later(move || {
+                    if STATE.with(|s| s.borrow().hero.as_ref().is_some_and(|h| h["id"] == id)) {
+                        with_window(show_hero);
+                    }
+                });
+            }
         });
     });
 }
@@ -1115,9 +1146,63 @@ pub fn rest(w: &AppWindow) {
     home.set_has_hero_bg(false);
 }
 
+thread_local!(static WAIT: slint::Timer = slint::Timer::default());
+
+pub fn left(w: &AppWindow) {
+    const AWAY: std::time::Duration = std::time::Duration::from_secs(300);
+    let weak = w.as_weak();
+    WAIT.with(|t| {
+        if t.running() || STATE.with(|st| st.borrow().rested) {
+            return;
+        }
+        t.start(slint::TimerMode::SingleShot, AWAY, move || {
+            if let Some(w) = weak.upgrade().filter(|w| w.global::<crate::ui::Nav>().get_tab() != "home") {
+                rest(&w);
+            }
+        });
+    });
+}
+
+fn shorten(w: &AppWindow) {
+    let (n, all) = STATE.with(|st| {
+        let s = &st.borrow().shelves;
+        (s.iter().rposition(|s| s.reach).map_or(0, |i| i + 1), s.len())
+    });
+    MODEL.with(|m| (n..m.row_count()).rev().for_each(|i| drop(m.remove(i))));
+    w.global::<Home>().set_missing((all - n) as i32);
+    FILL.with(|t| {
+        t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(4), || {
+            with_window(|w| {
+                if !grow(w) {
+                    FILL.with(slint::Timer::stop);
+                }
+            })
+        })
+    });
+}
+
+fn grow(w: &AppWindow) -> bool {
+    MODEL.with(|m| {
+        let (row, left) = STATE.with(|st| {
+            let s = &st.borrow().shelves;
+            (s.get(m.row_count()).map(row_of), s.len().saturating_sub(m.row_count() + 1))
+        });
+        w.global::<Home>().set_missing(left as i32);
+        row.map(|r| m.push(r)).is_some()
+    })
+}
+
+fn whole(w: &AppWindow) {
+    while grow(w) {}
+}
+
 pub fn entered(w: &AppWindow) {
+    WAIT.with(slint::Timer::stop);
     if STATE.with(|st| std::mem::take(&mut st.borrow_mut().rested)) {
         show_hero(w);
+    }
+    if w.global::<crate::ui::Nav>().get_tab() != "home" {
+        shorten(w);
     }
     crate::recs::check_taste(w);
     crate::recap::banner(w);
@@ -1135,6 +1220,7 @@ pub fn install(w: &AppWindow) {
     WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
     let home = w.global::<Home>();
     home.on_layout(|i, cols, thumb| on_layout(i as usize, cols.max(1) as usize, thumb));
+    home.on_reach(|i, on| on_reach(i as usize, on));
     home.on_page(|i, d| on_page(i as usize, d));
     home.on_hide(|i| on_hide(i as usize));
     home.on_slid(|x, y, wide, gone| with_window(|w| crate::veil::below(w, [x, y, wide], gone)));

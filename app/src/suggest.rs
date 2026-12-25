@@ -322,7 +322,7 @@ fn palette_rows(st: &St) -> Vec<Row> {
     let search = cmd(
         "YouTube Music",
         include_bytes!("../ui/icons/search.svg"),
-        tr("paletteMusic").replace("{q}", q),
+        tr("paletteMusic").replace("{q}", &apart(q)),
         String::new(),
         String::new(),
         Run::Search(q.to_string()),
@@ -395,6 +395,10 @@ fn build_search(st: &St) -> Vec<Row> {
         }
     }
     rows
+}
+
+fn apart(name: &str) -> String {
+    if i_slint_core::mirrored() && !name.is_empty() { format!("\u{2068}{name}\u{2069}") } else { name.to_string() }
 }
 
 pub(crate) fn type_label(t: &Value) -> String {
@@ -471,8 +475,8 @@ fn row_of(r: &Row, prev: Option<&Row>, thumbs: &HashMap<String, Image>) -> Sugge
         },
         Row::Item(t, own) => {
             let label = if *own { tr("searchOwn") } else { type_label(t) };
-            let artist = t["artist"].as_str().unwrap_or("");
-            let sub: Vec<&str> = [label.as_str(), artist]
+            let artist = apart(t["artist"].as_str().unwrap_or(""));
+            let sub: Vec<&str> = [label.as_str(), artist.as_str()]
                 .into_iter()
                 .filter(|s| !s.is_empty())
                 .collect();

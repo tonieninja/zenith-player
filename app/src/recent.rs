@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
+use zenith_player_lib::{self as zp, innertube, prefs};
 
 const KEY: &str = "zenith_recent";
 const SHELF: &str = "recent";
@@ -193,16 +193,20 @@ pub fn covers_for(w: &AppWindow) {
     for (i, url) in urls.into_iter().enumerate() {
         let zoom = if url.contains("i.ytimg.com/vi/") { 1.34 } else { 1.0 };
         zp::rt::spawn(async move {
-            let bytes = match url.is_empty() {
-                true => None,
-                false => cover_cache::get(covers::cache_px(px), url).await.ok(),
-            };
+            let (bytes, lost) = covers::get(covers::cache_px(px), url).await;
             let fitted = move || bytes.and_then(|b| covers::fit(&b, px, px, zoom)).unwrap_or_else(|| covers::stub(px, px));
             let Ok(buf) = zp::rt::heavy(fitted).await else { return };
             let _ = slint::invoke_from_event_loop(move || {
                 let rows = ROWS.with(Rc::clone);
                 if let Some(row) = rows.row_data(i).filter(|_| GEN.get() == gen) {
                     rows.set_row_data(i, RecentTile { cover: Image::from_rgb8(buf), has_cover: true, ..row });
+                    if lost {
+                        covers::later(move || {
+                            if GEN.get() == gen {
+                                WINDOW.with_borrow(slint::Weak::upgrade).iter().for_each(covers_for);
+                            }
+                        });
+                    }
                 }
             });
         });
