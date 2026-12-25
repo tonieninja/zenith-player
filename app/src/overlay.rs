@@ -193,6 +193,7 @@ fn keep_edge(w: &LyricsWindow, from: i32) {
     let height = std::cell::Cell::new(w.window().size().height as i32);
     hold_edge(w.window(), height.get() - from);
     w.window().on_winit_window_event(move |win, ev| {
+        crate::engine::used(ev);
         if let winit::event::WindowEvent::Resized(s) = ev {
             hold_edge(win, s.height as i32 - height.replace(s.height as i32));
         }

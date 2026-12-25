@@ -65,6 +65,8 @@ thread_local! {
     // akcja, do której edytor w ustawieniach łapie następny skrót
     static LISTEN: Cell<Option<usize>> = const { Cell::new(None) };
     static STOPPED: Cell<Option<usize>> = const { Cell::new(None) };
+    // przycisk „+”, do którego fokus wraca po złapaniu skrótu
+    static BACK: RefCell<i_slint_core::item_tree::ItemWeak> = RefCell::default();
     // litera z miejsca ostatniego klawisza (e.code), niezależna od układu klawiatury
     static PLACE: Cell<Option<char>> = const { Cell::new(None) };
 }
@@ -322,6 +324,7 @@ pub fn settings_press(w: &AppWindow, id: &str) -> bool {
         return false;
     };
     LISTEN.set((STOPPED.take() != Some(i)).then_some(i));
+    BACK.set(i_slint_core::window::WindowInner::from_pub(w.window()).focus_item.borrow().clone());
     // klawisze idą do głównego FocusScope, nie do pola szukania ustawień
     let k = w.global::<Keys>();
     k.set_home_rev(k.get_home_rev() + 1);
@@ -348,7 +351,7 @@ pub fn settings_item(id: &str, n: usize) -> bool {
     true
 }
 
-/// Łapanie skrótu w edytorze; Tab przechodzi dalej, Esc przerywa, zarezerwowane klawisze nic nie robią.
+/// Łapanie skrótu w edytorze; Tab przechodzi dalej, Esc przerywa, a po zarezerwowanym klawiszu czeka na inny.
 fn capture(i: usize, combo: Option<String>) -> bool {
     let Some(combo) = combo else {
         return true;
@@ -357,6 +360,7 @@ fn capture(i: usize, combo: Option<String>) -> bool {
         return false;
     }
     if combo != "Escape" && reserved(&combo) {
+        crate::toast::push(&tr("hkReserved"), crate::toast::Tone::Info);
         return true;
     }
     LISTEN.set(None);
@@ -369,6 +373,9 @@ fn capture(i: usize, combo: Option<String>) -> bool {
         }
     }
     crate::settings::refresh();
+    if let Some(w) = crate::settings::window() {
+        crate::menu::hand_back(&w, &BACK.take());
+    }
     true
 }
 
@@ -566,7 +573,7 @@ fn scroll(w: &AppWindow, combo: &str) -> bool {
 
 /// Zaznaczenie na liście leżącej na wierzchu; fałsz, gdy nic na niej nie jest zaznaczone.
 fn selection(w: &AppWindow, all: bool) -> bool {
-    use crate::ui::{Coll, Lib};
+    use crate::ui::{Coll, Lib, Results};
     macro_rules! on {
         ($list:expr) => {{
             let list = $list;
@@ -589,6 +596,7 @@ fn selection(w: &AppWindow, all: bool) -> bool {
     let page = match w.global::<Nav>().get_tab().as_str() {
         "library" => on!(w.global::<Lib>()),
         "collection" => on!(w.global::<Coll>()),
+        "search" => on!(w.global::<Results>()),
         _ => false,
     };
     page || !first && on!(w.global::<Queue>())
