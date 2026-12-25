@@ -163,8 +163,7 @@ pub fn rows() -> Vec<SetRow> {
 }
 
 /// Przycisk panelu: 1 zaczyna łapanie skrótu, 2 czyści pole.
-pub fn settings_press(w: &crate::ui::AppWindow, id: &str, which: i32) -> bool {
-    use slint::ComponentHandle;
+pub fn settings_press(id: &str, which: i32) -> bool {
     if id == "global-hotkeys:reset" {
         LISTEN.set(None);
         save(&zp::default_hotkey_bindings());
@@ -184,8 +183,6 @@ pub fn settings_press(w: &crate::ui::AppWindow, id: &str, which: i32) -> bool {
         return true;
     }
     LISTEN.set((STOPPED.take() != Some(i)).then_some(i));
-    let k = w.global::<crate::ui::Keys>();
-    k.set_home_rev(k.get_home_rev() + 1);
     true
 }
 
@@ -259,11 +256,15 @@ pub fn key(event: &WindowEvent) -> bool {
         mods |= ModifiersState::CONTROL | ModifiersState::ALT;
     }
     let Some(acc) = accelerator(code, mods) else {
-        return !matches!(
+        let whole = !matches!(
             code,
             KeyCode::ControlLeft | KeyCode::ControlRight | KeyCode::AltLeft | KeyCode::AltRight
                 | KeyCode::ShiftLeft | KeyCode::ShiftRight | KeyCode::SuperLeft | KeyCode::SuperRight
         );
+        if whole {
+            crate::toast::push(&tr("hkReserved"), crate::toast::Tone::Info);
+        }
+        return whole;
     };
     LISTEN.set(None);
     let mut all = zp::saved_hotkey_bindings();

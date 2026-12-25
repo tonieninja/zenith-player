@@ -10,6 +10,8 @@ export struct Night {
     accent-1: color,
     accent-2: color,
     on-accent: color,
+    primary: color,
+    on-primary: color,
 }
 
 export global Theme {
@@ -80,7 +82,7 @@ export global Theme {
     out property <easing> ease-pop: spring(0.4);
     // wiersze tekstu i wysuwane panele: bez przelotu, jak sprężyna warstw kompozytora (layers/motion.rs)
     out property <easing> ease-glide: spring(0);
-    // pierwsza klatka strony otwartej z przejściem (veil.rs): jej części nie wchodzą drugi raz
+    // strona wjeżdża zasłoną (veil.rs): jej części nie wchodzą drugi raz
     in property <bool> entering;
     // bez ruchu: skórka pixel albo „Ogranicz ruch”; dla ruchu z animation-tick, którego Slint nie wstrzyma
     in property <bool> still;

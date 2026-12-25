@@ -92,6 +92,8 @@ export global Form {
     callback card-sized(length);
     callback submit();
     callback close();
+    // klik obok okna
+    callback outside();
 }
 
 component FieldView inherits Rectangle {
@@ -303,7 +305,7 @@ export component FormLayer inherits Rectangle {
     background: #00000099.with-alpha(shown ? 0.6 : 0);
     animate background { duration: Theme.fade-in(200ms); }
     TouchArea {
-        clicked => { Form.close(); }
+        clicked => { Form.outside(); }
         scroll-event => { accept }
     }
     fs := FocusScope {

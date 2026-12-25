@@ -165,6 +165,16 @@ pub fn install(w: &AppWindow) {
         }
     });
     let weak = w.as_weak();
+    // klik obok bywa przypadkowy, więc okno z niezapisanymi tagami zamyka dopiero krzyżyk albo Escape
+    f.on_outside(move || {
+        let Some(w) = weak.upgrade() else { return };
+        let f = w.global::<Form>();
+        let changed = ST.with(|s| s.borrow().as_ref().is_some_and(|s| s.tags != s.common));
+        if f.get_tag_text().trim().is_empty() && !changed {
+            f.invoke_close();
+        }
+    });
+    let weak = w.as_weak();
     // twórca często nie ma strony wykonawcy, a wyniki pokazują i ją, i utwory z jego nazwiskiem
     f.on_name_clicked(move |name| {
         let Some(w) = weak.upgrade() else { return };
