@@ -26,10 +26,7 @@
     "windows-x86": ["Scarica per Windows a 32 bit", "Per Windows 10 a 32 bit, versione {wersja}"],
     "mac": ["Scarica per macOS", "Un solo .dmg per Apple silicon e Intel, versione {wersja}"],
     "linux": ["Scarica per Linux", "deb, rpm, Arch o AppImage, versione {wersja}"],
-    "telefon": [
-      "Mandalo al computer",
-      "Condividi o copia il link"
-    ]
+    "telefon": ["Mandalo al computer", "Condividi o copia il link"]
   },
   "skopiowano": "Link copiato",
   "waga": {
@@ -39,7 +36,7 @@
     },
     "skala": "Rettangoli grandi quanto la memoria occupata da ogni player",
     "jak": "Come ho misurato",
-    "pomiar": "Windows 11, finestra aperta, un brano in riproduzione con il testo sullo schermo, sommati tutti i processi dell’app. Il browser era Chromium 159 con una scheda, un profilo nuovo e nessuna estensione.",
+    "pomiar": "Windows 11, finestra aperta, un brano in riproduzione con il testo sullo schermo, sommati tutti i processi dell’app. Il browser era Chromium 159 con una scheda, un profilo nuovo e nessuna estensione. I numeri sono quelli della colonna Memoria in Gestione attività.",
     "robocze": "Il numero di Zenith 5 viene da una versione di prova. Lo misurerò di nuovo su quella definitiva."
   },
   "muzyka": {
@@ -152,7 +149,10 @@
           ["Modalità esercizio", "abbassa la voce, la batteria, il basso o il resto"],
           ["Effetti VST3", "fino a quattro dei tuoi, su Windows"],
           ["Velocità e tonalità", "ognuna per conto suo, più riverbero, Slowed e Nightcore"],
-          ["Bit-perfect", "alla frequenza di campionamento del brano, su Windows, sperimentale su Linux"],
+          [
+            "Bit-perfect",
+            "alla frequenza di campionamento del brano, su Windows, sperimentale su Linux"
+          ],
           ["Modalità notte", "le parti piano su, quelle forti giù"],
           ["Salta i silenzi", "più lungo di 0,3 secondi"],
           ["Mono e bilanciamento", "lo stesso suono in entrambe le orecchie, o di più da un lato"],
@@ -320,9 +320,9 @@
       [
         "Memoria con un brano in riproduzione",
         "circa {ram} MB",
-        "circa 130 MB, secondo il suo README",
+        "circa 80 MB, misurati allo stesso modo",
         "nessun numero pubblicato",
-        "638 MB per la 3.12.0, misurati dall’autore di Aeri"
+        "circa 515 MB, misurati allo stesso modo"
       ],
       [
         "Testi sincronizzati",

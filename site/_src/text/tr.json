@@ -26,10 +26,7 @@
     "windows-x86": ["32 bit Windows için indir", "32 bit Windows 10 için, sürüm {wersja}"],
     "mac": ["macOS için indir", "Apple silicon ve Intel için tek .dmg, sürüm {wersja}"],
     "linux": ["Linux için indir", "deb, rpm, Arch veya AppImage, sürüm {wersja}"],
-    "telefon": [
-      "Bilgisayarına gönder",
-      "Bağlantıyı paylaş ya da kopyala"
-    ]
+    "telefon": ["Bilgisayarına gönder", "Bağlantıyı paylaş ya da kopyala"]
   },
   "skopiowano": "Bağlantı kopyalandı",
   "waga": {
@@ -39,7 +36,7 @@
     },
     "skala": "Her oynatıcının kapladığı bellek büyüklüğünde dikdörtgenler",
     "jak": "Nasıl ölçtüm",
-    "pomiar": "Windows 11, pencere açık, sözler ekrandayken bir şarkı çalıyor, uygulamanın bütün süreçleri toplandı. Tarayıcı, tek sekmeli, yeni profilli ve eklentisiz Chromium 159’du.",
+    "pomiar": "Windows 11, pencere açık, sözler ekrandayken bir şarkı çalıyor, uygulamanın bütün süreçleri toplandı. Tarayıcı, tek sekmeli, yeni profilli ve eklentisiz Chromium 159’du. Sayılar Görev Yöneticisi’ndeki Bellek sütunundan alındı.",
     "robocze": "Zenith 5’in sayısı bir deneme sürümünden. Son sürümde yeniden ölçeceğim."
   },
   "muzyka": {
@@ -314,9 +311,9 @@
       [
         "Şarkı çalarken bellek",
         "yaklaşık {ram} MB",
-        "README’sine göre yaklaşık 130 MB",
+        "aynı şekilde ölçüldüğünde yaklaşık 80 MB",
         "yayımlanmış bir sayı yok",
-        "3.12.0 için 638 MB, Aeri’nin yazarı ölçmüş"
+        "aynı şekilde ölçüldüğünde yaklaşık 515 MB"
       ],
       [
         "Eşzamanlı sözler",
