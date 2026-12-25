@@ -23,6 +23,8 @@ pub struct Look {
     pub light: bool,
     pub primary: String,
     pub secondary: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tint: String,
 }
 
 #[derive(Deserialize, Clone)]
