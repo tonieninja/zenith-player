@@ -1,11 +1,12 @@
 // Wyniki wyszukiwania: filtry, najlepszy wynik, lista i stany puste.
 import { Theme } from "theme.slint";
 import { KeyArea, Press } from "press.slint";
-import { RowPress } from "rows.slint";
+import { RowPress, Rows } from "rows.slint";
 import { Tr } from "shell.slint";
 import { Now } from "player.slint";
 import { Fly } from "fly.slint";
-import { Icon, Appear, Thumb, Badge, Chip, PageScroll, PlayPill, GhostPill, Shimmer, RowSkeleton, NowBars, EmptyState } from "feed.slint";
+import { Icon, Appear, Thumb, Badge, Chip, PageScroll, PlayPill, GhostPill, Shimmer, RowSkeleton, NowBars, EmptyState, KindBadge } from "feed.slint";
+import { SelectionBar, PickMark } from "library.slint";
 import { TrackCtx } from "menu.slint";
 
 export struct ResultItem {
@@ -21,6 +22,7 @@ export struct ResultItem {
     explicit: bool,
     cover: image,
     has-cover: bool,
+    picked: bool,
 }
 
 // poprawiona literówka; `original` puste, gdy YouTube tylko proponuje inne zapytanie
@@ -56,6 +58,14 @@ export global Results {
     callback connect-account();
     callback pick(int);
     callback open(int, bool);
+    in property <int> picked;
+    in property <string> picked-label;
+    // wiersz, Ctrl i Shift
+    callback select(int, bool, bool);
+    callback unpick();
+    callback pick-all();
+    callback enqueue-picked();
+    callback add-picked(length, length, length, length);
     callback hero-open();
     callback hero-play(string);
     callback load-more();
@@ -63,27 +73,6 @@ export global Results {
     callback downloads();
     // szerokość bloku tekstu najlepszego wyniku i rozmiar tytułu; Rust łamie tytuł na dwa wiersze
     callback layout(length, length);
-}
-
-// plakietka w kolorze typu; ogólna to ink 9%
-export component KindBadge inherits Rectangle {
-    in property <string> kind;
-    in property <string> text;
-    property <color> hue: kind == "album" ? #4285f4 : kind == "playlist" ? #0f9d58 : kind == "artist" ? #f4b400
-        : kind == "profile" ? #ab47bc : kind == "podcast" ? #ff5722 : transparent;
-    width: label.preferred-width + 18px;
-    height: label.preferred-height + 6px;
-    border-radius: min(Theme.pill, self.height / 2);
-    background: hue == transparent ? Theme.ink-a(0.09) : hue.with-alpha(kind == "profile" ? 0.2 : 0.18);
-    label := Text {
-        text: root.text;
-        font-size: 10px;
-        font-weight: Theme.fw-heavy;
-        letter-spacing: 0.8px;
-        color: root.hue == transparent ? Theme.ink-a(min(1, 0.65 + Theme.text-boost)) : root.hue.mix(Theme.text-strong, 0.65);
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
 }
 
 // 9 px 14 px, okładka 50 px, na hover tło ink 7% i przesunięcie o 3 px w prawo
@@ -97,8 +86,13 @@ export component ResultRow inherits Rectangle {
     in property <string> place;
     in property <int> index;
     in property <int> count;
+    // Ctrl/Shift+klik zaznacza utwór, a przy trwającym zaznaczeniu każdy klik
+    in property <bool> can-pick;
+    in property <bool> selecting;
+    callback pick(bool, bool);
     callback clicked(bool);
     callback menu(length, length);
+    property <bool> track: can-pick && item.kind == "track";
     property <bool> round: item.kind == "artist" || item.kind == "profile";
     property <bool> current: item.id != "" && (item.id == Now.track-id || item.id == Now.from-id);
     property <bool> hover: ta.has-hover;
@@ -106,11 +100,11 @@ export component ResultRow inherits Rectangle {
     property <bool> sel: hover && Theme.skin == "pixel";
     height: root.pad-y + 50px + root.pad-y;
     face := Rectangle {
-        x: root.hover ? 3px : 0;
+        x: root.hover && !root.item.picked ? 3px : 0;
         animate x { duration: Theme.dur(150ms); easing: Theme.ease-spring; }
         width: root.width;
         border-radius: 10px * Theme.round;
-        background: root.sel ? Theme.mark : root.hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.07) : transparent;
+        background: root.sel ? Theme.mark : root.item.picked ? Theme.accent-1.with-alpha(0.18) : root.hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.07) : transparent;
         animate background { duration: Theme.dur(150ms); }
         art := Rectangle {
             x: root.pad-x;
@@ -126,7 +120,7 @@ export component ResultRow inherits Rectangle {
             }
             if !root.item.has-cover: Shimmer { lo: 0; hi: 0.07; }
             // czarne 45% z ikoną; przy granym utworze widać go stale w kolorze akcentu
-            if !root.round: Rectangle {
+            if !root.round && (!root.selecting || root.current): Rectangle {
                 background: #00000073;
                 opacity: root.hover || root.current ? 1 : 0;
                 animate opacity { duration: Theme.dur(150ms); }
@@ -188,6 +182,11 @@ export component ResultRow inherits Rectangle {
             kind: root.item.kind;
             text: root.item.badge;
         }
+        if root.selecting && root.track: PickMark {
+            x: 2px;
+            y: (parent.height - self.height) / 2;
+            on: root.item.picked;
+        }
     }
     ta := RowPress {
         label: root.item.title + ", " + root.item.sub;
@@ -196,9 +195,23 @@ export component ResultRow inherits Rectangle {
         index: root.index;
         song: root.item.id;
         count: root.count;
-        enter => { root.clicked(false); }
+        // zasłaniałyby je pasek zaznaczenia i brzeg strony
+        margin: root.can-pick ? 72px : 8px;
+        selectable: root.track;
+        picked: root.item.picked;
+        enter => {
+            if root.track && root.selecting {
+                root.pick(false, false);
+            } else {
+                root.clicked(false);
+            }
+        }
         menu(x, y) => { root.menu(x, y); }
         clicked => {
+            if root.track && (root.selecting || self.ctrl || self.shift) {
+                root.pick(self.ctrl, self.shift);
+                return;
+            }
             // klik w nakładkę okładki odtwarza od razu
             let play = !root.round && self.mouse-x >= art.x && self.mouse-x < art.x + art.width
                 && self.mouse-y >= art.y && self.mouse-y < art.y + art.height;
@@ -509,11 +522,11 @@ export component ResultsView inherits Rectangle {
             vw: root.vw;
             gutter: scroll.gutter;
         }
-        if Results.state == 2 || Results.state == 3: EmptyState {
+        if Results.state >= 2: EmptyState {
             height: scroll.view-h - 18px - 40px - 120px;
             title: Results.state == 2 ? Tr.get("noResults", Tr.rev) : Tr.get("feedLoadFailedTitle", Tr.rev);
-            desc: Results.state == 2 ? Tr.get("noResultsDesc", Tr.rev) : Tr.get("searchFailed", Tr.rev);
-            retry: Results.state == 3;
+            desc: Tr.get(Results.state == 2 ? "noResultsDesc" : Results.state == 4 ? "searchBlocked" : "searchFailed", Tr.rev);
+            retry: Results.state >= 3;
             retried => { Results.retry(); }
             downloads => { Results.downloads(); }
         }
@@ -591,6 +604,9 @@ export component ResultsView inherits Rectangle {
                 index: i;
                 count: Results.rows.length;
                 narrow: root.vw <= 1100px;
+                can-pick: true;
+                selecting: Results.picked > 0;
+                pick(ctrl, shift) => { Results.select(i, ctrl, shift); }
                 clicked(play) => { Results.open(i, play); }
                 menu(x, y) => { TrackCtx.open("results", i, 0, x, y); }
             }
@@ -618,6 +634,41 @@ export component ResultsView inherits Rectangle {
                 title: Tr.get("noResults", Tr.rev);
                 desc: Tr.get("noResultsDesc", Tr.rev);
             }
+        }
+    }
+    // pasek zaznaczenia jak na stronie listy (collection.slint)
+    property <float> sel: Results.picked > 0 ? 1 : 0;
+    animate sel { duration: Theme.dur(200ms); easing: Theme.ease-out; }
+    if root.sel > 0: SelectionBar {
+        x: (root.width - self.width) / 2;
+        y: root.height - 18px - self.height + 14px * (1 - root.sel);
+        opacity: root.sel;
+        max-w: root.width - 24px;
+        label: Results.picked-label;
+        unpick => { Results.unpick(); }
+        pick-all => { Results.pick-all(); }
+        enqueue => { Results.enqueue-picked(); }
+        add(x, y, w, h) => { Results.add-picked(x, y, w, h); }
+    }
+    keys := FocusScope {
+        width: 0;
+        height: 0;
+        key-pressed(e) => {
+            if e.text == Key.Escape && Results.picked > 0 {
+                Results.unpick();
+                return accept;
+            }
+            if e.modifiers.control && (e.text == "a" || e.text == "A") && Results.picked > 0 {
+                Results.pick-all();
+                return accept;
+            }
+            reject
+        }
+    }
+    property <int> picked: Results.picked;
+    changed picked => {
+        if Results.picked > 0 && !Rows.on {
+            keys.focus();
         }
     }
     property <int> top-rev: Results.top-rev;

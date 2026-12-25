@@ -4,9 +4,9 @@ use crate::ui::{AppWindow, Nav, ResultItem, Results, SearchFix};
 use serde_json::Value;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
-use zenith_player_lib::{self as zp, cover_cache};
+use zenith_player_lib as zp;
 
 // chip katalogu Spotify zamiast params z YouTube Music
 const SPOTIFY: &str = "spotify";
@@ -33,6 +33,11 @@ struct St {
     // 0 koniec, 1 jest dalej, 2 wczytuje, 3 błąd; jak PageScroll.more
     more: i32,
     shown: Vec<Value>,
+    // strony filtrów (chip, rodzaj) z ich tokenem: powrót do chipa nie pyta drugi raz
+    kept: HashMap<(usize, usize), (Vec<Value>, Option<String>)>,
+    // zaznaczone wiersze z `shown` i ten, od którego Shift ciągnie zakres
+    picked: BTreeSet<usize>,
+    anchor: usize,
     hero: Option<Value>,
     thumbs: HashMap<String, Image>,
     hero_box: (f32, f32),
@@ -173,7 +178,9 @@ fn render(w: &AppWindow) {
     let px = (50.0 * scale()).round().max(1.0) as u32;
     let (rows, hero, want) = ST.with(|st| {
         let mut st = st.borrow_mut();
+        let marked: HashSet<String> = st.picked.iter().filter_map(|&i| st.shown.get(i)).map(|t| s(t, "id")).collect();
         st.shown = shown_of(&st);
+        st.picked = (0..st.shown.len()).filter(|&i| marked.contains(&s(&st.shown[i], "id"))).collect();
         // w liście jednego filtra wszystkie wiersze mają ten sam typ, więc plakietka nic by nie mówiła
         let first = st.items.first().map(|i| i["type"].clone());
         let mixed =
@@ -181,9 +188,8 @@ fn render(w: &AppWindow) {
         let rows: Vec<ResultItem> = st
             .shown
             .iter()
-            .map(|t| {
-                item_of(t, badge(t, mixed), &st.thumbs)
-            })
+            .enumerate()
+            .map(|(i, t)| ResultItem { picked: st.picked.contains(&i), ..item_of(t, badge(t, mixed), &st.thumbs) })
             .collect();
         let want: Vec<String> = st
             .shown
@@ -195,6 +201,7 @@ fn render(w: &AppWindow) {
         (rows, hero, want)
     });
     ROWS.with(|m| m.set_vec(rows));
+    count_picked(w);
     r.set_has_hero(hero.is_some());
     if let Some(h) = &hero {
         let old = r.get_hero();
@@ -213,73 +220,103 @@ fn render(w: &AppWindow) {
     }
 }
 
+fn count_picked(w: &AppWindow) {
+    let n = ST.with(|st| st.borrow().picked.len());
+    let r = w.global::<Results>();
+    r.set_picked(n as i32);
+    r.set_picked_label(tr("pmSelected").replace("{n}", &n.to_string()).into());
+}
+
+/// Numery zaznaczonych wierszy i ich utwory, dla menu całego zaznaczenia.
+pub fn picked_rows() -> (Vec<usize>, Vec<Value>) {
+    ST.with(|st| {
+        let st = st.borrow();
+        st.picked.iter().filter_map(|&i| Some((i, st.shown.get(i)?.clone()))).unzip()
+    })
+}
+
+fn set_picked(w: &AppWindow, next: BTreeSet<usize>) {
+    let old = ST.with(|st| std::mem::replace(&mut st.borrow_mut().picked, next.clone()));
+    ROWS.with(|m| {
+        for &i in old.symmetric_difference(&next) {
+            if let Some(mut r) = m.row_data(i) {
+                r.picked = next.contains(&i);
+                m.set_row_data(i, r);
+            }
+        }
+    });
+    count_picked(w);
+}
+
+fn select(w: &AppWindow, i: usize, ctrl: bool, shift: bool) {
+    let next = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let can = |j: usize| st.shown.get(j).is_some_and(crate::library::is_track_row);
+        let (next, anchor) = crate::library::pick_rows(&st.picked, st.anchor, i, (ctrl, shift), can);
+        st.anchor = anchor;
+        next
+    });
+    set_picked(w, next);
+}
+
+fn pick_all(w: &AppWindow) {
+    let all = ST.with(|st| {
+        let st = st.borrow();
+        (0..st.shown.len()).filter(|&i| crate::library::is_track_row(&st.shown[i])).collect()
+    });
+    set_picked(w, all);
+}
+
+fn unpick(w: &AppWindow) {
+    set_picked(w, BTreeSet::new());
+}
+
 fn fetch(url: String, px: u32) {
-    zp::rt::spawn(async move {
-        let bytes = match url.is_empty() {
-            true => None,
-            false => cover_cache::get(covers::cache_px(px), url.clone())
-                .await
-                .ok(),
-        };
-        let fitted = move || {
-            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
-            fit.unwrap_or_else(|| covers::stub(px, px))
-        };
-        let Ok(buf) = zp::rt::heavy(fitted).await else {
-            return;
-        };
-        let _ = slint::invoke_from_event_loop(move || {
-            let img = Image::from_rgb8(buf);
-            let urls: Vec<String> = ST.with(|st| {
-                let mut st = st.borrow_mut();
-                st.thumbs.insert(url.clone(), img.clone());
-                st.shown
-                    .iter()
-                    .map(|t| covers::url(t, Size::Small))
-                    .collect()
-            });
-            ROWS.with(|m| {
-                for (i, u) in urls.iter().enumerate() {
-                    if *u == url {
-                        if let Some(mut r) = m.row_data(i) {
-                            (r.cover, r.has_cover) = (img.clone(), true);
-                            m.set_row_data(i, r);
-                        }
-                    }
+    covers::thumb(url.clone(), px, move |img, lost| {
+        let urls: Vec<String> = ST.with(|st| {
+            let mut st = st.borrow_mut();
+            st.thumbs.insert(url.clone(), img.clone());
+            st.shown.iter().map(|t| covers::url(t, Size::Small)).collect()
+        });
+        ROWS.with(|m| {
+            for (i, _) in urls.iter().enumerate().filter(|(_, u)| **u == url) {
+                if let Some(mut r) = m.row_data(i) {
+                    (r.cover, r.has_cover) = (img.clone(), true);
+                    m.set_row_data(i, r);
+                }
+            }
+        });
+        if lost {
+            covers::later(move || {
+                if ST.with(|st| st.borrow().thumbs.contains_key(&url)) {
+                    fetch(url, px);
                 }
             });
-        });
+        }
     });
 }
 
 fn hero_cover(t: &Value) {
-    let id = t["id"].clone();
+    let t = t.clone();
     let px = (200.0 * scale()).round().max(1.0) as u32;
-    let url = covers::url(t, Size::Big);
-    zp::rt::spawn(async move {
-        let bytes = match url.is_empty() {
-            true => None,
-            false => cover_cache::get(covers::cache_px(px), url).await.ok(),
-        };
-        let fitted = move || {
-            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
-            fit.unwrap_or_else(|| covers::stub(px, px))
-        };
-        let Ok(buf) = zp::rt::heavy(fitted).await else {
+    covers::thumb(covers::url(&t, Size::Big), px, move |img, lost| {
+        let here = |t: &Value| ST.with(|st| st.borrow().hero.as_ref().is_some_and(|h| h["id"] == t["id"]));
+        if !here(&t) {
             return;
-        };
-        let _ = slint::invoke_from_event_loop(move || {
-            if ST.with(|st| st.borrow().hero.as_ref().is_none_or(|h| h["id"] != id)) {
-                return;
-            }
-            with_window(|w| {
-                let r = w.global::<Results>();
-                let mut h = r.get_hero();
-                h.cover = Image::from_rgb8(buf);
-                h.has_cover = true;
-                r.set_hero(h);
-            });
+        }
+        with_window(|w| {
+            let r = w.global::<Results>();
+            let mut h = r.get_hero();
+            (h.cover, h.has_cover) = (img, true);
+            r.set_hero(h);
         });
+        if lost {
+            covers::later(move || {
+                if here(&t) {
+                    hero_cover(&t);
+                }
+            });
+        }
     });
 }
 
@@ -362,6 +399,7 @@ fn search(w: &AppWindow, query: String, exact: bool) {
     r.set_hero_lines(ModelRc::default());
     r.set_top_rev(r.get_top_rev() + 1);
     ROWS.with(|m| m.set_vec(Vec::new()));
+    count_picked(w);
     zp::rt::spawn(async move {
         let page = zp::innertube::search_page_native(query, exact).await;
         let _ = slint::invoke_from_event_loop(move || {
@@ -397,7 +435,8 @@ fn shown_page(w: &AppWindow, page: Result<Value, String>) {
         Ok(p) => p,
         Err(e) => {
             zp::diag::warn(format!("[app] search: {e}"));
-            set_state(w, 3);
+            // odmowa z powodu zbyt wielu zapytań, a nie brak sieci
+            set_state(w, if ["403", "429"].iter().any(|c| e.contains(c)) { 4 } else { 3 });
             return;
         }
     };
@@ -478,8 +517,13 @@ fn set_kinds(w: &AppWindow, kind: Option<usize>) {
 /// Konto Spotify właśnie się połączyło albo rozłączyło: otwarty filtr pyta od nowa.
 pub fn spotify_changed(_: &AppWindow) {
     let kind = ST.with(|st| {
-        let st = st.borrow();
-        on_spotify(&st).then_some(st.kind)
+        let mut st = st.borrow_mut();
+        st.kept.clear();
+        let on = on_spotify(&st);
+        if on {
+            st.items.clear();
+        }
+        on.then_some(st.kind)
     });
     if let Some(kind) = kind {
         pick_kind(kind);
@@ -487,32 +531,38 @@ pub fn spotify_changed(_: &AppWindow) {
 }
 
 fn pick_kind(kind: usize) {
-    let chip = ST.with(|st| {
-        let mut st = st.borrow_mut();
-        st.kind = kind;
-        st.filter.map_or(0, |f| f + 1)
-    });
-    pick_chip(chip);
+    pick_chip(ST.with(|st| st.borrow().filter.map_or(0, |f| f + 1)), kind);
 }
 
-fn pick_chip(i: usize) {
+/// Odkłada stronę otwartego filtra i podaje tę z pamięci dla nowego; false, gdy trzeba o nią zapytać.
+fn turn(st: &mut St, filter: Option<usize>, kind: usize) -> bool {
+    let left = (std::mem::take(&mut st.items), st.next.take());
+    if let Some(old) = st.filter.filter(|_| !left.0.is_empty()) {
+        st.kept.insert((old, st.kind), left);
+    }
+    (st.filter, st.kind) = (filter, kind);
+    let back = filter.and_then(|f| st.kept.remove(&(f, kind)));
+    let ready = filter.is_none() || back.is_some();
+    (st.items, st.next) = back.unwrap_or_default();
+    ready
+}
+
+fn pick_chip(i: usize, kind: usize) {
     with_window(|w| {
         let r = w.global::<Results>();
         r.set_chip(i as i32);
         r.set_top_rev(r.get_top_rev() + 1);
-        let filter = i.checked_sub(1);
-        let kind = ST.with(|st| {
+        let (kind, ready, next) = ST.with(|st| {
             let mut st = st.borrow_mut();
             st.seq += 1;
-            st.filter = filter;
-            st.items.clear();
-            st.next = None;
-            on_spotify(&st).then_some(st.kind)
+            st.picked.clear();
+            let ready = turn(&mut st, i.checked_sub(1), kind);
+            (on_spotify(&st).then_some(st.kind), ready, st.next.is_some())
         });
         set_kinds(w, kind);
-        set_more(w, 0);
+        set_more(w, next as i32);
         render(w);
-        if filter.is_some() {
+        if !ready {
             load(w, None);
         }
     });
@@ -659,10 +709,25 @@ pub fn install(w: &AppWindow) {
     WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
     let r = w.global::<Results>();
     r.set_rows(ModelRc::from(ROWS.with(Rc::clone)));
-    r.on_pick(|i| pick_chip(i.max(0) as usize));
+    r.on_pick(|i| pick_chip(i.max(0) as usize, ST.with(|st| st.borrow().kind)));
     r.on_pick_kind(|k| pick_kind((k.max(0) as usize).min(zp::spotify_catalog::KINDS.len())));
     r.on_connect_account(crate::transfer::open_connect);
     r.on_open(|i, play| open_row(i.max(0) as usize, play));
+    r.on_select(|i, ctrl, shift| with_window(|w| select(w, i.max(0) as usize, ctrl, shift)));
+    r.on_unpick(|| with_window(unpick));
+    r.on_pick_all(|| with_window(pick_all));
+    r.on_enqueue_picked(|| {
+        let tracks = picked_rows().1;
+        let title = match tracks.as_slice() {
+            [one] => s(one, "title"),
+            _ => crate::library::tracks_label(tracks.len()),
+        };
+        crate::library::enqueue(tracks, title, false);
+        with_window(unpick);
+    });
+    r.on_add_picked(|x, y, mw, mh| {
+        with_window(|w| crate::library::add_menu(w, [x, y, mw, mh], picked_rows().1, unpick));
+    });
     r.on_hero_open(|| hero(None));
     r.on_hero_play(|mode| {
         hero(Some(match mode.as_str() {
@@ -720,6 +785,23 @@ mod tests {
         let shown = shown_of(&st);
         assert_eq!(shown.len(), ALL_MAX);
         assert_eq!(shown[0]["id"], "v1");
+    }
+
+    #[test]
+    fn a_chip_comes_back_with_its_page() {
+        let page = |id: &str| vec![json!({ "id": id })];
+        let mut st = St::default();
+        assert!(!turn(&mut st, Some(0), 0));
+        (st.items, st.next) = (page("a"), Some("t".into()));
+        assert!(!turn(&mut st, Some(1), 0));
+        // pusta strona (błąd albo jeszcze szkielet) nie jest odkładana
+        assert!(turn(&mut st, None, 0) && st.items.is_empty());
+        assert!(!turn(&mut st, Some(1), 0));
+        assert!(turn(&mut st, Some(0), 0));
+        assert_eq!((&st.items, st.next.as_deref()), (&page("a"), Some("t")));
+        // inny rodzaj tego samego filtra to inna strona
+        assert!(!turn(&mut st, Some(0), 2));
+        assert!(turn(&mut st, Some(0), 0));
     }
 
     #[test]
