@@ -9,6 +9,8 @@ use serde::Deserialize;
 
 static DB: OnceLock<Mutex<Connection>> = OnceLock::new();
 static READ: OnceLock<Mutex<Connection>> = OnceLock::new();
+/// Dla okna, gdy oba pozostałe zajmują zadania w tle: na starcie historia i gust trzymały je 26 ms.
+static SPARE: OnceLock<Mutex<Connection>> = OnceLock::new();
 static PATH: OnceLock<PathBuf> = OnceLock::new();
 static NOTICE: Mutex<Option<Health>> = Mutex::new(None);
 const COPY_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -109,8 +111,10 @@ pub fn init() {
 
 fn install(c: Connection, path: &Path) {
     let _ = DB.set(Mutex::new(c));
-    if let Ok(r) = open_read(path) {
-        let _ = READ.set(Mutex::new(r));
+    for slot in [&READ, &SPARE] {
+        if let Ok(r) = open_read(path) {
+            let _ = slot.set(Mutex::new(r));
+        }
     }
     let path = path.to_path_buf();
     std::thread::spawn(move || {
@@ -184,31 +188,35 @@ fn damaged_inside(path: &Path) -> bool {
     }
 }
 
-/// Zamiana bazy w trakcie pracy: oba połączenia puszczają plik, bo otwartego Windows nie przeniesie.
+/// Zamiana bazy w trakcie pracy: wszystkie połączenia puszczają plik, bo otwartego Windows nie przeniesie.
 fn repair_live(path: &Path) {
     let blank = || Connection::open_in_memory();
-    let (Some(db), Ok(a), Ok(b)) = (DB.get(), blank(), blank()) else {
+    let (Some(db), Ok(a), Ok(b), Ok(d)) = (DB.get(), blank(), blank(), blank()) else {
         return;
     };
     // blokada trwa do końca naprawy, bo z pustej bazy odczyt wziąłby brak ustawień za prawdę
-    let mut read = READ
-        .get()
-        .map(|r| r.lock().unwrap_or_else(|p| p.into_inner()));
-    if let Some(r) = &mut read {
-        **r = a;
+    let mut reads: Vec<_> = [&READ, &SPARE]
+        .into_iter()
+        .filter_map(OnceLock::get)
+        .map(|r| r.lock().unwrap_or_else(|p| p.into_inner()))
+        .collect();
+    for (r, empty) in reads.iter_mut().zip([a, b]) {
+        **r = empty;
     }
     let mut c = db.lock().unwrap_or_else(|p| p.into_inner());
-    *c = b;
+    *c = d;
     let (new, health) = recover(path);
     // pliku nie dało się odłożyć: dalej na uszkodzonym, bo część danych jeszcze działa
     if let Some(new) = new.or_else(|| Connection::open(path).ok()) {
         *c = new;
     }
     drop(c);
-    if let (Some(r), Ok(new)) = (&mut read, open_read(path)) {
-        **r = new;
+    for r in &mut reads {
+        if let Ok(new) = open_read(path) {
+            **r = new;
+        }
     }
-    drop(read);
+    drop(reads);
     *NOTICE.lock().unwrap_or_else(|p| p.into_inner()) = health;
     crate::host::emit(CHANGED, ());
 }
@@ -398,9 +406,9 @@ pub fn with_read<R>(f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> Resul
     f(&c).map_err(|e| e.to_string())
 }
 
-/// Schowany program oddaje strony trzymane przez oba połączenia; następny odczyt weźmie je z pamięci plików systemu.
+/// Schowany program oddaje strony trzymane przez połączenia; następny odczyt weźmie je z pamięci plików systemu.
 pub fn shrink() {
-    for m in [&DB, &READ].into_iter().filter_map(OnceLock::get) {
+    for m in [&DB, &READ, &SPARE].into_iter().filter_map(OnceLock::get) {
         let _ = m
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -408,15 +416,22 @@ pub fn shrink() {
     }
 }
 
-/// Ustawienia czyta wątek okna, więc bierze to z dwóch połączeń, którego nikt teraz nie używa.
+/// Ustawienia czyta wątek okna, więc bierze to z połączeń, którego nikt teraz nie używa.
 pub fn with_idle<R>(f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> Result<R, String> {
     let m = DB.get().ok_or("database unavailable")?;
-    f(&idle(m, READ.get())).map_err(|e| e.to_string())
+    f(&idle(m, [READ.get(), SPARE.get()])).map_err(|e| e.to_string())
 }
 
-fn idle<'a, T>(first: &'a Mutex<T>, other: Option<&'a Mutex<T>>) -> MutexGuard<'a, T> {
-    let free = first.try_lock().ok().or_else(|| other?.try_lock().ok());
-    free.unwrap_or_else(|| first.lock().unwrap_or_else(|p| p.into_inner()))
+/// Pierwsze wolne, a gdy zajęte są wszystkie, ostatnie, bo to biorą tylko krótkie odczyty.
+fn idle<'a, T>(first: &'a Mutex<T>, others: [Option<&'a Mutex<T>>; 2]) -> MutexGuard<'a, T> {
+    let mut last = first;
+    for m in [Some(first)].into_iter().chain(others).flatten() {
+        if let Ok(free) = m.try_lock() {
+            return free;
+        }
+        last = m;
+    }
+    last.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 /// Tempo i gatunek z poprzednich analiz; `analyzed` bez `bpm` to utwór bez wyraźnego pulsu.
@@ -1105,10 +1120,13 @@ mod tests {
 
     #[test]
     fn a_busy_connection_is_passed_over() {
-        let (a, b) = (Mutex::new('a'), Mutex::new('b'));
-        assert_eq!(*idle(&a, Some(&b)), 'a');
+        let [a, b, c] = ['a', 'b', 'c'].map(Mutex::new);
+        let pick = || *idle(&a, [Some(&b), Some(&c)]);
+        assert_eq!(pick(), 'a');
         let _busy = a.lock().unwrap();
-        assert_eq!(*idle(&a, Some(&b)), 'b');
+        assert_eq!(pick(), 'b');
+        let _both = b.lock().unwrap();
+        assert_eq!(pick(), 'c');
     }
 
     #[test]

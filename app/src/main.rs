@@ -367,7 +367,6 @@ fn main() -> Result<(), slint::PlatformError> {
             None => window.global::<zenith::ui::Nav>().invoke_go(view.into()),
         }
     }
-    zenith::brand::install(&window, &tokens);
     start_queue();
     // po wczytaniu planu, bo set_plan podmienia go w całości razem z ustawieniem radia
     zenith::queue::install(&window);
@@ -391,6 +390,8 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     // bez zasobnika nie byłoby jak wrócić do okna, więc wtedy start z autostartu też je pokazuje
     zenith::place::restore(&window);
+    // logo zależy od szerokości okna; składane wcześniej powstawało na starcie cztery razy po 2,5 ms
+    zenith::brand::install(&window, &tokens);
     if !(tray && zenith_player_lib::launched_minimized(&args) && zenith::tray::reachable()) {
         window.show()?;
         zenith::tray::first_shown(&window);
