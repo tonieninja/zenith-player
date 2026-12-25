@@ -26,10 +26,7 @@
     "windows-x86": ["Pobierz na 32-bitowy Windows", "32-bitowy Windows 10, wersja {wersja}"],
     "mac": ["Pobierz na macOS", "Jeden plik .dmg dla Apple silicon i Intela, wersja {wersja}"],
     "linux": ["Pobierz na Linuksa", "Do wyboru deb, rpm, Arch albo AppImage, wersja {wersja}"],
-    "telefon": [
-      "Wyślij na komputer",
-      "Udostępnij albo skopiuj link"
-    ]
+    "telefon": ["Wyślij na komputer", "Udostępnij albo skopiuj link"]
   },
   "skopiowano": "Link skopiowany",
   "waga": {
@@ -39,7 +36,7 @@
     },
     "skala": "Prostokąty tak duże jak pamięć, którą zajmuje każdy odtwarzacz",
     "jak": "Jak mierzyłem",
-    "pomiar": "Windows 11, otwarte okno, jedna piosenka z tekstem na ekranie, wszystkie procesy programu zsumowane. Przeglądarką był Chromium 159 z jedną kartą, nowym profilem i bez rozszerzeń.",
+    "pomiar": "Windows 11, otwarte okno, jedna piosenka z tekstem na ekranie, wszystkie procesy programu zsumowane. Przeglądarką był Chromium 159 z jedną kartą, nowym profilem i bez rozszerzeń. Liczby to kolumna Pamięć w Menedżerze zadań.",
     "robocze": "Liczba dla Zenitha 5 pochodzi z wersji próbnej. Zmierzę ją jeszcze raz na gotowym wydaniu."
   },
   "muzyka": {
@@ -152,7 +149,10 @@
           ["Tryb ćwiczeń", "ścisza wokal, perkusję, bas albo resztę"],
           ["Efekty VST3", "do czterech własnych, na Windows"],
           ["Tempo i tonacja", "każde osobno, do tego pogłos, Slowed i Nightcore"],
-          ["Bit-perfect", "z częstotliwością próbkowania piosenki, na Windows, na Linuksie na próbę"],
+          [
+            "Bit-perfect",
+            "z częstotliwością próbkowania piosenki, na Windows, na Linuksie na próbę"
+          ],
           ["Tryb nocny", "ciche miejsca głośniej, głośne ciszej"],
           ["Pomijanie ciszy", "dłuższej niż 0,3 sekundy"],
           ["Mono i balans", "ten sam dźwięk w obu uszach albo więcej na jedną stronę"],
@@ -323,9 +323,9 @@
       [
         "Pamięć, gdy gra piosenka",
         "ok. {ram} MB",
-        "ok. 130 MB, według jego README",
+        "ok. 80 MB, zmierzone tak samo",
         "nie podaje",
-        "638 MB w wersji 3.12.0, zmierzone przez autora Aeri"
+        "ok. 515 MB, zmierzone tak samo"
       ],
       [
         "Teksty w rytmie",

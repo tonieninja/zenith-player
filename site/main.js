@@ -258,7 +258,7 @@ const mierz = () => {
   strona.style.setProperty('--rabek', `${rabek}px`);
   const k = parseFloat(getComputedStyle(ramka).top),
     pole = (W - 2 * k) * (H - 2 * k);
-  // okno zajmuje 30/410 pola ramki, niezależnie od kształtu ekranu
+  // okno zajmuje 15/410 pola ramki, niezależnie od kształtu ekranu
   const w = Math.sqrt(((pole * MB[1]) / MB[0]) * (16 / 9)),
     d = Math.min(W * 0.88, (H * 0.86 * 16) / 9),
     [duzy, maly] = [d, w].map((x) => ({ x: (W - x) / 2, y: (H - (x * 9) / 16) / 2, w: x }));
@@ -359,7 +359,7 @@ const cel = () => {
   return { rozmycie: 1, jasnosc: 0.82, barwy: OGIEN };
 };
 
-/** Otwarcie: Słońce maleje do okładki w oknie, a okno maleje do 30 MB na ekranie o 410 MB. */
+/** Otwarcie: Słońce maleje do okładki w oknie, a okno maleje do 15 MB na ekranie o 410 MB. */
 const otworz = () => {
   const start = heroS(),
     a = etap(0.04, 0.42, q),

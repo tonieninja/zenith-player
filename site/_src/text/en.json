@@ -26,10 +26,7 @@
     "windows-x86": ["Download for 32-bit Windows", "For 32-bit Windows 10, version {wersja}"],
     "mac": ["Download for macOS", "One .dmg for Apple silicon and Intel, version {wersja}"],
     "linux": ["Download for Linux", "Pick deb, rpm, Arch or AppImage, version {wersja}"],
-    "telefon": [
-      "Get it on your computer",
-      "Share or copy the link"
-    ]
+    "telefon": ["Get it on your computer", "Share or copy the link"]
   },
   "skopiowano": "Link copied",
   "waga": {
@@ -39,7 +36,7 @@
     },
     "skala": "Rectangles as large as the memory each player takes",
     "jak": "How I measured",
-    "pomiar": "Windows 11, window open, one song playing with lyrics on screen, all processes of the app added up. The browser was Chromium 159 with one tab, a new profile and no extensions.",
+    "pomiar": "Windows 11, window open, one song playing with lyrics on screen, all processes of the app added up. The browser was Chromium 159 with one tab, a new profile and no extensions. The numbers are the Memory column in Task Manager.",
     "robocze": "The number for Zenith 5 comes from a test build. I’ll measure it again on the release."
   },
   "muzyka": {
@@ -311,9 +308,9 @@
       [
         "Memory with a song playing",
         "about {ram} MB",
-        "about 130 MB, from its README",
+        "about 80 MB, measured the same way",
         "no number published",
-        "638 MB for 3.12.0, measured by the author of Aeri"
+        "about 515 MB, measured the same way"
       ],
       [
         "Synced lyrics",
