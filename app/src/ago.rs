@@ -126,7 +126,8 @@ pub fn ago(at_ms: i64) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64);
-    ago_at(at_ms, &zp::innertube::native_lang(), now, offset)
+    // za arabską nazwą wykonawcy liczba przeskakiwałaby na drugą stronę, więc napis ma własny kierunek
+    format!("\u{2068}{}\u{2069}", ago_at(at_ms, &zp::innertube::native_lang(), now, offset))
 }
 
 /// { weekday: 'long' }.

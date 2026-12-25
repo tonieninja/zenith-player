@@ -51,7 +51,10 @@ export component SkinButton inherits Rectangle {
     in property <bool> hover;
     in property <bool> pressed;
     in property <bool> on;
+    // na zawsze ciemnym banerze kolor z ciemnego motywu
+    in property <bool> on-dark;
     in property <length> radius;
+    property <bool> night: root.on-dark && !Theme.dark;
     property <string> skin: Theme.skin;
     if skin == "": Rectangle {
         border-radius: root.radius;
@@ -91,10 +94,11 @@ export component SkinButton inherits Rectangle {
     }
     if skin == "contrast": Rectangle {
         border-radius: Theme.look == "" ? root.radius : min(root.radius, 6px * Theme.round / 0.4);
-        background: root.on ? Theme.primary : root.hover && Theme.look != "" ? Theme.raised-2 : Theme.bg;
+        background: root.on ? (root.night ? Theme.night.primary : Theme.primary)
+            : root.night ? (root.hover ? Theme.night.card : Theme.night.bg) : root.hover && Theme.look != "" ? Theme.raised-2 : Theme.bg;
         animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-width: root.on && Theme.look != "brut" ? 0 : Theme.line-w;
-        border-color: Theme.line;
+        border-color: root.night ? Theme.night.ink.with-alpha(0.3) : Theme.line;
     }
 }
 

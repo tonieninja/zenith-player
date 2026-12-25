@@ -65,7 +65,8 @@ fn pick(wanted: impl Iterator<Item = String>) -> &'static str {
 static LANG: Mutex<Option<String>> = Mutex::new(None);
 static LAST: Mutex<Option<(String, Arc<Texts>)>> = Mutex::new(None);
 
-pub struct Texts(HashMap<String, String>);
+/// Posortowane po kluczu: tablica haszująca na te same teksty zajmowała trzy razy więcej.
+pub struct Texts(Vec<(Box<str>, Box<str>)>);
 
 impl Texts {
     fn load(lang: &str) -> Self {
@@ -74,17 +75,21 @@ impl Texts {
         for (_, _, text) in FILES.iter().filter(|f| f.0 == "en" || f.0 == lang) {
             all.extend(serde_json::from_str::<HashMap<String, String>>(text).unwrap_or_default());
         }
+        let mut all: Vec<_> = all.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
+        all.sort_unstable();
         Self(all)
     }
 
     /// Klucz, którego może nie być (np. pluginName_ tylko dla części wtyczek).
     pub fn find(&self, key: &str) -> Option<&str> {
-        self.0.get(key).map(String::as_str)
+        let at = self.0.binary_search_by(|(k, _)| (**k).cmp(key)).ok()?;
+        Some(&self.0[at].1)
     }
 
     pub fn get(&self, key: &str) -> &str {
-        debug_assert!(self.0.contains_key(key), "no text for {key}");
-        self.0.get(key).map_or("", String::as_str)
+        let text = self.find(key);
+        debug_assert!(text.is_some(), "no text for {key}");
+        text.unwrap_or("")
     }
 }
 
