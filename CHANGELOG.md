@@ -1,5 +1,41 @@
 # Changelog
 
+## 5.0.2 (2026-12-25)
+
+- less memory. Playing a song with lyrics in a 1920×1080 window on Windows 11, the _Memory_ column in Task Manager shows about 15 MB instead of 28. After 30 seconds without a click Zenith gives the memory it isn't using back to Windows and drops to about 8 MB
+- fewer lost frames. The same two-minute walk through the app on a 200 Hz screen loses 6 frames instead of 26. Opening a page loses 3 instead of 14, and opening the player at most 1 instead of 7
+- with the mini player open next to the main window, both lost every second frame. Now each window follows the screen on its own
+- a long list opens with its songs already there, without an empty outline first
+- frames follow the real refresh of the screen. After the screen was still, Windows gives a wrong time for a moment, and the start of a scroll could stutter
+- going back to Explore within a minute shows it as you left it, with covers, instead of empty tiles and another card
+- _Next_ on the last song starts similar music when _Keep playing similar music_ is on
+- the speaker button and M bring the sound back after the slider was at zero
+- _Dislike_ has _Undo_, and it brings the heart back to its old place in Favorites
+- on a PC that's short of memory Zenith no longer gives its own back. Windows can move it to the disk then, and the window stops until it's read again
+- Linux: a crash report says what went wrong, and which program closed Zenith if it was one. Song IDs made only of letters are hidden in reports too
+- covers and lyrics come back by themselves after the internet does
+- opening the player no longer stops the window for a moment while the cover and the lyrics load
+- an album opened from a pasted link has its own cover, not a frame from the first video
+- the queue asks YouTube for the song lengths it doesn't have, so it shows the full time
+- select songs in search results with Ctrl and Shift, like on other lists
+- _Hide explicit songs_ works in your collections, for songs saved from now on
+- AAC stations with an MPEG-2 header play, and a station that didn't play no longer lands in Recently played
+- albums and artists opened from Recap are saved with their cover, and an album shows its own artist
+- _Show all_ next to an artist's top songs saves a playlist, not a made-up artist
+- _Go to album_ says if the song has no album or if there's no connection
+- when YouTube refuses a search, Zenith says so, and going back to a filter doesn't ask for it again
+- a listening room that couldn't be created says so instead of looking open
+- _Remove vocals_ says how much it's about to download
+- Chinese shows all its characters, Japanese titles keep Japanese shapes, and ❤ ✔ ➜ are no longer blank
+- the result of _Save and check_ for a proxy, sync, _Play everywhere_ and local files shows under the setting
+- a wrong color code goes back to the last good one, and text that isn't a theme can't be saved as one
+- connecting your own server without a login says that the login is missing
+- the _Position_ of the lyrics overlay moves it
+- Settings keep your place, the search and the focus after a change, and descriptions show with the keyboard too
+- after a change of language the queue, the radio and _Playing from_ follow it
+- _Undo_ no longer covers the menu and the selection bar in the queue
+- smaller things: Tab in the first tour goes to _Next_ before the close button, Vietnamese letters in the Gazette look, plural forms in Recap, sizes with a comma where the language has one, long theme names, `zenith://` in Arabic, volume in percent in a narrow window, columns without a length, wording in Hindi, Turkish, Arabic and Indonesian
+
 ## 5.0.1 (2026-12-24)
 
 - the crash on some songs with Japanese lyrics and furigana is fixed
