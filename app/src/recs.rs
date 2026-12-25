@@ -102,8 +102,8 @@ pub async fn collection(card: Value, mut on_page: impl FnMut(Value) + Send) -> R
         let items: Vec<Value> = list(&rows).iter().map(crate::library::local_track).collect();
         return Ok(json!({ "status": if items.is_empty() { "empty" } else { "ok" }, "items": items }));
     }
-    // własna kolekcja z tego komputera, np. przypięta do paska
-    if id.starts_with("lib:") {
+    // własna kolekcja z tego komputera, np. przypięta do paska, tag albo „Wszystkie zapisane”
+    if id == "all" || ["lib:", "tag:"].iter().any(|p| id.starts_with(p)) {
         let items = crate::library::tracks_of(&id).await.unwrap_or_default();
         return Ok(json!({ "status": if items.is_empty() { "empty" } else { "ok" }, "items": items }));
     }

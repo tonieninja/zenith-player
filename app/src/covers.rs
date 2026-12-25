@@ -1,8 +1,10 @@
 // Okładki: adres w potrzebnej wielkości i obraz już w rozmiarze miniatury.
 use image::RgbImage;
 use serde_json::Value;
-use slint::{Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer};
+use slint::{Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 use zenith_player_lib::cover_cache;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -65,6 +67,64 @@ pub fn cache_px(px: u32) -> u32 {
         241..=480 => 480,
         _ => 544,
     }
+}
+
+/// Okładka i to, czy zawiodła sieć: takiej warto poszukać później, a brakującej na serwerze (404) nie.
+pub async fn get(px: u32, url: String) -> (Option<Vec<u8>>, bool) {
+    if url.is_empty() {
+        return (None, false);
+    }
+    let got = cover_cache::get(px, url).await;
+    let lost = matches!(got, Err(502));
+    (got.ok(), lost)
+}
+
+/// Miniatura `px` na wątku okna; bez okładki nuta, a `lost` jak w `get`.
+pub fn thumb(url: String, px: u32, then: impl FnOnce(slint::Image, bool) + Send + 'static) {
+    zenith_player_lib::rt::spawn(async move {
+        let (bytes, lost) = get(cache_px(px), url).await;
+        let fitted = move || bytes.and_then(|b| fit(&b, px, px, 1.0)).unwrap_or_else(|| stub(px, px));
+        let Ok(buf) = zenith_player_lib::rt::heavy(fitted).await else { return };
+        let _ = slint::invoke_from_event_loop(move || then(slint::Image::from_rgb8(buf), lost));
+    });
+}
+
+const TRIES: u32 = 6;
+
+thread_local! {
+    static LOST: RefCell<Vec<Box<dyn FnOnce()>>> = RefCell::default();
+    static AGAIN: Timer = Timer::default();
+    static LAST: Cell<(u32, Option<Instant>)> = const { Cell::new((0, None)) };
+}
+
+/// `again` pyta o zgubioną okładkę razem z innymi: po 15 s, 30 s, minucie…, a po sześciu próbach czeka na znak systemu.
+pub fn later(again: impl FnOnce() + 'static) {
+    LOST.with_borrow_mut(|l| l.push(Box::new(again)));
+    let (last, at) = LAST.get();
+    let n = attempt(last, at.map(|t| t.elapsed()));
+    if n < TRIES {
+        let wait = Duration::from_secs(15 << n);
+        AGAIN.with(|t| {
+            if !t.running() || t.interval() > wait {
+                t.start(TimerMode::SingleShot, wait, move || ask(n + 1));
+            }
+        });
+    }
+}
+
+/// Odpowiedzi na próbę przychodzą w ciągu 24 s, więc okładka zgubiona później to nowa przerwa w sieci.
+fn attempt(last: u32, ago: Option<Duration>) -> u32 {
+    if ago.is_some_and(|t| t.as_secs() < 30) { last } else { 0 }
+}
+
+fn ask(n: u32) {
+    LAST.set((n, Some(Instant::now())));
+    LOST.take().into_iter().for_each(|again| again());
+}
+
+/// System mówi, że sieć wróciła.
+pub fn online() {
+    ask(0);
 }
 
 /// Cover w pudełku w×h, powiększone `zoom` razy od środka; renderer Slinta skaluje bez wygładzania.
@@ -328,6 +388,20 @@ mod tests {
         all.insert(key(160), 160);
         keep(&mut all, &wanted);
         assert_eq!((all.len(), sized(&all, &key(160))), (1, Some(160)));
+    }
+
+    #[test]
+    fn a_lost_cover_is_asked_for_once_when_the_network_returns() {
+        thread_local!(static ASKED: Cell<u32> = const { Cell::new(0) });
+        let count = || later(|| ASKED.set(ASKED.get() + 1));
+        count();
+        count();
+        assert_eq!(ASKED.get(), 0);
+        online();
+        online();
+        assert_eq!(ASKED.get(), 2);
+        let secs = |s| Some(Duration::from_secs(s));
+        assert_eq!([attempt(0, None), attempt(3, secs(12)), attempt(TRIES, secs(60))], [0, 3, 0]);
     }
 
     #[test]

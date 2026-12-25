@@ -89,6 +89,22 @@ pub fn start(w: &AppWindow, area: [f32; 4], kind: Kind) {
     begin(w, area, kind);
 }
 
+/// Jak `start`, ale `f` rusza klatkę później, pod gotową zasłoną: bez tego nowa treść błyskała nad starą.
+pub fn under(w: &AppWindow, area: [f32; 4], kind: Kind, f: impl FnOnce(&AppWindow) + 'static) {
+    let on = crate::engine::visible() && begin(w, area, kind);
+    #[cfg(windows)]
+    if let Some(h) = crate::chrome::hwnd_of(w).filter(|_| on) {
+        let w = w.as_weak();
+        return i_slint_backend_winit::after_frame(h.0 as isize, move || {
+            if let Some(w) = w.upgrade() {
+                f(&w);
+            }
+        });
+    }
+    let _ = on;
+    f(w)
+}
+
 /// Jak `start`; false, gdy przejścia nie będzie i ruch zostaje animacjom Slinta.
 fn begin(w: &AppWindow, area: [f32; 4], kind: Kind) -> bool {
     #[cfg(windows)]
@@ -119,7 +135,7 @@ pub fn page(w: &AppWindow, from: &str, to: &str, back: bool) {
 }
 
 /// Kolumna strony: bez paska bocznego, przypiętej kolejki i odtwarzacza.
-fn page_area(w: &AppWindow) -> [f32; 4] {
+pub fn page_area(w: &AppWindow) -> [f32; 4] {
     let size = w.window().size().to_logical(w.window().scale_factor());
     let (x, y) = (w.get_sidebar_w(), w.global::<Theme>().get_titlebar_h());
     [x, y, size.width - x - w.get_dock_w(), size.height - y - w.get_player_h()]
@@ -262,7 +278,8 @@ pub fn all(w: &AppWindow) {
 pub fn install(w: &AppWindow) {
     let weak = w.as_weak();
     w.global::<Pages>().on_turned(move || {
-        if let Some(w) = weak.upgrade() {
+        // ta strona sama woła `view`, gdy ma wszystkie widoczne półki
+        if let Some(w) = weak.upgrade().filter(|_| !crate::explore::filling()) {
             view(&w);
         }
     });
@@ -373,10 +390,6 @@ mod layers {
         let old = comp.shot(owner, &group, rect)?;
         old.place(x0 as f32, y0 as f32)?;
         comp.commit()?;
-        if kind == Kind::Melt {
-            // okno zdążyło narysować nową okładkę, zanim stara stanęła nad nią, i nowa błyskała na jedną klatkę
-            comp.wait()?;
-        }
         let id = V.with(|v| {
             let v = &mut *v.borrow_mut();
             // pod przerwanym przejściem na tym samym miejscu leży już gotowy obraz
@@ -416,16 +429,16 @@ mod layers {
         })
     }
 
-    /// Po następnej klatce nowe części strony znów wchodzą własną animacją.
+    /// Dopóki jedzie zasłona, okładki pod nią stają od razu: ich rozjaśnianie malowało niewidoczną stronę co klatkę.
     fn entered(w: &AppWindow, owner: HWND) {
+        thread_local!(static STAY: slint::Timer = slint::Timer::default());
         let weak = w.as_weak();
         i_slint_backend_winit::after_frame(owner.0 as isize, move || {
-            // właściwości zmieniamy dopiero po klatce, w środku której jesteśmy
-            slint::Timer::single_shot(Duration::ZERO, move || {
+            STAY.with(|t| t.start(slint::TimerMode::SingleShot, Duration::from_secs_f64(time::SLIDE), move || {
                 if let Some(w) = weak.upgrade() {
                     w.global::<crate::ui::Theme>().set_entering(false);
                 }
-            });
+            }));
         });
         w.window().request_redraw();
     }

@@ -238,6 +238,7 @@ fn tune(q: &QuickWindow) {
     // system potrafi zgłosić utratę fokusu, zanim okno go dostanie
     let had = Cell::new(false);
     q.window().on_winit_window_event(move |_, ev| {
+        crate::engine::used(ev);
         if let winit::event::WindowEvent::Focused(on) = ev {
             if had.replace(*on) && !on {
                 // w obsłudze zdarzenia nie wolno usunąć okna, a system zmienia fokus dopiero po tym zgłoszeniu

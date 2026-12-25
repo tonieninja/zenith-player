@@ -163,7 +163,7 @@ export component RecentRow inherits Rectangle {
         icon-size: 15px;
         tip: Tr.get("hideShelf", Tr.rev);
         tint: Theme.text-muted;
-        opacity: over.has-hover ? 1 : 0;
+        opacity: over.has-hover || self.focused ? 1 : 0;
         animate opacity { duration: Theme.dur(150ms); }
         clicked => { Recent.hide(); }
     }

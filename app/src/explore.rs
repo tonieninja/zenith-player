@@ -2,7 +2,7 @@
 //! Tytuł nastroju i „Więcej” idzie w karcie z play::open_page, więc zostaje po „Wstecz”.
 use crate::covers::{self, CoverKey, Size};
 use crate::ui::{
-    AppWindow, Card, Explore, GridRow, MenuItem, MoodGroup, MoodTile, Nav, Rack, ResultItem, Shelf,
+    AppWindow, Card, Explore, GridRow, MenuItem, MoodGroup, MoodTile, Nav, Pages, Rack, ResultItem, Shelf,
     Theme,
 };
 use serde_json::{json, Value};
@@ -162,9 +162,19 @@ struct State {
     racks: Vec<RackData>,
     covers: HashMap<CoverKey, Image>,
     pending: HashSet<CoverKey>,
+    // zastępcze nuty: okładka nie doszła, więc następne wejście pyta o nią znowu
+    holes: HashSet<CoverKey>,
+    // okładki i karta strony opuszczonej przed chwilą: powrót ma je od pierwszej klatki
+    aside: HashMap<CoverKey, Image>,
+    aside_hero: Option<(Value, Image, Option<image::RgbImage>)>,
+    // kiedy sieć ostatnio oddała stronę
+    fresh: HashMap<String, Instant>,
     // pozycja karty Odkrywaj z listą i tytułem jej półki
     hero: Option<(Value, Vec<Value>, String)>,
     hero_box: (f32, f32, f32),
+    // widoczne półki, które jeszcze dojdą, i czy zasłona czeka na nie ze zdjęciem strony
+    unseen: usize,
+    veiled: bool,
     hero_src: Option<image::RgbImage>,
     // chipy strony nastroju: tytuł i browseId
     chips: Vec<(String, String)>,
@@ -183,10 +193,14 @@ struct State {
     mine_job: Option<tokio::task::JoinHandle<()>>,
 }
 
+/// Tyle opuszczona strona wraca bez zmian: z okładkami i bez nowej odpowiedzi, która podmieniłaby kartę.
+const SOON: Duration = Duration::from_secs(60);
+
 thread_local! {
     static ST: Box<RefCell<State>> = Box::default();
     static RACKS: RefCell<Rc<VecModel<Rack>>> = RefCell::new(Rc::new(VecModel::default()));
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
+    static FILL: slint::Timer = slint::Timer::default();
 }
 
 fn with_window(f: impl FnOnce(&AppWindow)) {
@@ -293,7 +307,7 @@ fn sync(w: &AppWindow, i: usize) {
                 return None;
             }
             let key = r.key(t, scale);
-            let img = covers::sized(&st.covers, &key);
+            let img = covers::sized(&st.covers, &key).or_else(|| st.aside.get(&key).cloned());
             if !st.covers.contains_key(&key) {
                 wanted.push(key);
             }
@@ -385,39 +399,73 @@ fn prune(scale: f32) {
 }
 
 fn fetch_cover(key: CoverKey) {
-    if !ST.with(|st| st.borrow_mut().pending.insert(key.clone())) {
+    let known = ST.with(|st| {
+        let st = &mut *st.borrow_mut();
+        if let Some(img) = st.aside.remove(&key) {
+            st.covers.insert(key.clone(), img);
+            return true;
+        }
+        !st.pending.insert(key.clone())
+    });
+    if known {
         return;
     }
     let (url, cw, ch, zoom) = key.clone();
     let gen = gen();
     zp::rt::spawn(async move {
         let px = covers::cache_px((cw.max(ch) as f32 * zoom as f32 / 100.0) as u32);
-        let bytes = match url.is_empty() {
-            true => None,
-            false => cover_cache::get(px, url).await.ok(),
-        };
+        let (bytes, lost) = covers::get(px, url).await;
         let fitted = move || {
             let fit = bytes.and_then(|b| covers::fit(&b, cw, ch, zoom as f32 / 100.0));
-            fit.unwrap_or_else(|| covers::stub(cw, ch))
+            (fit.is_none(), fit.unwrap_or_else(|| covers::stub(cw, ch)))
         };
         let buf = zp::rt::heavy(fitted).await.ok();
         let _ = slint::invoke_from_event_loop(move || {
             ST.with(|st| st.borrow_mut().pending.remove(&key));
-            let Some(buf) = buf.filter(|_| gen == self::gen()) else {
+            let Some((hole, buf)) = buf.filter(|_| gen == self::gen()) else {
                 return;
             };
             ST.with(|st| {
-                st.borrow_mut()
-                    .covers
-                    .insert(key.clone(), Image::from_rgb8(buf))
+                let mut st = st.borrow_mut();
+                if hole {
+                    st.holes.insert(key.clone());
+                }
+                st.covers.insert(key.clone(), Image::from_rgb8(buf));
             });
-            with_window(|w| place(w, &key));
+            land(key.clone());
+            if lost {
+                covers::later(move || {
+                    let again = ST.with(|st| {
+                        let st = &mut *st.borrow_mut();
+                        st.holes.remove(&key) && st.covers.remove(&key).is_some()
+                    });
+                    if again {
+                        fetch_cover(key);
+                    }
+                });
+            }
         });
     });
 }
 
-// okładka doszła: odświeża półki, które jej czekają
-fn place(w: &AppWindow, key: &CoverKey) {
+/// Okładki dochodzą po kilka naraz, więc półka składa się raz dla wszystkich, a nie po każdej.
+fn land(key: CoverKey) {
+    thread_local!(static LANDED: RefCell<Vec<CoverKey>> = const { RefCell::new(Vec::new()) });
+    let first = LANDED.with(|l| {
+        let mut l = l.borrow_mut();
+        l.push(key);
+        l.len() == 1
+    });
+    if first {
+        let _ = slint::invoke_from_event_loop(|| {
+            let keys = LANDED.with(RefCell::take);
+            with_window(|w| place(w, &keys));
+        });
+    }
+}
+
+// odświeża półki, które czekają na te okładki
+fn place(w: &AppWindow, keys: &[CoverKey]) {
     let scale = w.window().scale_factor();
     let hit: Vec<usize> = ST.with(|st| {
         let st = st.borrow();
@@ -428,7 +476,7 @@ fn place(w: &AppWindow, key: &CoverKey) {
                 r.visible()
                     .iter()
                     .enumerate()
-                    .any(|(j, t)| r.wants(j) && r.key(t, scale) == *key)
+                    .any(|(j, t)| r.wants(j) && keys.contains(&r.key(t, scale)))
             })
             .map(|(i, _)| i)
             .collect()
@@ -467,6 +515,7 @@ fn stable(sections: &[Value]) -> Vec<Value> {
 
 /// Czyści półki strony; nowy model tworzy widoki od nowa, więc półki wchodzą z animacją.
 fn clear_racks(w: &AppWindow) {
+    stop_filling();
     ST.with(|st| st.borrow_mut().racks.clear());
     let m = Rc::new(VecModel::default());
     RACKS.with(|r| *r.borrow_mut() = m.clone());
@@ -489,6 +538,7 @@ fn shelves_of(tab: &str, v: &Value) -> Vec<(i32, Value)> {
 
 /// Półki od `at` jak w `list`: ta sama po tytule zostaje z pagerem i bez animacji, nowa wchodzi, zbędna znika.
 fn patch(w: &AppWindow, at: usize, list: &[(i32, Value)]) {
+    stop_filling();
     let m = racks();
     for (n, (kind, s)) in list.iter().enumerate() {
         let i = at + n;
@@ -554,19 +604,31 @@ pub fn hide(w: &AppWindow) {
 }
 
 fn reset(w: &AppWindow) {
+    thread_local!(static FORGET: slint::Timer = slint::Timer::default());
     let ex = w.global::<Explore>();
     ST.with(|st| {
-        let mut st = st.borrow_mut();
+        let st = &mut *st.borrow_mut();
         st.gen += 1;
-        st.covers.clear();
+        let holes = std::mem::take(&mut st.holes);
+        let mut covers = std::mem::take(&mut st.covers);
+        covers.retain(|k, _| !holes.contains(k));
+        if !covers.is_empty() {
+            st.aside = covers;
+        }
+        if let Some((hero, ..)) = st.hero.take().filter(|_| ex.get_has_hero_cover()) {
+            st.aside_hero = Some((hero["id"].clone(), ex.get_hero_cover(), st.hero_src.take()));
+        }
         // odpowiedź sprzed resetu odpadnie na `gen`, więc okładkę trzeba móc pobrać jeszcze raz
         st.pending.clear();
-        st.hero = None;
         st.hero_src = None;
         if let Some(job) = st.mine_job.take() {
             job.abort();
         }
     });
+    FORGET.with(|t| t.start(slint::TimerMode::SingleShot, SOON, || ST.with(|st| {
+        let mut st = st.borrow_mut();
+        (st.aside, st.aside_hero) = Default::default();
+    })));
     ex.set_has_hero(false);
     ex.set_has_hero_bg(false);
     ex.set_has_hero_cover(false);
@@ -633,7 +695,8 @@ where
     let copy = copy.map(|n| zp::rt::spawn(async move { zp::kept::load(&n).await }));
     if let Some(v) = old {
         with_window(|w| show(w, Ok(v)));
-        if !again {
+        let fresh = ST.with(|st| st.borrow().fresh.get(entry).is_some_and(|t| t.elapsed() < SOON));
+        if !again || on_disk && fresh {
             return;
         }
     }
@@ -662,6 +725,7 @@ where
             }
             let res = res.map(Rc::new);
             if let Ok(v) = &res {
+                ST.with(|st| st.borrow_mut().fresh.insert(entry.clone(), Instant::now()));
                 if ST.with(|st| st.borrow().pages.iter().any(|(e, old)| *e == entry && old == v)) {
                     return;
                 }
@@ -775,28 +839,98 @@ fn show_sections(w: &AppWindow, res: Page) {
 }
 
 fn show_shelves(w: &AppWindow, tab: &str, raw: &Value) {
-    let mut list = shelves_of(tab, raw);
+    let list = shelves_of(tab, raw);
     if tab != "mood" {
         set_hero(w, list.first().map(|s| &s.1));
     }
     w.global::<Explore>().set_state(if list.is_empty() { 2 } else { 1 });
-    // półki pod krawędzią okna dochodzą po pierwszej klatce, bo klik czekał na złożenie całej strony
-    let fresh = ST.with(|st| st.borrow().racks.is_empty());
-    let late = list.split_off(if fresh { list.len().min(ABOVE) } else { list.len() });
-    patch(w, 0, &list);
-    if late.is_empty() {
-        return;
-    }
-    let gen = gen();
-    slint::Timer::single_shot(Duration::from_millis(16), move || {
-        if gen == self::gen() && ST.with(|st| st.borrow().racks.len()) == ABOVE {
-            with_window(|w| patch(w, ABOVE, &late));
-        }
-    });
+    fill(w, 0, list);
 }
 
-// tyle półek z nagłówkiem wypełnia okno 1080p
-const ABOVE: usize = 3;
+/// Półki nowej strony od `at`, po jednej na klatkę: klik nie czeka na całą, a zasłona pokazuje wszystkie widoczne naraz.
+fn fill(w: &AppWindow, at: usize, mut list: Vec<(i32, Value)>) {
+    if ST.with(|st| st.borrow().racks.len()) > at {
+        let hidden = filling();
+        patch(w, at, &list);
+        if hidden {
+            crate::veil::view(w);
+        }
+        return;
+    }
+    let want = w.global::<Pages>().get_want();
+    let tall = w.window().size().to_logical(w.window().scale_factor()).height;
+    let end = crate::veil::page_area(w)[3] + want;
+    let seen = above(end, tall, w.global::<Explore>().get_has_hero());
+    let seen = seen.saturating_sub(at).clamp(1, list.len().max(1));
+    // bez zasłony puste miejsce byłoby widać, a przy „Wstecz” w głąb strony miejsce ma się zgadzać od razu
+    let first = if want == 0.0 && crate::veil::running() { 1 } else { seen };
+    let mut late = list.split_off(first.min(list.len())).into_iter();
+    patch(w, at, &list);
+    if late.len() == 0 {
+        return;
+    }
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        (st.unseen, st.veiled) = (seen - first, seen > first);
+    });
+    let gen = gen();
+    let next = move || {
+        if let Some((kind, s)) = late.next() {
+            with_window(|w| {
+                push_rack(w, RackData::new(kind, &s));
+                let last = ST.with(|st| {
+                    let left = &mut st.borrow_mut().unseen;
+                    std::mem::replace(left, left.saturating_sub(1)) == 1
+                });
+                let ex = w.global::<Explore>();
+                if last && ex.get_has_hero() && !ex.get_has_hero_cover() {
+                    // okładka karty czyta się z dysku kilka ms; dłużej tekst na nią nie czeka
+                    slint::Timer::single_shot(Duration::from_millis(8), move || {
+                        if gen == self::gen() {
+                            with_window(reveal);
+                        }
+                    });
+                } else if last {
+                    reveal(w);
+                }
+            });
+        }
+        if late.len() == 0 {
+            FILL.with(slint::Timer::stop);
+        }
+    };
+    FILL.with(|t| t.start(slint::TimerMode::Repeated, Duration::from_millis(4), next));
+}
+
+/// Tyle najniższych półek sięga do `end` px strony; nad nimi bywa karta z przyciskami, a `tall` to wysokość okna.
+fn above(end: f32, tall: f32, hero: bool) -> usize {
+    let top = if hero && tall > 600.0 { (tall * 0.28).clamp(220.0, 320.0) + 86.0 } else { 0.0 };
+    ((end - top) / 280.0).ceil() as usize
+}
+
+/// Strona pod zasłoną ma już treść, ale jeszcze nie całą widoczną.
+pub fn filling() -> bool {
+    ST.with(|st| st.borrow().veiled)
+}
+
+/// Wszystkie widoczne półki są w oknie, więc zasłona bierze ich zdjęcie.
+fn reveal(w: &AppWindow) {
+    let ready = ST.with(|st| {
+        let st = &mut *st.borrow_mut();
+        st.unseen == 0 && std::mem::take(&mut st.veiled)
+    });
+    if ready {
+        crate::veil::view(w);
+    }
+}
+
+fn stop_filling() {
+    FILL.with(slint::Timer::stop);
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        (st.unseen, st.veiled) = (0, false);
+    });
+}
 
 // strona „more” z tym adresem to stacje radiowe, a po dwukropku stoi szukana nazwa
 const LIVE: &str = "live";
@@ -945,6 +1079,13 @@ fn show_hero(w: &AppWindow) {
     let big = covers::url(&hero, Size::Big);
     let small = covers::url(&hero, Size::Small);
     let id = hero["id"].clone();
+    let was = ST.with(|s| s.borrow_mut().aside_hero.take_if(|a| a.0 == id));
+    if let Some((_, cover, src)) = was {
+        ex.set_has_hero_cover(true);
+        ex.set_hero_cover(cover);
+        ST.with(|s| s.borrow_mut().hero_src = src);
+        return hero_backdrop(w);
+    }
     let gen = gen();
     zp::rt::spawn(async move {
         let cover = match cover_cache::get(covers::cache_px(side), big).await {
@@ -970,6 +1111,7 @@ fn show_hero(w: &AppWindow) {
                     ST.with(|s| s.borrow_mut().hero_src = Some(b.into_rgb8()));
                 }
                 hero_backdrop(w);
+                reveal(w);
             });
         });
     });
@@ -1058,7 +1200,7 @@ fn show_charts(w: &AppWindow, res: Page) {
         }
     });
     ex.set_country(country_name(&shown).into());
-    patch(w, 0, &shelves_of("charts", &page));
+    fill(w, 0, shelves_of("charts", &page));
     ex.set_state(1);
 }
 
@@ -1252,7 +1394,7 @@ fn show_own(w: &AppWindow) {
 
 fn show_releases(w: &AppWindow, res: Page) {
     // błąd to pusta lista, nie szkielet
-    patch(w, 1, &shelves_of("new-releases", &res.unwrap_or_default()));
+    fill(w, 1, shelves_of("new-releases", &res.unwrap_or_default()));
     w.global::<Explore>().set_state(1);
 }
 
@@ -1597,6 +1739,14 @@ mod tests {
             s["layout"] = json!(l);
         }
         RackData::new(kind_of(&s, false), &s)
+    }
+
+    #[test]
+    fn the_first_frame_holds_every_shelf_in_the_window() {
+        assert_eq!(above(935.0, 1080.0, true), 2, "karta, przyciski i dwie półki");
+        assert_eq!(above(935.0, 1080.0, false), 4);
+        assert_eq!(above(935.0 + 1200.0, 1080.0, true), 7, "powrót w głąb strony");
+        assert_eq!(above(420.0, 560.0, true), 2, "w niskim oknie karty nie ma");
     }
 
     #[test]
