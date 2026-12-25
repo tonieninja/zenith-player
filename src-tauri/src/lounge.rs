@@ -93,6 +93,7 @@ pub fn lounge_status() -> LoungeStatus {
 }
 
 fn http() -> Result<reqwest::Client, String> {
+    crate::win_proxy::wait();
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .build()

@@ -3,26 +3,25 @@ static DETECTING: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mute
 #[cfg(windows)]
 static DETECTED: std::sync::Condvar = std::sync::Condvar::new();
 
-// autodetekcja WPAD bywa sekundowa; czekał na nią start okna i nawet przełączenie na już działającą kopię
+// samo odczytanie ustawień to 7 ms, a autodetekcja WPAD bywa sekundowa; start okna na nic z tego nie czeka
 #[cfg(windows)]
 pub fn init() {
     if has_env("HTTPS_PROXY") || has_env("HTTP_PROXY") || has_env("ALL_PROXY") {
         return;
     }
-    // SAFETY: ie_config nie stawia warunków wołającemu i sam zwalnia łańcuchy od WinHTTP
-    let (auto_detect, pac_url, static_proxy) = unsafe { ie_config() };
-    if let Some(p) = static_proxy.as_deref().and_then(pick_proxy) {
-        apply(p);
-    }
-    if !auto_detect && pac_url.is_none() {
-        return;
-    }
     *DETECTING.lock().unwrap_or_else(|p| p.into_inner()) = Some(std::time::Instant::now());
-    std::thread::spawn(move || {
-        // SAFETY: detect nie stawia warunków wołającemu, a bufory i sesję WinHTTP trzyma i zwalnia sam
-        let found = unsafe { detect("https://music.youtube.com/", auto_detect, pac_url) };
-        if let Some(p) = found {
+    std::thread::spawn(|| {
+        // SAFETY: ie_config nie stawia warunków wołającemu i sam zwalnia łańcuchy od WinHTTP
+        let (auto_detect, pac_url, static_proxy) = unsafe { ie_config() };
+        if let Some(p) = static_proxy.as_deref().and_then(pick_proxy) {
             apply(p);
+        }
+        if auto_detect || pac_url.is_some() {
+            // SAFETY: detect nie stawia warunków wołającemu, a bufory i sesję WinHTTP trzyma i zwalnia sam
+            let found = unsafe { detect("https://music.youtube.com/", auto_detect, pac_url) };
+            if let Some(p) = found {
+                apply(p);
+            }
         }
         *DETECTING.lock().unwrap_or_else(|p| p.into_inner()) = None;
         DETECTED.notify_all();

@@ -179,8 +179,10 @@ fn attach(weak: slint::Weak<AppWindow>, tries: u32) {
     }
     crate::dropped::target::install(h);
     w.set_is_max(w.window().is_maximized());
-    // dopiero teraz okno zna skalę ekranu, a obrazy składane w Ruście zależą od niej
-    crate::rescale(&w);
+    // obrazy z Rusta powstały dla skali 1, a ekran poznaje się dopiero tu; bez tego warunku okładki szły dwa razy
+    if w.window().scale_factor() != 1.0 {
+        crate::rescale(&w);
+    }
     // okno pokazane przed założeniem podklasy nie dostanie już WM_SHOWWINDOW
     // SAFETY: h to żywe okno tego wątku
     unsafe {

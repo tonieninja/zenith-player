@@ -54,16 +54,20 @@ impl Disk {
 }
 
 pub(crate) fn read(dir: &Path) -> Vec<Entry> {
-    [OLD, FILE]
-        .iter()
-        .filter_map(|f| std::fs::read(dir.join(f)).ok())
-        .flat_map(|b| {
-            // zanik prądu urywa ostatnią linię w połowie
-            b.split(|&c| c == b'\n')
-                .filter_map(|l| serde_json::from_slice(l).ok())
-                .collect::<Vec<Entry>>()
-        })
-        .collect()
+    last(dir, usize::MAX)
+}
+
+/// Ostatnie `n` wpisów od najstarszego; pełne pliki mają 2 MB, a start potrzebuje z nich trzystu linii.
+fn last(dir: &Path, n: usize) -> Vec<Entry> {
+    let files = [FILE, OLD].map(|f| std::fs::read(dir.join(f)).unwrap_or_default());
+    // zanik prądu urywa ostatnią linię w połowie
+    let lines = files.iter().flat_map(|b| b.rsplit(|&c| c == b'\n'));
+    let mut all: Vec<Entry> = lines
+        .filter_map(|l| serde_json::from_slice(l).ok())
+        .take(n)
+        .collect();
+    all.reverse();
+    all
 }
 
 fn disk() -> std::sync::MutexGuard<'static, Option<Disk>> {
@@ -83,9 +87,9 @@ pub fn write(e: &Entry) {
 
 /// Zwraca, czy poprzednie uruchomienie zamknęło się zwyczajnie.
 pub fn init(dir: &Path) -> bool {
-    let mut before = read(dir);
+    let before = last(dir, RESTORED);
     let last = before.last().map(|e| e.msg().to_string());
-    let early = diag::restore(before.split_off(before.len().saturating_sub(RESTORED)));
+    let early = diag::restore(before);
     match Disk::open(dir) {
         Ok(mut d) => {
             // urwana linia bez końca wiersza skleiłaby się z pierwszą nową
@@ -460,7 +464,9 @@ mod tests {
             let len = std::fs::metadata(dir.join(f)).unwrap().len();
             assert!(len > 0 && len <= MAX_BYTES, "{f} {len}");
         }
-        assert!(read(&dir).last().unwrap().msg().starts_with("34 "));
+        let end = last(&dir, 12);
+        let begins = |e: &Entry, n: &str| e.msg().starts_with(n);
+        assert!(end.len() == 12 && begins(&end[0], "23 ") && begins(&end[11], "34 "));
         drop(d);
         std::fs::remove_dir_all(&dir).unwrap();
     }
