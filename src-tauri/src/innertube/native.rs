@@ -494,6 +494,8 @@ pub struct PlaylistLoad {
     saved: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     suggest: Option<String>,
+    #[serde(skip)]
+    covers: Option<Value>,
 }
 
 fn browse_candidates(id: &str) -> Vec<String> {
@@ -543,6 +545,7 @@ pub(super) async fn load_items(
                 playlist_id,
                 saved,
                 suggest,
+                covers,
                 ..
             } = head;
             let mut load = PlaylistLoad {
@@ -551,6 +554,7 @@ pub(super) async fn load_items(
                 playlist_id,
                 saved,
                 suggest,
+                covers,
                 ..Default::default()
             };
             let mut seen = HashSet::new();
@@ -663,9 +667,19 @@ pub(super) fn with_collection_meta(card: &Value, items: &[Track], various: &str)
         .collect()
 }
 
-fn collection_json(card: &Value, load: &PlaylistLoad, various: &str) -> Value {
+pub(super) fn collection_json(card: &Value, load: &PlaylistLoad, various: &str) -> Value {
     let mut out = json!(load);
-    out["items"] = json!(with_collection_meta(card, &load.items, various));
+    // z linku karta przychodzi bez okładki, a album dostawał wtedy kadr z teledysku pierwszego utworu
+    let mut card = card.clone();
+    if let (Some(c), true) = (
+        &load.covers,
+        card["cover"].as_str().is_none_or(str::is_empty),
+    ) {
+        ["cover", "coverSmall", "coverLarge"]
+            .iter()
+            .for_each(|k| card[*k] = c[*k].clone());
+    }
+    out["items"] = json!(with_collection_meta(&card, &load.items, various));
     // kolekcja z wklejonego linku przychodzi bez nazwy, więc bierze ją z nagłówka strony
     let title = card["title"].as_str().filter(|t| !t.is_empty());
     if let Some(title) = title.map(String::from).or(load.title.clone()) {

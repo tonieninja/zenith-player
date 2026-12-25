@@ -206,6 +206,9 @@ async fn a_collection_reads_its_pages_once_each_and_names_the_album_artist() {
     );
     album["header"] = json!({ "musicResponsiveHeaderRenderer": {
         "title": text("Album"), "straplineTextOne": text("Band"),
+        "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [
+            { "url": "https://lh3.googleusercontent.com/album=w544-h544-l90-rj", "width": 544, "height": 544 },
+        ]}}},
     }});
     let rows = [
         item("aaaaaaaaaaa", "One"),
@@ -219,7 +222,15 @@ async fn a_collection_reads_its_pages_once_each_and_names_the_album_artist() {
     let (http, log) = by_page(vec![("MPREb_x", album), ("c1", more)]);
     let mut pages = Vec::new();
     let mut seen = |p: &PlaylistLoad| pages.push(json!(p)["items"].as_array().unwrap().len());
-    let load = json!(load_items(&ctx("", http, "en"), &l(), "MPREb_x", &mut seen).await);
+    let load = load_items(&ctx("", http, "en"), &l(), "MPREb_x", &mut seen).await;
+    let bare = json!({ "id": "MPREb_x", "type": "album", "title": "", "cover": "" });
+    let shown = collection_json(&bare, &load, "Various");
+    let cover = shown["items"][0]["cover"].as_str().unwrap();
+    assert!(
+        cover.starts_with("https://lh3.googleusercontent.com/album="),
+        "{cover}"
+    );
+    let load = json!(load);
     assert_eq!(pages, [1, 2]);
     assert_eq!(
         (&load["status"], &load["cut"], &load["title"]),

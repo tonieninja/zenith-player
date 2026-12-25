@@ -284,6 +284,35 @@ pub fn with_queue<R>(f: impl FnOnce(&[Value], usize) -> R) -> R {
     })
 }
 
+/// Uzupełnia brakujące długości utworów w kolejce danymi z `known`.
+pub fn set_lengths(known: &[Value]) {
+    let any = h(|h| {
+        let any = fill_lengths(&mut h.plan, known);
+        h.queue_rev += u64::from(any);
+        any
+    });
+    if any {
+        save_state();
+    }
+}
+
+pub(super) fn fill_lengths(plan: &mut Value, known: &[Value]) -> bool {
+    let mut any = false;
+    for t in plan["queue"].as_array_mut().into_iter().flatten() {
+        if t["durationSec"].as_f64().unwrap_or(0.0) > 0.0 {
+            continue;
+        }
+        let Some(k) = known.iter().find(|k| k["id"] == t["id"]) else {
+            continue;
+        };
+        if k["durationSec"].as_f64().unwrap_or(0.0) > 0.0 {
+            t["durationSec"] = k["durationSec"].clone();
+            any = true;
+        }
+    }
+    any
+}
+
 /// Jedno ustawienie planu bez ruszania kolejki.
 pub fn set_plan_value(key: &str, v: Value) {
     if key == "plugins" {
@@ -380,6 +409,26 @@ pub fn insert_track(t: &Value, next: bool) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_missing_length_is_filled_in_and_a_known_one_stays() {
+        let mut plan =
+            json!({ "queue": [{ "id": "a" }, { "id": "b", "durationSec": 10 }, { "id": "c" }] });
+        let known = [
+            json!({ "id": "a", "durationSec": 200 }),
+            json!({ "id": "b", "durationSec": 99 }),
+            json!({ "id": "c" }),
+        ];
+        assert!(fill_lengths(&mut plan, &known));
+        assert_eq!(
+            (
+                &plan["queue"][0]["durationSec"],
+                &plan["queue"][1]["durationSec"]
+            ),
+            (&json!(200), &json!(10))
+        );
+        assert!(!fill_lengths(&mut plan, &known));
+    }
 
     #[test]
     fn one_album_needs_album_data_on_both_sides() {

@@ -1,6 +1,6 @@
 use super::*;
 
-// zapis stanu przychodzi z kilku wątków, a take_restore przepisuje plik; jedna blokada na oba
+// zapis stanu przychodzi z kilku wątków naraz
 pub(super) static STATE_SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(super) fn state_path() -> Option<std::path::PathBuf> {
@@ -41,7 +41,7 @@ pub fn yield_queue() {
 
 fn save_now() -> bool {
     let Some(p) = state_path() else { return false };
-    // blokada już przed migawką, bo take_restore wpadał między nią a zapis i wracało stare „ext”
+    // blokada już przed migawką, bo starsza migawka nadpisałaby nowszą
     let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
     if YIELDED.load(Ordering::SeqCst) {
         return false;
@@ -135,7 +135,7 @@ pub fn save_on_quit() {
     }
 }
 
-/// Zapisany stan i liczniki; te od razu wypadają z pliku, żeby nie liczyć ich drugi raz.
+/// Zapisany stan i liczniki. Pliku nie przepisuje: zaraz po starcie robi to w tle `began`, a okno czekało tu na dysk.
 pub(in super::super) fn read_saved(p: &std::path::Path) -> (Value, Option<Value>) {
     let mut disk = match std::fs::read(p) {
         Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
@@ -147,9 +147,6 @@ pub(in super::super) fn read_saved(p: &std::path::Path) -> (Value, Option<Value>
         Err(_) => Value::Null,
     };
     let ext = disk.as_object_mut().and_then(|o| o.remove("ext"));
-    if ext.is_some() {
-        let _ = crate::fsx::write_atomic(p, disk.to_string());
-    }
     (disk, ext)
 }
 

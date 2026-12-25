@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use zenith_player_lib::{self as zp, cover_cache};
+use zenith_player_lib as zp;
 
 #[derive(Default)]
 struct St {
@@ -291,25 +291,15 @@ fn fetch(url: String, px: u32) {
     if !fresh {
         return;
     }
-    zp::rt::spawn(async move {
-        let bytes = cover_cache::get(covers::cache_px(px), url.clone())
-            .await
-            .ok();
-        let fitted = move || {
-            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
-            fit.unwrap_or_else(|| covers::stub(px, px))
-        };
-        let Ok(buf) = zp::rt::heavy(fitted).await else {
-            return;
-        };
-        let _ = slint::invoke_from_event_loop(move || {
-            ST.with(|s| {
-                s.borrow_mut()
-                    .thumbs
-                    .insert(url.clone(), Image::from_rgb8(buf))
+    covers::thumb(url.clone(), px, move |img, lost| {
+        ST.with(|s| s.borrow_mut().thumbs.insert(url.clone(), img));
+        with_window(render);
+        if lost {
+            covers::later(move || {
+                ST.with(|s| s.borrow_mut().asked.retain(|u| *u != url));
+                fetch(url, px);
             });
-            with_window(render);
-        });
+        }
     });
 }
 

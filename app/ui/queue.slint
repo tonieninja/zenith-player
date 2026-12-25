@@ -644,9 +644,9 @@ export component QueueLayer inherits Rectangle {
         // pasek zaznaczenia wsuwa się i chowa razem z końcem listy
         property <float> sel: Queue.picked > 0 ? 1 : 0;
         animate sel { duration: Theme.dur(200ms); easing: Theme.ease-out; }
-        property <length> bar-y: (drawer.short ? self.height : foot.y) - bar.height;
-        bar := SelectionBar {
-            visible: drawer.sel > 0;
+        // wysokość SelectionBar
+        property <length> bar-y: (drawer.short ? self.height : foot.y) - 81px;
+        if drawer.sel > 0: SelectionBar {
             opacity: drawer.sel;
             x: 1px;
             width: parent.width - 1px;

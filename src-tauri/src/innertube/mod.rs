@@ -28,11 +28,12 @@ pub mod uploads;
 use parse::{
     about_text, account_profile, arr, artist_header, artist_names, chart_countries,
     continuation_token, correction, created_playlist_id, episode_about, extract_all_tracks,
-    find_renderer, home_chips, like_status, mood_groups, page_library, parse_shelves,
-    playlist_entries, playlist_head, playlist_root, radio_chips, related_browse_id, says_logged_in,
-    says_logged_out, search_chips, song_credits, suggested_songs, suggestions, suggestions_token,
-    taste_picks, AccountProfile, ArtistHeader, Chip, Correction, Credits, Labels, MoodGroup,
-    PlaylistEntry, PlaylistHead, RadioChip, Section, TastePick, Track, UPLOADED_ALBUM,
+    find_renderer, header_covers, home_chips, like_status, mood_groups, page_library,
+    parse_shelves, playlist_entries, playlist_head, playlist_root, radio_chips, related_browse_id,
+    says_logged_in, says_logged_out, search_chips, song_credits, suggested_songs, suggestions,
+    suggestions_token, taste_picks, AccountProfile, ArtistHeader, Chip, Correction, Credits,
+    Labels, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip, Section, TastePick, Track,
+    UPLOADED_ALBUM,
 };
 
 pub use find::{
@@ -390,6 +391,7 @@ pub struct PlaylistPage {
     saved: Option<bool>,
     /// Token propozycji pod własną playlistą.
     suggest: Option<String>,
+    covers: Option<Value>,
 }
 
 async fn playlist_page(
@@ -444,6 +446,7 @@ async fn playlist_page(
         playlist_id,
         saved,
         suggest: suggestions_token(&data),
+        covers: header_covers(&data).filter(|_| browse_id.starts_with("MPRE")),
         tracks: extract_all_tracks(root, l),
         next: continuation_token(root),
         empty: false,
