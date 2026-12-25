@@ -1,4 +1,4 @@
-use crate::ui::{AppWindow, Coll, Lib, Queue, Rows};
+use crate::ui::{AppWindow, Coll, Lib, Queue, Results, Rows};
 use serde_json::Value;
 use i_slint_core::accessibility::AccessibleStringProperty as Prop;
 use i_slint_core::input::FocusReason;
@@ -107,7 +107,7 @@ thread_local! {
 
 fn track_id(w: &AppWindow, place: &str, at: i32, song: &str) -> Option<String> {
     match place {
-        "collection" | "library" | "queue" if picked(w, place) > 0 => None,
+        "collection" | "library" | "queue" | "search" if picked(w, place) > 0 => None,
         "collection" | "library" | "queue" | "search" => track(place, at)?["id"].as_str().map(str::to_string),
         _ => crate::playerview::track_id(song).then(|| song.to_string()),
     }
@@ -117,6 +117,7 @@ fn dragged(place: &str, at: i32) -> Vec<Value> {
     let (rows, tracks) = match place {
         "collection" => crate::collection::picked_rows(),
         "library" => crate::library::picked_rows(),
+        "search" => crate::results::picked_rows(),
         _ => Default::default(),
     };
     match rows.contains(&(at.max(0) as usize)) {
@@ -252,6 +253,7 @@ fn picked(w: &AppWindow, place: &str) -> i32 {
     match place {
         "queue" => w.global::<Queue>().get_picked(),
         "library" => w.global::<Lib>().get_picked(),
+        "search" => w.global::<Results>().get_picked(),
         _ => w.global::<Coll>().get_picked(),
     }
 }
@@ -260,6 +262,7 @@ fn select(w: &AppWindow, s: &Spot, ctrl: bool, shift: bool) {
     match s.place.as_str() {
         "queue" => w.global::<Queue>().invoke_select(s.at, ctrl, shift),
         "library" => w.global::<Lib>().invoke_select(s.at, ctrl, shift),
+        "search" => w.global::<Results>().invoke_select(s.at, ctrl, shift),
         _ => w.global::<Coll>().invoke_select(s.at, ctrl, shift),
     }
 }
