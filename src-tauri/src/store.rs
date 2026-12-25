@@ -27,6 +27,9 @@ pub struct Look {
     pub light: bool,
     pub primary: String,
     pub secondary: String,
+    /// Barwa paneli jak w gotowych paletach; pusta to samo tło stylu.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tint: String,
 }
 
 #[derive(Deserialize, Clone)]

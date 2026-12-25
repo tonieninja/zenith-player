@@ -241,8 +241,8 @@ what the description says, ask for no more permissions than it needs, and stay r
 Zenith refuses a list without that signature.
 
 Themes live in [`store/themes.json`](../store/themes.json): a name, a skin (`coral`, `fjord`, `pixel`,
-`contrast`, `mono`, `gazette`, `brut` or empty for the default one), `light` and two colors as lowercase `#rrggbb`. They show up in **Settings → Language and look →
-Colors**.
+`contrast`, `mono`, `gazette`, `brut` or empty for the default one), `light` and two colors as lowercase `#rrggbb`. An
+optional third one, `tint`, colors the panels. They show up in **Settings → Language and look → Colors**.
 
 ## Adding a built-in feature
 
