@@ -11,7 +11,7 @@ export function look(t) {
   };
   if (!t.name?.trim() || t.name.length > 30) bad('name: 1-30 characters');
   if (!SKINS.includes(t.skin ?? '')) bad(`unknown skin ${t.skin}`);
-  for (const key of ['primary', 'secondary']) {
+  for (const key of ['primary', 'secondary', ...(t.tint ? ['tint'] : [])]) {
     if (!/^#[0-9a-f]{6}$/.test(t[key])) bad(`${key} is not a lowercase #rrggbb`);
   }
   return t;

@@ -35,6 +35,7 @@ test('a theme needs a skin Zenith has and two plain colors', () => {
   assert.equal(new Set(themes.map((t) => t.name)).size, themes.length);
   assert.throws(() => look({ ...themes[0], skin: 'winamp' }), /unknown skin/);
   assert.throws(() => look({ ...themes[0], primary: '#FFF' }), /primary/);
+  assert.throws(() => look({ ...themes[0], tint: 'red' }), /tint/);
 });
 
 test('skip-short skips a skit once and leaves songs alone', () => {
