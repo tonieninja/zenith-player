@@ -7,7 +7,7 @@
 <p align="center">
   <b>Zenith is a free YouTube Music player for Windows, Linux and macOS, with no ads.</b><br>
   It's written in Rust, draws its own window and has its own audio engine, so there is no Electron inside.<br>
-  It takes 15 MB of RAM with the window open and 7 MB when it plays from the tray.
+  It takes 15 MB of RAM with the window open and about 11 MB when it plays from the tray.
 </p>
 
 <p align="center">
@@ -96,7 +96,7 @@ come from the cover. The player itself has six layouts.
 |                                      | Zenith    | YouTube Music in a browser |
 | ------------------------------------ | --------- | -------------------------- |
 | RAM, window open, lyrics on screen   | **15 MB** | 410 MB                     |
-| RAM, playing from the tray           | **7 MB**  | the tab has to stay open   |
+| RAM, playing from the tray           | **11 MB** | the tab has to stay open   |
 | From a click to a window you can use | **0.6 s** | not measured               |
 | Windows download                     | **29 MB** | a browser                  |
 
