@@ -509,7 +509,10 @@ fn load(
                 Ok(Some((file, p))) => {
                     let name = if name.is_empty() { file } else { name };
                     set_profile(&name, &p);
-                    FINDER.with(|f| *f.borrow_mut() = Finder::default());
+                    // wybrany wynik znika z listy razem z fokusem
+                    if !FINDER.take().query.is_empty() {
+                        crate::settings::focus_field(FIND);
+                    }
                 }
                 Ok(None) => {}
                 Err(e) => failed(&e),

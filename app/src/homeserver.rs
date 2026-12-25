@@ -109,7 +109,7 @@ pub fn rows(entry: &str) -> Option<Vec<SetRow>> {
             rows.push(SetRow {
                 kind: 3,
                 button: tr("lastfmConnect").into(),
-                disabled: s.busy,
+                disabled: s.busy || !ready(&s),
                 note: note.into(),
                 tone,
                 ..row("connect")
@@ -139,9 +139,14 @@ pub fn rows(entry: &str) -> Option<Vec<SetRow>> {
     Some(rows)
 }
 
+/// Adres i login; samo hasło to klucz API, a bez obu serwer odpowiada „złe hasło”.
+fn ready(s: &St) -> bool {
+    !s.address.trim().is_empty() && !(s.user.trim().is_empty() && s.pass.trim().is_empty())
+}
+
 /// Pola panelu; bez przerysowania, bo pole trzyma kursor.
 pub fn text(id: &str, value: &str) -> bool {
-    ST.with(|s| {
+    let ours = ST.with(|s| {
         let mut s = s.borrow_mut();
         let field = match id.strip_prefix("own-server:") {
             Some("address") => &mut s.address,
@@ -151,7 +156,12 @@ pub fn text(id: &str, value: &str) -> bool {
         };
         *field = value.to_string();
         true
-    })
+    });
+    if ours {
+        let off = ST.with(|s| s.borrow().busy || !ready(&s.borrow()));
+        crate::settings::patch("own-server:connect", |r| r.disabled = off);
+    }
+    ours
 }
 
 pub fn toggle(id: &str) -> bool {

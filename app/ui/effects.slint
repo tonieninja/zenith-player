@@ -49,6 +49,7 @@ export component StepSlider inherits Rectangle {
     in property <string> shown;
     callback changed(int);
     out property <bool> hover: ta.has-hover;
+    out property <bool> focused: keys.focused;
     accessible-role: slider;
     accessible-label: root.label;
     accessible-value: root.shown;
@@ -96,7 +97,7 @@ export component StepSlider inherits Rectangle {
             root.changed(i);
         }
     }
-    SlideKeys { step(by) => { root.step(by); } }
+    keys := SlideKeys { step(by) => { root.step(by); } }
     ta := TouchArea {
         mouse-cursor: pointer;
         pointer-event(e) => {

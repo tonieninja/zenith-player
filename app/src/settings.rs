@@ -248,14 +248,7 @@ const RESET: &[(&str, &[&str])] = &[
     ("yt-dlp", &[zp::ytdlp::CHANNEL]),
     ("theme", &["zenith_theme"]),
     ("skin", &["zenith_skin"]),
-    (
-        "colors",
-        &[
-            "zenith_color_source",
-            "zenith_color_primary",
-            "zenith_color_secondary",
-        ],
-    ),
+    ("colors", &crate::colors::KEYS),
     ("window-glass", &["zenith_glass"]),
     ("font", &["zenith_font"]),
     ("lyrics-font", &[crate::pick::LYRICS_FONT]),
@@ -637,13 +630,8 @@ fn handoff_rows() -> Vec<SetRow> {
         ..Default::default()
     }];
     if st.group_on {
-        let mut desc = st
-            .group_server
-            .map(|s| format!("{}: {s}\n", tr("relayServer")))
-            .unwrap_or_default();
-        desc.push_str(&tr(if st.peers.is_empty() { "handoffNone" } else { "handoffHow" }));
-        desc.push('\n');
-        desc.push_str(&tr("handoffNewCodeDesc"));
+        let server = st.group_server.map(|s| format!("{}: {s}\n", tr("relayServer")));
+        let how = tr(if st.peers.is_empty() { "handoffNone" } else { "handoffHow" });
         let peers: Vec<SetItem> = st
             .peers
             .iter()
@@ -655,7 +643,8 @@ fn handoff_rows() -> Vec<SetRow> {
         out.push(SetRow {
             id: "handoff:linked".into(),
             name: tr("handoffLinked").into(),
-            desc: desc.into(),
+            desc: tr("handoffNewCodeDesc").into(),
+            note: format!("{}{how}", server.unwrap_or_default()).into(),
             kind: 3,
             button: tr("handoffNewCode").into(),
             button_2: tr("handoffLeave").into(),
@@ -684,18 +673,17 @@ fn handoff_rows() -> Vec<SetRow> {
 
 fn library_row() -> SetRow {
     let on = zp::sync::on();
-    let mut desc = tr("syncLibraryDesc");
     let (at, error) = zp::sync::state();
-    if on && at > 0 {
-        desc.push_str(&format!("\n{}", tr("syncLast").replace("{when}", &crate::ago::ago(at))));
-    }
-    if let Some(e) = error.filter(|_| on) {
-        desc.push_str(&format!("\n{} {e}", tr("syncFailed")));
-    }
+    let last = (on && at > 0).then(|| tr("syncLast").replace("{when}", &crate::ago::ago(at)));
+    let failed = error.filter(|_| on).map(|e| format!("{} {e}", tr("syncFailed")));
+    let tone = if failed.is_some() { 2 } else { 0 };
+    let note: Vec<String> = last.into_iter().chain(failed).collect();
     SetRow {
         id: "handoff:library".into(),
         name: tr("syncLibrary").into(),
-        desc: desc.into(),
+        desc: tr("syncLibraryDesc").into(),
+        note: note.join("\n").into(),
+        tone,
         kind: 1,
         on,
         sub: 1,
@@ -718,8 +706,6 @@ fn handoff_join() {
     if code.is_empty() {
         return;
     }
-    // pole czyści się tylko wtedy, gdy wartość wiersza się zmienia, więc najpierw dostaje wpisany kod
-    rerender();
     zp::rt::spawn(async move {
         let ok = zp::relay::group_join(code).await.is_ok();
         let _ = slint::invoke_from_event_loop(move || {
@@ -816,8 +802,8 @@ pub fn show_local(w: &AppWindow, on: bool) {
 
 fn refresh_local(w: &AppWindow) {
     let m = w.global::<Settings>().get_local();
-    if let (Some(row), 1) = (row_of("local-files"), m.row_count()) {
-        m.set_row_data(0, row);
+    if let Some(rows) = m.as_any().downcast_ref::<VecModel<SetRow>>().filter(|m| m.row_count() == 1) {
+        merge(rows, row_of("local-files").into_iter().collect(), "");
     }
 }
 
@@ -1092,11 +1078,15 @@ fn find(query: &str) -> HashMap<&'static str, bool> {
 
 #[derive(Default)]
 struct St {
+    // z czym otwarto stronę ostatnio
+    entry: String,
     query: String,
     open: HashSet<&'static str>,
     target: String,
     // cel już przewinięty: kolejne przeliczenia widoku nie ruszają listy ani nie mrugają wierszem
     revealed: bool,
+    // wiersz ostatnio naciśniętego przycisku: przestawiony zachowuje fokus
+    pressed: String,
     armed: bool,
     armed_timer: Option<slint::Timer>,
 }
@@ -1167,6 +1157,11 @@ pub fn saved_zoom() -> f32 {
 
 /// Okno zostaje tej samej wielkości, a treść układa się od nowa.
 pub fn set_zoom(w: &AppWindow, zoom: f32) {
+    let hold = |on| {
+        w.global::<crate::ui::Pages>().set_hold(on);
+        i_slint_core::properties::ChangeTracker::run_change_handlers();
+    };
+    hold(true);
     let system = w.window().scale_factor() / i_slint_backend_winit::zoom();
     i_slint_backend_winit::set_zoom(zoom);
     if zoom == 1.0 {
@@ -1184,6 +1179,11 @@ pub fn set_zoom(w: &AppWindow, zoom: f32) {
         .dispatch_event(slint::platform::WindowEvent::Resized {
             size: size.to_logical(scale),
         });
+    if showing() {
+        rerender();
+    }
+    lay_out(w);
+    hold(false);
 }
 
 /// Ctrl+= i Ctrl+-: następny stopień z listy, na końcach bez zmian.
@@ -1525,7 +1525,7 @@ fn own_row(e: &Entry, r: &mut SetRow) {
                     (line, status.folders)
                 }
             };
-            r.desc = format!("{}\n{line}", r.desc).into();
+            r.note = line.into();
             let remove = tr("localRemove");
             let items: Vec<SetItem> = folders
                 .iter()
@@ -1574,13 +1574,12 @@ fn own_row(e: &Entry, r: &mut SetRow) {
             if cfg!(target_os = "macos") {
                 desc = format!("{desc}\n{}", tr("proxyMac"));
             }
-            if let Some(n) = p.note {
-                desc = format!("{desc}\n{}", tr(n));
-            }
-            if !p.error.is_empty() {
-                desc = format!("{desc}\n{}", p.error);
-            }
             r.desc = desc.into();
+            (r.note, r.tone) = match p.note {
+                _ if !p.error.is_empty() => (p.error.as_str().into(), 2),
+                Some(n) => (tr(n).into(), (n == "proxyOn") as i32),
+                None => Default::default(),
+            };
         }),
         "local-api" => {
             r.kind = 1;
@@ -1954,13 +1953,20 @@ fn render(w: &AppWindow) {
 
 /// Nowe wartości trafiają do żywych wierszy, bo zbudowane od nowa gubią fokus i trzymany suwak.
 fn refill(live: &ModelRc<SetGroup>, new: &[SetGroup]) -> bool {
-    let same = |(a, b): (SetGroup, &SetGroup)| a.cat == b.cat && a.title == b.title;
-    if live.row_count() != new.len() || !live.iter().zip(new).all(same) {
+    if live.row_count() != new.len() || !live.iter().zip(new).all(|(a, b)| a.cat == b.cat) {
         return false;
     }
+    let loses = |r: SetRow, b: &SetGroup| match b.rows.iter().find(|n| n.id == r.id && n.kind == r.kind) {
+        Some(n) => n.button_2.is_empty() && !r.button_2.is_empty() || n.items.row_count() < r.items.row_count(),
+        None => true,
+    };
+    if live.iter().zip(new).any(|(a, b)| a.rows.iter().any(|r| loses(r, b))) {
+        with_window(pass_focus);
+    }
+    let pressed = ST.with(|st| st.borrow().pressed.clone());
     live.iter().zip(new).enumerate().all(|(i, (a, b))| {
         let Some(rows) = a.rows.as_any().downcast_ref::<VecModel<SetRow>>() else { return false };
-        merge(rows, b.rows.iter().collect());
+        merge(rows, b.rows.iter().collect(), &pressed);
         // karty zmieniają też „Więcej” i rozwinięcie
         let head = SetGroup { rows: a.rows.clone(), ..b.clone() };
         if head != a {
@@ -1970,41 +1976,78 @@ fn refill(live: &ModelRc<SetGroup>, new: &[SetGroup]) -> bool {
     })
 }
 
-fn merge(live: &VecModel<SetRow>, new: Vec<SetRow>) {
-    // pole tekstowe po wpisaniu nie słucha już modelu, więc z inną wartością musi powstać od nowa
-    let fits = |a: &SetRow, b: &SetRow| a.id == b.id && a.kind == b.kind && (a.kind != 5 || a.value == b.value);
-    let old: Vec<SetRow> = live.iter().collect();
-    let head = old.iter().zip(&new).take_while(|(a, b)| fits(a, b)).count();
-    let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(a, b)| fits(a, b)).count();
-    for _ in head..old.len() - tail {
-        live.remove(head);
+/// Gdy zmiana usunie albo schowa kontrolkę z fokusem, fokus weźmie następna, a nie początek strony.
+fn pass_focus(w: &AppWindow) {
+    use i_slint_core::{input::FocusReason, items::TextInput, window::WindowInner};
+    // z zapasem na kilkanaście znikających naraz wierszy
+    const REACH: usize = 4000;
+    let at = WindowInner::from_pub(w.window()).focus_item.borrow().upgrade();
+    // pole tekstowe trzyma fokus także po kliknięciu obok, więc nie on wskazuje miejsce
+    let at = at.filter(|i| i.is_visible() && i.downcast::<TextInput>().is_none());
+    let ahead: Vec<_> = std::iter::successors(at, |i| Some(i.next_focus_item())).take(REACH).map(|i| i.downgrade()).collect();
+    if ahead.is_empty() {
+        return;
     }
-    let fresh = head..new.len() - tail;
+    // naciśnięta kontrolka żyje do końca obsługi swojego zdarzenia
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        with_window(|w| {
+            let inner = WindowInner::from_pub(w.window());
+            let kept = inner.focus_item.borrow().upgrade().is_some_and(|i| i.is_visible());
+            if let Some(next) = ahead[1..].iter().find_map(|i| i.upgrade()).filter(|_| !kept) {
+                inner.set_focus_item(&next, true, FocusReason::TabNavigation);
+            }
+        });
+    });
+}
+
+/// Od nowa powstają tylko wiersze nowe i przestawione; `pressed` jedzie na nowe miejsce razem z fokusem.
+fn merge(live: &VecModel<SetRow>, new: Vec<SetRow>, pressed: &str) {
+    let count = new.len();
+    // naciśnięty wiersz, który znika, nie może zatrzymać pod sobą następnych
+    let stays = !pressed.is_empty() && new.iter().any(|r| r.id == pressed);
+    let mut old: Vec<SetRow> = live.iter().collect();
     for (i, mut row) in new.into_iter().enumerate() {
-        if fresh.contains(&i) {
-            live.insert(i, row);
-        } else if let Some(was) = live.row_data(i) {
-            reuse(&was.levels, &mut row.levels);
-            reuse(&was.marks, &mut row.marks);
-            reuse(&was.hits, &mut row.hits);
-            reuse(&was.items, &mut row.items);
-            reuse(&was.tiles, &mut row.tiles);
-            if was != row {
-                live.set_row_data(i, row);
+        // także ze zmienionym rodzajem: wiersz budowany od nowa jest przez chwilę niższy i ucina przewinięcie
+        match old[i..].iter().position(|a| a.id == row.id) {
+            Some(n) if !stays || old[i..i + n].iter().all(|a| a.id != pressed) => {
+                old.drain(i..i + n).for_each(|_| _ = live.remove(i));
+                let was = &old[i];
+                reuse(&was.levels, &mut row.levels);
+                reuse(&was.marks, &mut row.marks);
+                reuse(&was.hits, &mut row.hits);
+                reuse(&was.items, &mut row.items);
+                reuse(&was.tiles, &mut row.tiles);
+                if *was != row {
+                    live.set_row_data(i, row);
+                }
+            }
+            moved => {
+                if let Some(n) = moved {
+                    old.remove(i + n);
+                    live.remove(i + n);
+                }
+                old.insert(i, row.clone());
+                live.insert(i, row);
             }
         }
     }
+    while live.row_count() > count {
+        live.remove(count);
+    }
 }
 
-/// Lista w wierszu (np. pasma korektora) zostaje ta sama, gdy zmieniły się tylko wartości.
+/// Lista w wierszu (np. pasma korektora) zostaje ta sama, więc fokus po usunięciu pozycji stoi w jej miejscu.
 pub(crate) fn reuse<T: Clone + PartialEq + 'static>(live: &ModelRc<T>, new: &mut ModelRc<T>) {
-    if live.as_any().downcast_ref::<VecModel<T>>().is_none() || live.row_count() != new.row_count() {
-        return;
-    }
+    let Some(rows) = live.as_any().downcast_ref::<VecModel<T>>() else { return };
     for (i, v) in new.iter().enumerate() {
-        if live.row_data(i).as_ref() != Some(&v) {
-            live.set_row_data(i, v);
+        match rows.row_data(i) {
+            None => rows.push(v),
+            Some(was) if was != v => rows.set_row_data(i, v),
+            _ => {}
         }
+    }
+    while rows.row_count() > new.row_count() {
+        rows.remove(rows.row_count() - 1);
     }
     *new = live.clone();
 }
@@ -2070,6 +2113,13 @@ fn showing() -> bool {
     window().is_some_and(|w| w.global::<crate::ui::Nav>().get_tab() == "settings")
 }
 
+/// Pole wiersza `id` dostaje fokus, np. gdy zniknął naciśnięty przycisk.
+pub fn focus_field(id: &str) {
+    if showing() {
+        with_window(|w| w.global::<Settings>().set_focus_row(id.into()));
+    }
+}
+
 /// Okno wraca z zasobnika, gdzie zegary paneli stały.
 pub fn resume() {
     if showing() {
@@ -2077,14 +2127,15 @@ pub fn resume() {
     }
 }
 
-/// Zmienia wiersz w miejscu, więc pole tekstowe nie traci kursora jak przy rerender().
+/// Zmienia jeden wiersz bez liczenia całej strony, także ten pokazany w bibliotece.
 pub fn patch(id: &str, change: impl Fn(&mut SetRow)) {
     with_window(|w| {
-        for g in w.global::<Settings>().get_groups().iter() {
-            for (i, mut r) in g.rows.iter().enumerate() {
+        let s = w.global::<Settings>();
+        for rows in s.get_groups().iter().map(|g| g.rows).chain([s.get_local()]) {
+            for (i, mut r) in rows.iter().enumerate() {
                 if r.id == id {
                     change(&mut r);
-                    g.rows.set_row_data(i, r);
+                    rows.set_row_data(i, r);
                 }
             }
         }
@@ -2118,7 +2169,8 @@ fn check_notify() {
 }
 
 /// Otwiera dział: „settings” zaczyna od najczęstszych, „plugins” od własnych wtyczek, „settings:cat:id” od wiersza.
-pub fn open(w: &AppWindow, tab: &str, arg: &str) {
+/// `again`: powrót na tę samą stronę zostawia dział i szukany tekst.
+pub fn open(w: &AppWindow, tab: &str, arg: &str, again: bool) {
     let (cat, id) = arg.split_once(':').unwrap_or((arg, ""));
     check_outputs();
     FONTS.with(|f| f.borrow_mut().take());
@@ -2132,15 +2184,23 @@ pub fn open(w: &AppWindow, tab: &str, arg: &str) {
             *p = ProxyUi::default();
         }
     });
-    ST.with(|st| {
+    let kept = ST.with(|st| {
         let mut st = st.borrow_mut();
-        st.query.clear();
-        st.target = id.to_string();
+        let entry = format!("{tab}:{arg}");
+        let kept = again && st.entry == entry;
+        st.entry = entry;
+        st.target = if kept { String::new() } else { id.to_string() };
         st.revealed = false;
         disarm(&mut st);
+        if !kept {
+            st.query.clear();
+        }
+        kept
     });
-    look::open(w, tab, cat, id);
-    w.global::<Settings>().set_query("".into());
+    if !kept {
+        look::open(w, tab, cat, id);
+        w.global::<Settings>().set_query("".into());
+    }
     // wiersz z linku przewija się do widoku tylko przy powstaniu
     w.global::<Settings>().set_groups(ModelRc::default());
     render(w);
@@ -2373,13 +2433,16 @@ fn toggle(id: &str) {
 /// Strona, od której układa się okno: arabski jest jedynym językiem pisanym od prawej.
 pub fn apply_side() {
     i_slint_core::set_mirrored(zp::innertube::native_lang() == "ar");
+    crate::skin::han_fallback(&zp::innertube::native_lang());
 }
 
 pub(crate) fn choose(id: &str, value: &str) {
     match id {
         "language" => {
+            let was = zp::i18n::current();
             prefs::put("zenith_lang", value);
             zp::i18n::reload();
+            crate::play::retitle(&was);
             apply_side();
             INDEX.with(|i| i.borrow_mut().take());
             with_window(|w| {
@@ -2535,7 +2598,10 @@ fn range(id: &str, i: i32) {
 }
 
 fn text(id: &str, value: &str) {
-    // bez przerysowania: pole trzyma kursor; listę zmienia dopiero zapis
+    // pole słucha zmian wartości, więc wiersz musi znać wpisany tekst; kolor zna tylko poprawne kody
+    if !matches!(id, "colors:primary" | "colors:secondary") {
+        patch(id, |r| r.value = value.into());
+    }
     match id {
         "local-files" => return MANUAL.with(|m| *m.borrow_mut() = Some(value.to_string())),
         "proxy" => return PROXY.with(|p| p.borrow_mut().draft = Some(value.to_string())),
@@ -2574,7 +2640,7 @@ fn press(id: &str, which: i32) {
     let mut keys = false;
     with_window(|w| {
         keys = crate::keys::settings_press(w, id)
-            || crate::hotkeys::settings_press(w, id, which)
+            || crate::hotkeys::settings_press(id, which)
             || crate::remote::press(w, id)
             || crate::room::press(id, which == 2)
             || crate::lyricsrc::press(id, which)
@@ -2823,7 +2889,10 @@ pub fn install(w: &AppWindow) {
         rerender();
     });
     s.on_text(|id, v| text(&id, &v));
-    s.on_press(|id, which| press(&id, which));
+    s.on_press(|id, which| {
+        ST.with(|st| st.borrow_mut().pressed = id.to_string());
+        press(&id, which)
+    });
     s.on_expand(|id| expand(&id));
     s.on_revealed(|| ST.with(|st| st.borrow_mut().revealed = true));
     s.on_log_view(crate::logs::view);
@@ -2858,6 +2927,38 @@ mod tests {
         for (name, asked) in [("Громкость звука", "гром"), ("音質の設定", "設定"), ("คุณภาพเสียง", "เสียง"), ("جودة الصوت", "الصوت")] {
             assert!(matches(&search_text(&[name.into()]), &words(asked)), "{name}");
         }
+    }
+
+    // wiersz, który został, ma dalej swój model `items`, więc na ekranie to wciąż ten sam element
+    #[test]
+    fn only_new_and_moved_rows_are_built_again() {
+        let rows = |ids: &str| -> Vec<SetRow> {
+            let items = || ModelRc::new(VecModel::from(vec![SetItem::default()]));
+            ids.chars().map(|c| SetRow { id: c.to_string().into(), items: items(), ..Default::default() }).collect()
+        };
+        let kept = |new: &str, pressed: &str| {
+            let was = rows("abcd");
+            let live = VecModel::from(was.clone());
+            merge(&live, rows(new), pressed);
+            let now: Vec<SetRow> = live.iter().collect();
+            assert_eq!(now.iter().map(|r| r.id.as_str()).collect::<String>(), new);
+            let same = now.iter().filter(|r| was.iter().any(|w| w.items == r.items));
+            same.map(|r| r.id.as_str()).collect::<String>()
+        };
+        assert_eq!(kept("abxcd", ""), "abcd");
+        assert_eq!(kept("xbd", ""), "bd");
+        assert_eq!(kept("bacd", "a"), "acd");
+        assert_eq!(kept("bacd", "b"), "bcd");
+        assert_eq!(kept("acd", "b"), "acd");
+    }
+
+    #[test]
+    fn a_shorter_list_stays_the_same_model() {
+        let live = ModelRc::new(VecModel::from(vec![1, 2, 3]));
+        let mut new = ModelRc::new(VecModel::from(vec![1, 3]));
+        reuse(&live, &mut new);
+        assert!(new == live);
+        assert_eq!(live.iter().collect::<Vec<i32>>(), [1, 3]);
     }
 
     #[test]

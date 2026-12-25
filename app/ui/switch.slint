@@ -7,6 +7,7 @@ export component Switch inherits Rectangle {
     in property <bool> on;
     // nazwa ustawienia dla czytnika ekranu
     in property <string> label;
+    out property <bool> focused: ka.focused;
     callback toggled();
     accessible-role: switch;
     accessible-label: root.label;

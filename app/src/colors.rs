@@ -7,10 +7,13 @@ use zenith_player_lib::{self as zp, prefs};
 
 const SOURCE: &str = "zenith_color_source";
 pub const PRIMARY: &str = "zenith_color_primary";
+/// Barwa paneli przy własnych kolorach, wzięta z motywu.
+pub const TINT: &str = "zenith_color_tint";
 /// Wszystko, co zmienia ten panel i okno wyboru koloru.
-pub const KEYS: [&str; 3] = [SOURCE, PRIMARY, "zenith_color_secondary"];
+pub const KEYS: [&str; 4] = [SOURCE, PRIMARY, "zenith_color_secondary", TINT];
 
 const MINE: &str = "zenith_my_themes";
+const WORN: &str = "zenith_my_theme";
 const MAX_MINE: usize = 60;
 
 thread_local! {
@@ -55,11 +58,20 @@ fn now(primary: bool) -> slint::Color {
     crate::pick::color_of(&code).unwrap_or_default()
 }
 
-/// Zmieniony kolor robi z gotowego motywu własny; drugi zostaje taki, jaki było widać.
+fn set_tint(code: &str) {
+    if code.is_empty() {
+        prefs::clear(TINT);
+    } else {
+        prefs::put(TINT, code);
+    }
+}
+
+/// Zmieniony kolor robi z gotowego motywu własny; drugi i barwa paneli zostają takie, jakie było widać.
 pub fn take_over(primary: bool) {
     if crate::appearance::given_color(primary).is_none() {
         return;
     }
+    set_tint(&crate::appearance::tint().unwrap_or_default());
     if let Some(c) = crate::appearance::given_color(!primary) {
         prefs::put(key(!primary), &c);
     }
@@ -72,7 +84,7 @@ fn head() -> SetRow {
         name: tr("colorSource").into(),
         desc: tr("colorSourceDesc").into(),
         button: tr("settingsRestore").into(),
-        disabled: crate::appearance::source() == "own" && own(true).is_none() && own(false).is_none(),
+        disabled: KEYS.iter().all(|k| prefs::value(k).is_none_or(|v| v == "own")),
         first: true,
         ..row("head")
     }
@@ -100,13 +112,16 @@ fn color_row(primary: bool) -> SetRow {
         value: saved.as_str().into(),
         swatch: now(primary),
         button: without_own(primary).into(),
-        button_2: if saved.is_empty() { String::new() } else { tr("colorDefault") }.into(),
+        // wyszarzony, a nie ukryty: znikający gubił fokus i przestawiał pole w trakcie pisania
+        button_2: tr("colorDefault").into(),
+        disabled: saved.is_empty(),
         ..row(if primary { "primary" } else { "secondary" })
     }
 }
 
 fn good(l: &Look) -> bool {
-    [&l.primary, &l.secondary].iter().all(|c| hex(c).as_ref() == Some(c))
+    let code = |c: &String| hex(c).as_ref() == Some(c);
+    code(&l.primary) && code(&l.secondary) && (l.tint.is_empty() || code(&l.tint))
 }
 
 fn mine() -> Vec<Look> {
@@ -125,6 +140,7 @@ fn current(name: &str) -> Look {
         light: crate::appearance::is_light(),
         primary: color(true),
         secondary: color(false),
+        tint: crate::appearance::tint().unwrap_or_default(),
     }
 }
 
@@ -144,19 +160,39 @@ fn keep(l: Look) {
     prefs::put(MINE, &serde_json::to_string(&all).unwrap_or_default());
 }
 
+/// Noszony motyw: dwa o tych samych kolorach rozróżnia tylko nazwa ostatnio wybranego.
+fn worn(all: &[Look], name: &str, shown: impl Fn(&Look) -> bool) -> Option<usize> {
+    let named = all.iter().position(|l| l.name == name && shown(l));
+    named.or_else(|| all.iter().position(shown))
+}
+
+fn worn_now(all: &[Look]) -> Option<usize> {
+    worn(all, &prefs::value(WORN).unwrap_or_default(), shown)
+}
+
 fn wear(l: &Look) {
+    prefs::put(WORN, &l.name);
     prefs::put(SOURCE, "own");
     prefs::put(PRIMARY, &l.primary);
     prefs::put(key(false), &l.secondary);
+    set_tint(&l.tint);
+    match l.skin.as_str() {
+        "" | "zenith" => prefs::clear("zenith_skin"),
+        skin => prefs::put("zenith_skin", skin),
+    }
+    // tylko raz i na końcu: w połowie zmiany wiersz noszonego motywu znikał na chwilę i strona skakała
     crate::settings::pick_value("theme", if l.light { "light" } else { "dark" });
-    crate::settings::pick_value("skin", if l.skin.is_empty() { "zenith" } else { &l.skin });
 }
 
 fn tile(l: &Look) -> SetTile {
     let color = |c: &str| crate::pick::color_of(c).unwrap_or_default();
     SetTile {
         name: l.name.as_str().into(),
-        a: color(if l.light { "#ffffff" } else { "#0b0d14" }),
+        a: color(match l.tint.as_str() {
+            "" if l.light => "#ffffff",
+            "" => "#0b0d14",
+            tint => tint,
+        }),
         b: color(&l.primary),
         c: color(&l.secondary),
         swatch: true,
@@ -167,6 +203,7 @@ fn tile(l: &Look) -> SetTile {
 
 fn mine_rows() -> Vec<SetRow> {
     let all = mine();
+    let at = worn_now(&all);
     let mut rows = vec![SetRow {
         kind: 5,
         wide: true,
@@ -178,14 +215,15 @@ fn mine_rows() -> Vec<SetRow> {
         ..row("mine")
     }];
     if !all.is_empty() {
-        let tiles: Vec<SetTile> = all.iter().map(tile).collect();
+        let tile = |(i, l)| SetTile { on: at == Some(i), ..tile(l) };
+        let tiles: Vec<SetTile> = all.iter().enumerate().map(tile).collect();
         rows.push(SetRow {
             kind: 10,
             tiles: ModelRc::new(VecModel::from(tiles)),
             ..row("mine-tiles")
         });
     }
-    if let Some(l) = all.iter().find(|l| shown(l)) {
+    if let Some(l) = at.map(|i| &all[i]) {
         rows.push(SetRow {
             kind: 3,
             name: l.name.as_str().into(),
@@ -202,6 +240,7 @@ fn shown(l: &Look) -> bool {
     is(SOURCE, "own")
         && is(PRIMARY, &l.primary)
         && is(key(false), &l.secondary)
+        && prefs::value(TINT).unwrap_or_default() == l.tint
         && prefs::value("zenith_skin").unwrap_or_default() == l.skin
         && crate::appearance::is_light() == l.light
 }
@@ -267,6 +306,10 @@ pub fn item(id: &str, i: usize) -> bool {
     }
     if let Some(src) = crate::appearance::tile_source(i) {
         prefs::put(SOURCE, src);
+        // „Własne” to same dwa kolory; barwę paneli niesie dopiero zapisany motyw
+        if src == "own" {
+            prefs::clear(TINT);
+        }
         crate::appearance::repaint();
     }
     true
@@ -293,7 +336,8 @@ pub fn text(id: &str, value: &str) -> bool {
         take_over(primary);
         prefs::put(key(primary), &h);
         crate::appearance::repaint();
-        crate::settings::patch(id, |r| r.swatch = now(primary));
+        // tekst zostaje taki, jak wpisany, bo poprawiony w trakcie pisania przestawiałby kursor
+        crate::settings::patch(id, |r| (r.swatch, r.value, r.disabled) = (now(primary), value.into(), false));
         let other = if primary { "colors:secondary" } else { "colors:primary" };
         crate::settings::patch(other, |r| *r = color_row(!primary));
         crate::settings::patch("colors:source", |r| *r = source_row());
@@ -304,30 +348,32 @@ pub fn text(id: &str, value: &str) -> bool {
 
 /// „Domyślny” przy polu koloru albo próbka.
 pub fn press(id: &str, which: i32) -> bool {
-    let worn = || mine().into_iter().find(shown);
     let primary = match id {
         "colors:mine" => {
             let text = DRAFT.take();
             let name: String = text.trim().chars().take(40).collect();
             match pasted(&text) {
                 Some(l) => {
+                    keep(l.clone());
                     wear(&l);
-                    keep(l);
                 }
                 None if name.is_empty() => {}
+                // urwany albo cudzy tekst motywu nie może zostać nazwą
+                None if name.starts_with('{') => crate::toast::push(&tr("myThemesBad"), crate::toast::Tone::Error),
                 None => {
                     let l = current(&name);
+                    keep(l.clone());
                     wear(&l);
-                    keep(l);
                 }
             }
             return true;
         }
         "colors:mine-worn" => {
-            if let Some(l) = worn() {
+            let mut all = mine();
+            if let Some(i) = worn_now(&all) {
+                let l = all.remove(i);
                 if which == 2 {
-                    let left: Vec<Look> = mine().into_iter().filter(|m| m.name != l.name).collect();
-                    prefs::put(MINE, &serde_json::to_string(&left).unwrap_or_default());
+                    prefs::put(MINE, &serde_json::to_string(&all).unwrap_or_default());
                 } else {
                     crate::settings::copy(&serde_json::to_string(&l).unwrap_or_default(), "shareCardCopied");
                 }
@@ -358,6 +404,30 @@ pub fn press(id: &str, which: i32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn of_two_equal_themes_only_the_chosen_one_is_worn() {
+        let look = |name: &str| super::Look {
+            name: name.into(),
+            skin: String::new(),
+            light: false,
+            primary: "#112233".into(),
+            secondary: "#445566".into(),
+            tint: String::new(),
+        };
+        let all = [look("A"), look("B")];
+        let at = |name, on| super::worn(&all, name, |_| on);
+        assert_eq!((at("B", true), at("C", true), at("B", false)), (Some(1), Some(0), None));
+    }
+
+    #[test]
+    fn a_shared_theme_may_carry_a_panel_tint() {
+        let with = |tint: &str| format!(r##"{{"name":"A","primary":"#112233","secondary":"#445566"{tint}}}"##);
+        let tint = |t: &str| super::pasted(&with(t)).map(|l| l.tint);
+        assert_eq!(tint("").as_deref(), Some(""));
+        assert_eq!(tint(r##","tint":"#a32a44""##).as_deref(), Some("#a32a44"));
+        assert_eq!(tint(r#","tint":"red""#), None);
+    }
+
     #[test]
     fn hex_colors_need_six_digits() {
         assert_eq!(super::hex("#A1b2C3").as_deref(), Some("#a1b2c3"));
