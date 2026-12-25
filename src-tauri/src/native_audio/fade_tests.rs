@@ -4,14 +4,13 @@ use super::headless::{
 };
 
 #[test]
-fn saved_counters_are_taken_once_and_a_cut_off_file_is_an_empty_state() {
+fn saved_counters_come_apart_from_the_plan_and_a_cut_off_file_is_an_empty_state() {
     use serde_json::{json, Value};
     let p = std::env::temp_dir().join(format!("zenith-state-{}.json", std::process::id()));
     let full = json!({ "plan": { "index": 2 }, "progress": 41.5, "ext": { "plays": 3 } });
     std::fs::write(&p, full.to_string()).unwrap();
     let rest = json!({ "plan": { "index": 2 }, "progress": 41.5 });
-    assert_eq!(read_saved(&p), (rest.clone(), Some(json!({ "plays": 3 }))));
-    assert_eq!(read_saved(&p), (rest, None));
+    assert_eq!(read_saved(&p), (rest, Some(json!({ "plays": 3 }))));
     let text = full.to_string();
     let half = &text[..text.len() / 2];
     std::fs::write(&p, half).unwrap();

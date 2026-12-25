@@ -342,6 +342,7 @@ fn open_format(buf: &Arc<Buf>) -> Result<Box<dyn FormatReader>, String> {
     let len = r.byte_len();
     let r = crate::probe::Checked::new(r, len);
     let opened = r.opened.clone();
+    let r = crate::probe::Adts::new(r, buf.mime().to_ascii_lowercase().contains("aac"));
     let mss = MediaSourceStream::new(Box::new(r), MediaSourceStreamOptions::default());
     let fo = FormatOptions {
         enable_gapless: true,
