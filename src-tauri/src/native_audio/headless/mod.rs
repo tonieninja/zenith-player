@@ -312,6 +312,7 @@ fn mark_started(id: &str, i: usize, listened: f64) {
     });
     let (track, from) = h(|h| (h.plan["queue"][i].clone(), h.plan["playingFromId"].clone()));
     plugins::track_started(&track, from.as_str());
+    crate::live::played(id);
     save_state();
     announce(true);
     extend_radio();
@@ -1101,7 +1102,7 @@ pub fn action(action: &str) {
             if let Some(n) = h(|h| next_index(&h.plan)) {
                 play_at(n);
             } else if is_headless() {
-                extend_radio();
+                radio::next_from_radio();
             }
         }
         "prev" => {
@@ -1124,9 +1125,16 @@ pub fn action(action: &str) {
             set_volume(with(|st| st.master).unwrap_or(0.8) + step);
         }
         "mute" => {
-            let m = with(|st| st.muted).unwrap_or(false);
-            run_cmd(Cmd::Muted { m: !m });
-            now_playing(true);
+            let (m, v) = with(|st| (st.muted, st.master)).unwrap_or((false, 0.8));
+            // suwak na zerze też wygląda jak wyciszenie, więc klik ma oddać dźwięk
+            if v <= 0.0 {
+                // osobno, bo `set_volume` bierze tę samą blokadę
+                let last = LOUD.lock().unwrap_or_else(|p| p.into_inner()).0;
+                set_volume(last);
+            } else {
+                run_cmd(Cmd::Muted { m: !m });
+                now_playing(true);
+            }
         }
         _ => {
             if let Some(t) = action
@@ -1159,10 +1167,27 @@ pub fn action(action: &str) {
     crate::remote::publish_changed();
 }
 
+/// Głośność, która trwała choć sekundę (ściąganie suwaka do zera mija wszystkie po drodze), i ta bieżąca.
+static LOUD: Mutex<(f64, Option<(f64, Instant)>)> = Mutex::new((0.5, None));
+
+fn loudness(v: f64) {
+    let mut s = LOUD.lock().unwrap_or_else(|p| p.into_inner());
+    match s.1.replace((v, Instant::now())) {
+        Some((was, at)) if was > 0.0 && at.elapsed() >= Duration::from_secs(1) => s.0 = was,
+        // pierwszy ruch suwaka po starcie: okno zapisuje nową głośność dopiero po nas
+        None => {
+            let saved = crate::prefs::value("zenith_volume").and_then(|v| v.parse().ok());
+            s.0 = saved.filter(|v| *v > 0.0).unwrap_or(s.0);
+        }
+        _ => {}
+    }
+}
+
 fn set_volume(v: f64) {
     if !v.is_finite() {
         return;
     }
+    loudness(v);
     run_cmd(Cmd::Volume {
         v: v.clamp(0.0, 1.0),
     });

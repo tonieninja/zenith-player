@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use zenith_player_lib::native_audio::{self as na, headless};
-use zenith_player_lib::{self as zp, cover_cache, prefs};
+use zenith_player_lib::{self as zp, prefs};
 
 const AUTOPLAY: &str = "zenith_autoplay_similar";
 pub const PINNED: &str = "zenith_queue_pinned";
@@ -167,7 +167,7 @@ fn drop_rows(len: usize, index: usize, gone: &BTreeSet<usize>) -> (usize, bool, 
 
 /// Zaokrąglona całość, bo osobno zaokrąglona reszta z godziny dawała „1 h 60 min”.
 pub fn total(sec: f64) -> String {
-    let all = (sec / 60.0).round() as u64;
+    let all = ((sec / 60.0).round() as u64).max(u64::from(sec > 0.0));
     let (h, m) = (all / 60, all % 60);
     let s = if h > 0 {
         tr("hoursMinutes").replace("{h}", &h.to_string()).replace("{m}", &m.to_string())
@@ -313,11 +313,10 @@ pub fn install(w: &AppWindow) {
     g.on_drag(|phase, row, y| with_window(|w| drag(w, phase, row, y)));
     g.on_moved(|x, y, dw, dh| {
         ST.with(|s| s.borrow_mut().rect = (x, y, dw, dh));
+        // przypięta stoi obok treści, więc szyny tekstu ani nie przycina, ani nie przyciemnia;
+        // zamykana melduje się jeszcze raz, już bez przypięcia
+        #[cfg(windows)]
         with_window(|w| {
-            marks(w, dw);
-            // przypięta stoi obok treści, więc szyny tekstu ani nie przycina, ani nie przyciemnia;
-            // zamykana melduje się jeszcze raz, już bez przypięcia
-            #[cfg(windows)]
             if docked(w) || !w.global::<Queue>().get_open() {
                 layers::hide();
             } else {
@@ -370,7 +369,7 @@ fn radio(on: bool) {
     let cur = headless::plan_value("radio");
     let next = match (on, cur.is_object()) {
         (true, true) => return,
-        (true, false) => serde_json::json!({ "lang": zp::innertube::native_lang(), "tune": crate::radio::tuned() }),
+        (true, false) => serde_json::json!({ "tune": crate::radio::tuned() }),
         (false, _) => Value::Bool(false),
     };
     headless::set_plan_value("radio", next);
@@ -390,17 +389,12 @@ pub fn toggle(w: &AppWindow) {
 
 fn open(w: &AppWindow) {
     render(w);
-    let start = ST.with(|s| {
-        let s = s.borrow();
-        let gap = if s.index == 0 { 12.0 } else { 6.0 };
-        // raz na otwarcie do nagłówka „Teraz gra”; przy 12 px odstępu wystawał nad nim pasek poprzedniej okładki
-        s.tops
-            .get(s.index)
-            .map_or(0.0, |t| (t + gap + HEAD - 12.0 - 30.0 - 4.0).max(0.0))
-    });
     let g = w.global::<Queue>();
-    g.set_start_y(start);
-    ST.with(|s| s.borrow_mut().slide = true);
+    g.set_start_y(ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.slide = true;
+        s.view.0
+    }));
     #[cfg(windows)]
     g.set_layered(layers::over(w));
     // nad szyną tekstu szuflada jedzie razem z jej przycięciem (zob. `moved`)
@@ -463,6 +457,7 @@ pub fn on_tick(w: &AppWindow) {
 }
 
 fn render(w: &AppWindow) {
+    crate::playerview::lengths();
     let rev = headless::queue_rev();
     let query = ST.with(|s| s.borrow().query.clone());
     let (index, sections, rows, shown, summary) = headless::with_queue(|q, index| {
@@ -519,6 +514,11 @@ fn render(w: &AppWindow) {
         s.heads = heads;
         // wiersze mogły się przesunąć (sortowanie, usunięcie), a indeks wskazywałby wtedy inny utwór
         let s = &mut *s;
+        // raz na otwarcie do nagłówka „Teraz gra”; przy 12 px odstępu wystawał nad nim pasek poprzedniej okładki
+        if !w.global::<Queue>().get_open() {
+            let gap = if index == 0 { 12.0 } else { 6.0 };
+            s.view.0 = s.tops.get(index).map_or(0.0, |t| (t + gap + HEAD - 12.0 - 30.0 - 4.0).max(0.0));
+        }
         if !s
             .picked
             .iter()
@@ -582,8 +582,10 @@ impl St {
     /// Wiersze widoku z zapasem.
     fn range(&self) -> (usize, usize) {
         let ((top, h), spare) = (self.view, SPARE.with(crate::rows::Spare::px));
+        // szuflada bez pierwszego układu nie zna jeszcze swojej wysokości
+        let h = if h > 0.0 { h } else { 800.0 };
         let from = self.tops.partition_point(|&t| t <= top - spare).saturating_sub(1);
-        (from, self.tops.partition_point(|&t| t < top + h.max(800.0) + spare))
+        (from, self.tops.partition_point(|&t| t < top + h + spare))
     }
 }
 
@@ -639,44 +641,35 @@ fn window(w: &AppWindow) {
 }
 
 fn fetch(url: String, px: u32) {
-    zp::rt::spawn(async move {
-        let bytes = match url.is_empty() {
-            true => None,
-            false => cover_cache::get(covers::cache_px(px), url.clone())
-                .await
-                .ok(),
-        };
-        let fitted = move || {
-            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
-            fit.unwrap_or_else(|| covers::stub(px, px))
-        };
-        let Ok(buf) = zp::rt::heavy(fitted).await else {
-            return;
-        };
-        let _ = slint::invoke_from_event_loop(move || {
-            let img = Image::from_rgb8(buf);
-            let at: Vec<usize> = ST.with(|s| {
-                let mut s = s.borrow_mut();
-                // szuflada zamknięta albo wiersz wypadł z okna w trakcie pobierania
-                if !s.asked.contains(&url) {
-                    return Vec::new();
-                }
-                s.thumbs.insert(url.clone(), img.clone());
-                let (from, to) = s.window;
-                (from..to.min(s.shown.len()))
-                    .filter(|&i| s.rows[s.shown[i]].url == url)
-                    .map(|i| i - from)
-                    .collect()
-            });
-            ROWS.with(|m| {
-                for i in at {
-                    if let Some(mut r) = m.row_data(i) {
-                        (r.cover, r.has_cover) = (img.clone(), true);
-                        m.set_row_data(i, r);
-                    }
-                }
-            });
+    covers::thumb(url.clone(), px, move |img, lost| {
+        let at: Vec<usize> = ST.with(|s| {
+            let mut s = s.borrow_mut();
+            // szuflada zamknięta albo wiersz wypadł z okna w trakcie pobierania
+            if !s.asked.contains(&url) {
+                return Vec::new();
+            }
+            s.thumbs.insert(url.clone(), img.clone());
+            let (from, to) = s.window;
+            (from..to.min(s.shown.len()))
+                .filter(|&i| s.rows[s.shown[i]].url == url)
+                .map(|i| i - from)
+                .collect()
         });
+        ROWS.with(|m| {
+            for i in at {
+                if let Some(mut r) = m.row_data(i) {
+                    (r.cover, r.has_cover) = (img.clone(), true);
+                    m.set_row_data(i, r);
+                }
+            }
+        });
+        if lost {
+            covers::later(move || {
+                if ST.with(|s| s.borrow().asked.contains(&url)) {
+                    fetch(url, px);
+                }
+            });
+        }
     });
 }
 
@@ -783,7 +776,11 @@ fn drag(w: &AppWindow, phase: i32, row: i32, y: f32) {
             g.set_drag_grab(grab);
             g.set_drag_row(ROWS.with(|m| m.iter().find(|r| r.index == row)).unwrap_or_default());
             g.set_drag_from(row);
-            g.set_drag_picked(block(from).len() > 1);
+            let many = block(from).len() > 1;
+            if many {
+                marks(w, ST.with(|s| s.borrow().rect.2));
+            }
+            g.set_drag_picked(many);
         }
         1 => {
             let next = ST.with(|s| {
@@ -1713,5 +1710,6 @@ mod tests {
     fn total_rounds_whole() {
         assert_eq!(total(3599.0), "1 h 0 min");
         assert_eq!(total(480.0), "8 min");
+        assert_eq!((total(20.0), total(0.0)), ("1 min".into(), "0 min".into()));
     }
 }
