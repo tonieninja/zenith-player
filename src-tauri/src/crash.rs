@@ -140,8 +140,10 @@ fn collect(dir: &Path, closed: bool) {
             let _ = std::fs::rename(dir.join(DUMP), dir.join(format!("{stamp}.dmp")));
         }
     }
-    // Rust zapisuje tu „memory allocation … failed” i przepełnienie stosu tuż przed abort, którego nie da się złapać
-    if let Some(tail) = last_words(&text(&dir.join(STDERR)), closed) {
+    // Rust zapisuje tu „memory allocation … failed” i przepełnienie stosu tuż przed abort, którego nie da się złapać;
+    // na Linuksie biblioteki piszą tu też zwykłe ostrzeżenia, więc bez sygnału to nie awaria
+    let calm = closed || (cfg!(target_os = "linux") && summary.is_empty());
+    if let Some(tail) = last_words(&text(&dir.join(STDERR)), calm) {
         diag::error(format!("{CRASH} stderr of the previous run: {tail}"));
     }
     if std::fs::remove_file(dir.join(HUNG)).is_ok() {
@@ -565,10 +567,10 @@ mod imp {
 
 #[cfg(target_os = "linux")]
 mod imp {
-    use super::{Buf, SUMMARY};
+    use super::{Buf, STDERR, SUMMARY};
     use std::ffi::{c_int, c_void, CStr};
     use std::fmt::Write as _;
-    use std::os::fd::IntoRawFd;
+    use std::os::fd::{AsRawFd, IntoRawFd};
     use std::path::Path;
     use std::sync::atomic::{AtomicI32, Ordering::SeqCst};
     use std::sync::OnceLock;
@@ -586,6 +588,12 @@ mod imp {
     pub fn install(dir: &Path) -> Result<(), String> {
         let f = std::fs::File::create(dir.join(SUMMARY)).map_err(|e| e.to_string())?;
         FD.store(f.into_raw_fd(), SeqCst);
+        // SAFETY: podmienia tylko deskryptor 2; uruchomiony w terminalu pisze dalej do terminala
+        if unsafe { libc::isatty(2) } == 0 {
+            let said = std::fs::File::create(dir.join(STDERR)).map_err(|e| e.to_string())?;
+            // SAFETY: said jest otwarty do końca bloku, a dup2 robi własną kopię
+            unsafe { libc::dup2(said.as_raw_fd(), 2) };
+        }
         // SAFETY: zerowa struktura to poprawny sigaction; poprzednie akcje zapisane przed podmianą
         unsafe {
             let mut old: [libc::sigaction; 5] = std::mem::zeroed();
@@ -616,12 +624,30 @@ mod imp {
                 (*info).si_addr() as usize,
                 env!("CARGO_PKG_VERSION")
             );
+            let outside = (*info).si_code <= 0 && (*info).si_pid() != libc::getpid();
+            if outside {
+                sender(&mut b, (*info).si_pid());
+            }
             libc::write(FD.load(SeqCst), b.bytes().as_ptr().cast(), b.n);
             // poprzednia akcja dostaje ten sam sygnał przy powtórzeniu instrukcji albo w abort()
             if let (Some(old), Some(i)) = (OLD.get(), SIGNALS.iter().position(|&s| s == sig)) {
                 libc::sigaction(sig, &old[i], std::ptr::null_mut());
             }
+            // sygnał od innego programu nie powtórzy się sam, a miał zamknąć ten proces
+            if outside {
+                libc::raise(sig);
+            }
         }
+    }
+
+    /// Kto wysłał sygnał, np. menedżer okien zamykający okno, które nie odpowiada.
+    unsafe fn sender(b: &mut Buf, pid: libc::pid_t) {
+        let (mut path, mut name) = (Buf::new(), [0u8; 16]);
+        let _ = write!(path, "/proc/{pid}/comm\0");
+        let fd = libc::open(path.b.as_ptr().cast(), libc::O_RDONLY);
+        let n = libc::read(fd, name.as_mut_ptr().cast(), name.len()).max(0) as usize;
+        let name = std::str::from_utf8(&name[..n]).unwrap_or_default().trim();
+        let _ = write!(b, ", sent by {}", if name.is_empty() { "?" } else { name });
     }
 
     unsafe fn pc(ctx: *mut c_void) -> usize {
@@ -904,6 +930,37 @@ mod tests {
         let _ = child.kill();
         assert!(child.wait().unwrap().success());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_signal_from_another_program_names_it_and_keeps_the_last_words() {
+        use std::process::Command;
+        if let Some(dir) = std::env::var_os("ZENITH_KILLED_CHILD") {
+            imp::install(Path::new(&dir)).unwrap();
+            // prosto do deskryptora: makra w teście zatrzymuje jego własne przechwytywanie
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), b"adapter lost\n");
+            let _ = Command::new("sh")
+                .args(["-c", "kill -ABRT $PPID; sleep 1"])
+                .status();
+            unreachable!();
+        }
+        let dir = tmp("killed");
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "crash::tests::a_signal_from_another_program_names_it_and_keeps_the_last_words",
+            ])
+            .env("ZENITH_KILLED_CHILD", &dir)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        let said = take_child(&dir, None, 7).unwrap();
+        assert!(said.starts_with("signal 6 at "), "{said}");
+        assert!(
+            said.contains("sent by sh") && said.ends_with("adapter lost"),
+            "{said}"
+        );
     }
 
     /// Prawdziwa awaria w procesie potomnym: filtr ma zostawić opis i zrzut, zanim system zamknie proces.
