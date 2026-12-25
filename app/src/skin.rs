@@ -179,6 +179,38 @@ impl Skin {
     }
 }
 
+/// Znaki chińskie bierze kolejno z tych czcionek: system dobiera jedną po „今”, a ta bywa japońska i bez uproszczonych.
+#[cfg(windows)]
+pub fn han_fallback(lang: &str) {
+    use slint::fontique_012::fontique::{FallbackKey, GenericFamily, Script};
+    thread_local!(static DONE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) });
+    let was = DONE.replace(lang.to_string());
+    if was == lang {
+        return;
+    }
+    let all = ["Microsoft YaHei UI", "Microsoft JhengHei UI", "Yu Gothic UI", "Malgun Gothic"];
+    let first = match lang {
+        "zh-CN" => 0,
+        "zh-TW" => 1,
+        "ko" => 3,
+        // YaHei uzupełnia uproszczone znaki, a pierwsza dawałaby japońskim tytułom chińskie kształty
+        _ => 2,
+    };
+    let mut c = slint::fontique_012::shared_collection();
+    let rest = all.iter().enumerate().filter(|(i, _)| *i != first).map(|(_, n)| *n);
+    let ids: Vec<_> = std::iter::once(all[first]).chain(rest).filter_map(|n| c.family_id(n)).collect();
+    if !ids.is_empty() {
+        c.set_fallbacks(FallbackKey::new(Script::from_bytes(*b"Hani"), None), ids.into_iter());
+    }
+    // ❤, ✔ i ➜ bez znacznika koloru ma tylko ta czcionka, a Slint pyta poza główną o same rodziny ogólne
+    if let Some(id) = c.family_id("Segoe UI Symbol").filter(|_| was.is_empty()) {
+        c.append_generic_families(GenericFamily::SansSerif, std::iter::once(id));
+    }
+}
+
+#[cfg(not(windows))]
+pub fn han_fallback(_lang: &str) {}
+
 /// Czcionka skórki Pixel: MS Sans Serif do 400 i Tahoma Bold do 700, bo dorabiane pogrubienie rozmywa.
 pub const PIXEL_FONT: &str = "Zenith Pixel";
 

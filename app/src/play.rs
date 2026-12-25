@@ -10,6 +10,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use zenith_player_lib::i18n::Texts;
 use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp, innertube};
 
@@ -207,6 +208,26 @@ fn start(queue: Vec<Value>, at: usize, from: Option<String>, page: Option<&str>,
     headless::set_plan_value(ORDER, order);
     crate::player::poke();
     with_window(crate::playerview::open);
+}
+
+/// Nasze nazwy list, z których gra kolejka; półki z YouTube i playlisty mają nazwy z serwera.
+const FROM: [&str; 20] = [
+    "quickPicks", "favs", "libLocal", "libLocalSection", "libHistory", "libSongs", "recapTopTracks", "suggestTitle", "pinned",
+    "newEpisodes", "ownMixes", "mixDay", "mixRepeat", "mixForgotten", "mixYear", "mixesForYou", "forYouVideos",
+    "forYouCommunity", "releasesFollowed", "artistRadio",
+];
+
+/// Po zmianie języka „Gra z” dostaje nową nazwę; `was` to teksty poprzedniego języka.
+pub fn retitle(was: &Texts) {
+    let from = headless::plan_value("playingFrom");
+    if let Some(new) = from.as_str().and_then(|f| renamed(f, was, &zp::i18n::current())) {
+        headless::set_plan_value("playingFrom", new.into());
+        crate::player::poke();
+    }
+}
+
+fn renamed(from: &str, was: &Texts, now: &Texts) -> Option<String> {
+    FROM.iter().find(|k| was.find(k) == Some(from)).map(|k| now.get(k).to_string())
 }
 
 /// Losowa kolejność, w której ten sam główny wykonawca nie gra dwa razy z rzędu, jeśli da się inaczej.
@@ -653,6 +674,16 @@ mod tests {
         assert_eq!(label("artist", &format!("{}x", zp::LOCAL_PAGE)), tr("play"));
         assert_eq!(label("track", "abc-_123456"), tr("play"));
         assert_eq!(label("album", "MPREx"), tr("play"));
+    }
+
+    #[test]
+    fn a_new_language_renames_our_lists_only() {
+        let (en, pl) = (zp::i18n::texts("en"), zp::i18n::texts("pl"));
+        for k in FROM {
+            assert!(renamed(en.get(k), &en, &pl).is_some_and(|t| !t.is_empty()), "{k}");
+        }
+        assert_eq!(renamed(en.get("quickPicks"), &en, &pl).as_deref(), Some(pl.get("quickPicks")));
+        assert_eq!(renamed("Road trip", &en, &pl), None);
     }
 
     #[test]
