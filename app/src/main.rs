@@ -351,7 +351,6 @@ fn main() -> Result<(), slint::PlatformError> {
             None => window.global::<zenith::ui::Nav>().invoke_go(view.into()),
         }
     }
-    zenith::brand::install(&window, &tokens);
     start_queue();
     zenith::queue::install(&window);
     zenith::rows::install(&window);
@@ -371,6 +370,7 @@ fn main() -> Result<(), slint::PlatformError> {
         zenith::sound::apply();
     }
     zenith::place::restore(&window);
+    zenith::brand::install(&window, &tokens);
     if !(tray && zenith_player_lib::launched_minimized(&args) && zenith::tray::reachable()) {
         window.show()?;
         zenith::tray::first_shown(&window);

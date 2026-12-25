@@ -103,10 +103,10 @@ pub fn start(dir: PathBuf) {
         let body = std::fs::read(file).expect("rules file");
         return put(Some(parse(&body, 0).expect("rules")));
     }
-    if on() {
-        put(saved());
-    }
     crate::rt::spawn(async {
+        if on() {
+            put(saved());
+        }
         tokio::time::sleep(Duration::from_secs(90)).await;
         loop {
             if on() {

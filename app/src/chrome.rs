@@ -166,7 +166,9 @@ fn attach(weak: slint::Weak<AppWindow>, tries: u32) {
     }
     crate::dropped::target::install(h);
     w.set_is_max(w.window().is_maximized());
-    crate::rescale(&w);
+    if w.window().scale_factor() != 1.0 {
+        crate::rescale(&w);
+    }
     // SAFETY: h to żywe okno tego wątku
     unsafe {
         crate::engine::set_visible(IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool());
