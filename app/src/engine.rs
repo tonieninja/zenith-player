@@ -15,6 +15,7 @@ pub const SHOW: &str = "zenith:show";
 static VISIBLE: AtomicBool = AtomicBool::new(true);
 static HIDES: AtomicU32 = AtomicU32::new(0);
 static FOCUSED: AtomicBool = AtomicBool::new(false);
+static USED: AtomicBool = AtomicBool::new(true);
 
 /// Wołane na wątku UI dla każdego zdarzenia silnika.
 pub type Handler = fn(&str, &Value);
@@ -74,6 +75,8 @@ pub fn set_visible(v: bool) {
     let was = VISIBLE.swap(v, Ordering::Relaxed);
     // zegary otwartych paneli stoją, dopóki okna nie widać
     if !was && v {
+        #[cfg(windows)]
+        crate::harden::read_ahead();
         let _ = slint::invoke_from_event_loop(|| {
             crate::shell::unpark();
             crate::settings::resume();
@@ -133,13 +136,99 @@ fn give_back() {
     }
 }
 
-/// Oddaje systemowi strony, których schowany program nie używa; używane zaraz wracają.
+/// Gdy komputerowi brakuje pamięci, oddane strony lądują na dysku, a okno po powrocie czeka na nie kilka sekund.
+#[cfg(any(windows, test))]
+fn scarce(free: u64, was: bool) -> bool {
+    // koniec niedoboru jest wyżej niż początek, inaczej limit przełączałby się co sekundę
+    free < if was { 3 << 29 } else { 1 << 30 }
+}
+
+#[cfg(windows)]
+fn free_memory() -> u64 {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(status: *mut [u64; 8]) -> i32;
+    }
+    // MEMORYSTATUSEX: rozmiar 64 na początku, a wolna pamięć w trzecim polu; błąd zostawia zero
+    let mut status = [64, 0, 0, 0, 0, 0, 0, 0];
+    // SAFETY: tablica ma rozmiar i wyrównanie tej struktury
+    unsafe { GlobalMemoryStatusEx(&mut status) };
+    status[2]
+}
+
+/// Oddaje systemowi strony, których program nie używa; używane zaraz wracają.
 #[cfg(windows)]
 fn page_out() {
     use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    if scarce(free_memory(), true) {
+        return;
+    }
     // SAFETY: uchwyt własnego procesu, a para (-1, -1) tylko opróżnia zestaw roboczy
     if let Err(e) = unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) } {
         zenith_player_lib::diag::warn(format!("[zenith] unused pages stay in memory: {e}"));
+    }
+}
+
+/// Tyle bajtów wolno zająć programowi, licząc wszystko: dane, kod i biblioteki.
+#[cfg(any(windows, test))]
+const ROOM: usize = 60 << 20;
+
+/// Kod w użyciu to ok. 10 MB ponad własne dane, więc 15 MB to już strony użyte raz, np. na starcie.
+#[cfg(any(windows, test))]
+fn crowded(set: usize, own: usize) -> bool {
+    own < ROOM && set > ROOM.min(own + (15 << 20))
+}
+
+/// Pod limitem mniejszym niż potrzeba praca zwalnia dziesięć razy, więc duże własne dane go zdejmują.
+#[cfg(any(windows, test))]
+fn fits(own: usize) -> bool {
+    own < ROOM / 4 * 3
+}
+
+/// Mysz, klawiatura albo dotyk w którymś oknie programu.
+pub fn used(ev: &winit::event::WindowEvent) {
+    use winit::event::WindowEvent::*;
+    if matches!(ev, CursorMoved { .. } | MouseWheel { .. } | MouseInput { .. } | KeyboardInput { .. } | Touch(_) | Focused(true)) {
+        touched();
+    }
+}
+
+pub fn touched() {
+    USED.store(true, Ordering::Relaxed);
+}
+
+/// Oddane strony wracają przy pierwszej klatce i opóźniają ją o 3 ms, więc okno w użyciu ich nie oddaje.
+#[cfg(any(windows, test))]
+fn due(quiet: u32) -> bool {
+    quiet >= 30 && quiet.is_multiple_of(10)
+}
+
+/// Limit sprawdza co sekundę, żeby rosnące dane długo pod nim nie stały; `quiet` to sekundy bez ruchu w oknie.
+#[cfg(windows)]
+fn keep_small(quiet: u32, limited: bool) {
+    let m = crate::frames::memory();
+    let fits = fits(m.private) && !scarce(free_memory(), !limited);
+    if fits != limited {
+        limit(fits);
+    }
+    let quiet = if USED.swap(false, Ordering::Relaxed) { 0 } else { quiet.saturating_add(1) };
+    // także bez ręki na myszy oddanie stron w trakcie ruchu, np. tekstu utworu, gubi do kilku klatek
+    let moving = i_slint_core::animations::CURRENT_ANIMATION_DRIVER.with(|d| d.has_active_animations());
+    if due(quiet) && !moving && crowded(m.set, m.private) {
+        zenith_player_lib::rt::spawn_blocking(page_out);
+    }
+    slint::Timer::single_shot(std::time::Duration::from_secs(1), move || keep_small(quiet, fits));
+}
+
+/// Powyżej limitu system sam wymienia strony tego programu, zamiast dokładać nowe.
+#[cfg(windows)]
+fn limit(on: bool) {
+    use windows::Win32::System::{Memory::*, Threading::GetCurrentProcess};
+    let max = if on { QUOTA_LIMITS_HARDWS_MAX_ENABLE } else { QUOTA_LIMITS_HARDWS_MAX_DISABLE };
+    let flags = max | QUOTA_LIMITS_HARDWS_MIN_DISABLE;
+    // SAFETY: uchwyt własnego procesu; 200 KB to domyślna dolna granica, której nic nie wymusza
+    if let Err(e) = unsafe { SetProcessWorkingSetSizeEx(GetCurrentProcess(), 200 << 10, ROOM, flags) } {
+        zenith_player_lib::diag::warn(format!("[zenith] no limit on memory in use: {e}"));
     }
 }
 
@@ -150,4 +239,34 @@ pub fn set_focused(v: bool) {
 pub fn start(on_event: Handler) {
     host::install(ID, Box::new(SlintUi { on_event }));
     zenith_player_lib::start_engine();
+    #[cfg(windows)]
+    keep_small(0, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_go_back_only_after_half_a_minute_without_input() {
+        assert!(!due(0) && !due(29) && due(30) && !due(31) && due(40));
+    }
+
+    #[test]
+    fn only_a_program_with_little_data_of_its_own_is_kept_small() {
+        let mb = 1 << 20;
+        assert!(crowded(43 * mb, 27 * mb));
+        assert!(!crowded(41 * mb, 32 * mb));
+        // po zdjęciu limitu dalej obowiązuje 60 MB
+        assert!(crowded(61 * mb, 50 * mb) && !fits(50 * mb));
+        assert!(!crowded(1200 * mb, 1100 * mb) && !fits(1100 * mb));
+        assert!(fits(35 * mb));
+    }
+
+    #[test]
+    fn a_computer_short_of_memory_keeps_the_pages_until_it_has_clearly_more() {
+        let mb = 1 << 20;
+        assert!(scarce(684 * mb, false) && !scarce(1100 * mb, false));
+        assert!(scarce(1100 * mb, true) && !scarce(1600 * mb, true));
+    }
 }

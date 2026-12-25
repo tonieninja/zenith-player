@@ -160,15 +160,40 @@ fn read_metered() -> Option<bool> {
 
 #[cfg(windows)]
 fn ask_system() -> Option<bool> {
-    use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
-    let cost = NetworkInformation::GetInternetConnectionProfile()
-        .and_then(|p| p.GetConnectionCost())
-        .ok()?;
-    let kind = cost.NetworkCostType().ok()?;
-    Some(
-        matches!(kind, NetworkCostType::Fixed | NetworkCostType::Variable)
-            || cost.Roaming().unwrap_or(false),
-    )
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    // SAFETY: CoUninitialize domyka udane CoInitializeEx, gdy obiekt z read_cost jest już zwolniony
+    let cost = unsafe {
+        let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let cost = read_cost();
+        if com {
+            CoUninitialize();
+        }
+        cost
+    };
+    metered_cost(cost.ok()?)
+}
+
+// to samo, co NetworkInformation z WinRT, ale bez trzech bibliotek, które ono zostawia w pamięci
+#[cfg(windows)]
+fn read_cost() -> windows_core::Result<u32> {
+    use windows::Win32::Networking::NetworkListManager::{INetworkCostManager, NetworkListManager};
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    let mut cost = 0;
+    // SAFETY: COM włączony przez wołającego; pusty adres pyta o całe łącze, a cost żyje przez wywołanie
+    unsafe {
+        let m: INetworkCostManager = CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL)?;
+        m.GetCost(&mut cost, std::ptr::null())?;
+    }
+    Ok(cost)
+}
+
+#[cfg(windows)]
+fn metered_cost(cost: u32) -> Option<bool> {
+    use windows::Win32::Networking::NetworkListManager as nlm;
+    let paid = nlm::NLM_CONNECTION_COST_FIXED.0
+        | nlm::NLM_CONNECTION_COST_VARIABLE.0
+        | nlm::NLM_CONNECTION_COST_ROAMING.0;
+    (cost != 0).then_some(cost & paid as u32 != 0)
 }
 
 #[cfg(target_os = "linux")]
@@ -230,6 +255,17 @@ pub fn network_metered() -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::{lower, pick, with_tier, Choice, Prefs, Tier};
+
+    #[cfg(windows)]
+    #[test]
+    fn network_cost_flags_tell_a_metered_network() {
+        assert_eq!(super::metered_cost(0), None);
+        assert_eq!(super::metered_cost(1), Some(false));
+        // limit blisko (0x80000) nie zmienia rodzaju sieci, a roaming (0x40000) kosztuje zawsze
+        assert_eq!(super::metered_cost(1 | 0x80000), Some(false));
+        assert_eq!(super::metered_cost(1 | 0x40000), Some(true));
+        assert_eq!(super::metered_cost(4), Some(true));
+    }
 
     #[test]
     fn auto_saves_data_only_on_a_metered_or_a_slow_network() {
