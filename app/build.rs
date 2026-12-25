@@ -49,5 +49,9 @@ fn main() {
         println!("cargo:rerun-if-changed={}", manifest.display());
         println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+        for dll in ["mfplat", "mfreadwrite", "wintrust", "userenv", "propsys"] {
+            println!("cargo:rustc-link-arg=/DELAYLOAD:{dll}.dll");
+        }
+        println!("cargo:rustc-link-arg=delayimp.lib");
     }
 }

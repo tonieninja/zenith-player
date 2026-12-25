@@ -417,7 +417,7 @@ fn file_url(f: &Path) -> Option<String> {
 }
 
 pub fn panel_art(url: &str) -> Option<String> {
-    if !url.starts_with("http") || crate::proxy::url().is_none() {
+    if !url.starts_with("http") || (cfg!(not(windows)) && crate::proxy::url().is_none()) {
         return (!url.is_empty()).then(|| url.into());
     }
     let f = DIR.get()?.join(format!("{}.jpg", key(PANEL_PX, url)));

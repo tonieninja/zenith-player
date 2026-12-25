@@ -12,6 +12,7 @@ pub const SHOW: &str = "zenith:show";
 static VISIBLE: AtomicBool = AtomicBool::new(true);
 static HIDES: AtomicU32 = AtomicU32::new(0);
 static FOCUSED: AtomicBool = AtomicBool::new(false);
+static USED: AtomicBool = AtomicBool::new(true);
 
 pub type Handler = fn(&str, &Value);
 
@@ -67,6 +68,8 @@ pub fn visible() -> bool {
 pub fn set_visible(v: bool) {
     let was = VISIBLE.swap(v, Ordering::Relaxed);
     if !was && v {
+        #[cfg(windows)]
+        crate::harden::read_ahead();
         let _ = slint::invoke_from_event_loop(|| {
             crate::shell::unpark();
             crate::settings::resume();
@@ -121,12 +124,87 @@ fn give_back() {
     }
 }
 
+#[cfg(any(windows, test))]
+fn scarce(free: u64, was: bool) -> bool {
+    free < if was { 3 << 29 } else { 1 << 30 }
+}
+
+#[cfg(windows)]
+fn free_memory() -> u64 {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(status: *mut [u64; 8]) -> i32;
+    }
+    let mut status = [64, 0, 0, 0, 0, 0, 0, 0];
+    // SAFETY: tablica ma rozmiar i wyrównanie tej struktury
+    unsafe { GlobalMemoryStatusEx(&mut status) };
+    status[2]
+}
+
 #[cfg(windows)]
 fn page_out() {
     use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    if scarce(free_memory(), true) {
+        return;
+    }
     // SAFETY: uchwyt własnego procesu, a para (-1, -1) tylko opróżnia zestaw roboczy
     if let Err(e) = unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) } {
         zenith_player_lib::diag::warn(format!("[zenith] unused pages stay in memory: {e}"));
+    }
+}
+
+#[cfg(any(windows, test))]
+const ROOM: usize = 60 << 20;
+
+#[cfg(any(windows, test))]
+fn crowded(set: usize, own: usize) -> bool {
+    own < ROOM && set > ROOM.min(own + (15 << 20))
+}
+
+#[cfg(any(windows, test))]
+fn fits(own: usize) -> bool {
+    own < ROOM / 4 * 3
+}
+
+pub fn used(ev: &winit::event::WindowEvent) {
+    use winit::event::WindowEvent::*;
+    if matches!(ev, CursorMoved { .. } | MouseWheel { .. } | MouseInput { .. } | KeyboardInput { .. } | Touch(_) | Focused(true)) {
+        touched();
+    }
+}
+
+pub fn touched() {
+    USED.store(true, Ordering::Relaxed);
+}
+
+#[cfg(any(windows, test))]
+fn due(quiet: u32) -> bool {
+    quiet >= 30 && quiet.is_multiple_of(10)
+}
+
+#[cfg(windows)]
+fn keep_small(quiet: u32, limited: bool) {
+    let m = crate::frames::memory();
+    let fits = fits(m.private) && !scarce(free_memory(), !limited);
+    if fits != limited {
+        limit(fits);
+    }
+    let quiet = if USED.swap(false, Ordering::Relaxed) { 0 } else { quiet.saturating_add(1) };
+    let moving = i_slint_core::animations::CURRENT_ANIMATION_DRIVER.with(|d| d.has_active_animations());
+    if due(quiet) && !moving && crowded(m.set, m.private) {
+        zenith_player_lib::rt::spawn_blocking(page_out);
+    }
+    slint::Timer::single_shot(std::time::Duration::from_secs(1), move || keep_small(quiet, fits));
+}
+
+#[cfg(windows)]
+fn limit(on: bool) {
+    use windows::Win32::System::{Memory::*, Threading::GetCurrentProcess};
+    let max = if on { QUOTA_LIMITS_HARDWS_MAX_ENABLE } else { QUOTA_LIMITS_HARDWS_MAX_DISABLE };
+    let flags = max | QUOTA_LIMITS_HARDWS_MIN_DISABLE;
+    // SAFETY: uchwyt własnego procesu
+    if let Err(e) = unsafe { SetProcessWorkingSetSizeEx(GetCurrentProcess(), 200 << 10, ROOM, flags) } {
+        zenith_player_lib::diag::warn(format!("[zenith] no limit on memory in use: {e}"));
     }
 }
 
@@ -137,4 +215,33 @@ pub fn set_focused(v: bool) {
 pub fn start(on_event: Handler) {
     host::install(ID, Box::new(SlintUi { on_event }));
     zenith_player_lib::start_engine();
+    #[cfg(windows)]
+    keep_small(0, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_go_back_only_after_half_a_minute_without_input() {
+        assert!(!due(0) && !due(29) && due(30) && !due(31) && due(40));
+    }
+
+    #[test]
+    fn only_a_program_with_little_data_of_its_own_is_kept_small() {
+        let mb = 1 << 20;
+        assert!(crowded(43 * mb, 27 * mb));
+        assert!(!crowded(41 * mb, 32 * mb));
+        assert!(crowded(61 * mb, 50 * mb) && !fits(50 * mb));
+        assert!(!crowded(1200 * mb, 1100 * mb) && !fits(1100 * mb));
+        assert!(fits(35 * mb));
+    }
+
+    #[test]
+    fn a_computer_short_of_memory_keeps_the_pages_until_it_has_clearly_more() {
+        let mb = 1 << 20;
+        assert!(scarce(684 * mb, false) && !scarce(1100 * mb, false));
+        assert!(scarce(1100 * mb, true) && !scarce(1600 * mb, true));
+    }
 }

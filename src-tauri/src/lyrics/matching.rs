@@ -62,7 +62,7 @@ fn token_overlap(a: &str, b: &str) -> f64 {
     hit as f64 / aw.len().max(bw.len()) as f64
 }
 
-fn title_sep() -> &'static Regex {
+fn title_sep() -> std::sync::Arc<Regex> {
     re!(r"\s*[〜～~/／]\s*|\s+[-–—]\s+")
 }
 
