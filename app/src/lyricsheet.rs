@@ -624,7 +624,8 @@ impl<S> Sheet<S> {
         match state {
             State::Past | State::Upcoming => {
                 let r = &self.rows[i];
-                base * edge(r.y + self.scroll.to(), r.h, self.h, 11.0 * self.scale, 0.45 * self.style.font * self.scale)
+                let pad = 11.0 * self.scale - 2.0 * self.haze(i);
+                base * edge(r.y + self.scroll.to(), r.h, self.h, pad, 0.2 * self.style.font * self.scale)
             }
             _ => base,
         }
@@ -648,16 +649,11 @@ impl<S> Sheet<S> {
         let blurred = blur::gauss(&alpha, w, h, self.scale);
         let dy = self.scale.round() as usize;
         let strength = 0.7 * self.style.shade;
+        let above = std::iter::repeat_n(0.0, dy * w).chain(blurred);
         let px =
             t.px.iter()
-                .enumerate()
-                .map(|(k, &p)| {
-                    let (x, y) = (k % w, k / w);
-                    let m = if y >= dy {
-                        blurred[(y - dy) * w + x]
-                    } else {
-                        0.0
-                    };
+                .zip(above)
+                .map(|(&p, m)| {
                     let ta = (p >> 24) as f32 / 255.0;
                     let a = ta + (m * strength).min(1.0) * (1.0 - ta);
                     ((a.clamp(0.0, 1.0) * 255.0 + 0.5) as u32) << 24 | (p & 0x00ff_ffff)

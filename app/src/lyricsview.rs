@@ -932,8 +932,12 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
             want(Extra::Trans, 0);
             want(Extra::Ruby, 0);
             let offline = r.failures.as_ref().and_then(|f| f.first());
+            let asked = ST.with(|s| s.borrow().provider.clone());
             let hint = match offline.filter(|_| r.unreachable) {
                 Some(f) => zenith_player_lib::lyrics::reason_text(&f.reason),
+                None if state == 3 && !matches!(asked.as_str(), "" | "Auto") => {
+                    tr("lyricsSourceNone").replace("{name}", &asked)
+                }
                 None => String::new(),
             };
             (state, hint, same)
@@ -1135,6 +1139,9 @@ fn build(w: &AppWindow) {
         }
         return crate::lyrics::flush();
     }
+    #[cfg(windows)]
+    let fresh = old.as_ref().is_none_or(|o| o.waits);
+    #[cfg(not(windows))]
     let fresh = old.is_none();
     drop(old);
     let k = w.window().scale_factor();
@@ -1179,7 +1186,14 @@ fn build(w: &AppWindow) {
     let (t, rate) = clock(&headless::shown_snapshot());
     let rail = crate::lyrics::Rail::open(w, rect, k, style).and_then(|mut r| {
         r.set_clock(t, rate)?;
+        #[cfg(windows)]
+        if fresh {
+            r.lay(lines, timing, idx)?;
+            draw_rest();
+            return Ok(r);
+        }
         r.set_lines(lines, timing, idx)?;
+        #[cfg(not(windows))]
         if fresh {
             r.enter()?;
         }
@@ -1193,6 +1207,22 @@ fn build(w: &AppWindow) {
         }
     }
     thumb(w);
+}
+
+#[cfg(windows)]
+fn draw_rest() {
+    Timer::single_shot(Duration::ZERO, || {
+        let mut left = false;
+        with_window(|w| {
+            with_rail(w, |r, _| {
+                left = r.draw_next()?;
+                Ok(())
+            })
+        });
+        if left {
+            draw_rest();
+        }
+    });
 }
 
 fn thumb(w: &AppWindow) {
