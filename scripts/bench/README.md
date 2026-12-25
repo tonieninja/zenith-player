@@ -55,6 +55,7 @@ after a change that draws something.
 - `--mhz` is the base clock of the processor, if Node reports a different one
 - `start` is the work before the first frame of a step (loading and laying out a page), not part of the motion
 - `twice` counts frames that the screen never showed, because the next one was ready before the refresh
+- `(window 2)` is the mini player, which has its own frames; its CPU and memory are in the row above
 
 `node scripts/bench/frames.mjs log.txt` prints the table again from a saved log (`--out=log.txt`).
 

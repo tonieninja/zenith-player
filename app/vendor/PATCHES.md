@@ -15,19 +15,21 @@
 po 64 wiersze, a jeden z nich kopiuje do okna gotowe i dolicza pas, gdy żaden nie czeka (który: „Malowanie obok”). Bufor ma pas na
 wątek i jeden zapasowy. Mniejsze klatki idą po staremu na jednym wątku. Poza Windows części trafiają prosto do bufora okna.
 Test `a_frame_drawn_in_parts_is_the_same_frame`. Pomiar, 1080p przy 200 Hz: klatka przewijania Głównej 5,7 → 4,7 ms.
+Liczbę pasów wybiera `Bands::lanes` dla każdej klatki, a sekundę po ostatniej dużej (`CALM` w sw.rs) bufor znika i mała
+klatka zakłada jeden pas. Pomiar, 1080p w spoczynku: 2,34 → 0,47 MB, klatki przewijania bez zmian.
 
 ## Zegar klatek (frame_throttle.rs) i postęp animacji (i-slint-core properties_animations.rs)
 
-Odstęp klatek liczony w nanosekundach i zgrany z odświeżaniem ekranu (`DwmGetCompositionTimingInfo`), bo pełne
-milisekundy dawały przy 144 Hz 6 ms zamiast 6,944. Postęp animacji ma ułamek milisekundy: ucięty chwiał krokiem ruchu
-o 20% przy 200 Hz.
+Odstęp klatek liczony w nanosekundach i zgrany z odświeżaniem ekranu, bo pełne milisekundy dawały przy 144 Hz 6 ms
+zamiast 6,944. Postęp animacji ma ułamek milisekundy: ucięty chwiał krokiem ruchu o 20% przy 200 Hz.
 
 ## Rytm klatek (frame_throttle.rs, winitwindowadapter.rs)
 
 Klatka ruszała razem z odświeżeniem, więc każda dłuższa niż odstęp (5 ms przy 200 Hz) traciła swoje. Teraz `Pace` rusza ją
 tak, żeby piksele trafiły do okna zaraz po odświeżeniu. Pierwsza klatka po wejściu nadal idzie od razu. `drawn()` woła
-`WinitWindowAdapter::draw` po złożeniu klatki. DWM podaje zegar tylko głównego ekranu, więc na innym siatkę ustawia numer
-właśnie wysyłanej linii (`last_vblank`, D3DKMTGetScanLine, 0,13 ms raz na początek ruchu).
+`WinitWindowAdapter::draw` po złożeniu klatki. Siatkę odświeżeń ustawia numer właśnie wysyłanej linii (`Screen`,
+D3DKMTGetScanLine: 45 µs na otwarcie przy początku ruchu i 6 µs na klatkę). `DwmGetCompositionTimingInfo` zna tylko główny
+ekran, a po bezruchu przez ok. 100 ms podawał odstęp do 17% za długi i fazę z błędem do 1 ms.
 
 - `phase`: przy 200 Hz piksele mają być gotowe 1 ms po odświeżeniu, a nie w połowie odstępu, więc na dłuższą klatkę
   zostają 4 ms zamiast 2,5. Na ekranach do 125 Hz zostaje połowa odstępu.
@@ -35,6 +37,10 @@ właśnie wysyłanej linii (`last_vblank`, D3DKMTGetScanLine, 0,13 ms raz na poc
   poprzednią, zanim ekran ją pokaże.
 - `Pace::after` i `shown` liczą, które odświeżenie zajęła już oddana klatka. Połowa malowania zamiast jego końca jest celowa,
   a dalej niż o odstęp `after` nie sięga, bo klatki, które nic nie pokazały, przesuwałyby następną o dziesiątki ms.
+- `shown` (bands.rs) podaje, kiedy klatka była w oknie. Praca zlecona po niej (`after_frame`, lustra) trwa do 4 ms, a liczona
+  do klatki kazała następnej czekać na odświeżenie, które już minęło.
+- `FROM`, `to_paint` i `finish_own` pytają o konkretne okno. Przy wspólnym stanie główne okno i mini czekały nawzajem na swoje
+  odświeżenia i oba gubiły co drugą klatkę. Gdy oba są w ruchu, mała klatka nie czeka wcale, bo czekałaby na wątku okna.
 - `idled` odejmuje od czasu klatki czekanie na poprzednią i na odświeżenie; bez tego klatki ruszały coraz wcześniej.
 - `typical`: zwykły czas rośnie od razu i maleje powoli, a czas malowania (`TOOK`) jest średnią. Jedna długa klatka na
   początku ruchu kazała kolejnej ominąć odświeżenie.
@@ -78,8 +84,8 @@ krawędzi ekranu), klatka idzie jako `NewBuffer`, czyli w całości.
 
 `mirror(id, hwnd, Some(rect))` każe pasom kopiować piksele prostokąta okna przy każdym jego przerysowaniu;
 `mirror_take` oddaje kopię, gdy się zmieniła, a `on_mirror` woła się po takiej klatce. Menu i okna nad szyną tekstu
-(app/src/menu.rs) pokazuje kompozytor jako taką kopię, bo szyna leży nad treścią okna. Nowe lustro wymusza raz pełne
-przerysowanie, żeby kopia nie zaczynała się od pustych pikseli. Szukać „Zenith:”.
+(app/src/menu.rs) pokazuje kompozytor jako taką kopię, bo szyna leży nad treścią okna. Nowe lustro brudzi raz swój
+prostokąt (`blank`), żeby kopia nie zaczynała się od pustych pikseli. Szukać „Zenith:”.
 
 ## Przezroczyste okno (renderer/bands.rs, lib.rs)
 
@@ -132,6 +138,8 @@ Szukać „Zenith:”.
 - `graphics/image/svg.rs`: `ParsedSVG` trzyma ostatni obrazek ikony do 64×64 pikseli (najwyżej 16 KB). Każda nowa strona
   liczyła od zera te same ikony w tym samym rozmiarze. Pierwszy pas po kliknięciu „Główna” 9,4 → 8,2 ms.
   Test `an_icon_of_the_same_size_is_drawn_once` w `tests/redraw.rs`.
+- `textlayout/sharedparley` (`shaping.rs`, `ellipsis`): „…” układany raz na klatkę i krój, a nie przy każdym ucinanym
+  napisie.
 
 ## Kółko myszy (winitwindowadapter.rs)
 
@@ -234,6 +242,12 @@ narysowany od nowa leżał o wiersz niżej niż przewinięty. Ucięcie liczy si�
 Schowane okno (zasobnik, także w Windows, gdzie nie ma zdarzenia `Occluded`: `winitwindowadapter.rs`) oddaje
 pas rysowania, ułożone teksty, glify i pamięć częściowego rysowania (`SoftwareRenderer::free_memory`).
 Pierwsza klatka po powrocie i tak jest pełna.
+
+## Osiem brudnych prostokątów (i-slint-core: partial_renderer.rs; renderer-software: api.rs)
+
+Slint trzyma najwyżej trzy, a czwarty łączy z najbliższym. Otwarcie odtwarzacza zmienia naraz pozycję w panelu bocznym,
+pasek postępu, przycisk i tytuł źródła tekstu, więc każda klatka rysowała prostokąt na pół okna. `MAX_COUNT` to teraz 8,
+a prostokąty, których suma nic nie dokłada, łączą się od razu (`add_box`, test `small_changes_far_apart_stay_small`).
 
 ## Omijanie drzew, w których nic się nie zmieniło (i-slint-core: partial_renderer.rs, item_tree.rs, properties.rs)
 
