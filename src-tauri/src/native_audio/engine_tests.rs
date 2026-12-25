@@ -266,6 +266,13 @@ async fn plays_seeks_loops_and_crossfades_end_to_end() {
         s["muted"] == false && s["volume"] == 0.8,
         "slider unmutes: {s}"
     );
+    headless::action("volume:0");
+    headless::action("mute");
+    assert!(
+        headless::remote_state()["volume"].as_f64() > Some(0.0),
+        "the speaker button gives the sound back"
+    );
+    headless::action("volume:0.8");
 
     // tempo ustawione, zanim plik się wczytał, obowiązuje od pierwszej próbki
     run_cmd(Cmd::SetSrc {

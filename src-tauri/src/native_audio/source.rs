@@ -369,7 +369,13 @@ fn client(local: bool) -> &'static reqwest::blocking::Client {
             .no_gzip()
             .no_brotli()
             .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36");
-        let b = if local { b.no_proxy() } else { b };
+        // bezczynne połączenie trzyma bufor odczytu, który przy pobieraniu urósł do 408 KB
+        // certyfikaty Windows wczytują się 5 ms, a pierwszy utwór czeka na tego klienta; po http nie są potrzebne
+        let b = if local {
+            b.no_proxy().pool_max_idle_per_host(0).tls_built_in_root_certs(false)
+        } else {
+            b.pool_idle_timeout(Duration::from_secs(15))
+        };
         b.build().unwrap_or_else(|_| reqwest::blocking::Client::new())
     })
 }

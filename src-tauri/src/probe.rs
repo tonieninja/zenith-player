@@ -484,6 +484,83 @@ fn bad_lacing<S: Read + Seek>(
     Ok((all as u64 + head > size).then_some(at))
 }
 
+/// AAC z nagłówkiem MPEG-2 (FFF9) symphonia pomija, a od znanego jej FFF1 różni się on jednym bitem.
+pub struct Adts<R> {
+    inner: R,
+    on: bool,
+    /// Bajt nagłówka, który przyjdzie następny, i ile bajtów klatki zostało do kolejnego.
+    at: u8,
+    left: usize,
+}
+
+impl<R> Adts<R> {
+    pub fn new(inner: R, on: bool) -> Self {
+        Adts {
+            inner,
+            on,
+            at: 0,
+            left: 0,
+        }
+    }
+
+    fn mend(&mut self, b: &mut u8) {
+        if self.left > 0 && self.at == 0 {
+            self.left -= 1;
+            return;
+        }
+        self.at = match (self.at, *b) {
+            (0, 0xff) | (1, 0xff) => 1,
+            (1, 0xf1 | 0xf9) => {
+                *b = 0xf1;
+                2
+            }
+            (2, _) => 3,
+            (3, n) => {
+                self.left = ((n & 3) as usize) << 11;
+                4
+            }
+            (4, n) => {
+                self.left |= (n as usize) << 3;
+                5
+            }
+            (5, n) => {
+                let left = (self.left | (n >> 5) as usize).saturating_sub(6);
+                // klatka stereo ma najwyżej 1536 bajtów, więc dłuższa to przypadkowe bajty w środku danych
+                self.left = if left > 2048 { 0 } else { left };
+                0
+            }
+            _ => 0,
+        };
+    }
+}
+
+impl<R: Read> Read for Adts<R> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(out)?;
+        if self.on {
+            out[..n].iter_mut().for_each(|b| self.mend(b));
+        }
+        Ok(n)
+    }
+}
+
+impl<R: Seek> Seek for Adts<R> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        (self.at, self.left) = (0, 0);
+        self.inner.seek(to)
+    }
+}
+
+impl<R: MediaSource> MediaSource for Adts<R> {
+    fn is_seekable(&self) -> bool {
+        self.inner.is_seekable()
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        self.inner.byte_len()
+    }
+}
+
 impl<R: Read + Seek> Read for Checked<R> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         let mut room = out.len();
@@ -751,6 +828,30 @@ mod tests {
         assert_eq!(block(0x84, 11), None);
         assert_eq!(block(0x84, 7), Some(3));
         assert_eq!(block(0xff, 11), Some(3));
+    }
+
+    #[test]
+    fn mpeg_2_headers_turn_into_the_ones_symphonia_knows() {
+        // trzy klatki po 7 bajtów nagłówka i 6 danych; w danych jest coś, co tylko wygląda na nagłówek
+        let frame = |second: u8| {
+            [
+                0xff, second, 0x50, 0x80, 1, 0xbf, 0xfc, 0xff, 0xf9, 1, 2, 3, 4,
+            ]
+        };
+        let all = |second| [frame(second), frame(second), frame(second)].concat();
+        for start in [0, 9] {
+            let mut out = Vec::new();
+            // strumień radia zaczyna się w środku klatki
+            let mut r = Adts::new(io::Cursor::new(all(0xf9)[13 - start..].to_vec()), true);
+            r.read_to_end(&mut out).unwrap();
+            assert_eq!(out[start..], all(0xf1)[13..], "{start}");
+            assert_eq!(out.len(), start + 26);
+        }
+        let mut same = Vec::new();
+        Adts::new(io::Cursor::new(all(0xf9)), false)
+            .read_to_end(&mut same)
+            .unwrap();
+        assert_eq!(same, all(0xf9));
     }
 
     #[test]

@@ -220,20 +220,32 @@ pub async fn open(id: &str) -> Result<(reqwest::Response, Option<Strip>), String
     if !r.status().is_success() {
         return Err(format!("http {}", r.status()));
     }
-    // zapisane przy połączeniu, bo adresy następnych w kolejce szykują się bez grania
-    let mut all = kept();
-    let private = crate::native_audio::is_private();
-    if !private && all.first().is_none_or(|x| x["id"] != id) {
-        all.retain(|x| x["id"] != id);
-        all.insert(0, t);
-        all.truncate(KEPT);
-        crate::prefs::put_later(KEY, Value::from(all).to_string());
-    }
     let every = r.headers().get("icy-metaint");
     let every = every
         .and_then(|v| v.to_str().ok()?.parse::<usize>().ok())
         .filter(|n| *n > 0);
     Ok((r, every.map(Strip::new)))
+}
+
+/// Stacja gra, więc trafia do ostatnio słuchanych; samo połączenie nie znaczy, że dekoder zna jej dźwięk.
+pub fn played(id: &str) {
+    if !is_id(id) || crate::native_audio::is_private() {
+        return;
+    }
+    if let Some(all) = station(id).and_then(|t| moved_up(kept(), t)) {
+        crate::prefs::put_later(KEY, Value::from(all).to_string());
+    }
+}
+
+/// Lista ze stacją na początku; `None`, gdy już tam stoi.
+fn moved_up(mut all: Vec<Value>, t: Value) -> Option<Vec<Value>> {
+    if all.first().is_some_and(|x| x["id"] == t["id"]) {
+        return None;
+    }
+    all.retain(|x| x["id"] != t["id"]);
+    all.insert(0, t);
+    all.truncate(KEPT);
+    Some(all)
 }
 
 /// Co `every` bajtów dźwięku stoi bajt długości i blok tekstu; dekoder wziąłby go za uszkodzoną ramkę.
@@ -323,6 +335,16 @@ mod tests {
         }
         assert_eq!(title_of(b"StreamTitle='Caf\xe9';").as_deref(), Some("Café"));
         assert_eq!(title_of(b"StreamTitle=' - ';\0\0"), None);
+    }
+
+    #[test]
+    fn a_played_station_moves_to_the_top_once() {
+        let t = |id: &str| json!({ "id": id });
+        let all = moved_up(vec![t("a"), t("b")], t("b")).unwrap();
+        assert_eq!(all, [t("b"), t("a")]);
+        assert_eq!(moved_up(all, t("b")), None);
+        let full = (0..KEPT).map(|n| t(&n.to_string())).collect();
+        assert_eq!(moved_up(full, t("b")).unwrap().len(), KEPT);
     }
 
     #[test]
