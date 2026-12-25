@@ -5,8 +5,7 @@ import { KeyArea, Press } from "press.slint";
 import { RowPress, Rows } from "rows.slint";
 import { Tr, Keys } from "shell.slint";
 import { Now } from "player.slint";
-import { Icon, Appear, Thumb, Badge, PageScroll, PlayPill, GhostPill, Shimmer, Bar, RowSkeleton, NowBars, CardView } from "feed.slint";
-import { KindBadge } from "results.slint";
+import { Icon, Appear, Thumb, Badge, PageScroll, PlayPill, GhostPill, Shimmer, Bar, RowSkeleton, NowBars, CardView, KindBadge } from "feed.slint";
 import { TrackCtx } from "menu.slint";
 import { DlgClose, WithTip } from "tip.slint";
 import { PmScroll } from "playlists.slint";
@@ -45,8 +44,6 @@ export struct LibRow {
     // bez „• X temu”, gdy okno ma do 1100 px
     plays-n: string,
     time: string,
-    // czas z cyframi zamienionymi na 0: stała szerokość, więc kolumna albumu nie skacze
-    time0: string,
     // da się zaznaczyć i jest zaznaczony
     track: bool,
     picked: bool,
@@ -112,6 +109,8 @@ export global Lib {
     callback download();
     // kolumna odsłuchów z tego komputera (OwnPlays), gdy historia słuchania jest włączona
     in property <bool> own-col;
+    // najdłuższy czas listy z cyframi zamienionymi na 0: ta sama kolumna w każdym wierszu, także bez czasu
+    in property <string> time0;
     // DownloadsBar: są pliki do skasowania, pierwszy klik uzbroił kasowanie
     in property <bool> dl-items;
     in property <bool> dl-armed;
@@ -149,6 +148,7 @@ export global Lib {
     // przycisk w px okna (x, y, szerokość, wysokość) dla menu profili przeglądarek
     callback browser-import(length, length, length, length);
     callback tile(string);
+    callback tile-menu(string, length, length);
     callback new-collection();
     callback new-smart();
     callback import-m3u();
@@ -158,7 +158,7 @@ export global Lib {
     callback add-picked(length, length, length, length);
     callback remove-picked();
     callback dl(string);
-    // 1: „Zarządzaj” i „Nowa playlista”, 2: wgrywanie plików na konto
+    // 1: „Zarządzaj” i „Nowa playlista”, 2: wgrywanie plików na konto, 3: „Nowa kolekcja” dla pustych playlist bez konta
     in property <int> extra;
     // napis postępu (pusty = nic się nie wgrywa) i jego część 0..1
     in property <string> up-text;
@@ -357,7 +357,7 @@ export component SmallBtn inherits Rectangle {
         colorize: label.color;
     }
     label := Text {
-        x: 15px + (root.has-icon ? root.icon-size + 6px : 0);
+        x: root.has-icon ? 15px + root.icon-size + 6px : (root.width - self.width) / 2;
         visible: root.text != "";
         text: root.text;
         font-size: 13px;
@@ -481,7 +481,7 @@ component IconPill inherits Rectangle {
 }
 
 // koło zaznaczenia i ptaszek
-component PickMark inherits Rectangle {
+export component PickMark inherits Rectangle {
     in property <bool> on;
     width: 20px;
     height: 20px;
@@ -555,6 +555,11 @@ component Extra inherits HorizontalLayout {
         icon: @image-url("icons/plus.svg");
         text: Tr.get("newPlaylist", Tr.rev);
         clicked => { Lib.new-playlist(); }
+    }
+    if Lib.extra == 3: PrimaryBtn {
+        icon: @image-url("icons/plus.svg");
+        text: Tr.get("libNewCollection", Tr.rev);
+        clicked => { Lib.new-collection(); }
     }
     if Lib.extra == 2 && Lib.up-text == "": PrimaryBtn {
         icon: @image-url("icons/upload.svg");
@@ -907,6 +912,7 @@ component TrackRow inherits Rectangle {
     in property <LibRow> r;
     in property <bool> selecting;
     in property <length> num-w;
+    in property <length> time-w;
     in property <bool> wide;
     in property <bool> roomy;
     property <bool> current: r.id != "" && r.id == Now.track-id;
@@ -917,13 +923,6 @@ component TrackRow inherits Rectangle {
     animate background { duration: Theme.dur(150ms); }
     property <length> inner: root.width - 28px;
     property <length> plays-w: Lib.own-col && root.r.kind == "track" ? (root.roomy ? 124px : 34px) : 0;
-    property <length> time-w: time0.preferred-width;
-    time0 := Text {
-        visible: false;
-        text: root.r.time0;
-        font-size: time.font-size;
-        font-weight: time.font-weight;
-    }
     property <length> album-w: root.wide ? inner * 30% : 0;
     num := Rectangle {
         x: 14px;
@@ -964,7 +963,7 @@ component TrackRow inherits Rectangle {
         }
         if !root.r.has-cover: Shimmer { lo: 0; hi: 0.07; }
     }
-    property <length> tail: (root.wide ? root.album-w + 14px : 0) + (root.plays-w > 0 ? root.plays-w + 14px : 0) + (root.r.time != "" ? root.time-w + 14px : 0);
+    property <length> tail: (root.wide ? root.album-w + 14px : 0) + (root.plays-w > 0 ? root.plays-w + 14px : 0) + (Lib.time0 != "" ? root.time-w + 14px : 0);
     VerticalLayout {
         x: art.x + art.width + 14px;
         width: max(0, root.width - 14px - root.tail - self.x - (root.tail > 0 ? 14px : 0));
@@ -1006,7 +1005,7 @@ component TrackRow inherits Rectangle {
         overflow: elide;
     }
     if root.plays-w > 0: Text {
-        x: root.width - 14px - (root.r.time != "" ? root.time-w + 14px : 0) - root.plays-w;
+        x: root.width - 14px - (Lib.time0 != "" ? root.time-w + 14px : 0) - root.plays-w;
         width: root.plays-w;
         text: root.roomy ? root.r.plays : root.r.plays-n;
         font-size: 12px;
@@ -1218,7 +1217,11 @@ component DownloadsBar inherits FlexboxLayout {
     }
     // pierwszy klik uzbraja (czerwony z innym podpisem), drugi kasuje
     if Lib.dl-items: SmallBtn {
-        text: Lib.dl-armed ? Tr.get("dlClearConfirm", Tr.rev) : Tr.get("dlClearAll", Tr.rev);
+        // miejsce na dłuższy z podpisów, inaczej uzbrojony przycisk uciekał spod kursora do drugiego rzędu
+        width: max(ask.preferred-width, sure.preferred-width) + 30px;
+        ask := Text { visible: false; text: Tr.get("dlClearAll", Tr.rev); font-size: 13px; font-weight: Theme.fw-bold; }
+        sure := Text { visible: false; text: Tr.get("dlClearConfirm", Tr.rev); font-size: 13px; font-weight: Theme.fw-bold; }
+        text: Lib.dl-armed ? sure.text : ask.text;
         armed: Lib.dl-armed;
         clicked => { Lib.dl("clear"); }
     }
@@ -1333,6 +1336,7 @@ component Tile inherits Rectangle {
         count: root.count;
         enter => { self.clicked(); }
         clicked => { Lib.tile(root.t.view); }
+        menu(x, y) => { Lib.tile-menu(root.t.view, x, y); }
     }
 }
 
@@ -1423,7 +1427,7 @@ component Shelves inherits VerticalLayout {
         Rectangle {
             height: Lib.tags-h;
             // #tag i liczba w kolorze wyciszonym
-            for c in Lib.tags: Rectangle {
+            for c[i] in Lib.tags: Rectangle {
                 x: c.x;
                 y: c.y;
                 width: c.w;
@@ -1449,10 +1453,14 @@ component Shelves inherits VerticalLayout {
                         vertical-alignment: center;
                     }
                 }
-                tag-ta := Press {
+                tag-ta := RowPress {
                     label: c.label + " " + c.count;
                     radius: parent.border-radius;
+                    index: i;
+                    count: Lib.tags.length;
+                    enter => { self.clicked(); }
                     clicked => { Lib.tile(c.id); }
+                    menu(x, y) => { Lib.tile-menu(c.id, x, y); }
                 }
             }
         }
@@ -1751,6 +1759,12 @@ export component LibraryView inherits Rectangle {
         font-size: 14px;
         font-weight: Theme.fw-bold;
     }
+    // kolumna czasu, zmierzona raz dla wszystkich wierszy
+    time0 := Text {
+        visible: false;
+        text: Lib.time0;
+        font-size: 12px;
+    }
     scroll := PageScroll {
         vw: root.vw;
         pad-top: 18px + 8px;
@@ -1915,6 +1929,7 @@ export component LibraryView inherits Rectangle {
                                 width: parent.width;
                                 r: r;
                                 num-w: root.num-w;
+                                time-w: time0.preferred-width;
                                 wide: root.vw > 900px;
                                 roomy: root.vw > 1100px;
                                 selecting: Lib.picked > 0;

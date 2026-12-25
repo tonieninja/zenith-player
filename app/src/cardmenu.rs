@@ -62,6 +62,9 @@ fn save(id: String, on: bool, card: Value) {
             let key = if on { "addedToPlaylist" } else { "removedFromPlaylist" };
             toast::push(&tr(key).replace("{name}", &tr("library")), Tone::Success);
         }
+        if ok && !on {
+            crate::library::account_changed();
+        }
     });
 }
 
@@ -88,9 +91,11 @@ pub fn open(w: &AppWindow, src: &str, card: Value, anchor: [f32; 4]) {
         items.push(item("radio", "", tr("artistRadio")));
     }
     let saved = crate::collection::guest_key(&id);
-    // biblioteka ma własne usuwanie, a zapisywanie z niej do niej nic nie zmienia
-    if src != "library" && (artist || list_id(&id).is_some() || id.starts_with("MPREb") || id.starts_with("MPSP")) {
-        let key = match (artist, saved.is_some()) {
+    let here = src == "library";
+    // z biblioteki można tylko usunąć: z komputera to, co zapisał gość, z konta to, co na nim zapisane
+    let gone = here && (saved.is_some() || crate::library::removable(&card));
+    if (gone || !here) && (artist || list_id(&id).is_some() || id.starts_with("MPREb") || id.starts_with("MPSP")) {
+        let key = match (artist, gone || saved.is_some()) {
             (true, false) => "subscribe",
             (true, true) => "unsubscribe",
             (false, false) => "saveToLibrary",
@@ -105,6 +110,11 @@ pub fn open(w: &AppWindow, src: &str, card: Value, anchor: [f32; 4]) {
     if !person && !s(&card, "artistId").is_empty() {
         items.push(item("artist", SEP, tr("ctxGoToArtist")));
     }
+    let local = here && id.starts_with("lib:");
+    if local {
+        items.push(item("rename", SEP, tr("libRenameCollection")));
+        items.push(item("delete", SEP, tr("libDeleteCollection")));
+    }
     let url = link(&id);
     if url.is_some() {
         items.push(item("link", SEP, tr("ctxCopyLink")));
@@ -112,7 +122,7 @@ pub fn open(w: &AppWindow, src: &str, card: Value, anchor: [f32; 4]) {
     if items.is_empty() {
         return;
     }
-    crate::menu::open(w, "track", anchor, items, move |_, key| match key {
+    crate::menu::open(w, "track", anchor, items, move |w, key| match key {
         "play" | "shuffle" if artist => crate::play::artist(card.clone(), if key == "play" { "play" } else { "shuffle" }),
         "play" | "shuffle" => crate::play::collection(card.clone(), key == "shuffle"),
         "next" | "queue" => {
@@ -130,12 +140,18 @@ pub fn open(w: &AppWindow, src: &str, card: Value, anchor: [f32; 4]) {
             });
         }
         "save" if saved.is_some() => save(saved.clone().unwrap_or_default(), false, card.clone()),
+        "save" if gone && artist => save(id.clone(), false, card.clone()),
+        "save" if gone => {
+            let item = card.clone();
+            with_list_id(&card, move |id| save(id, false, item));
+        }
         "save" if artist => save(id.clone(), true, card.clone()),
         "save" => {
             let item = card.clone();
             with_list_id(&card, move |id| save(id, true, item));
         }
         "pin" => crate::library::pin_and_tell(&card),
+        "rename" | "delete" => crate::library::edit_collection(w, &id, key == "delete"),
         "artist" => crate::trackmenu::go_artist(&card),
         "link" => crate::collection::copy_link(url.as_deref().unwrap_or("")),
         _ => {}

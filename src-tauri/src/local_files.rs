@@ -280,7 +280,13 @@ fn probe(path: &Path) -> Option<symphonia::core::probe::ProbeResult> {
             if let Some(e) = path.extension().and_then(|e| e.to_str()) {
                 hint.with_extension(e);
             }
-            Box::new(std::fs::File::open(path).ok()?)
+            let aac = path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("aac"));
+            Box::new(crate::probe::Adts::new(
+                std::fs::File::open(path).ok()?,
+                aac,
+            ))
         }
     };
     crate::probe::get()

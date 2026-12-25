@@ -376,6 +376,13 @@ fn set_state(w: &AppWindow, state: i32) {
     w.global::<Coll>().set_state(state);
 }
 
+/// Najkrótszy podpis, od którego zaczynają się wszystkie („Ann” przy „Ann & Bob”); składanka go nie ma.
+fn album_artist(rows: &[Row]) -> Option<String> {
+    let short = rows.iter().map(|r| &*r.artist).min_by_key(|a| a.len()).unwrap_or("");
+    let same = |r: &Row| r.artist.strip_prefix(short).is_some_and(|x| x.is_empty() || x.starts_with([',', ' ']));
+    (short.is_empty() || rows.iter().all(same)).then(|| short.to_string())
+}
+
 /// Kolejna porcja utworów i to, co strona mówi o liście (nazwa, playlistId, zapis, propozycje).
 fn arrived(w: &AppWindow, fresh: Vec<Row>, info: &Value, partial: bool) {
     let c = w.global::<Coll>();
@@ -397,6 +404,9 @@ fn arrived(w: &AppWindow, fresh: Vec<Row>, info: &Value, partial: bool) {
         }
         if !partial {
             st.suggest = info["suggest"].as_str().map(str::to_string);
+            if st.album && s(&st.card, "artist").is_empty() {
+                st.card["artist"] = album_artist(&st.rows).unwrap_or_else(|| tr("variousArtists")).into();
+            }
         }
         first
     });
@@ -428,6 +438,13 @@ fn arrived(w: &AppWindow, fresh: Vec<Row>, info: &Value, partial: bool) {
         if ST.with(|st| st.borrow().cover_from.is_empty()) {
             let t = ST.with(|st| st.borrow().rows[0].value());
             header_cover(w, &t);
+            ST.with(|st| {
+                let card = &mut st.borrow_mut().card;
+                // z Podsumowania karta przychodzi bez okładki, a z niej powstaje wpis w bibliotece
+                if s(card, "cover").is_empty() {
+                    card["cover"] = t["cover"].clone();
+                }
+            });
         }
     }
     reshow(w, false);
@@ -473,11 +490,13 @@ fn header_cover(w: &AppWindow, t: &Value) {
             });
         });
     }
+    sharp_cover(big, px, seq);
+}
+
+/// Ostra okładka nagłówka.
+fn sharp_cover(url: String, px: u32, seq: u64) {
     zp::rt::spawn(async move {
-        let bytes = match big.is_empty() {
-            true => None,
-            false => cover_cache::get(covers::cache_px(px), big).await.ok(),
-        };
+        let (bytes, lost) = covers::get(covers::cache_px(px), url.clone()).await;
         let fit = zp::rt::heavy(move || bytes.and_then(|b| covers::fit(&b, px, px, 1.0))).await;
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|st| st.borrow().seq) != seq {
@@ -488,11 +507,18 @@ fn header_cover(w: &AppWindow, t: &Value) {
                 match fit.ok().flatten() {
                     Some(buf) => c.set_cover(Image::from_rgb8(buf)),
                     // okładka z karty jest lepsza niż zastępcza nuta
-                    None if preview => {}
+                    None if c.get_cover_preview() => {}
                     None => c.set_cover(Image::from_rgb8(covers::stub(px, px))),
                 }
                 c.set_cover_loaded(true);
             });
+            if lost {
+                covers::later(move || {
+                    if ST.with(|st| st.borrow().seq) == seq {
+                        sharp_cover(url, px, seq);
+                    }
+                });
+            }
         });
     });
 }
@@ -731,45 +757,30 @@ fn lay(w: &AppWindow, moved: bool) {
 
 fn fetch_thumb(url: String, px: u32) {
     let seq = ST.with(|st| st.borrow().seq);
-    zp::rt::spawn(async move {
-        let bytes = match url.is_empty() {
-            true => None,
-            false => cover_cache::get(covers::cache_px(px), url.clone())
-                .await
-                .ok(),
-        };
-        let fitted = move || {
-            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
-            fit.unwrap_or_else(|| covers::stub(px, px))
-        };
-        let Ok(buf) = zp::rt::heavy(fitted).await else {
+    let live = move |url: &String| ST.with(|st| st.borrow().seq == seq && st.borrow().asked.contains(url));
+    covers::thumb(url.clone(), px, move |img, lost| {
+        if !live(&url) {
             return;
-        };
-        let _ = slint::invoke_from_event_loop(move || {
-            let img = Image::from_rgb8(buf);
-            let live = ST.with(|st| {
-                let mut st = st.borrow_mut();
-                let live = st.seq == seq && st.asked.contains(&url);
-                if live {
-                    st.thumbs.insert(url.clone(), img.clone());
+        }
+        ST.with(|st| st.borrow_mut().thumbs.insert(url.clone(), img.clone()));
+        for model in [ROWS.with(Rc::clone), SUGGESTED.with(Rc::clone)] {
+            for i in 0..model.row_count() {
+                let Some(mut r) = model.row_data(i) else {
+                    continue;
+                };
+                if row_url(&r, &model) == url {
+                    (r.cover, r.has_cover) = (img.clone(), true);
+                    model.set_row_data(i, r);
                 }
-                live
+            }
+        }
+        if lost {
+            covers::later(move || {
+                if live(&url) {
+                    fetch_thumb(url, px);
+                }
             });
-            if !live {
-                return;
-            }
-            for model in [ROWS.with(Rc::clone), SUGGESTED.with(Rc::clone)] {
-                for i in 0..model.row_count() {
-                    let Some(mut r) = model.row_data(i) else {
-                        continue;
-                    };
-                    if !r.has_cover && row_url(&r, &model) == url {
-                        (r.cover, r.has_cover) = (img.clone(), true);
-                        model.set_row_data(i, r);
-                    }
-                }
-            }
-        });
+        }
     });
 }
 
@@ -1613,6 +1624,15 @@ mod tests {
 
     fn row(title: &str, artist: &str, secs: f64) -> Row {
         Row::of(&json!({ "title": title, "artist": artist, "durationSec": secs }))
+    }
+
+    #[test]
+    fn an_album_is_signed_by_the_artist_its_songs_share() {
+        let rows = |all: &[&str]| all.iter().map(|a| Row::of(&json!({ "artist": a }))).collect::<Vec<_>>();
+        assert_eq!(album_artist(&rows(&["Ann & Bob", "Ann", "Ann, Cid"])).as_deref(), Some("Ann"));
+        assert_eq!(album_artist(&rows(&["Ann & Bob", "Ann & Bob"])).as_deref(), Some("Ann & Bob"));
+        assert_eq!(album_artist(&rows(&["Ann", "Anna"])), None);
+        assert_eq!(album_artist(&rows(&["Ann", ""])).as_deref(), Some(""));
     }
 
     #[test]
