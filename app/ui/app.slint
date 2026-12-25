@@ -414,7 +414,7 @@ export component AppWindow inherits Window {
     }
     changed height => { Theme.win-h = self.height; }
     changed icons => { Nav.icons = self.icons; Brand.needed(); }
-    changed sidebar-w => { Brand.needed(); }
+    changed sidebar-w => { Nav.icons = self.icons; Brand.needed(); }
     property <bool> modal: Pm.open || Form.open || LibDlg.open || Mv.open || Onb.open || RadioMany.open || Lic.open || Pick.open || Studio.open;
     property <int> layers: (Pm.open ? 1 : 0) + (Pm.open && Pm.confirm ? 2 : 0) + (Form.open ? 4 : 0) + (LibDlg.open ? 8 : 0)
         + (Mv.open ? 16 : 0) + (Onb.open ? 32 : 0) + (RadioMany.open ? 64 : 0) + (Lic.open ? 128 : 0) + (Pick.open ? 256 : 0)
@@ -454,7 +454,7 @@ export component AppWindow inherits Window {
     }
     property <bool> menu-open: Menu.open;
     changed menu-open => {
-        if !root.menu-open && !root.dialog && !Rows.on {
+        if !root.menu-open && !Menu.handed && !root.dialog && !Rows.on {
             keys.focus();
         }
     }
@@ -802,18 +802,22 @@ export component AppWindow inherits Window {
                 overflow: elide;
             }
         }
-        menu := MenuLayer {
-            x: 0;
-            y: 0;
-            width: root.width;
-            height: root.height;
-        }
         ToastHost {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            bottom: root.height - root.player-h - 18px - (Queue.open ? 82px : 0);
+            property <bool> beside: Queue.open && root.width >= 380px + 392px;
+            property <bool> bar: Nav.tab == "library" ? Lib.picked > 0 : Nav.tab == "collection" ? Coll.picked > 0 : Nav.tab == "search" && Results.picked > 0;
+            right: self.beside ? 380px : 0;
+            bottom: root.height - root.player-h - 18px
+                - (Queue.open && !self.beside ? (Queue.picked > 0 ? 164px : 82px) : self.bar ? 56px : 0);
+        }
+        menu := MenuLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
         }
     }
     out property <length> menu-w: menu.panel-w;
