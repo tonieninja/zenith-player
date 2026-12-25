@@ -36,6 +36,7 @@ pub async fn search_page_native(query: String, exact: bool) -> Result<Value, Str
         search(&ctx, &l, Some(q.clone()), Some(only_songs.into()), None)
     );
     let failed = usize::from(mixed.is_err()) + usize::from(songs.is_err());
+    let why = mixed.as_ref().err().cloned().unwrap_or_default();
     let (mixed, chips, fix) =
         mixed.map_or_else(|_| Default::default(), |p| (p.sections, p.chips, p.fix));
     let songs = songs.map(|p| p.sections).unwrap_or_default();
@@ -67,7 +68,7 @@ pub async fn search_page_native(query: String, exact: bool) -> Result<Value, Str
         }
     }
     if sections.is_empty() && failed == 2 {
-        return Err("search failed".into());
+        return Err(format!("search failed: {why}"));
     }
     Ok(json!({ "sections": sections, "chips": chips, "fix": fix }))
 }

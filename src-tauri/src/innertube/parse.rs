@@ -532,6 +532,13 @@ fn covers_for(thumbs: &[Thumb], video_id: Option<&str>, title: &str) -> Covers {
     }
 }
 
+pub fn header_covers(data: &Value) -> Option<Value> {
+    let thumbs = thumbnails(find_renderer(data, "musicResponsiveHeaderRenderer")?);
+    best_thumbnail(&thumbs)?;
+    let c = covers_for(&thumbs, None, "");
+    Some(serde_json::json!({ "cover": c.cover, "coverSmall": c.small, "coverLarge": c.large }))
+}
+
 fn video_id(r: &Value) -> Option<String> {
     let direct = [
         &r["playlistItemData"]["videoId"],

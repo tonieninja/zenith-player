@@ -131,9 +131,6 @@ pub(in super::super) fn read_saved(p: &std::path::Path) -> (Value, Option<Value>
         Err(_) => Value::Null,
     };
     let ext = disk.as_object_mut().and_then(|o| o.remove("ext"));
-    if ext.is_some() {
-        let _ = crate::fsx::write_atomic(p, disk.to_string());
-    }
     (disk, ext)
 }
 

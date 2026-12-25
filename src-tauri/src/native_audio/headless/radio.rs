@@ -4,11 +4,23 @@ pub(super) static RADIO_BUSY: AtomicBool = AtomicBool::new(false);
 pub(super) static RADIO_RETRY: AtomicU64 = AtomicU64::new(0);
 static RADIO_WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
+static HURRY: Mutex<Option<String>> = Mutex::new(None);
+
+fn hurry(id: Option<String>) -> Option<String> {
+    std::mem::replace(&mut *HURRY.lock().unwrap_or_else(|p| p.into_inner()), id)
+}
+
+pub(super) fn next_from_radio() {
+    hurry(h(|h| track_id(&h.plan, index(&h.plan))));
+    extend_radio();
+}
+
 pub(super) fn extend_radio() {
     if !engine().is_some_and(|e| e.live) || crate::together::guest() {
+        hurry(None);
         return;
     }
-    let (cfg, seed, wanted) = h(|h| {
+    let (mut cfg, seed, wanted) = h(|h| {
         let i = index(&h.plan);
         let left = queue_len(&h.plan).saturating_sub(i + 1);
         let wanted = left <= 2 && h.plan["loopMode"] != "all" && h.plan["radio"].is_object();
@@ -18,11 +30,13 @@ pub(super) fn extend_radio() {
         return;
     };
     if !wanted || plugins::sleep_holds(true) {
+        hurry(None);
         return;
     }
     if RADIO_BUSY.swap(true, Ordering::SeqCst) {
         return RADIO_WAKE.notify_one();
     }
+    cfg["lang"] = crate::innertube::native_lang().into();
     crate::rt::spawn(async move {
         let picked = match radio_after(&id, &seed, &cfg).await {
             Ok(picked) => {
@@ -30,6 +44,7 @@ pub(super) fn extend_radio() {
                 picked
             }
             Err(e) => {
+                hurry(None);
                 let wait = 30u64 << RADIO_RETRY.fetch_add(1, Ordering::SeqCst).min(4);
                 crate::diag::warn(format!(
                     "[zaudio] headless: radio failed ({e}), retry in {wait}s"
@@ -58,8 +73,9 @@ pub(super) fn extend_radio() {
             was_last.then_some(at)
         });
         save_state();
+        let hurried = hurry(None).as_ref() == Some(&id);
         if let Some(at) = added {
-            if snapshot().ended {
+            if hurried || snapshot().ended {
                 spawn_once(start_index(at, 0.0, None));
             }
         }
