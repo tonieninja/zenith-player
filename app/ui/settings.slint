@@ -94,6 +94,7 @@ export global Settings {
     in property <string> empty;
     in property <string> placeholder;
     in-out property <string> query;
+    in-out property <string> focus-row;
     in property <string> menu-row;
     in property <int> log-total;
     in property <int> log-first;
@@ -304,6 +305,7 @@ export component RowButton inherits Rectangle {
     in property <bool> armed;
     in property <bool> disabled;
     in property <string> hint: root.text;
+    out property <bool> focused: ta.focused;
     callback clicked();
     property <bool> hover: ta.has-hover && !disabled;
     accessible-role: button;
@@ -360,6 +362,7 @@ component SelectBox inherits Rectangle {
     in property <string> text;
     in property <bool> open;
     in property <length> max-w;
+    out property <bool> focused: ta.focused;
     callback clicked();
     width: min(root.max-w, max(150px, 12px + label.preferred-width + 10px + 14px + 12px + 2px));
     height: Theme.lh(13px) + 18px + 2px;
@@ -452,9 +455,13 @@ component RowInput inherits Rectangle {
     in property <string> placeholder;
     in property <bool> password;
     in property <bool> lens;
+    out property <bool> focused: input.has-focus;
     property <length> pad: root.lens ? 33px : 13px;
     callback edited(string);
     callback accepted();
+    changed value => { root.reset(); }
+    public function reset() { input.text = root.value; }
+    public function take-focus() { input.focus(); }
     height: Theme.lh(13px) + 18px + 2px;
     border-radius: 10px * Theme.round;
     border-width: 1px;
@@ -754,6 +761,7 @@ component RowView inherits Rectangle {
     property <length> text-y: (root.sub || (item.kind == 2 && item.desc == "")) && !root.stacked ? root.top + (root.body-h - root.list-h - root.text-h) / 2
         : !root.sub && !root.stacked ? (root.height - root.list-h - root.text-h) / 2 : root.top;
     property <bool> found;
+    property <bool> keyed;
     callback reveal(length, length);
     callback expand();
     callback toggle();
@@ -807,14 +815,14 @@ component RowView inherits Rectangle {
         over := TouchArea { enabled: !item.options; }
         WithTip {
             text: item.desc;
-            over: over.has-hover || open-area.has-hover;
+            over: over.has-hover || open-area.has-hover || root.keyed || sel.focused || btn.focused || btn2.focused;
         }
     }
     name := Text {
         visible: item.name != "" && item.kind != 8;
         x: root.left + root.lead-w;
         y: root.text-y;
-        width: root.text-w;
+        width: item.tag == "" ? root.text-w : max(60px, min(self.preferred-width, root.text-w - badge.width - 8px));
         text: item.name;
         font-size: root.sub ? 13px : 13.5px;
         font-weight: root.sub ? Theme.fw-bold : 650;
@@ -822,8 +830,9 @@ component RowView inherits Rectangle {
         color: Theme.text-primary;
         wrap: word-wrap;
     }
-    if item.tag != "": Rectangle {
-        x: root.left + root.lead-w + min(name.preferred-width, root.text-w) + 8px;
+    badge := Rectangle {
+        visible: item.tag != "";
+        x: name.x + name.width + 8px;
         y: root.text-y + (Theme.lh(14.5px) - self.height) / 2 + 1px;
         width: tag.preferred-width + 16px;
         height: Theme.lh(11px) + 2px;
@@ -1001,7 +1010,6 @@ component RowView inherits Rectangle {
                     font-size: 13px;
                     color: Theme.text-primary;
                     vertical-alignment: center;
-                    wrap: word-wrap;
                     overflow: elide;
                 }
             }
@@ -1244,6 +1252,7 @@ component RowView inherits Rectangle {
             y: (parent.height - 24px) / 2;
             on: item.on;
             label: item.name;
+            changed focused => { root.keyed = self.focused; }
             toggled => { root.toggle(); }
         }
         sel := SelectBox {
@@ -1311,6 +1320,7 @@ component RowView inherits Rectangle {
             index: item.step;
             label: item.name;
             shown: item.value;
+            changed focused => { root.keyed = self.focused; }
             changed(i) => { Settings.range(item.id, i); }
         }
         val := Text {
@@ -1331,8 +1341,22 @@ component RowView inherits Rectangle {
             placeholder: item.button;
             password: item.password;
             lens: item.id == "equalizer:find";
+            property <string> asked: Settings.focus-row;
+            changed asked => {
+                if self.asked == item.id {
+                    Settings.focus-row = "";
+                    self.take-focus();
+                }
+            }
+            changed focused => {
+                root.keyed = self.focused;
+                if !self.focused && item.swatch.alpha > 0 { self.reset(); }
+            }
             edited(t) => { Settings.text(item.id, t); }
-            accepted => { Settings.press(item.id, 1); }
+            accepted => {
+                Settings.press(item.id, 1);
+                if item.swatch.alpha > 0 { self.reset(); }
+            }
         }
         always := Text {
             visible: !item.unavailable && item.kind == 6;

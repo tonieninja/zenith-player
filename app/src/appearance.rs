@@ -210,6 +210,13 @@ pub fn given_color(primary: bool) -> Option<String> {
     c.map(hex_of)
 }
 
+pub fn tint() -> Option<String> {
+    match palette(&source()) {
+        Some(p) => Some(hex_of(p.2)),
+        None => given_color(false).or_else(|| stored(crate::colors::TINT).map(hex_of)),
+    }
+}
+
 pub fn default_color(primary: bool) -> String {
     let own = crate::skin::read().colors(is_light());
     let c = match (primary, own) {
@@ -361,7 +368,7 @@ pub fn tokens_with(skin: crate::skin::Skin, light: bool, src: &str) -> Tokens {
     let tint = match src {
         "cover" => cover.map(to_rgba),
         "system" => sys,
-        _ => pal.map(|p| p.2),
+        _ => pal.map(|p| p.2).or_else(|| stored(crate::colors::TINT)),
     };
     if let Some(tint) = tint {
         for s in [
@@ -445,6 +452,8 @@ pub fn paint_theme(g: &Theme, t: &Tokens) {
         accent_1: n.accent_1.to_slint(),
         accent_2: n.accent_2.to_slint(),
         on_accent: n.on_accent.to_slint(),
+        primary: n.primary.to_slint(),
+        on_primary: n.on_primary.to_slint(),
     });
     let cover = COVER.get().filter(|_| cover_applies());
     let pal = palette(&source()).is_some();
@@ -495,6 +504,7 @@ pub fn paint_theme(g: &Theme, t: &Tokens) {
     let sung = saved(crate::pick::LYRICS_FONT);
     let own = match skin {
         crate::skin::Skin::Pixel => Some(crate::skin::register_pixel_font()),
+        crate::skin::Skin::Gazette if cfg!(windows) && zp::innertube::native_lang() == "vi" => Some("Cambria"),
         s => s.font(),
     };
     let font = Some(font.trim()).filter(|f| !f.is_empty()).or(own);

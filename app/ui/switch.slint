@@ -5,6 +5,7 @@ import { Bevel } from "skin.slint";
 export component Switch inherits Rectangle {
     in property <bool> on;
     in property <string> label;
+    out property <bool> focused: ka.focused;
     callback toggled();
     accessible-role: switch;
     accessible-label: root.label;
