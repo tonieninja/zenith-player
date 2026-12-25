@@ -1,6 +1,6 @@
 use crate::menu::SEP;
 use crate::toast::{self, Tone};
-use crate::ui::{AppWindow, Coll, Lib, MenuItem, Nav, Queue, TrackCtx};
+use crate::ui::{AppWindow, Coll, Lib, MenuItem, Nav, Queue, Results, TrackCtx};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, SharedString};
 use zenith_player_lib::native_audio::{self as na, headless};
@@ -105,7 +105,7 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
         "library" => crate::library::list_ref(),
         _ => None,
     };
-    let selectable = matches!(src, "queue" | "library" | "collection");
+    let selectable = matches!(src, "queue" | "library" | "collection" | "results");
     let downloads = src == "library" && crate::library::on_downloads();
     let (liked, disliked) = crate::favorites::rating(&id);
     let mut items = Vec::new();
@@ -208,7 +208,7 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
     }
     let from_queue = src == "queue";
     let from_coll = src == "collection";
-    let from_collection = src == "collection";
+    let from_results = src == "results";
     let keys: Vec<String> = names.iter().map(|n| n.0.clone()).collect();
     let pick = move |k: &str| k.starts_with("collection:") && k != "collection:new" || keys.iter().any(|x| x == k);
     crate::menu::open_keeping(w, "track", anchor, items, pick, move |w, key| {
@@ -216,6 +216,7 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
             "" => {}
             "select" if from_queue => w.global::<Queue>().invoke_select(i as i32, true, false),
             "select" if from_coll => w.global::<Coll>().invoke_select(i as i32, true, false),
+            "select" if from_results => w.global::<Results>().invoke_select(i as i32, true, false),
             "select" => w.global::<Lib>().invoke_select(i as i32, true, false),
             "next" | "queue" => enqueue(&t, key == "next"),
             "later" => later(w, &t),
@@ -226,7 +227,7 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
             "history" => crate::library::remove_history(vec![t.clone()]),
             "upload-delete" => crate::library::ask_uploads(w, vec![t.clone()]),
             "remove-here" if from_queue => w.global::<Queue>().invoke_remove(i as i32),
-            "remove-here" if from_collection => crate::collection::remove_tracks(vec![t.clone()]),
+            "remove-here" if from_coll => crate::collection::remove_tracks(vec![t.clone()]),
             "remove-here" => crate::library::remove_tracks(w, vec![t.clone()]),
             "hide-here" => hide(std::slice::from_ref(&t), list.clone()),
             "hide-all" => hide(std::slice::from_ref(&t), None),
@@ -445,7 +446,7 @@ pub fn go_artist(t: &Value) {
 fn go_album(t: &Value) {
     let base = json!({
         "type": "album",
-        "artist": s(t, "artist").split(" • ").next().unwrap_or(""),
+        "artist": "",
         "cover": t["cover"], "coverSmall": t["coverSmall"], "coverLarge": t["coverLarge"],
     });
     let open = move |aid: String, title: String| {
@@ -462,7 +463,9 @@ fn go_album(t: &Value) {
     let _ = slint::spawn_local(async move {
         match task.await {
             Ok(Ok(r)) if r["albumId"].as_str().is_some_and(|a| !a.is_empty()) => open(s(&r, "albumId"), s(&r, "album")),
-            _ => toast::push(&tr("ctxAlbumNotFound"), Tone::Info),
+            Ok(Ok(_)) => toast::push(&tr("ctxAlbumNotFound"), Tone::Info),
+            Ok(Err(e)) => toast::push(&toast::error_text(&e), Tone::Error),
+            Err(_) => {}
         }
     });
 }
