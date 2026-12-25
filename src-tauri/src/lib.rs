@@ -102,8 +102,9 @@ pub use lastfm::{
 };
 pub use library::{
     lib_collection_add, lib_collection_delete, lib_collection_remove, lib_collection_restore,
-    lib_collection_save, lib_collections, lib_query, lib_set_tags, lib_tags, lib_track_tags,
-    local_midnight, local_offset, today_local, Query as LibQuery, TrackIn as LibTrackIn,
+    lib_collection_save, lib_collections, lib_collections_with, lib_query, lib_set_tags, lib_tags,
+    lib_track_tags, local_midnight, local_offset, today_local, Query as LibQuery,
+    TrackIn as LibTrackIn,
 };
 pub use link_import::{playlist_import_link_native, spotify_link_meta_native};
 pub use listenbrainz::{

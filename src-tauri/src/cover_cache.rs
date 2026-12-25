@@ -442,10 +442,10 @@ fn file_url(f: &Path) -> Option<String> {
     url::Url::from_file_path(f).ok().map(String::from)
 }
 
-/// Okładka dla panelu systemu. Adres z sieci system pobrałby z pominięciem własnego proxy, więc z nim dostaje plik;
-/// None, dopóki pliku nie ma.
+/// Okładka dla panelu systemu. Adres z sieci system pobrałby z pominięciem własnego proxy, a Windows jeszcze wczytałby
+/// do tego procesu cały WinINet, więc dostają plik; None, dopóki pliku nie ma.
 pub fn panel_art(url: &str) -> Option<String> {
-    if !url.starts_with("http") || crate::proxy::url().is_none() {
+    if !url.starts_with("http") || (cfg!(not(windows)) && crate::proxy::url().is_none()) {
         return (!url.is_empty()).then(|| url.into());
     }
     let f = DIR.get()?.join(format!("{}.jpg", key(PANEL_PX, url)));

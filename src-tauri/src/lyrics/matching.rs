@@ -65,7 +65,7 @@ fn token_overlap(a: &str, b: &str) -> f64 {
 }
 
 // 〜, ~, / i „ - ” rozdzielają dwie nazwy tej samej piosenki, np. japońską i angielską
-fn title_sep() -> &'static Regex {
+fn title_sep() -> std::sync::Arc<Regex> {
     re!(r"\s*[〜～~/／]\s*|\s+[-–—]\s+")
 }
 

@@ -6,10 +6,52 @@ use serde_json::Value;
 
 macro_rules! re {
     ($s:expr) => {{
-        static R: std::sync::LazyLock<regex::Regex> =
-            std::sync::LazyLock::new(|| crate::lyrics::rx($s));
-        &*R
+        static R: crate::lyrics::Pattern = crate::lyrics::Pattern::new($s);
+        R.get()
     }};
+}
+
+/// Wzorzec powstaje przy użyciu i znika po `KEEP`: razem trzymały 0,8 MB, a pracują tylko przy zmianie utworu.
+pub(crate) struct Pattern {
+    text: &'static str,
+    live: Mutex<Option<Arc<regex::Regex>>>,
+}
+
+static BUILT: Mutex<Vec<&'static Pattern>> = Mutex::new(Vec::new());
+const KEEP: std::time::Duration = std::time::Duration::from_secs(15);
+
+impl Pattern {
+    pub(crate) const fn new(text: &'static str) -> Self {
+        Self {
+            text,
+            live: Mutex::new(None),
+        }
+    }
+
+    pub(crate) fn get(&'static self) -> Arc<regex::Regex> {
+        let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(r) = &*live {
+            return r.clone();
+        }
+        let r = live.insert(Arc::new(rx(self.text))).clone();
+        drop(live);
+        let mut built = BUILT.lock().unwrap_or_else(|p| p.into_inner());
+        if built.is_empty() {
+            crate::rt::spawn(async {
+                tokio::time::sleep(KEEP).await;
+                forget();
+            });
+        }
+        built.push(self);
+        r
+    }
+}
+
+fn forget() {
+    let built = std::mem::take(&mut *BUILT.lock().unwrap_or_else(|p| p.into_inner()));
+    for p in built {
+        *p.live.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
 }
 
 /// Bez leniwego automatu: pamięć na jego stany (do 40 KB na wzorzec) zostawała na zawsze, a teksty są tu krótkie.
@@ -783,6 +825,16 @@ pub fn lyrics_clear_cache() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_forgotten_pattern_is_built_again() {
+        static P: Pattern = Pattern::new("^a+$");
+        let one = P.get();
+        assert!(Arc::ptr_eq(&one, &P.get()));
+        forget();
+        let two = P.get();
+        assert!(!Arc::ptr_eq(&one, &two) && one.is_match("aa") && two.is_match("aa"));
+    }
 
     #[test]
     fn missing_prefs_get_the_default_order_like_the_web() {

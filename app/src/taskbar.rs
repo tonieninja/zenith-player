@@ -116,6 +116,9 @@ fn label(s: &mut State, on: bool) -> bool {
 // zapis listy to kilkadziesiąt ms pracy powłoki na dysku, więc idzie poza wątkiem okna
 fn jump_list_later(titles: Option<[String; 3]>) {
     std::thread::spawn(move || {
+        if titles.as_ref().is_some_and(saved) {
+            return;
+        }
         // SAFETY: świeży wątek bez COM; CoUninitialize domyka udane CoInitializeEx, gdy obiekty listy już zwolniono
         let done = unsafe {
             let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -129,6 +132,40 @@ fn jump_list_later(titles: Option<[String; 3]>) {
             zp::diag::warn(format!("[app] jump list: {e}"));
         }
     });
+}
+
+const ARGS: [&str; 3] = ["--toggle", "--next", "--prev"];
+
+/// Lista zostaje w systemie po zamknięciu programu, a budowanie jej od nowa wczytuje kilkanaście bibliotek powłoki.
+fn saved(titles: &[String; 3]) -> bool {
+    let dir = std::env::var_os("APPDATA").map(std::path::PathBuf::from);
+    let file = dir.map(|d| {
+        d.join(r"Microsoft\Windows\Recent\CustomDestinations")
+            .join(list_file(crate::engine::ID))
+    });
+    let bytes = file.and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
+    std::env::current_exe().is_ok_and(|e| e.to_str().is_some_and(|e| lists(&bytes, e, titles)))
+}
+
+/// Nazwa pliku listy: CRC-64 identyfikatora programu zapisanego wielkimi literami w UTF-16.
+fn list_file(id: &str) -> String {
+    let mut crc = !0u64;
+    for b in id.to_uppercase().encode_utf16().flat_map(u16::to_le_bytes) {
+        crc ^= b as u64;
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0x92C6_4265_D321_39A4 * (crc & 1));
+        }
+    }
+    format!("{crc:x}.customDestinations-ms")
+}
+
+fn lists(file: &[u8], exe: &str, titles: &[String; 3]) -> bool {
+    let has = |part: &[u8]| file.windows(part.len()).any(|w| w == part);
+    let wide = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
+    // skrót trzyma ścieżkę w stronie kodowej systemu, więc z innymi literami lista powstaje zawsze od nowa
+    exe.is_ascii()
+        && has(exe.as_bytes())
+        && titles.iter().map(String::as_str).chain(ARGS).all(|s| !s.is_empty() && has(&wide(s)))
 }
 
 fn apply(s: &mut State) -> windows::core::Result<()> {
@@ -213,7 +250,7 @@ fn jump_list(titles: Option<&[String; 3]>) -> windows::core::Result<()> {
     // SAFETY: COM włączony w tym wątku przez wołającego
     let tasks: IObjectCollection =
         unsafe { CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)? };
-    for (title, arg) in titles.iter().zip(["--toggle", "--next", "--prev"]) {
+    for (title, arg) in titles.iter().zip(ARGS) {
         // SAFETY: COM włączony w tym wątku przez wołającego
         let link: IShellLinkW =
             unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)? };
@@ -436,6 +473,22 @@ mod tests {
                 assert_eq!(prev[y * 16 + x], next[y * 16 + 15 - x]);
             }
         }
+    }
+
+    #[test]
+    fn jump_list_is_rebuilt_only_when_the_saved_one_differs() {
+        // nazwa pliku, którą Windows nadał liście zainstalowanego programu
+        assert_eq!(list_file("com.zenithplayer.desktop"), "9ac2f78cb3456e1a.customDestinations-ms");
+        let titles = ["Play / Pause", "Next track", "Previous track"].map(String::from);
+        let mut file = br"C:\Zenith\zenith-player.exe".to_vec();
+        for s in titles.iter().map(String::as_str).chain(ARGS) {
+            file.extend(s.encode_utf16().flat_map(u16::to_le_bytes));
+        }
+        assert!(lists(&file, r"C:\Zenith\zenith-player.exe", &titles));
+        assert!(!lists(&file, r"D:\Zenith\zenith-player.exe", &titles), "moved program");
+        let other = ["Odtwórz / Pauza", "Next track", "Previous track"].map(String::from);
+        assert!(!lists(&file, r"C:\Zenith\zenith-player.exe", &other), "another language");
+        assert!(!lists(&[], r"C:\Zenith\zenith-player.exe", &titles), "cleared by Windows");
     }
 
     #[test]

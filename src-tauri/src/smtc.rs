@@ -26,8 +26,11 @@ mod more {
         AutoRepeatModeChangeRequestedEventArgs, MediaPlaybackAutoRepeatMode as Repeat,
         PlaybackRateChangeRequestedEventArgs, ShuffleEnabledChangeRequestedEventArgs,
     };
+    use windows::Storage::Streams::{IRandomAccessStream, RandomAccessStreamReference};
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
+    use windows::Win32::System::WinRT::{
+        CreateRandomAccessStreamOnFile, ISystemMediaTransportControlsInterop,
+    };
 
     pub fn repeat_action(mode: Repeat) -> &'static str {
         match mode {
@@ -75,9 +78,17 @@ mod more {
         Some(smtc)
     }
 
-    /// souvlaki tylko ustawia okładkę, więc utwór bez własnej pokazywałby się z poprzednią.
-    pub fn clear_cover(smtc: &Smtc) {
-        let _ = smtc.DisplayUpdater().and_then(|d| d.SetThumbnail(None));
+    /// souvlaki nie zdejmuje poprzedniej okładki, a na plik czeka w wątku okna.
+    pub fn cover(smtc: &Smtc, file: Option<&str>) {
+        let file = file.and_then(|f| {
+            let f = windows_core::HSTRING::from(f.trim_start_matches("file://"));
+            // SAFETY: f żyje przez wywołanie, a 0 to FileAccessMode::Read
+            let s: IRandomAccessStream = unsafe { CreateRandomAccessStreamOnFile(&f, 0) }.ok()?;
+            RandomAccessStreamReference::CreateFromStream(&s).ok()
+        });
+        let _ = smtc
+            .DisplayUpdater()
+            .and_then(|d| d.SetThumbnail(file.as_ref()));
     }
 
     pub fn show(smtc: &Smtc, rate: f64, loop_mode: Option<&str>) {
@@ -253,9 +264,13 @@ fn apply(
                 if meta_changed {
                     let art = crate::cover_cache::panel_art(&m.art);
                     #[cfg(windows)]
-                    if art.is_none() {
-                        MORE.with(|s| s.borrow().as_ref().map(more::clear_cover));
-                    }
+                    let art = MORE.with(|s| match s.borrow().as_ref() {
+                        Some(smtc) => {
+                            more::cover(smtc, art.as_deref());
+                            None
+                        }
+                        None => art,
+                    });
                     let _ = mc.set_metadata(MediaMetadata {
                         title: Some(&m.title),
                         artist: Some(&m.artist),
@@ -372,6 +387,43 @@ mod tests {
         *CLOCK.lock().unwrap() = Some((42.0, Instant::now() - Duration::from_secs(4), 1.5));
         assert!((position_now() - 48.0).abs() < 0.2);
         PLAYING.store(false, Ordering::SeqCst);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn media_panel_reads_the_cover_from_its_file() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, PeekMessageW, PM_REMOVE,
+        };
+        // serwer testów bywa bez panelu multimediów
+        let Some(smtc) = new_host_window().and_then(more::attach) else {
+            return;
+        };
+        let f = std::env::temp_dir().join(format!("zenith-panel-{}.jpg", std::process::id()));
+        std::fs::write(&f, [7u8; 321]).unwrap();
+        more::cover(&smtc, Some(&format!("file://{}", f.display())));
+        let shown = || {
+            let open = smtc.DisplayUpdater()?.Thumbnail()?.OpenReadAsync()?;
+            // bez join(), bo w pełnym zestawie testów raz czekał bez końca; 0 to AsyncStatus::Started
+            for _ in 0..500 {
+                if open.Status()?.0 != 0 {
+                    break;
+                }
+                // SAFETY: MSG z zer jest poprawny, a kolejka należy do tego wątku
+                unsafe {
+                    let mut msg = std::mem::zeroed();
+                    while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                        DispatchMessageW(&msg);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            open.GetResults()?.Size()
+        };
+        assert_eq!(shown(), Ok(321));
+        more::cover(&smtc, None);
+        assert!(shown().is_err());
+        std::fs::remove_file(f).unwrap();
     }
 
     #[cfg(windows)]
