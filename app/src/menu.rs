@@ -4,6 +4,7 @@ use i_slint_core::{input::FocusReason, item_tree::ItemWeak, window::WindowInner}
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 type OnSelect = Rc<dyn Fn(&AppWindow, &str)>;
 type Keep = Rc<dyn Fn(&str) -> bool>;
@@ -70,6 +71,7 @@ pub fn install(w: &AppWindow) {
         let Some(w) = weak.upgrade() else {
             return EventResult::Propagate;
         };
+        crate::engine::used(ev);
         if crate::hotkeys::key(ev) {
             return EventResult::PreventDefault;
         }
@@ -246,22 +248,49 @@ fn panel_w(w: &AppWindow, min_w: f32) -> f32 {
 /// Sekcja pozycji, nad którą stoi sama kreska zamiast nagłówka.
 pub const SEP: &str = "-";
 
-/// Litera przeskakuje do następnej pozycji na nią i nigdy nie odpala skrótu odtwarzacza.
+/// Po takiej przerwie w pisaniu następna litera zaczyna szukanie od nowa.
+const TYPE_GAP: Duration = Duration::from_secs(1);
+
+/// Litery przeskakują do pozycji, która się od nich zaczyna, i nigdy nie odpalają skrótu odtwarzacza.
 fn typed(w: &AppWindow, text: &str) -> bool {
+    thread_local!(static TYPED: RefCell<(String, Option<Instant>)> = RefCell::default());
     // klawisze specjalne Slint podaje jako znaki prywatne Unicode
     let letter = |c: char| !c.is_control() && !('\u{e000}'..='\u{f8ff}').contains(&c);
     if text.is_empty() || !text.chars().all(letter) {
         return false;
     }
+    let key = TYPED.with_borrow_mut(|(all, at)| {
+        if at.replace(Instant::now()).is_none_or(|t| t.elapsed() > TYPE_GAP) {
+            all.clear();
+        }
+        if !all.is_empty() || text != " " {
+            all.push_str(&text.to_lowercase());
+        }
+        all.clone()
+    });
+    if key.is_empty() {
+        return false;
+    }
     let m = w.global::<Menu>();
-    let (items, key) = (m.get_items(), text.to_lowercase());
-    let (n, at) = (items.row_count(), m.get_cur().max(0) as usize);
-    let hit = |i: &usize| items.row_data(*i).is_some_and(|r| r.label.to_lowercase().starts_with(&key));
-    if let Some(i) = (1..=n).map(|d| (at + d) % n).find(hit) {
-        m.set_cur(i as i32);
-        m.set_keys(true);
+    let labels: Vec<String> = m.get_items().iter().map(|r| r.label.to_lowercase()).collect();
+    match typed_at(&labels, m.get_cur().max(0) as usize, &key) {
+        Some(i) => {
+            m.set_cur(i as i32);
+            m.set_keys(true);
+        }
+        // żadna nazwa nie ma tu spacji, więc ma ona wybrać pozycję
+        None if text == " " => return false,
+        None => {}
     }
     true
+}
+
+/// Powtarzana litera idzie do następnej pozycji na nią, a całe słowo szuka od bieżącej.
+fn typed_at(labels: &[String], at: usize, key: &str) -> Option<usize> {
+    let first = key.chars().next()?;
+    let (from, len) = if key.chars().all(|c| c == first) { (1, first.len_utf8()) } else { (0, key.len()) };
+    let n = labels.len();
+    (from..n + from).map(|d| (at + d) % n).find(|&i| labels[i].starts_with(&key[..len]))
 }
 
 /// Wysokość listy bez zawijania podpowiedzi: wiersz 33 px, z podpowiedzią 50, nagłówek sekcji 25 (pierwszy) albo 29.
@@ -382,7 +411,8 @@ fn place(
     m.set_max_h(limit);
     m.set_scrolls(tall > limit);
     // lista wyboru zaczyna od wybranej pozycji, przewinięta tak, żeby było ją widać
-    let cur = items.iter().position(|i| i.mark).unwrap_or(0);
+    // w menu z „Dodaj do” ptaszek mówi, gdzie utwór już jest, więc od niego nie zaczyna
+    let cur = items.iter().position(|i| i.mark && !matches!(id, "track" | "lib-add")).unwrap_or(0);
     m.set_start((natural_height(&items[..cur]) - limit / 2.0).clamp(0.0, (tall - limit).max(0.0)));
     m.set_items(ModelRc::new(VecModel::from(items)));
     let min_w = anchor[2].max(200.0);
@@ -447,12 +477,19 @@ pub fn close(w: &AppWindow) {
     if let Some(l) = was.layers {
         mirror::hide(l);
     }
-    // fokus wraca do przycisku menu; pole szukania zostaje bez niego, bo rozwinęłoby podpowiedzi
-    if let Some(item) = was.back.upgrade().filter(|i| i.downcast::<i_slint_core::items::TextInput>().is_none()) {
-        WindowInner::from_pub(w.window()).set_focus_item(&item, true, FocusReason::Programmatic);
-    }
+    w.global::<Menu>().set_handed(hand_back(w, &was.back));
     w.global::<Menu>().set_open(false);
     w.global::<Menu>().set_header("".into());
+}
+
+/// Fokus wraca do `back`; pole szukania rozwinęłoby podpowiedzi, a coś spoza ekranu przewinęłoby stronę.
+pub fn hand_back(w: &AppWindow, back: &ItemWeak) -> bool {
+    use i_slint_core::items::TextInput;
+    let item = back.upgrade().filter(|i| i.is_visible() && i.downcast::<TextInput>().is_none());
+    if let Some(item) = &item {
+        WindowInner::from_pub(w.window()).set_focus_item(item, true, FocusReason::Programmatic);
+    }
+    item.is_some()
 }
 
 /// Piksele poza zaokrąglonym rogiem (promień `r` w px) gasną, krawędź łuku dostaje częściowe krycie.
@@ -514,6 +551,8 @@ mod mirror {
     // box-shadow: 0 18px 40px rgb(0 0 0 / .55·shade); rozmycie CSS to dwie sigmy
     const SHADOW_Y: f32 = 18.0;
     const SIGMA: f32 = 20.0;
+    // tak rozmyty cień wygląda tak samo powiększony czterokrotnie, a w pełnej rozdzielczości liczył się 6 ms
+    const COARSE: f32 = 4.0;
 
     pub struct Layers {
         owner: windows::Win32::Foundation::HWND,
@@ -569,19 +608,11 @@ mod mirror {
 
     /// Po klatce, która zmieniła piksele pod menu: kopia samej listy w kompozytorze, za pierwszym razem z przenikaniem.
     pub fn frame() {
-        let Some((px, rw, rh)) = i_slint_backend_winit::mirror_take(ID) else {
-            return;
-        };
         let (Some(comp), Some(w)) = (existing(), WINDOW.with(|x| x.borrow().upgrade())) else {
             return;
         };
         let k = w.window().scale_factor();
-        let [_, _, pw, ph] = panel(&w);
-        let pw = ((pw * k).round() as usize).min(rw);
-        let ph = ((ph * k).round() as usize).min(rh);
-        if pw == 0 || ph == 0 {
-            return;
-        }
+        let [_, _, pw, ph] = panel(&w).map(|v| (v * k).round() as usize);
         let theme = w.global::<Theme>();
         let (radius, shade) = (12.0 * theme.get_round() * k, theme.get_shade());
         OPEN.with(|o| {
@@ -589,12 +620,20 @@ mod mirror {
             let Some(l) = o.as_mut().and_then(|o| o.layers.as_mut()) else {
                 return;
             };
-            // lista otwarta w górę przylega do dolnej krawędzi kopiowanego prostokąta
-            let oy = if l.drop_up { rh - ph } else { 0 };
-            let ox = if i_slint_core::mirrored() { rw - pw } else { 0 };
-            let mut body: Vec<u32> = (oy..oy + ph)
-                .flat_map(|y| px[y * rw + ox..y * rw + ox + pw].iter().copied())
-                .collect();
+            // podświetlany wiersz zmienia listę w każdej klatce, więc jej piksele idą prosto z lustra
+            let mut body = Vec::new();
+            let [mut pw, mut ph, mut ox, mut oy] = [pw, ph, 0, 0];
+            i_slint_backend_winit::mirror_with(ID, |px, rw, rh| {
+                (pw, ph) = (pw.min(rw), ph.min(rh));
+                body.reserve_exact(pw * ph);
+                // lista otwarta w górę przylega do dolnej krawędzi kopiowanego prostokąta
+                oy = if l.drop_up { rh - ph } else { 0 };
+                ox = if i_slint_core::mirrored() { rw - pw } else { 0 };
+                px.chunks_exact(rw).skip(oy).take(ph).for_each(|row| body.extend_from_slice(&row[ox..ox + pw]));
+            });
+            if body.is_empty() {
+                return;
+            }
             round_corners(&mut body, pw, ph, radius);
             let (x, y) = ((l.rect[0] + ox) as f32, (l.rect[1] + oy) as f32);
             let (bw, bh) = (pw as i32, ph as i32);
@@ -610,10 +649,13 @@ mod mirror {
                 // każda nowa warstwa grupy ląduje pod poprzednimi, więc cień powstaje po liście
                 let b = comp.layer(l.owner, Some(&l.group), &body, bw, bh)?;
                 b.place(x, y)?;
-                let (spx, pad) = shadow_px(pw, ph, radius, SIGMA * k, 0.55 * shade);
-                let side = (pw + 2 * pad) as i32;
-                let s = comp.layer(l.owner, Some(&l.group), &spx, side, (ph + 2 * pad) as i32)?;
-                s.place(x - pad as f32, y - pad as f32 + SHADOW_Y * k)?;
+                let less = |v: usize| (v as f32 / COARSE).round() as usize;
+                let (spx, pad) = shadow_px(less(pw), less(ph), radius / COARSE, SIGMA * k / COARSE, 0.55 * shade);
+                let [sw, sh] = [less(pw), less(ph)].map(|v| (v + 2 * pad) as i32);
+                let mut s = comp.layer(l.owner, Some(&l.group), &spx, sw, sh)?;
+                comp.scale_fixed(&mut s, COARSE)?;
+                let pad = pad as f32 * COARSE;
+                s.place(x - pad, y - pad + SHADOW_Y * k)?;
                 l.shadow = Some(s);
                 l.body = Some(b);
                 l.size = (pw, ph);
@@ -659,6 +701,15 @@ mod mirror {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typing_finds_a_whole_name_and_one_letter_walks() {
+        let all = ["automatic", "new caledonia", "new zealand", "nigeria", "norway"].map(String::from);
+        let go = |at, key| typed_at(&all, at, key);
+        assert_eq!((go(0, "n"), go(1, "nn"), go(4, "n")), (Some(1), Some(2), Some(1)));
+        assert_eq!((go(1, "ne"), go(1, "new z"), go(2, "no")), (Some(1), Some(2), Some(4)));
+        assert_eq!((go(0, "x"), typed_at(&[], 0, "n")), (None, None));
+    }
 
     #[test]
     fn corners_fade_out_and_the_middle_stays() {

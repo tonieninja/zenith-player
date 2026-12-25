@@ -198,3 +198,14 @@ fn an_icon_of_the_same_size_is_drawn_once() {
     // duży rysunek nie zostaje w pamięci
     assert!(!icon(65));
 }
+
+#[test]
+fn small_changes_far_apart_stay_small() {
+    use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
+    let mut region = i_slint_core::partial_renderer::DirtyRegion::default();
+    for (x, y) in [(0., 0.), (470., 0.), (0., 350.), (470., 350.), (240., 180.), (243., 180.)] {
+        region.add_rect(LogicalRect::new(LogicalPoint::new(x, y), LogicalSize::new(10., 10.)));
+    }
+    // ostatnie dwa nachodzą na siebie, więc są jednym
+    assert_eq!(region.iter().map(|b| b.area()).sum::<f32>(), 4. * 100. + 130.);
+}

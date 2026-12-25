@@ -338,7 +338,8 @@ impl core::fmt::Debug for DirtyRegion {
 
 impl DirtyRegion {
     /// The maximum number of rectangles that can be stored in a DirtyRegion
-    pub const MAX_COUNT: usize = 3;
+    /// Zenith: przy trzech drobne zmiany w różnych rogach okna zlewały się w prostokąt na pół okna
+    pub const MAX_COUNT: usize = 8;
 
     /// An iterator over the part of the region (they can overlap)
     pub fn iter(&self) -> impl Iterator<Item = euclid::Box2D<Coord, LogicalPx>> + '_ {
@@ -355,19 +356,19 @@ impl DirtyRegion {
     /// Add a box to the region
     ///
     /// Note that if the region becomes too complex, it might be simplified by being bigger than the actual union.
-    pub fn add_box(&mut self, b: euclid::Box2D<Coord, LogicalPx>) {
+    pub fn add_box(&mut self, mut b: euclid::Box2D<Coord, LogicalPx>) {
         if b.is_empty() {
             return;
         }
         let mut i = 0;
         while i < self.count {
             let r = &self.rectangles[i];
-            if r.contains_box(&b) {
-                // the rectangle is already in the union
-                return;
-            } else if b.contains_box(r) {
+            let both = r.union(&b);
+            // Zenith: stare i nowe miejsce ruszającego się elementu to jeden prostokąt, a nie dwa z limitu
+            if both.area() <= r.area() + b.area() {
                 self.rectangles.swap(i, self.count - 1);
                 self.count -= 1;
+                (b, i) = (both, 0);
                 continue;
             }
             i += 1;
