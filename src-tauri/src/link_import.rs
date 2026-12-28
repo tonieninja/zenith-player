@@ -77,21 +77,174 @@ fn is_uuid(s: &str) -> bool {
         })
 }
 
+fn web_url(raw: &str) -> Option<Url> {
+    let raw = raw.trim();
+    let url = match raw.contains("://") {
+        true => Url::parse(raw),
+        false => Url::parse(&format!("https://{raw}")),
+    };
+    url.ok().filter(|u| matches!(u.scheme(), "https" | "http"))
+}
+
+#[derive(Debug, PartialEq)]
+enum One {
+    Apple(String, String),
+    Shazam(String),
+    Deezer(&'static str, String),
+    Tidal(&'static str, String),
+}
+
+fn one_of(url: &Url) -> Option<One> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    let segs: Vec<&str> = url.path_segments()?.filter(|p| !p.is_empty()).collect();
+    let number = |s: &str| {
+        (!s.is_empty() && s.len() < 20 && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.to_string())
+    };
+    let kind = |s: &str| ["track", "album", "artist"].into_iter().find(|k| *k == s);
+    let pair = || {
+        let at = segs.iter().position(|s| kind(s).is_some())?;
+        let id = segs[at + 1..].iter().take(2).find_map(|s| number(s))?;
+        Some((kind(segs[at])?, id))
+    };
+    match host.strip_prefix("www.").unwrap_or(&host) {
+        "music.apple.com" => {
+            let country = segs.first().filter(|s| s.len() == 2)?;
+            let song = url.query_pairs().find(|(k, _)| k == "i").map(|p| p.1);
+            let known = ["album", "song", "artist"].contains(segs.get(1)?);
+            let id = number(song.as_deref().unwrap_or(segs.last()?)).filter(|_| known)?;
+            Some(One::Apple(id, country.to_string()))
+        }
+        "shazam.com" => {
+            let at = segs.iter().position(|s| matches!(*s, "song" | "track"))?;
+            let id = number(segs.get(at + 1)?)?;
+            Some(match segs[at] {
+                "song" => One::Apple(id, "us".into()),
+                _ => One::Shazam(id),
+            })
+        }
+        "deezer.com" => pair().map(|(k, id)| One::Deezer(k, id)),
+        "tidal.com" | "listen.tidal.com" => pair().map(|(k, id)| One::Tidal(k, id)),
+        _ => None,
+    }
+}
+
+pub fn other_link(raw: &str) -> Option<(&'static str, bool)> {
+    let url = web_url(raw)?;
+    let host = url.host_str()?.to_ascii_lowercase();
+    let service = [
+        ("shazam.", "Shazam"),
+        ("apple.", "Apple Music"),
+        ("deezer.", "Deezer"),
+        ("tidal.", "TIDAL"),
+    ]
+    .into_iter()
+    .find(|(h, _)| host.contains(h))?
+    .1;
+    if one_of(&url).is_some() {
+        let song = url.path().contains("/track/")
+            || url.path().contains("/song/")
+            || url.query_pairs().any(|(k, _)| k == "i");
+        return Some((service, song));
+    }
+    classify(raw).ok().map(|_| (service, false))
+}
+
+fn parse_apple_one(json: &str) -> Result<LinkMeta, String> {
+    let v: Value = serde_json::from_str(json).map_err(|_| "network")?;
+    let r = v.pointer("/results/0").ok_or("not_found")?;
+    let (kind, name) = match r["wrapperType"].as_str() {
+        Some("track") => ("track", "/trackName"),
+        Some("collection") => ("album", "/collectionName"),
+        Some("artist") => ("artist", "/artistName"),
+        _ => return Err("not_found".into()),
+    };
+    let artist = match kind {
+        "artist" => String::new(),
+        _ => text(r, "/artistName"),
+    };
+    Ok(LinkMeta {
+        kind,
+        title: text(r, name),
+        artist,
+        duration_sec: secs(r["trackTimeMillis"].as_u64()),
+    })
+}
+
+fn parse_deezer_one(kind: &'static str, json: &str) -> Result<LinkMeta, String> {
+    let v: Value = serde_json::from_str(json).map_err(|_| "network")?;
+    let name = if kind == "artist" { "/name" } else { "/title" };
+    let title = text(&v, name);
+    if title.is_empty() {
+        return Err("not_found".into());
+    }
+    Ok(LinkMeta {
+        kind,
+        title,
+        artist: text(&v, "/artist/name"),
+        duration_sec: v["duration"].as_u64().map(|s| s as u32).filter(|&s| s > 0),
+    })
+}
+
+fn parse_tidal_one(kind: &'static str, html: &str) -> Result<LinkMeta, String> {
+    let raw = json_after(html, "type=\"application/ld+json\"").ok_or("not_found")?;
+    let v: Value = serde_json::from_str(raw).map_err(|_| "not_found")?;
+    let title = text(&v, "/name");
+    if title.is_empty() {
+        return Err("not_found".into());
+    }
+    let (mut secs, mut n) = (0, 0);
+    for c in v["duration"].as_str().unwrap_or("").chars() {
+        match c {
+            '0'..='9' => n = (n * 10 + c as u32 - '0' as u32).min(9999),
+            'H' | 'M' | 'S' => {
+                let unit = [3600, 60, 1]["HMS".find(c).unwrap_or(2)];
+                secs = u32::saturating_add(secs, std::mem::take(&mut n) * unit);
+            }
+            _ => {}
+        }
+    }
+    Ok(LinkMeta {
+        kind,
+        title,
+        artist: text(&v, "/byArtist/0/name"),
+        duration_sec: Some(secs).filter(|&s| s > 0),
+    })
+}
+
+async fn meta_of(http: &Http, one: One) -> Result<LinkMeta, String> {
+    let (id, country) = match one {
+        One::Deezer(kind, id) => {
+            let url = format!("https://api.deezer.com/{kind}/{id}");
+            return parse_deezer_one(kind, &get(http, &url).await?);
+        }
+        One::Tidal(kind, id) => {
+            let url = format!("https://tidal.com/{kind}/{id}");
+            return parse_tidal_one(kind, &get(http, &url).await?);
+        }
+        One::Shazam(id) => {
+            let page = get(http, &format!("https://www.shazam.com/track/{id}")).await?;
+            let own = page
+                .split("https://www.shazam.com/song/")
+                .nth(1)
+                .and_then(|s| s.split(|c: char| !c.is_ascii_digit()).next())
+                .filter(|id| !id.is_empty())
+                .ok_or("not_found")?;
+            (own.to_string(), "us".to_string())
+        }
+        One::Apple(id, country) => (id, country),
+    };
+    let url = format!("https://itunes.apple.com/lookup?id={id}&country={country}");
+    parse_apple_one(&get(http, &url).await?)
+}
+
 pub(crate) fn classify(raw: &str) -> Result<Link, String> {
     let raw = raw.trim();
     if let Some(rest) = raw.strip_prefix("spotify:") {
         let (kind, id) = rest.split_once(':').ok_or("unsupported")?;
         return spotify_link(kind, id);
     }
-    let with_scheme = if raw.contains("://") {
-        raw.to_string()
-    } else {
-        format!("https://{raw}")
-    };
-    let url = Url::parse(&with_scheme).map_err(|_| "unsupported")?;
-    if !matches!(url.scheme(), "https" | "http") {
-        return Err("unsupported".into());
-    }
+    let url = web_url(raw).ok_or("unsupported")?;
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
     let host = host.strip_prefix("www.").unwrap_or(&host);
     let segs: Vec<&str> = url
@@ -155,7 +308,7 @@ pub(crate) fn classify(raw: &str) -> Result<Link, String> {
     }
 }
 
-async fn resolve_short(mut url: Url) -> Result<Link, String> {
+async fn resolve_short(mut url: Url) -> Result<Url, String> {
     let c = crate::player::client(UA, 15, false).ok_or("network")?;
     for _ in 0..5 {
         let res = c.get(url.clone()).send().await.map_err(|_| "network")?;
@@ -165,9 +318,10 @@ async fn resolve_short(mut url: Url) -> Result<Link, String> {
             .and_then(|v| v.to_str().ok())
             .and_then(|l| url.join(l).ok())
             .ok_or("unsupported")?;
-        match classify(to.as_str())? {
-            Link::Short(next) => url = next,
-            link => return Ok(link),
+        match classify(to.as_str()) {
+            Ok(Link::Short(next)) => url = next,
+            Err(e) if one_of(&to).is_none() => return Err(e),
+            _ => return Ok(to),
         }
     }
     Err("unsupported".into())
@@ -495,7 +649,7 @@ pub async fn playlist_import_link_native(url: String) -> Result<Value, String> {
         return Err("unsupported".into());
     }
     let link = match classify(&url)? {
-        Link::Short(u) => resolve_short(u).await?,
+        Link::Short(u) => classify(resolve_short(u).await?.as_str())?,
         link => link,
     };
     let list = fetch(&Http::net().ok_or("network")?, link).await?;
@@ -541,15 +695,18 @@ fn parse_spotify_one(kind: &'static str, html: &str) -> Result<LinkMeta, String>
     })
 }
 
-pub async fn spotify_link_meta_native(url: String) -> Result<LinkMeta, String> {
+pub async fn link_meta_native(url: String) -> Result<LinkMeta, String> {
     if url.len() > 2048 {
         return Err("unsupported".into());
     }
-    let link = match classify(&url)? {
-        Link::Short(u) => resolve_short(u).await?,
-        link => link,
+    let url = match classify(&url) {
+        Ok(Link::Short(u)) => resolve_short(u).await?.to_string(),
+        _ => url,
     };
-    match link {
+    if let Some(one) = web_url(&url).and_then(|u| one_of(&u)) {
+        return meta_of(&Http::net().ok_or("network")?, one).await;
+    }
+    match classify(&url)? {
         Link::SpotifyOne(kind, id) => {
             let http = Http::net().ok_or("network")?;
             let html = get(
@@ -564,8 +721,14 @@ pub async fn spotify_link_meta_native(url: String) -> Result<LinkMeta, String> {
             let url = format!("https://open.spotify.com/embed/album/{id}");
             parse_spotify_one("album", &get(&http, &url).await?)
         }
-        Link::Spotify(kind, _) => Ok(LinkMeta {
+        Link::Spotify(kind, _) | Link::Deezer(kind, _) | Link::Apple(kind, _) => Ok(LinkMeta {
             kind,
+            title: String::new(),
+            artist: String::new(),
+            duration_sec: None,
+        }),
+        Link::Tidal(_) => Ok(LinkMeta {
+            kind: "playlist",
             title: String::new(),
             artist: String::new(),
             duration_sec: None,
@@ -579,6 +742,77 @@ mod tests {
     use super::*;
     use crate::lyrics::http::fake;
     use serde_json::json;
+
+    #[test]
+    fn a_song_link_from_another_service_names_its_song() {
+        let one = |s: &str| one_of(&web_url(s).unwrap());
+        let apple = |id: &str, c: &str| Some(One::Apple(id.into(), c.into()));
+        let song = "https://music.apple.com/pl/album/loser/1836226516?i=1836226731&uo=4";
+        assert_eq!(one(song), apple("1836226731", "pl"));
+        assert_eq!(
+            one("music.apple.com/us/artist/x/290242959"),
+            apple("290242959", "us")
+        );
+        assert_eq!(
+            one("https://www.shazam.com/pl-pl/song/1787023936/dtmf"),
+            apple("1787023936", "us")
+        );
+        assert_eq!(
+            one("https://www.shazam.com/track/497082990/x"),
+            Some(One::Shazam("497082990".into()))
+        );
+        assert_eq!(
+            one("https://www.deezer.com/pl/track/908604612?a=1"),
+            Some(One::Deezer("track", "908604612".into()))
+        );
+        assert_eq!(
+            one("https://tidal.com/browse/track/134858527"),
+            Some(One::Tidal("track", "134858527".into()))
+        );
+        assert_eq!(
+            one("https://tidal.com/album/after-hours/134858516"),
+            Some(One::Tidal("album", "134858516".into()))
+        );
+        for bad in [
+            "https://music.apple.com/us/playlist/x/pl.f4d1",
+            "https://deezer.com.evil.com/track/1",
+            "https://www.shazam.com/charts/top-200",
+            "https://tidal.com/track/abc",
+        ] {
+            assert_eq!(one(bad), None, "{bad}");
+        }
+        assert_eq!(other_link(song), Some(("Apple Music", true)));
+        assert_eq!(
+            other_link("https://www.deezer.com/pl/playlist/3155776842"),
+            Some(("Deezer", false))
+        );
+        assert_eq!(
+            other_link("https://link.deezer.com/s/30abc"),
+            Some(("Deezer", false))
+        );
+        assert_eq!(other_link("https://example.com/track/1"), None);
+        let meta = |kind, artist: &str, secs| LinkMeta {
+            kind,
+            title: "Name".into(),
+            artist: artist.into(),
+            duration_sec: secs,
+        };
+        let got = parse_apple_one(
+            &json!({ "results": [{ "wrapperType": "track", "trackName": "Name",
+            "artistName": "Band", "trackTimeMillis": 223_070 }] })
+            .to_string(),
+        );
+        assert_eq!(got, Ok(meta("track", "Band", Some(223))));
+        assert!(parse_apple_one(r#"{"resultCount":0,"results":[]}"#).is_err());
+        let got = parse_deezer_one("artist", r#"{"name":"Name"}"#);
+        assert_eq!(got, Ok(meta("artist", "", None)));
+        assert!(parse_deezer_one("track", r#"{"error":{"code":800}}"#).is_err());
+        let page = r#"<script type="application/ld+json">{"name":"Name","duration":"PT1H3M20S","byArtist":[{"name":"Band"}]}</script>"#;
+        assert_eq!(
+            parse_tidal_one("track", page),
+            Ok(meta("track", "Band", Some(3800)))
+        );
+    }
 
     #[test]
     fn links_from_every_service_are_recognised() {

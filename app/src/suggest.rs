@@ -8,13 +8,14 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
 
 pub const MAX_LEN: usize = 200;
 const HISTORY_KEY: &str = "zenith_search_history";
 const HISTORY_MAX: usize = 10;
 const DELAY: Duration = Duration::from_millis(120);
+const PAUSE: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Link {
@@ -24,6 +25,7 @@ pub enum Link {
     Artist(String),
     Handle(String),
     Spotify(String),
+    Other(&'static str, bool, String),
     Concert(String),
 }
 
@@ -64,6 +66,9 @@ struct St {
     own: Option<(String, Vec<Value>)>,
     hints: Option<(String, Value)>,
     gen: u64,
+    answered: u64,
+    free: Option<Instant>,
+    typed: Option<Instant>,
     thumbs: HashMap<String, Image>,
     palette: bool,
     before: String,
@@ -158,7 +163,7 @@ pub fn parse_link(text: &str) -> Option<Link> {
         return Some(Link::Spotify(url));
     }
     if host != "youtube.com" && host != "music.youtube.com" {
-        return None;
+        return zp::other_link(raw).map(|(service, song)| Link::Other(service, song, raw.into()));
     }
     match first {
         "watch" => video_like(param("v")).then(|| Link::Track(param("v").into())),
@@ -194,7 +199,7 @@ pub fn parse_link(text: &str) -> Option<Link> {
 
 fn link_plays(l: &Link) -> bool {
     match l {
-        Link::Track(_) => true,
+        Link::Track(_) | Link::Other(_, true, _) => true,
         Link::Spotify(u) => u.contains("/track/") || u.contains(":track:"),
         _ => false,
     }
@@ -203,6 +208,7 @@ fn link_plays(l: &Link) -> bool {
 fn link_label(l: &Link) -> String {
     let service = match l {
         Link::Spotify(_) => "Spotify",
+        Link::Other(service, ..) => service,
         Link::Concert(_) => "archive.org",
         _ => "YouTube Music",
     };
@@ -348,6 +354,10 @@ fn build(st: &St) -> Vec<Row> {
     }
 }
 
+fn fits(text: &str, asked: &str) -> bool {
+    text.trim().to_lowercase().starts_with(&asked.to_lowercase())
+}
+
 fn build_search(st: &St) -> Vec<Row> {
     let q = st.text.trim();
     if q.is_empty() {
@@ -357,17 +367,16 @@ fn build_search(st: &St) -> Vec<Row> {
         return vec![Row::Link(l)];
     }
     let lower = q.to_lowercase();
-    let fits = |asked: &str| lower.starts_with(&asked.to_lowercase());
     let mine: Vec<Value> = st
         .own
         .as_ref()
-        .filter(|(a, _)| fits(a))
+        .filter(|(a, _)| fits(q, a))
         .map(|(_, items)| items.clone())
         .unwrap_or_default();
     let keep = zp::filters::Keep::now();
     let mut rows: Vec<Row> =
-        mine.iter().filter(|i| keep.track(i, None)).map(|i| Row::Item(i.clone(), true)).collect();
-    let Some((asked, data)) = st.hints.as_ref().filter(|(a, _)| fits(a)) else {
+        mine.iter().filter(|i| keep.shows(i, None)).map(|i| Row::Item(i.clone(), true)).collect();
+    let Some((asked, data)) = st.hints.as_ref().filter(|(a, _)| fits(q, a)) else {
         return rows;
     };
     for s in data["texts"].as_array().into_iter().flatten() {
@@ -389,7 +398,7 @@ fn build_search(st: &St) -> Vec<Row> {
         rows.push(Row::Text(query, runs));
     }
     let ids: HashSet<&str> = mine.iter().filter_map(|i| i["id"].as_str()).collect();
-    for i in data["items"].as_array().into_iter().flatten().filter(|i| keep.track(i, None)) {
+    for i in data["items"].as_array().into_iter().flatten().filter(|i| keep.shows(i, None)) {
         if !ids.contains(i["id"].as_str().unwrap_or("")) {
             rows.push(Row::Item(i.clone(), false));
         }
@@ -606,8 +615,29 @@ fn ask(query: String) {
     if ST.with(|st| st.borrow().hints.as_ref().is_some_and(|h| h.0 == query)) {
         return;
     }
-    slint::Timer::single_shot(DELAY, move || {
-        if ST.with(|st| st.borrow().gen) != gen {
+    let q = query.clone();
+    let before = ST.with(|st| st.borrow_mut().typed.replace(Instant::now()));
+    let pause = before.map_or(PAUSE, |t| (t.elapsed() * 3 / 2).clamp(PAUSE, 3 * PAUSE));
+    slint::Timer::single_shot(pause, move || {
+        let here = ST.with(|st| {
+            let st = st.borrow();
+            st.gen == gen && st.open && !st.palette
+        });
+        if here && q.len() > 2 {
+            zp::rt::spawn(async move { innertube::near_search(&q) });
+        }
+    });
+    let wait = ST.with(|st| st.borrow().free).map_or(Duration::ZERO, |t| t.saturating_duration_since(Instant::now()));
+    slint::Timer::single_shot(wait, move || {
+        let last = ST.with(|st| {
+            let mut st = st.borrow_mut();
+            let last = st.gen == gen;
+            if last {
+                st.free = Some(Instant::now() + DELAY);
+            }
+            last
+        });
+        if !last {
             return;
         }
         let q = query.clone();
@@ -615,11 +645,18 @@ fn ask(query: String) {
             let hints = innertube::suggestions_native(q.clone()).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Ok(data) = hints else { return };
-                if ST.with(|st| st.borrow().gen) != gen {
-                    return;
+                let new = ST.with(|st| {
+                    let mut st = st.borrow_mut();
+                    let new = gen > st.answered && fits(&st.text, &q);
+                    if new {
+                        st.answered = gen;
+                        st.hints = Some((q, data));
+                    }
+                    new
+                });
+                if new {
+                    with_window(render);
                 }
-                ST.with(|st| st.borrow_mut().hints = Some((q, data)));
-                with_window(render);
             });
         });
     });
@@ -711,6 +748,17 @@ pub(crate) fn submit(w: &AppWindow, raw: &str) {
     set_open(w, false);
     w.global::<Nav>()
         .invoke_go(format!("search:{query}").into());
+}
+
+pub fn near(i: usize) -> Option<String> {
+    match ST.with(|st| st.borrow().rows.get(i).cloned())? {
+        Row::Recent(q) | Row::Text(q, _) => {
+            zp::rt::spawn(async move { innertube::near_search(&q) });
+            None
+        }
+        Row::Item(t, _) => t["id"].as_str().map(str::to_string),
+        _ => None,
+    }
 }
 
 fn choose(w: &AppWindow, i: usize) {
@@ -872,7 +920,7 @@ pub fn open_link(l: Link) {
                 });
             });
         }
-        Link::Spotify(url) => spotify(url),
+        Link::Spotify(url) | Link::Other(_, _, url) => from_service(url),
         Link::Concert(url) => {
             zp::rt::spawn(async move {
                 let found = zp::media_server::concerts(&url).await;
@@ -885,10 +933,10 @@ pub fn open_link(l: Link) {
     }
 }
 
-fn spotify(url: String) {
+fn from_service(url: String) {
     let link = url.clone();
     let task = zp::rt::spawn(async move {
-        let meta = zp::spotify_link_meta_native(url).await?;
+        let meta = zp::link_meta_native(url).await?;
         let meta = serde_json::to_value(meta).map_err(|e| e.to_string())?;
         if meta["kind"] != "track" {
             return Ok((meta, None));
@@ -1156,6 +1204,8 @@ mod tests {
             t("https://open.spotify.com/track/x"),
             Some(Link::Spotify(_))
         ));
+        let song = "https://www.shazam.com/song/1787023936/dtmf";
+        assert_eq!(t(song), Some(Link::Other("Shazam", true, song.into())));
         assert_eq!(t("bach cello suite"), None);
         assert_eq!(t("example.com/watch?v=dQw4w9WgXcQ"), None);
         assert_eq!(t("ftp://youtu.be/dQw4w9WgXcQ"), None);
