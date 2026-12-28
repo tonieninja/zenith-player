@@ -132,6 +132,53 @@ export component RowArea inherits TouchArea {
     }
 }
 
+// Wykonawca albo album w wierszu: klik łapie `RowArea`, która leży nad nim, więc sam tylko mówi, że kursor na nim stoi.
+export global Hearts {
+    // rośnie z każdą zmianą serc, więc widoczne wiersze pytają od nowa
+    in property <int> rev;
+    pure callback has(string, int) -> bool;
+    // utwór ze Spotify: ulubione trzymają jego odpowiednik z YouTube, więc polubić da się tylko z menu
+    pure callback foreign(string) -> bool;
+}
+
+// Serce wiersza: polubiony ma je stale, reszta pod kursorem. Klik obsługuje wiersz, tak jak przy RowLink.
+export component RowHeart inherits Rectangle {
+    in property <string> song;
+    in property <bool> live;
+    in property <length> mx;
+    in property <length> my;
+    in property <bool> sel;
+    property <bool> liked: root.visible && Hearts.has(root.song, Hearts.rev);
+    property <bool> usable: root.visible && root.live && !Hearts.foreign(root.song);
+    out property <bool> hit: root.usable && abs((root.mx - root.absolute-position.x - 8px) / 1px) < 15
+        && abs((root.my - root.absolute-position.y - root.height / 2) / 1px) < 15;
+    width: 16px;
+    if root.liked || root.usable: Image {
+        width: 16px;
+        height: 16px;
+        source: root.liked ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
+        colorize: root.sel ? #ffffff : root.liked ? Theme.accent-1 : root.hit ? Theme.text-primary : Theme.text-muted;
+    }
+}
+
+export component RowLink inherits Text {
+    // kursor jest nad wierszem; bez tego położenie w ogóle się nie liczy
+    in property <bool> live;
+    in property <length> mx;
+    in property <length> my;
+    out property <bool> hit: root.live && root.text != "" && root.mx >= root.absolute-position.x
+        && root.mx < root.absolute-position.x + min(root.width, root.preferred-width)
+        && abs((root.my - root.absolute-position.y - root.height / 2) / 1px) < 10;
+    overflow: elide;
+    if root.hit: Rectangle {
+        x: 0;
+        y: (root.height + root.preferred-height) / 2 - 1px;
+        width: min(root.width, root.preferred-width);
+        height: 1px;
+        background: root.color;
+    }
+}
+
 // po `accessible-id` src/rows.rs znajduje wiersze, między którymi chodzą strzałki
 export component RowPress inherits RowArea {
     in property <string> label;
