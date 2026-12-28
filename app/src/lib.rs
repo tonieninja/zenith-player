@@ -123,6 +123,7 @@ pub mod sorts;
 pub mod sound;
 pub mod spotify;
 pub mod spotify_play;
+pub mod stretch;
 pub mod studio;
 pub mod suggest;
 #[cfg(windows)]
