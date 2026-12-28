@@ -10,8 +10,8 @@ use super::matching::{
     title_variants,
 };
 use super::parse::{
-    base64_utf8, decode_html_entities, normalize_synced, parse_lrc, parse_ttml, strip_credits,
-    ttml_time, Sung,
+    base64_utf8, decode_html_entities, normalize_synced, parse_lrc, parse_lyricsfile, parse_ttml,
+    strip_credits, ttml_time, Sung,
 };
 use super::{
     enc, js_len, js_num, js_or_str, js_string, js_text, round_str, squash, str_of, truthy, Line,
@@ -629,7 +629,14 @@ fn lrclib_better(a: &LrclibHit, b: Option<&LrclibHit>) -> bool {
     } else {
         0
     };
-    let first = [timed, i64::from(a.score - b.score), lines(a) - lines(b)]
+    let sung = |h: &LrclibHit| {
+        let mut lines = h.synced.iter().flatten();
+        i64::from(lines.any(|l| l.words.is_some()))
+    };
+    let whole = lines(a) * 4 >= lines(b) * 3 && lines(b) * 4 >= lines(a) * 3;
+    let words = if whole { sung(a) - sung(b) } else { 0 };
+    let score = i64::from(a.score - b.score);
+    let first = [timed, score, words, lines(a) - lines(b)]
         .into_iter()
         .find(|x| *x != 0)
         .unwrap_or(0);
@@ -663,8 +670,12 @@ fn pick_lrclib_hit(data: &[Value], q: &Query, plain_only: bool) -> Option<Lrclib
             && truthy(item.get("syncedLyrics"))
             && synced_duration_fits(q.duration, cand.duration)
         {
-            let synced =
-                strip_credits(parse_lrc(&js_string(item.get("syncedLyrics"))), &cand.title);
+            let file = str_of(item.get("lyricsfile")).filter(|_| truthy(item.get("hasWordSync")));
+            let synced = file
+                .and_then(parse_lyricsfile)
+                .filter(|l| l.len() > 1)
+                .unwrap_or_else(|| parse_lrc(&js_string(item.get("syncedLyrics"))));
+            let synced = strip_credits(synced, &cand.title);
             if synced.len() < 2 {
                 continue;
             }
@@ -1439,6 +1450,37 @@ mod tests {
         });
         let res = lrclib(&http, &club()).await.unwrap().unwrap();
         assert_eq!(res.synced.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn lrclib_takes_word_times_unless_that_entry_has_too_few_lines() {
+        let words = |n: usize| {
+            let row = |i: usize| {
+                let ms = (i + 1) * 9000;
+                format!("- text: line {i}\n  start_ms: {ms}\n  words:\n  - text: 'line '\n    start_ms: {ms}\n  - text: {i}\n    start_ms: {}\n", ms + 500)
+            };
+            format!("lines:\n{}", (0..n).map(row).collect::<String>())
+        };
+        let lrc: String = (0..8)
+            .map(|i| format!("[00:{:02}.00]line {i}\n", i * 7))
+            .collect();
+        for (n, word_by_word) in [(7, true), (4, false)] {
+            let (file, lrc) = (words(n), lrc.clone());
+            let (http, _) = lrclib_serve(move |_| {
+                let entry = |file: Option<&str>| {
+                    json!({"trackName": "Stay With Me (club mix)", "artistName": "Miki Matsubara", "duration": 343,
+                        "syncedLyrics": lrc, "lyricsfile": file, "hasWordSync": file.is_some()})
+                };
+                json!([entry(None), entry(Some(&file))])
+            });
+            let got = lrclib(&http, &club())
+                .await
+                .unwrap()
+                .unwrap()
+                .synced
+                .unwrap();
+            assert_eq!(got.iter().any(|l| l.words.is_some()), word_by_word, "{n}");
+        }
     }
 
     #[tokio::test]
