@@ -68,8 +68,19 @@ impl Engine {
         if cfg!(test) {
             return Engine::in_thread(limits).map_err(|e| e.to_string())?;
         }
-        let (to, from, process) = system::start(limits.must_lock)?;
-        Engine::connect(limits, to, from, Some(process))
+        let open = |boxed| -> Result<Engine, String> {
+            let (to, from, process) = system::start(boxed)?;
+            let mut engine = Engine::connect(limits, to, from, Some(process))?;
+            engine.eval("1", 20_000, &no_native)?;
+            Ok(engine)
+        };
+        match open(true) {
+            Err(e) if cfg!(windows) && !limits.must_lock => {
+                crate::diag::warn(format!("[js] no sandbox, plain process instead: {e}"));
+                open(false)
+            }
+            r => r,
+        }
     }
 
     fn in_thread(limits: Limits) -> std::io::Result<Result<Engine, String>> {
@@ -223,6 +234,17 @@ mod tests {
             let mut said = String::new();
             from.read_to_string(&mut said).unwrap();
             assert!(said.contains(&format!("reach {:?}", [false; 4])), "{said}");
+        }
+
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        #[test]
+        fn a_32_bit_program_starts_in_the_sandbox() {
+            let exe = std::path::Path::new(r"C:\Windows\SysWOW64\cmd.exe");
+            let (_to, mut from, _process) =
+                system::launch(exe, &["/c echo alive"], true, true).unwrap();
+            let mut said = String::new();
+            from.read_to_string(&mut said).unwrap();
+            assert_eq!(said.trim(), "alive");
         }
     }
 }
