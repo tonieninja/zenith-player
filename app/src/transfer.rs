@@ -516,6 +516,7 @@ fn tell(text: &str, tone: Tone) {
 enum Load {
     Ready(Vec<Src>),
     Known(Vec<Value>),
+    Ids(Vec<String>),
     Plays(&'static str),
     Switches(Vec<&'static str>),
     Liked,
@@ -982,9 +983,9 @@ fn src_list(v: &Value) -> Vec<Src> {
         .collect()
 }
 
-fn from_file() {
-    let fut = async {
-        let picked = zp::rt::spawn_blocking(|| zp::pick_file_blocking("Spotify", &["zip", "json", "csv"]))
+fn from_file(filter: &'static str) {
+    let fut = async move {
+        let picked = zp::rt::spawn_blocking(move || zp::pick_file_blocking(filter, &["zip", "json", "csv"]))
             .await
             .map_err(|e| e.to_string())?;
         let Some(path) = picked else { return Ok(None) };
@@ -993,7 +994,7 @@ fn from_file() {
             .map_err(|e| e.to_string())?
             .map(Some)
     };
-    guard(fut, |w, lists| {
+    guard(fut, move |w, lists| {
         let Some(lists) = lists else { return };
         let lists = lists.as_array().cloned().unwrap_or_default();
         if lists.is_empty() {
@@ -1005,16 +1006,21 @@ fn from_file() {
             .map(|l| {
                 let liked = l["liked"].as_bool().unwrap_or(false);
                 let tracks = src_list(&l["tracks"]);
+                let ids: Vec<String> = serde_json::from_value(l["ids"].clone()).unwrap_or_default();
                 Offer {
                     name: if liked { tr("moveLiked") } else { s(l, "name") },
                     liked,
-                    total: Some(tracks.len() as u64),
-                    load: Load::Ready(tracks),
+                    total: Some(tracks.len().max(ids.len()) as u64),
+                    load: if ids.is_empty() { Load::Ready(tracks) } else { Load::Ids(ids) },
                     app: "",
                 }
             })
             .collect();
-        offer(w, offers, tr("pmSpotifyImportedDesc"), "spotify", String::new());
+        let (about, back) = match filter {
+            "Spotify" => (tr("pmSpotifyImportedDesc"), "spotify"),
+            _ => (fill("pmImportedFrom", &[("service", filter.into())]), "takeout"),
+        };
+        offer(w, offers, about, back, String::new());
     });
 }
 
@@ -1090,7 +1096,7 @@ fn from_picked() {
             .collect()
     });
     let fut = async move {
-        let (mut lists, mut plays, mut switches) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut lists, mut plays, mut switches, mut lost) = (Vec::new(), Vec::new(), Vec::new(), 0);
         for (name, liked, load) in picked {
             let tracks = match load {
                 Load::Ready(t) => t,
@@ -1098,6 +1104,15 @@ fn from_picked() {
                 Load::Liked => spotify::liked_tracks().await?,
                 Load::Known(t) => {
                     lists.push((name, liked, t.into_iter().map(known).collect()));
+                    continue;
+                }
+                Load::Ids(ids) => {
+                    let mut got = Vec::new();
+                    for pack in ids.chunks(50) {
+                        got.extend(zp::innertube::tracks_by_id_native(pack.to_vec()).await?);
+                    }
+                    lost += ids.len().saturating_sub(got.len());
+                    lists.push((name, liked, got.into_iter().map(known).collect()));
                     continue;
                 }
                 Load::Plays(app) => {
@@ -1112,9 +1127,9 @@ fn from_picked() {
             };
             lists.push((name, liked, tracks.into_iter().map(Song::from).collect::<Vec<_>>()));
         }
-        Ok((lists, plays, switches))
+        Ok((lists, plays, switches, lost))
     };
-    guard(fut, |w, (lists, plays, switches)| {
+    guard(fut, |w, (lists, plays, switches, lost)| {
         for id in &switches {
             if crate::settings::row_of(id).is_some_and(|r| !r.on) {
                 crate::settings::toggle_entry(id);
@@ -1134,7 +1149,8 @@ fn from_picked() {
             toast::push(&tr("moveDoneToast"), Tone::Success);
             return close(w);
         }
-        start(lists, UI.with(|u| u.borrow().about.clone()), None);
+        let note = (lost > 0).then(|| format!("{}: {lost}", tr("pmSpotifyNotOnYtm")));
+        start(lists, UI.with(|u| u.borrow().about.clone()), note);
     });
 }
 
@@ -1301,7 +1317,10 @@ pub fn install(w: &AppWindow) {
     };
     mv.on_close(on(close));
     mv.on_turned(on(crate::veil::all));
-    mv.on_from_file(on(|_| from_file()));
+    mv.on_from_file(on(|w| {
+        let takeout = w.global::<Mv>().get_step() == "takeout";
+        from_file(if takeout { "Google Takeout" } else { "Spotify" })
+    }));
     mv.on_from_apps(on(|_| from_apps()));
     mv.on_from_account(on(|_| from_account()));
     mv.on_from_link(on(from_link));

@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { Frost } from "skins.slint";
 import { Bevel } from "skin.slint";
 import { KeyArea } from "press.slint";
 import { Tr } from "shell.slint";
@@ -520,7 +521,7 @@ component Steps inherits VerticalLayout {
         icon: @image-url("icons/rotate-ccw-clock.svg");
         title: "YouTube Music";
         desc: Tr.get("moveHistoryDesc", Tr.rev);
-        clicked => { Mv.go("history"); }
+        clicked => { Mv.go("takeout"); }
     }
     if Mv.step == "start": Source {
         icon: @image-url("icons/folder-open.svg");
@@ -533,6 +534,26 @@ component Steps inherits VerticalLayout {
         title: "Aeri, limusic, Pear Desktop, YTMDesktop";
         desc: Mv.reading ? Tr.get("pmImportReading", Tr.rev) : Tr.get("moveAppsDesc", Tr.rev);
         clicked => { Mv.from-apps(); }
+    }
+    if Mv.step == "takeout": Hint { text: Tr.get("moveTakeoutHint", Tr.rev); }
+    if Mv.step == "takeout": HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        PmButton {
+            has-icon: false;
+            accent: true;
+            enabled: !Mv.reading;
+            text: Tr.get("historyImportPick", Tr.rev);
+            clicked => { Mv.from-file(); }
+        }
+        PmButton {
+            has-icon: false;
+            text: Tr.get("libHistory", Tr.rev);
+            clicked => { Mv.go("history"); }
+        }
+    }
+    if Mv.step == "takeout": Actions {
+        Back { }
     }
     if Mv.step == "spotify": H3 { text: Tr.get("moveFileTitle", Tr.rev); }
     if Mv.step == "spotify": VerticalLayout {
@@ -782,6 +803,7 @@ export component MoveLayer inherits Rectangle {
         background: root.exporting && Theme.skin == "" ? Theme.raised : Theme.sheet;
         border-width: 1px;
         border-color: Theme.sheet-line;
+        Frost { r: parent.border-radius; }
         drop-shadow-offset-y: root.exporting ? 20px : 40px;
         drop-shadow-blur: root.exporting ? 60px : 100px;
         drop-shadow-color: #000000.with-alpha((root.exporting ? 0.6 : 0.85) * Theme.shade);
@@ -802,8 +824,9 @@ export component MoveLayer inherits Rectangle {
                 width: parent.width - 25px - 24px - 26px - 12px;
                 height: parent.height - 1px;
                 text: Tr.get("moveTitle", Tr.rev);
-                font-size: 18px;
-                font-weight: Theme.fw-heavy;
+                font-size: 18px * Theme.head-k;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-on ? Theme.fw-head : Theme.fw-heavy;
                 color: Theme.sheet-ink;
                 vertical-alignment: center;
                 overflow: elide;
