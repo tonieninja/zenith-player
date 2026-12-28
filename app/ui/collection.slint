@@ -7,15 +7,23 @@ import { Menu, TrackCtx } from "menu.slint";
 import { FlyLanding, Fly } from "fly.slint";
 import { Wall } from "skin.slint";
 import { Spinner } from "spinner.slint";
-import { Icon, Appear, FadeImage, PageScroll, PlayPill, ActionPill, Shimmer, RowSkeleton, EmptyState, Song, SongRow } from "feed.slint";
+import { Icon, Appear, FadeImage, PageScroll, PlayPill, ActionPill, Shimmer, RowSkeleton, EmptyState, Song, SongRow, Shelf, ShelfView } from "feed.slint";
 import { ListTools, SelectionBar } from "library.slint";
+import { Now } from "player.slint";
 
 export global Coll {
     // 0 wczytywanie (nagłówek z karty i szkielet wierszy), 1 lista, 2 pusta kolekcja, 3 brak odcinków, 4 błąd
     in property <int> state;
     in property <string> kind;
     in property <string> title;
+    // wykonawca albumu albo autor listy, osobno od reszty podpisu, bo prowadzi na swoją stronę
+    in property <string> who;
+    in property <bool> who-link;
+    callback author();
     in property <string> meta;
+    in property <string> about;
+    // zwinięty, bez pustych linii
+    in property <string> about-lead;
     in property <bool> has-cover;
     in property <image> cover;
     in property <bool> cover-loaded;
@@ -38,11 +46,16 @@ export global Coll {
     // wszystkie utwory listy i pokazane po filtrze
     in property <int> total;
     in property <int> count;
+    // wiersz granego utworu na pokazanej liście, -1 bez niego
+    in property <int> playing: -1;
+    callback track-turned();
     in property <[Song]> rows;
     in-out property <string> query;
     in property <string> sort-label;
     in property <bool> desc;
     in property <int> top-rev;
+    // „Od utworu 34”: miejsce, w którym skończyła się długa lista
+    in property <string> resume;
     // propozycje pod własną playlistą: 0 brak, 1 wczytuje, 2 są, 3 błąd
     in property <int> suggest;
     in property <bool> suggest-next;
@@ -74,6 +87,13 @@ export global Coll {
     callback enqueue-picked();
     callback add-picked(length, length, length, length);
     callback remove-picked();
+    // półki pod listą: inne wersje i polecane wydania (src/after.rs)
+    in property <[Shelf]> after;
+    callback after-layout(int, int, length);
+    callback after-page(int, int);
+    callback after-reach(int, bool);
+    callback after-open(int, int, bool);
+    callback after-more(int);
 }
 
 // okładka i tekst wyrównane do dołu (od 900 px w kolumnie), rozmyte tło z okładki pod spodem
@@ -88,8 +108,15 @@ component CollHero inherits Rectangle {
     property <length> line: fs * 1.05;
     property <length> tail: fs * 0.2;
     property <length> avail: self.width - 2 * lg - (stacked ? 0 : c + gap);
-    property <length> text-w: min(avail, max(max(kind.preferred-width, title-probe.preferred-width), max(meta.preferred-width, actions.natural)));
-    property <length> text-h: kind.height + 8px + title.height - tail + 8px + meta.height + 8px + 10px + actions.height;
+    property <length> text-w: min(avail, max(max(kind.preferred-width, title-probe.preferred-width),
+        max(max(sign.natural, Coll.about != "" ? about-max : 0px), actions.natural)));
+    property <length> text-h: kind.height + 8px + title.height - tail + 8px + sign.height + about-h + 8px + 10px + actions.height;
+    // opis: dwie linie obok okładki, więc przy szerokim oknie nagłówek zostaje tej samej wysokości
+    property <length> about-max: 700px;
+    property <length> about-h: Coll.about == "" ? 0 : 8px + about.height;
+    property <bool> open;
+    property <int> page: Coll.top-rev;
+    changed page => { root.open = false; }
     height: 32px + (stacked ? c + gap + text-h : max(c, text-h)) + 12px;
     changed width => { Coll.hero-size(self.width + scroll-pad, self.height + 80px); }
     changed height => { Coll.hero-size(self.width + scroll-pad, self.height + 80px); }
@@ -138,9 +165,10 @@ component CollHero inherits Rectangle {
     title-probe := Text {
         visible: false;
         text: Coll.title;
-        font-size: root.fs;
-        font-weight: Theme.fw-black;
-        letter-spacing: -1.2px;
+        font-size: root.fs * Theme.head-k;
+        font-family: Theme.head-font;
+        font-weight: Theme.fw-head;
+        letter-spacing: -1.2px * Theme.head-s;
     }
     col := Rectangle {
         x: root.lg + (root.stacked || !Coll.has-cover ? 0 : root.c + root.gap);
@@ -163,38 +191,116 @@ component CollHero inherits Rectangle {
             // zapas na ogonki „p” i „y”, których linia 1,05 nie mieści, a pole przycina
             height: min(self.preferred-height, 2 * root.line) + root.tail;
             text: Coll.title;
-            font-size: root.fs;
-            font-weight: Theme.fw-black;
-            letter-spacing: -1.2px;
-            line-height-factor: Theme.lhf(1.05);
+            font-size: root.fs * Theme.head-k;
+            font-family: Theme.head-font;
+            font-weight: Theme.fw-head;
+            letter-spacing: -1.2px * Theme.head-s;
+            line-height-factor: Theme.head-lhf(1.05);
             color: Theme.text-primary;
             wrap: word-wrap;
             overflow: elide;
         }
-        meta := Text {
+        sign := Rectangle {
+            // w wąskim oknie reszta podpisu schodzi pod wykonawcę
+            out property <length> natural: who.preferred-width + dot.width + meta.preferred-width;
+            property <bool> one: natural <= self.width;
             y: title.y + title.height - root.tail + 8px;
             width: parent.width;
-            height: self.preferred-height;
-            text: Coll.meta;
-            font-size: 14px;
-            font-weight: Theme.fw-semi;
-            color: Theme.text-secondary;
+            height: one || Coll.meta == "" ? who.preferred-height : who.preferred-height + 2px + meta.height;
+            who := Text {
+                x: 0;
+                y: 0;
+                width: min(self.preferred-width, parent.width);
+                text: Coll.who;
+                font-size: 14px;
+                font-weight: Theme.fw-semi;
+                color: who-ta.has-hover && Coll.who-link ? Theme.text-primary : Theme.text-secondary;
+                overflow: elide;
+                if who-ta.has-hover && Coll.who-link: Rectangle {
+                    x: 0;
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: who.color;
+                }
+                who-ta := Press {
+                    label: Coll.who;
+                    radius: 4px;
+                    enabled: Coll.who-link;
+                    clicked => { Coll.author(); }
+                }
+            }
+            dot := Text {
+                visible: sign.one;
+                x: who.width;
+                y: 0;
+                width: Coll.who != "" && Coll.meta != "" ? self.preferred-width : 0;
+                text: " • ";
+                font-size: 14px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-secondary;
+            }
+            meta := Text {
+                x: sign.one ? dot.x + dot.width : 0;
+                y: sign.one ? 0 : who.preferred-height + 2px;
+                width: parent.width - self.x;
+                height: self.preferred-height;
+                text: Coll.meta;
+                font-size: 14px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+        }
+        about := Text {
+            property <length> line: self.font-size * 1.45;
+            property <bool> clamped: self.preferred-height > 2 * self.line + 1px;
+            visible: Coll.about != "";
+            x: 0;
+            y: sign.y + sign.height + 8px;
+            // „Więcej” ma miejsce także, gdy nic nie ucina: szerokość zależna od wysokości byłaby pętlą
+            width: min(parent.width, root.about-max) - more.width - 10px;
+            height: root.open ? self.preferred-height : min(self.preferred-height, 2 * self.line);
+            text: root.open ? Coll.about : Coll.about-lead;
+            font-size: 13px;
+            line-height-factor: Theme.lhf(1.45);
+            color: Theme.text-muted;
             wrap: word-wrap;
+            overflow: elide;
+        }
+        more := Text {
+            visible: Coll.about != "" && (about.clamped || root.open);
+            x: about.x + about.width + 10px;
+            y: about.y + about.height - self.height;
+            height: about.line;
+            text: root.open ? Tr.get("less", Tr.rev) : Tr.get("more", Tr.rev);
+            font-size: 13px;
+            font-weight: Theme.fw-bold;
+            color: more-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+            vertical-alignment: center;
+            more-ta := Press {
+                label: more.text;
+                radius: 4px;
+                clicked => { root.open = !root.open; }
+            }
         }
         // przyciski 10 px pod tekstem, zawijane jak na stronie wykonawcy
         actions := Rectangle {
             property <length> g: 10px;
             property <bool> on: Coll.state == 1 && Coll.count > 0;
             property <length> w0: b0.width;
+            property <length> w6: Coll.resume != "" ? b6.width : 0;
             property <length> w1: b1.width;
             property <length> w2: Coll.save-btn ? b2.width : 0;
             property <length> w3: 44px;
             property <length> w5: Coll.can-download ? b5.width : 0;
             property <length> w4: 44px;
-            out property <length> natural: w0 + g + b1.wide + (Coll.save-btn ? g + b2.wide : 0) + g + w3 + (w5 > 0 ? g + w5 : 0) + g + w4;
+            out property <length> natural: w0 + (w6 > 0 ? g + w6 : 0) + g + b1.wide + (Coll.save-btn ? g + b2.wide : 0) + g + w3 + (w5 > 0 ? g + w5 : 0) + g + w4;
             property <length> e0: w0;
-            property <length> x1: e0 + g + w1 <= self.width ? e0 + g : 0;
-            property <int> r1: x1 == 0 ? 1 : 0;
+            property <length> x6: e0 + g + w6 <= self.width ? e0 + g : 0;
+            property <int> r6: w6 > 0 && x6 == 0 ? 1 : 0;
+            property <length> e6: w6 == 0 ? e0 : x6 + w6;
+            property <length> x1: e6 + g + w1 <= self.width ? e6 + g : 0;
+            property <int> r1: r6 + (x1 == 0 ? 1 : 0);
             property <length> e1: x1 + w1;
             property <length> x2: e1 + g + w2 <= self.width ? e1 + g : 0;
             property <int> r2: r1 + (w2 > 0 && x2 == 0 ? 1 : 0);
@@ -207,7 +313,7 @@ component CollHero inherits Rectangle {
             property <length> e5: w5 == 0 ? e3 : x5 + w5;
             property <length> x4: e5 + g + w4 <= self.width ? e5 + g : 0;
             property <int> r4: r5 + (x4 == 0 ? 1 : 0);
-            y: meta.y + meta.height + 8px + 10px;
+            y: sign.y + sign.height + root.about-h + 8px + 10px;
             width: parent.width;
             height: (r4 + 1) * 44px + r4 * g;
             b0 := PlayPill {
@@ -219,6 +325,15 @@ component CollHero inherits Rectangle {
                         Coll.play("all");
                     }
                 }
+            }
+            b6 := ActionPill {
+                visible: Coll.resume != "";
+                x: parent.x6;
+                y: parent.r6 * (44px + parent.g) + (44px - self.height) / 2;
+                icon: @image-url("icons/mini-play.svg");
+                text: Coll.resume;
+                enabled: parent.on;
+                clicked => { Coll.play("resume"); }
             }
             b1 := ActionPill {
                 x: parent.x1;
@@ -377,6 +492,8 @@ component Suggestions inherits VerticalLayout {
             narrow: root.vw <= 1100px;
             pad-y: 7px;
             clicked(toggle) => { Coll.suggest-open(i, toggle); }
+            links: true;
+            link(what) => { TrackCtx.go("suggested", i, what); }
             menu(x, y) => { TrackCtx.open("suggested", i, 0, x, y); }
         }
         Rectangle {
@@ -506,6 +623,8 @@ export component CollView inherits Rectangle {
                 pad-y: Coll.album ? 11px : 7px;
                 selecting: Coll.picked > 0;
                 clicked(toggle) => { Coll.open(r.at, toggle); }
+                links: true;
+                link(what) => { TrackCtx.go("collection", r.at, what); }
                 pick(ctrl, shift) => { Coll.select(r.at, ctrl, shift); }
                 menu(x, y) => { TrackCtx.open("collection", r.at, 0, x, y); }
             }
@@ -513,6 +632,21 @@ export component CollView inherits Rectangle {
         if Coll.state == 1 && Coll.suggest > 0 && Coll.query == "": Suggestions {
             lg: root.lg;
             vw: root.vw;
+        }
+        if Coll.state == 1 && Coll.query == "": VerticalLayout {
+            for s[i] in Coll.after: ShelfView {
+                can-hide: false;
+                shelf: s;
+                index: i;
+                gutter: root.lg;
+                vw: root.vw;
+                layout(i, cols, thumb) => { Coll.after-layout(i, cols, thumb); }
+                reach(i, on) => { Coll.after-reach(i, on); }
+                page(i, d) => { Coll.after-page(i, d); }
+                open(i, j, play) => { Coll.after-open(i, j, play); }
+                menu(i, j, x, y) => { TrackCtx.open("after", i, j, x, y); }
+                more-of(i) => { Coll.after-more(i); }
+            }
         }
     }
     property <length> rel: scroll.top - list.y;
@@ -524,6 +658,7 @@ export component CollView inherits Rectangle {
     if root.tools-on && slot.y - scroll.top < scroll.view-h: ListTools {
         x: scroll.pad + root.lg;
         y: max(slot.y - scroll.top, 0);
+        stuck: self.y == 0;
         width: scroll.inner - 2 * root.lg;
         place: "collection";
         query <=> Coll.query;
@@ -532,7 +667,11 @@ export component CollView inherits Rectangle {
         filter(q) => { Coll.search(q); }
         sort(x, y, w, h) => { Coll.sort(x, y, w, h); }
         reverse => { Coll.reverse(); }
+        playing: Coll.playing >= 0;
+        to-playing => { scroll.scroll-to(list.y + (Coll.playing + 0.5) * root.row-h - scroll.view-h / 2); }
     }
+    property <string> now-id: Now.track-id;
+    changed now-id => { Coll.track-turned(); }
     // pasek zaznaczenia wsuwa się i chowa, zamiast mrugnąć
     property <float> sel: Coll.picked > 0 ? 1 : 0;
     animate sel { duration: Theme.dur(200ms); easing: Theme.ease-out; }

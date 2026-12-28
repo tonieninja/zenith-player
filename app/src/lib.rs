@@ -24,6 +24,7 @@ pub mod form;
 #[cfg(windows)]
 pub mod frames;
 pub mod flight;
+pub mod after;
 
 /// Otwarte listy od razu bez ukrytych i zablokowanych.
 pub fn filters_changed() {

@@ -52,6 +52,9 @@ pub struct Track {
     pub duration_sec: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artist_id: Option<String>,
+    /// Wszyscy wykonawcy ze stroną, gdy jest ich kilku; `artist_id` to pierwszy z nich.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub artists: Vec<Named>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub album_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -76,9 +79,18 @@ pub struct Track {
     /// Oficjalny teledysk, czyli nie nagranie z albumu.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub clip: bool,
+    /// Polubiony na koncie; na liście z kontem YouTube podaje to przy każdym wierszu.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub liked: bool,
     /// Teledysk, wrzutka fana albo odcinek: nie pasuje do radia zaczętego od nagrania z albumu.
     #[serde(skip)]
     pub not_song: bool,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Named {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -548,12 +560,28 @@ fn covers_for(thumbs: &[Thumb], video_id: Option<&str>, title: &str) -> Covers {
     }
 }
 
+fn card_covers(thumbs: &[Thumb]) -> Option<Value> {
+    best_thumbnail(thumbs)?;
+    let c = covers_for(thumbs, None, "");
+    Some(serde_json::json!({ "cover": c.cover, "coverSmall": c.small, "coverLarge": c.large }))
+}
+
 /// Okładka albumu z nagłówka strony, pod kluczami karty.
 pub fn header_covers(data: &Value) -> Option<Value> {
-    let thumbs = thumbnails(find_renderer(data, "musicResponsiveHeaderRenderer")?);
-    best_thumbnail(&thumbs)?;
-    let c = covers_for(&thumbs, None, "");
-    Some(serde_json::json!({ "cover": c.cover, "coverSmall": c.small, "coverLarge": c.large }))
+    card_covers(&thumbnails(find_renderer(
+        data,
+        "musicResponsiveHeaderRenderer",
+    )?))
+}
+
+/// Zdjęcie z nagłówka strony wykonawcy: baner to jego szerszy kadr, a zwykły kanał ma osobny awatar.
+pub fn artist_photo(data: &Value) -> Option<Value> {
+    let head = &data["header"];
+    let photo = or([
+        &head["musicVisualHeaderRenderer"]["foregroundThumbnail"],
+        &head["musicImmersiveHeaderRenderer"]["thumbnail"],
+    ]);
+    card_covers(&thumb_list(&photo["musicThumbnailRenderer"]["thumbnail"]))
 }
 
 fn video_id(r: &Value) -> Option<String> {
@@ -755,7 +783,7 @@ pub fn tidy_byline(artist: &str) -> String {
 
 #[derive(Default)]
 struct Refs {
-    artist_id: Option<String>,
+    artists: Vec<Named>,
     album_id: Option<String>,
     album: Option<String>,
     play_count: Option<String>,
@@ -774,8 +802,13 @@ fn refs_from_runs<'a>(runs: impl IntoIterator<Item = &'a Value>) -> Refs {
             }
             continue;
         };
-        if out.artist_id.is_none() && id.starts_with("UC") {
-            out.artist_id = Some(id.into());
+        if id.starts_with("UC") {
+            if out.artists.iter().all(|a| a.id != id) {
+                out.artists.push(Named {
+                    id: id.into(),
+                    name: js_text(&run["text"]).trim().into(),
+                });
+            }
         } else if out.album_id.is_none()
             && (id.starts_with("MPRE") || id.starts_with(UPLOADED_ALBUM))
         {
@@ -804,7 +837,10 @@ fn history_token(r: &Value) -> Option<String> {
 }
 
 fn with_refs(mut track: Track, refs: Refs) -> Track {
-    track.artist_id = refs.artist_id;
+    track.artist_id = refs.artists.first().map(|a| a.id.clone());
+    if refs.artists.len() > 1 {
+        track.artists = refs.artists;
+    }
     track.album_id = refs.album_id;
     track.album = refs.album;
     track.play_count = refs.play_count;
@@ -1074,6 +1110,8 @@ fn track_of(
         cover_large: c.large,
         duration_sec: duration_sec(r),
         explicit: explicit(r),
+        liked: r["menu"]["menuRenderer"]["topLevelButtons"][0]["likeButtonRenderer"]["likeStatus"]
+            == "LIKE",
         ..Default::default()
     }
 }
@@ -2021,6 +2059,67 @@ pub fn playlist_entries(data: &Value) -> Vec<PlaylistEntry> {
     let mut out = Vec::new();
     walk(data, Shelf::Playlist, &mut out);
     out
+}
+
+/// To, co strona listy mówi poza utworami: autor, rok, opis i półki pod albumem.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ListInfo {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub by: String,
+    /// Brak, gdy autor nie ma strony, np. lista od YouTube Music.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub year: Option<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub about: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shelves: Vec<Section>,
+}
+
+pub fn list_info(data: &Value, l: &Labels) -> ListInfo {
+    let head = find_renderer(data, "musicResponsiveHeaderRenderer").unwrap_or(&NULL);
+    // album i audycja podpisują się nad tytułem, a playlista przy awatarze autora
+    let line = arr(&head["straplineTextOne"]["runs"]);
+    let face = &head["facepile"]["avatarStackViewModel"];
+    let by = match line {
+        [] => js_text(&face["text"]["content"]).trim().to_string(),
+        runs => artist_names(runs).trim().to_string(),
+    };
+    let person = |id: &&str| id.starts_with("UC");
+    let link = |v: &Value| {
+        v["browseEndpoint"]["browseId"]
+            .as_str()
+            .filter(person)
+            .map(String::from)
+    };
+    let by_id = line
+        .iter()
+        .find_map(|r| link(&r["navigationEndpoint"]))
+        .or_else(|| link(&face["rendererContext"]["commandContext"]["onTap"]["innertubeCommand"]));
+    // przy playliście stoi tu rok ostatniej zmiany, a nie wydania
+    let year = arr(&head["subtitle"]["runs"])
+        .iter()
+        .filter(|_| !line.is_empty())
+        .filter_map(|r| r["text"].as_str().map(str::trim))
+        .find(|y| y.len() == 4 && y.bytes().all(|b| b.is_ascii_digit()))
+        .map(String::from);
+    let mut shelves = Vec::new();
+    let below = find_renderer(data, "secondaryContents").unwrap_or(&NULL);
+    for s in arr(&below["sectionListRenderer"]["contents"]) {
+        // zwykła półka to same utwory listy
+        if t(&s["musicCarouselShelfRenderer"]) {
+            find_shelves(s, l, &mut shelves);
+        }
+    }
+    ListInfo {
+        by,
+        by_id,
+        year,
+        shelves,
+        ..Default::default()
+    }
 }
 
 pub fn playlist_head(data: &Value) -> PlaylistHead {
