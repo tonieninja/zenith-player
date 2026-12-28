@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -27,6 +27,8 @@ pub struct DownloadMeta {
     pub file: String,
 }
 
+pub const FOLDER: &str = "zenith_download_dir";
+
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 static INDEX: OnceLock<Mutex<BTreeMap<String, DownloadMeta>>> = OnceLock::new();
 static ACTIVE: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
@@ -53,6 +55,22 @@ fn active() -> &'static Mutex<std::collections::HashSet<String>> {
 fn dropped() -> &'static Mutex<std::collections::HashSet<String>> {
     static DROPPED: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
     DROPPED.get_or_init(|| Mutex::new(Default::default()))
+}
+
+fn own_folder() -> Option<PathBuf> {
+    crate::prefs::value(FOLDER)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
+pub fn folder_path() -> Option<PathBuf> {
+    own_folder().or_else(|| DIR.get().cloned())
+}
+
+pub fn folder() -> Result<PathBuf, String> {
+    folder_path()
+        .filter(|d| std::fs::create_dir_all(d).is_ok())
+        .ok_or_else(|| "downloads folder unavailable".into())
 }
 
 pub fn init() {
@@ -85,8 +103,23 @@ fn scan(dir: &std::path::Path) -> BTreeMap<String, DownloadMeta> {
             }
         }
     }
+    for e in own_folder()
+        .and_then(|d| std::fs::read_dir(d).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = e.file_name();
+        let stem = name
+            .to_str()
+            .and_then(|n| n.strip_suffix(".part"))
+            .unwrap_or("");
+        if valid_id(stem.strip_suffix(".tag").unwrap_or(stem)) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
     let raw = std::fs::read_to_string(dir.join("index.json")).unwrap_or_default();
-    let map = load_index(dir, &raw);
+    let map = load_index(dir, &raw, own_folder().as_deref());
     if let Ok(body) = serde_json::to_string(&map.values().collect::<Vec<_>>()) {
         if body != raw {
             write_index(dir, body.as_bytes());
@@ -95,10 +128,12 @@ fn scan(dir: &std::path::Path) -> BTreeMap<String, DownloadMeta> {
     map
 }
 
-fn write_index(dir: &std::path::Path, body: &[u8]) {
-    if let Err(e) = crate::fsx::write_atomic(&dir.join("index.json"), body) {
+fn write_index(dir: &std::path::Path, body: &[u8]) -> bool {
+    let saved = crate::fsx::write_atomic(&dir.join("index.json"), body);
+    if let Err(e) = &saved {
         crate::diag::warn(format!("[downloads] index not saved: {e}"));
     }
+    saved.is_ok()
 }
 
 const AUDIO_EXTS: [&str; 7] = ["webm", "m4a", "ogg", "opus", "mp3", "mka", "audio"];
@@ -130,6 +165,24 @@ fn plain_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\', ':']) && !name.starts_with('.')
 }
 
+fn place(dir: &Path, meta: &DownloadMeta) -> Option<PathBuf> {
+    if plain_name(&meta.file) {
+        return Some(dir.join(&meta.file));
+    }
+    let p = PathBuf::from(&meta.file);
+    let ours = p
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(id_of)
+        .is_some_and(|id| id == meta.id);
+    (ours && p.is_absolute()).then_some(p)
+}
+
+fn entry(dir: &Path, p: &Path) -> String {
+    let name = p.file_name().filter(|_| p.parent() == Some(dir));
+    name.unwrap_or(p.as_os_str()).to_string_lossy().into_owned()
+}
+
 fn id_of(name: &str) -> Option<String> {
     let (stem, ext) = name.rsplit_once('.')?;
     if !AUDIO_EXTS.contains(&ext) {
@@ -142,9 +195,11 @@ fn id_of(name: &str) -> Option<String> {
     valid_id(id).then(|| id.to_string())
 }
 
-fn settle_file(dir: &std::path::Path, meta: &mut DownloadMeta) -> bool {
-    if plain_name(&meta.file) && !meta.file.ends_with(".audio") && dir.join(&meta.file).is_file() {
-        return true;
+fn settle_file(dir: &Path, meta: &mut DownloadMeta, live: &HashSet<PathBuf>) -> bool {
+    if let Some(p) = place(dir, meta).filter(|_| !meta.file.ends_with(".audio")) {
+        if p.is_file() || p.parent().is_some_and(|d| d != dir && !live.contains(d)) {
+            return true;
+        }
     }
     let old = dir.join(format!("{}.audio", meta.id));
     let mut head = [0u8; 12];
@@ -160,16 +215,29 @@ fn settle_file(dir: &std::path::Path, meta: &mut DownloadMeta) -> bool {
     true
 }
 
-fn load_index(dir: &std::path::Path, raw: &str) -> BTreeMap<String, DownloadMeta> {
-    let list: Vec<DownloadMeta> = serde_json::from_str(raw).unwrap_or_default();
+fn load_index(dir: &Path, raw: &str, own: Option<&Path>) -> BTreeMap<String, DownloadMeta> {
+    let read = serde_json::from_str::<Vec<DownloadMeta>>(raw);
+    let lost = read.is_err();
+    let list = read.unwrap_or_default();
+    let live = list
+        .iter()
+        .filter_map(|m| place(dir, m).filter(|p| p.is_file()))
+        .filter_map(|p| p.parent().map(Path::to_path_buf))
+        .collect();
     let mut map: BTreeMap<String, DownloadMeta> = list
         .into_iter()
-        .filter_map(|mut m| (valid_id(&m.id) && settle_file(dir, &mut m)).then_some(m))
+        .filter_map(|mut m| (valid_id(&m.id) && settle_file(dir, &mut m, &live)).then_some(m))
         .map(|m| (m.id.clone(), m))
         .collect();
     for mut m in rebuild_index(dir) {
-        if !map.contains_key(&m.id) && settle_file(dir, &mut m) {
+        if !map.contains_key(&m.id) && settle_file(dir, &mut m, &live) {
             map.insert(m.id.clone(), m);
+        }
+    }
+    if let Some(own) = own.filter(|o| lost && *o != dir) {
+        for mut m in rebuild_index(own) {
+            m.file = entry(dir, &own.join(&m.file));
+            map.entry(m.id.clone()).or_insert(m);
         }
     }
     map
@@ -207,37 +275,36 @@ fn rebuild_index(dir: &std::path::Path) -> Vec<DownloadMeta> {
         .collect()
 }
 
-fn save_index() {
+fn save_index() -> bool {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     static WRITTEN: Mutex<u64> = Mutex::new(0);
-    let Some(dir) = DIR.get() else { return };
+    let Some(dir) = DIR.get() else { return false };
     let (n, body) = {
-        let Ok(m) = index().lock() else { return };
+        let Ok(m) = index().lock() else { return false };
         let list: Vec<&DownloadMeta> = m.values().collect();
         let Ok(body) = serde_json::to_vec(&list) else {
-            return;
+            return false;
         };
         (
             SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1,
             body,
         )
     };
-    let Ok(mut last) = WRITTEN.lock() else { return };
-    if n > *last {
-        *last = n;
-        write_index(dir, &body);
+    let Ok(mut last) = WRITTEN.lock() else {
+        return false;
+    };
+    if n <= *last {
+        return true;
     }
+    *last = n;
+    write_index(dir, &body)
 }
 
 pub fn file_for(id: &str) -> Option<PathBuf> {
     if !valid_id(id) {
         return None;
     }
-    let name = index().lock().ok()?.get(id)?.file.clone();
-    if !plain_name(&name) {
-        return None;
-    }
-    let p = DIR.get()?.join(name);
+    let p = place(DIR.get()?, index().lock().ok()?.get(id)?)?;
     p.is_file().then_some(p)
 }
 
@@ -268,8 +335,94 @@ pub fn is_downloaded(id: &str) -> bool {
 }
 
 pub fn downloads_open_native() -> Result<(), String> {
-    let dir = DIR.get().ok_or("no downloads folder")?;
-    open::that_detached(dir).map_err(|e| e.to_string())
+    open::that_detached(folder()?).map_err(|e| e.to_string())
+}
+
+pub fn downloads_folder(path: &str) -> Result<usize, String> {
+    let own = DIR.get().ok_or("no downloads folder")?;
+    let to = PathBuf::from(path);
+    if path.is_empty() || to == *own {
+        crate::prefs::clear(FOLDER);
+    } else {
+        let probe = to.join(".zenith");
+        std::fs::write(&probe, b"")
+            .and_then(|()| std::fs::remove_file(&probe))
+            .map_err(|e| e.to_string())?;
+        crate::prefs::put(FOLDER, path);
+    }
+    Ok(move_files(own, &folder()?))
+}
+
+fn move_files(own: &Path, to: &Path) -> usize {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut left = 0;
+    for part in downloads_list().chunks(20) {
+        let mut old = Vec::new();
+        for meta in part {
+            let from = place(own, meta).filter(|p| p.is_file() && p.parent() != Some(to));
+            let Some(from) = from.filter(|p| !same_folder(p, to)) else {
+                continue;
+            };
+            match carry(&from, to, &meta.id) {
+                Ok(new) => {
+                    let known = index().lock().ok().and_then(|mut m| {
+                        let e = m.get_mut(&meta.id)?;
+                        e.file = entry(own, &new);
+                        Some(())
+                    });
+                    old.push(if known.is_some() { from } else { new });
+                }
+                Err(e) => {
+                    crate::diag::warn(format!("[downloads] {} not moved: {e}", meta.id));
+                    left += 1;
+                }
+            }
+        }
+        if save_index() {
+            for p in old {
+                let _ = std::fs::remove_file(p);
+            }
+        } else {
+            left += old.len();
+        }
+    }
+    left
+}
+
+fn same_folder(file: &Path, to: &Path) -> bool {
+    let name = file.file_name().unwrap_or_default();
+    if !to.join(name).exists() {
+        return false;
+    }
+    let probe = to.join(".zenith");
+    let seen = std::fs::write(&probe, b"").is_ok() && file.with_file_name(".zenith").exists();
+    let _ = std::fs::remove_file(&probe);
+    seen
+}
+
+fn carry(from: &Path, to: &Path, id: &str) -> std::io::Result<PathBuf> {
+    let new = to.join(from.file_name().unwrap_or_default());
+    if std::fs::hard_link(from, &new).is_ok() {
+        return Ok(new);
+    }
+    let part = to.join(format!("{id}.part"));
+    let copy = || {
+        let n = std::fs::copy(from, &part)?;
+        if n != from.metadata()?.len() {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        std::fs::File::options()
+            .write(true)
+            .open(&part)?
+            .sync_all()?;
+        std::fs::rename(&part, &new)
+    };
+    let done = copy();
+    if done.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    done.map(|()| new)
 }
 
 pub fn downloads_list() -> Vec<DownloadMeta> {
@@ -326,7 +479,6 @@ pub async fn downloads_add(
     if !valid_id(&meta.id) || crate::local_files::is_local_id(&meta.id) {
         return Err("bad id".into());
     }
-    let dir = DIR.get().cloned().ok_or("downloads folder unavailable")?;
     if is_downloaded(&meta.id) {
         return index()
             .lock()
@@ -340,6 +492,7 @@ pub async fn downloads_add(
     if full {
         return Err("downloads limit reached".into());
     }
+    let dir = folder()?;
     {
         let mut a = active().lock().map_err(|_| "lock")?;
         if !a.insert(meta.id.clone()) {
@@ -554,8 +707,8 @@ async fn fetch_to_disk(
             done = size;
         }
     }
-    meta.file = file_name(&meta, ext);
-    let path = dir.join(&meta.file);
+    let path = dir.join(file_name(&meta, ext));
+    meta.file = entry(DIR.get().ok_or("no downloads folder")?, &path);
     if let Err(e) = tokio::fs::rename(&part, &path).await {
         let _ = tokio::fs::remove_file(&part).await;
         return Err(e.to_string());
@@ -569,7 +722,7 @@ async fn fetch_to_disk(
     if let Ok(mut m) = index().lock() {
         m.insert(meta.id.clone(), meta.clone());
     }
-    let _ = tokio::task::spawn_blocking(save_index).await;
+    let _ = crate::rt::spawn_blocking(save_index).await;
     crate::host::emit(
         "download-progress",
         serde_json::json!({ "id": meta.id, "done": done, "total": done, "finished": true }),
@@ -617,7 +770,7 @@ async fn tag_file(
         meta.clone(),
     );
     let (out, m4a) = (dst.clone(), ext == "m4a");
-    let r = tokio::task::spawn_blocking(move || {
+    let r = crate::rt::spawn_blocking(move || {
         let tags = crate::opus_tags::Tags {
             title: &m.title,
             artist: &m.artist,
@@ -898,7 +1051,7 @@ mod tests {
         )
         .unwrap();
         let raw = std::fs::read_to_string(dir.join("index.json")).unwrap();
-        let map = load_index(&dir, &raw);
+        let map = load_index(&dir, &raw, None);
         let renamed = DownloadMeta {
             file: "known [aaaaaaaaaaa].ogg".into(),
             ..known
@@ -956,6 +1109,51 @@ mod tests {
         assert!(downloads_list().is_empty());
         assert!(!dir.join(&meta.file).exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_chosen_folder_takes_the_files_and_an_unplugged_one_keeps_its_entries() {
+        let base = std::env::temp_dir().join(format!("zenith-dl-move-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (own, to) = (base.join("own"), base.join("to"));
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        let mut meta: DownloadMeta =
+            serde_json::from_str(r#"{"id":"abcdefghijk","title":"t"}"#).unwrap();
+        meta.file = "t [abcdefghijk].ogg".into();
+        std::fs::write(own.join(&meta.file), b"OggS0123").unwrap();
+        std::fs::write(to.join(&meta.file), b"old").unwrap();
+        let new = carry(&own.join(&meta.file), &to, &meta.id).unwrap();
+        assert_eq!(std::fs::read(&new).unwrap(), b"OggS0123");
+        assert_eq!(std::fs::read_dir(&to).unwrap().count(), 1);
+
+        assert_eq!(entry(&own, &own.join(&meta.file)), meta.file);
+        meta.file = entry(&own, &new);
+        assert_eq!(place(&own, &meta), Some(new.clone()));
+        let live = HashSet::from([to.clone()]);
+        assert!(settle_file(&own, &mut meta, &live));
+
+        assert!(same_folder(&new, &to.join("..").join("to")));
+        assert!(!same_folder(&own.join("t [abcdefghijk].ogg"), &to));
+        std::fs::remove_file(own.join("t [abcdefghijk].ogg")).unwrap();
+        let raw = serde_json::to_string(&[&meta]).unwrap();
+        assert_eq!(load_index(&own, "[{", Some(&to))[&meta.id].file, meta.file);
+
+        std::fs::remove_file(&new).unwrap();
+        assert!(!settle_file(&own, &mut meta.clone(), &live));
+        assert_eq!(load_index(&own, &raw, None)[&meta.id].file, meta.file);
+        std::fs::remove_dir_all(&to).unwrap();
+        assert!(settle_file(&own, &mut meta, &HashSet::new()));
+
+        for file in [
+            base.join("x [zzzzzzzzzzz].ogg"),
+            base.join("notes.txt"),
+            "../t [abcdefghijk].ogg".into(),
+        ] {
+            meta.file = file.to_string_lossy().into_owned();
+            assert_eq!(place(&own, &meta), None, "{}", meta.file);
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
