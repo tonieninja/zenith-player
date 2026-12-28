@@ -96,7 +96,7 @@ fn page<'a>(job: &Job, context: &'a mut wry::WebContext) -> wry::WebViewBuilder<
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_download_started_handler(|_, _| false)
         .with_ipc_handler(|m| say(m.body()));
-    crate::account::with_proxy(b, job.proxy.as_deref())
+    crate::signin::with_proxy(b, job.proxy.as_deref())
 }
 
 /// Druga rzecz w programie, zaraz po skryptach: ten proces nie dotyka profilu ani ustawień.

@@ -120,6 +120,7 @@ pub mod sharecard;
 pub mod shell;
 pub mod shot;
 pub mod sidebar;
+pub mod signin;
 pub mod skin;
 pub mod smart;
 pub mod sorts;
