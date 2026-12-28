@@ -1,7 +1,7 @@
 // Wyszukiwanie: strona wyników, filtry i podpowiedzi.
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use regex::Regex;
 
@@ -45,7 +45,10 @@ pub async fn search_page_native(query: String, exact: bool) -> Result<Value, Str
         mixed.map_or_else(|_| Default::default(), |p| (p.sections, p.chips, p.fix));
     let songs = songs.map(|p| p.sections).unwrap_or_default();
     let mut sections = merge(mixed, songs, t.get("searchResults"));
-    if sections.is_empty() {
+    // zwykły YouTube odmawia temu samemu adresowi, więc zapasowe pytanie to tylko 8 s czekania więcej
+    let refused = failed == 2 && ["403", "429"].iter().any(|c| why.contains(c));
+    *no_search() = refused.then(Instant::now);
+    if sections.is_empty() && !refused {
         sections = fallback(
             &q,
             t.get("searchResults"),
@@ -76,6 +79,33 @@ pub async fn search_page_native(query: String, exact: bool) -> Result<Value, Str
         return Err(format!("search failed: {why}"));
     }
     Ok(json!({ "sections": sections, "chips": chips, "fix": fix }))
+}
+
+/// Kiedy YouTube ostatnio odmówił szukania; do następnej udanej odpowiedzi.
+static NO_SEARCH: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn no_search() -> std::sync::MutexGuard<'static, Option<Instant>> {
+    NO_SEARCH.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Wyniki frazy, na której ktoś przestał pisać; Enter pada zwykle zaraz potem, a YouTube liczy je 0,4 s.
+/// Z kontem nie, bo YouTube zapisałby w historii wyszukiwania frazę, której nikt nie zatwierdził.
+pub fn near_search(query: &str) {
+    let q = query.trim();
+    // pytania na zapas przedłużałyby blokadę
+    if no_search().is_some_and(|at| at.elapsed() < Duration::from_secs(300)) {
+        return;
+    }
+    if !super::native_signed_in() {
+        super::ask_early(
+            "search",
+            vec![
+                super::search_fields(q, None),
+                super::search_fields(q, Some(SONGS_PARAMS)),
+            ],
+            false,
+        );
+    }
 }
 
 /// Jedna strona wyników chipa, `next` to token następnej albo null.

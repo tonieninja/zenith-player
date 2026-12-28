@@ -5,6 +5,7 @@ import { WithTip, TipLayer } from "tip.slint";
 import { Btn, Heart, Seek, Volume } from "mini.slint";
 import { PmScroll } from "playlists.slint";
 import { LineInput } from "line.slint";
+import { MiniScene, RichField } from "skins.slint";
 
 export struct QuickRow {
     title: string,
@@ -143,7 +144,8 @@ export component QuickWindow inherits Window {
     animate tint-1, tint-2 { duration: root.still ? 0ms : 600ms; easing: Theme.ease-out; }
     forward-focus: input;
 
-    if root.player: Rectangle {
+    if Theme.rich: MiniScene { }
+    if root.player && !Theme.rich: Rectangle {
         y: 0;
         height: 210px;
         background: @linear-gradient(180deg, Theme.fade(root.tint-1, 0.24) 0%, Theme.fade(root.tint-1, 0) 100%);
@@ -300,9 +302,10 @@ export component QuickWindow inherits Window {
             width: parent.width - 2 * root.pad - (root.only-search || root.player ? 0px : 38px);
             height: root.only-search ? 44px : 38px;
             border-radius: 10px * Theme.round;
-            background: Theme.ink-a(input.has-focus ? 0.08 : 0.06);
+            background: Theme.rich ? transparent : Theme.ink-a(input.has-focus ? 0.08 : 0.06);
             border-width: 1px;
-            border-color: Theme.ink-a(input.has-focus ? 0.2 : 0.1);
+            border-color: Theme.rich ? transparent : Theme.ink-a(input.has-focus ? 0.2 : 0.1);
+            if Theme.rich: RichField { focused: input.has-focus; }
             Image {
                 x: 12px;
                 width: 16px;
