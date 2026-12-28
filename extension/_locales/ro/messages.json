@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Deschide în Zenith"
+  },
+  "extDescription": {
+    "message": "Trimite piesa de pe YouTube sau YouTube Music în playerul Zenith. Pornește în Zenith: Linkuri zenith://"
+  },
+  "openIn": {
+    "message": "Deschide în Zenith"
+  },
+  "openHint": {
+    "message": "Se redă următoarea în Zenith. Pornește în Zenith: Setări → Sistem și actualizări → Linkuri zenith://"
+  }
+}

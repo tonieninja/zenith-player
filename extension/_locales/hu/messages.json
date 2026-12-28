@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Megnyitás a Zenithben"
+  },
+  "extDescription": {
+    "message": "Elküldi a YouTube vagy a YouTube Music számát a Zenith lejátszónak. Kapcsold be a Zenithben: zenith:// linkek"
+  },
+  "openIn": {
+    "message": "Megnyitás a Zenithben"
+  },
+  "openHint": {
+    "message": "Következőként szól a Zenithben. Kapcsold be a Zenithben: Beállítások → Rendszer és frissítések → zenith:// linkek"
+  }
+}

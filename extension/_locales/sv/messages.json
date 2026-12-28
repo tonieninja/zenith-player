@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Öppna i Zenith"
+  },
+  "extDescription": {
+    "message": "Skickar låten från YouTube eller YouTube Music till spelaren Zenith. Slå på i Zenith: zenith://-länkar"
+  },
+  "openIn": {
+    "message": "Öppna i Zenith"
+  },
+  "openHint": {
+    "message": "Spelas som nästa i Zenith. Slå på i Zenith: Inställningar → System och uppdateringar → zenith://-länkar"
+  }
+}

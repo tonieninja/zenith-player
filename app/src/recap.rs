@@ -1,5 +1,6 @@
 // Podsumowanie słuchania i jego baner na Głównej.
 use crate::covers::{self, Size};
+use crate::icu::grouped as num;
 use crate::rhythm::{ymd, Day};
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Nav, Recap, RecapHour, RecapRow, RecapTile};
@@ -57,28 +58,6 @@ fn tr(key: &str) -> String {
 
 fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(rows))
-}
-
-/// Intl.NumberFormat dla liczb całkowitych; pl, es i it dzielą dopiero od pięciu cyfr.
-fn num(n: u64, lang: &str) -> String {
-    let sep = match lang {
-        "pl" => '\u{a0}',
-        "fr" => '\u{202f}',
-        "en" => ',',
-        _ => '.',
-    };
-    let digits = n.to_string();
-    if digits.len() < 4 || (digits.len() == 4 && matches!(lang, "pl" | "es" | "it")) {
-        return digits;
-    }
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(sep);
-        }
-        out.push(c);
-    }
-    out
 }
 
 /// recapYear: rok, którego dotyczy okres, albo None dla okresów bez roku.

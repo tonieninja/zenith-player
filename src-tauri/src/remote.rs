@@ -1251,7 +1251,7 @@ pub(crate) fn hidden_powershell() -> std::process::Command {
 pub async fn remote_firewall_status() -> FirewallStatus {
     #[cfg(windows)]
     {
-        tokio::task::spawn_blocking(|| {
+        crate::rt::spawn_blocking(|| {
             let exe = std::env::current_exe()
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default();
@@ -1291,7 +1291,7 @@ pub async fn remote_firewall_status() -> FirewallStatus {
     #[cfg(target_os = "linux")]
     {
         let port = SERVER.lock().ok().and_then(|g| g.as_ref().map(|s| s.port));
-        let check = tokio::task::spawn_blocking(move || linux_firewall(port?));
+        let check = crate::rt::spawn_blocking(move || linux_firewall(port?));
         FirewallStatus {
             open_port: check.await.ok().flatten(),
             ..Default::default()
@@ -1379,7 +1379,7 @@ pub async fn firewall_allow(hwnd: isize, public_network: bool) -> bool {
         )
         .join(r"System32\cmd.exe");
         // HWND to nie Send, więc do wątku idzie liczba
-        let res = tokio::task::spawn_blocking(move || {
+        let res = crate::rt::spawn_blocking(move || {
             shell_wait("runas", &cmd.to_string_lossy(), &args, hwnd)
         })
         .await

@@ -31,6 +31,8 @@ fn plural(lang: &str, n: i64) -> usize {
         ("ru" | "uk", _) if n % 10 == 1 && n % 100 != 11 => 1,
         ("pl" | "ru" | "uk", _) => 4 - few as usize,
         ("fr" | "pt-BR" | "hi", 0) | (_, 1) => 1,
+        ("cs", 2..=4) => 3,
+        ("ro", _) if n == 0 || (1..=19).contains(&(n % 100)) => 3,
         ("fr" | "pt-BR" | "es" | "it", _) if million => 4,
         _ => 5,
     }
@@ -193,6 +195,10 @@ mod tests {
         assert_eq!(ago_at(now - 5 * DAY, "ja", now, 0), "5 日前");
         assert_eq!(ago_at(now - 5 * 365 * DAY, "ru", now, 0), "5 л. назад");
         assert_eq!(ago_at(now - 3 * DAY, "xx", now, 0), "3 days ago");
+        assert_eq!(ago_at(now - 3 * 365 * DAY, "cs", now, 0), "před 3 r.");
+        assert_eq!(ago_at(now - 5 * 365 * DAY, "cs", now, 0), "před 5 l.");
+        assert_eq!(ago_at(now - 19 * 365 * DAY, "ro", now, 0), "acum 19 ani");
+        assert_eq!(ago_at(now - 20 * 365 * DAY, "ro", now, 0), "acum 20 de ani");
     }
 
     #[test]

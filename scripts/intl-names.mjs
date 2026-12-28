@@ -5,7 +5,10 @@ import { join } from 'node:path';
 const root = join(import.meta.dirname, '..');
 const regions = readFileSync(join(root, 'src-tauri/src/region.rs'), 'utf8').split('];')[0];
 const codes = [...regions.matchAll(/"([A-Z]{2})"/g)].map((m) => m[1]);
-const langs = 'ar de en es fr hi id it ja ko nl pl pt-BR ru th tr uk vi zh-CN zh-TW'.split(' ');
+const langs =
+  'ar cs da de el en es fi fr hi hu id it ja ko nb nl pl pt-BR ro ru sv th tr uk vi zh-CN zh-TW'.split(
+    ' '
+  );
 const rows = langs.map((l) => {
   const names = new Intl.DisplayNames([l], { type: 'region' });
   return codes.map((c) => c + names.of(c));
