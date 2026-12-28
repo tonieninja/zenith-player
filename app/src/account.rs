@@ -1,4 +1,5 @@
-// Konto Google w oknie: ciasteczka z okna logowania (WebView, tak jak przy tokenach w potoken.rs) idą do sesji silnika.
+// Konto Google w oknie: ciasteczka z okna logowania (osobny proces, signin.rs) idą do sesji silnika.
+use crate::signin::{Job, Login, Said};
 use crate::toast::Tone;
 use crate::ui::{SetItem, SetRow};
 use serde_json::Value;
@@ -8,9 +9,6 @@ use std::time::Duration;
 use zenith_player_lib::{self as zp, prefs};
 
 const REMEMBER: &str = "zenith_remember_login";
-// open_google_login czekał 280 ms po stronie YouTube, bo ciasteczka sesji dochodzą chwilę po załadowaniu
-const CAPTURE_DELAY: Duration = Duration::from_millis(280);
-const CAPTURE_TRIES: u32 = 10;
 
 #[derive(Clone, Default)]
 struct Profile {
@@ -19,20 +17,8 @@ struct Profile {
     avatar_url: String,
 }
 
-struct Login {
-    webview: wry::WebView,
-    #[cfg(not(target_os = "linux"))]
-    _host: crate::ui::LoginHost,
-    #[cfg(target_os = "linux")]
-    host: gtk::Window,
-    #[cfg(target_os = "linux")]
-    _pump: slint::Timer,
-    _context: wry::WebContext,
-}
-
 thread_local! {
     static LOGIN: RefCell<Option<Login>> = const { RefCell::new(None) };
-    static CAPTURE: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
     static PROFILE: RefCell<Option<Profile>> = const { RefCell::new(None) };
     static AVATAR: RefCell<Image> = RefCell::default();
     // None = lista zamknięta, Some = profile przeglądarek
@@ -190,33 +176,52 @@ pub fn line() -> Option<String> {
 
 /// open_google_login: otwarte okno tylko wraca na wierzch; `fresh` (inne konto) czyści profil okna.
 pub fn open(fresh: bool) {
-    if LOGIN.with(|l| l.borrow().is_some()) {
-        focus();
+    if LOGIN.with(|l| l.borrow_mut().as_mut().map(Login::front)).is_some() {
         return;
     }
     let Ok(dir) = zp::host::data_dir().map(|d| d.join(zp::LOGIN_PROFILE_DIR)) else {
         return;
     };
-    if fresh {
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        zp::diag::warn(format!("[app] login profile: {e}"));
-        return;
-    }
     crate::topbar::login_busy(true);
     let attempt = TRY.get() + 1;
     TRY.set(attempt);
-    #[cfg(windows)]
-    let _ = slint::spawn_local(async move {
+    let job = Job {
+        dir,
+        title: tr("loginWindowTitle"),
+        proxy: zp::proxy_url(),
+    };
+    let task = zp::rt::spawn_blocking(move || {
         // instalator nie przerywa się bez WebView2, więc brakujący dochodzi dopiero tutaj
-        match zp::rt::spawn_blocking(zp::webview2_ready).await {
-            Ok(true) if TRY.get() == attempt => build(dir, attempt),
-            _ => settle(attempt, Err("no WebView2".into())),
+        #[cfg(windows)]
+        if !zp::webview2_ready() {
+            return Err("no WebView2".to_string());
+        }
+        // zamknięte przed chwilą okno trzyma swój profil do 3 s, a z niego weszłoby poprzednie konto
+        for _ in 0..40 {
+            if !fresh || !job.dir.exists() || std::fs::remove_dir_all(&job.dir).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        std::fs::create_dir_all(&job.dir).map_err(|e| e.to_string())?;
+        crate::signin::launch(&job, move |m| {
+            let _ = slint::invoke_from_event_loop(move || heard(attempt, m));
+        })
+    });
+    let _ = slint::spawn_local(async move {
+        let made = task.await.map_err(|e| e.to_string()).and_then(|r| r);
+        // „Anuluj” w tym czasie: upuszczone okno samo się zamyka
+        if TRY.get() != attempt {
+            return;
+        }
+        match made {
+            Ok(login) => {
+                LOGIN.with(|l| *l.borrow_mut() = Some(login));
+                crate::settings::signing_changed();
+            }
+            Err(e) => failed(&e),
         }
     });
-    #[cfg(not(windows))]
-    build(dir, attempt);
 }
 
 /// „Anuluj” na nakładce logowania.
@@ -224,257 +229,42 @@ pub fn cancel_login() {
     close();
 }
 
-fn settle(attempt: u32, made: Result<Login, String>) {
+fn heard(attempt: u32, m: Said) {
     if TRY.get() != attempt {
-        return made.map(hide).unwrap_or_default();
+        return;
     }
-    match made {
-        Ok(login) => LOGIN.with(|l| *l.borrow_mut() = Some(login)),
-        Err(e) => {
-            crate::topbar::login_busy(false);
-            zp::diag::warn(format!("[app] login window: {e}"));
-            crate::toast::push(&tr("loginFailed"), Tone::Error);
-        }
-    }
-}
-
-fn builder(context: &mut wry::WebContext) -> wry::WebViewBuilder<'_> {
-    let b = wry::WebViewBuilder::new_with_web_context(context)
-        .with_url(
-            "https://accounts.google.com/ServiceLogin?service=youtube&passive=true\
-             &continue=https%3A%2F%2Fmusic.youtube.com%2F",
-        )
-        .with_user_agent(zp::login_user_agent())
-        .with_background_color((12, 14, 20, 255))
-        .with_navigation_handler(|url| match zp::login_decide(&url) {
-            zp::LoginNav::Allow => true,
-            zp::LoginNav::OpenExternal => {
-                let _ = open::that_detached(&url);
-                false
+    match m {
+        Said::Cookies(c) => {
+            if zp::login_cookies(c).unwrap_or(false) {
+                signed(true);
             }
-            zp::LoginNav::Block => false,
-        })
-        // „Pomoc” i podobne linki w nowej karcie idą do przeglądarki, a nie do okna bez paska adresu
-        .with_new_window_req_handler(|url, _| {
-            if zp::login_decide(&url) != zp::LoginNav::Block {
-                let _ = open::that_detached(&url);
-            }
-            wry::NewWindowResponse::Deny
-        })
-        .with_download_started_handler(|_, _| false)
-        .with_on_page_load_handler(|event, url| {
-            if matches!(event, wry::PageLoadEvent::Finished) && zp::login_finished(&url) {
-                let _ = slint::invoke_from_event_loop(|| schedule_capture(0));
-            }
-        });
-    let proxy = zp::proxy_url();
-    // bez własnych argumentów wry wyłącza SmartScreen, a z nimi pomija proxy, więc idzie ono tędy
-    #[cfg(windows)]
-    let b = wry::WebViewBuilderExtWindows::with_additional_browser_args(b, browser_args(proxy.as_deref()));
-    with_proxy(b, proxy.as_deref())
-}
-
-#[cfg(windows)]
-fn browser_args(proxy: Option<&str>) -> String {
-    match proxy.and_then(proxy_config) {
-        Some(wry::ProxyConfig::Http(e)) => format!("--proxy-server=http://{}:{}", e.host, e.port),
-        Some(wry::ProxyConfig::Socks5(e)) => format!("--proxy-server=socks5://{}:{}", e.host, e.port),
-        None => String::new(),
-    }
-}
-
-// macOS przyjmuje proxy w WebView dopiero od wersji 14, więc tam działa proxy systemu (proxy::through)
-pub fn with_proxy<'a>(b: wry::WebViewBuilder<'a>, url: Option<&str>) -> wry::WebViewBuilder<'a> {
-    match url.and_then(proxy_config) {
-        Some(cfg) if !cfg!(target_os = "macos") => b.with_proxy_config(cfg),
-        _ => b,
-    }
-}
-
-fn proxy_config(url: &str) -> Option<wry::ProxyConfig> {
-    let (scheme, rest) = url.split_once("://")?;
-    let hostport = rest.rsplit('@').next()?.trim_end_matches('/');
-    let (host, port) = hostport.rsplit_once(':')?;
-    let end = wry::ProxyEndpoint {
-        host: host.to_string(),
-        port: port.to_string(),
-    };
-    match scheme {
-        "http" | "https" => Some(wry::ProxyConfig::Http(end)),
-        s if s.starts_with("socks5") => Some(wry::ProxyConfig::Socks5(end)),
-        _ => None,
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn build(dir: std::path::PathBuf, attempt: u32) {
-    use i_slint_backend_winit::WinitWindowAccessor;
-    use slint::ComponentHandle;
-    let host = match crate::ui::LoginHost::new() {
-        Ok(h) => h,
-        Err(e) => return settle(attempt, Err(e.to_string())),
-    };
-    host.set_title_text(tr("loginWindowTitle").into());
-    host.window().on_close_requested(move || {
-        let _ = slint::invoke_from_event_loop(move || cancelled(attempt));
-        slint::CloseRequestResponse::HideWindow
-    });
-    // winit tworzy okno dopiero w następnym obiegu pętli, a WebView2 potrzebuje gotowego HWND
-    let made = host.show().map_err(|e| e.to_string()).and_then(|()| {
-        slint::spawn_local(async move {
-            let made = match host.window().winit_window().await {
-                Ok(win) => {
-                    let mut context = wry::WebContext::new(Some(dir));
-                    builder(&mut context)
-                        .build(&*win)
-                        .map(|webview| Login {
-                            webview,
-                            _host: host.clone_strong(),
-                            _context: context,
-                        })
-                        .map_err(|e| e.to_string())
-                }
-                Err(e) => Err(e.to_string()),
-            };
-            // pokazane okno trzyma się samo, więc bez tego puste zostałoby na ekranie
-            if made.is_err() {
-                let _ = host.hide();
-            }
-            settle(attempt, made);
-        })
-        .map(drop)
-        .map_err(|e| e.to_string())
-    });
-    if let Err(e) = made {
-        settle(attempt, Err(e));
-    }
-}
-
-// Okno Slinta (winit) nie ma GTK, którego wymaga webkit2gtk, więc na Linuksie logowanie ma własne okno GTK.
-#[cfg(target_os = "linux")]
-fn build(dir: std::path::PathBuf, attempt: u32) {
-    settle(attempt, build_gtk(dir, attempt));
-}
-
-#[cfg(target_os = "linux")]
-fn build_gtk(dir: std::path::PathBuf, attempt: u32) -> Result<Login, String> {
-    use gtk::prelude::*;
-    use wry::WebViewBuilderExtUnix;
-    gtk::init().map_err(|e| e.to_string())?;
-    let host = gtk::Window::new(gtk::WindowType::Toplevel);
-    host.set_title(&tr("loginWindowTitle"));
-    host.set_default_size(500, 700);
-    host.set_position(gtk::WindowPosition::Center);
-    host.connect_delete_event(move |_, _| {
-        let _ = slint::invoke_from_event_loop(move || cancelled(attempt));
-        gtk::glib::Propagation::Stop
-    });
-    let mut context = wry::WebContext::new(Some(dir));
-    let webview = builder(&mut context)
-        .build_gtk(&host)
-        .map_err(|e| e.to_string())?;
-    host.show_all();
-    let pump = slint::Timer::default();
-    pump.start(slint::TimerMode::Repeated, Duration::from_millis(16), || {
-        while gtk::events_pending() {
-            gtk::main_iteration_do(false);
         }
-    });
-    Ok(Login {
-        webview,
-        host,
-        _pump: pump,
-        _context: context,
-    })
-}
-
-fn focus() {
-    #[cfg(target_os = "linux")]
-    LOGIN.with(|l| {
-        if let Some(l) = l.borrow().as_ref() {
-            use gtk::prelude::*;
-            l.host.present();
+        Said::GaveUp => crate::toast::push(&tr("loginFailed"), Tone::Error),
+        Said::Closed => {
+            close();
+            crate::toast::push(&tr("loginCancelled"), Tone::Info);
         }
-    });
-    #[cfg(not(target_os = "linux"))]
-    LOGIN.with(|l| {
-        if let Some(l) = l.borrow().as_ref() {
-            use slint::ComponentHandle;
-            let _ = l._host.show();
-            let _ = l.webview.focus();
-        }
-    });
-}
-
-/// Okno zamknięte krzyżykiem, zanim konto się zalogowało.
-fn cancelled(attempt: u32) {
-    if TRY.get() == attempt {
-        close();
-        crate::toast::push(&tr("loginCancelled"), Tone::Info);
+        Said::Failed(e) => failed(&e),
     }
+}
+
+fn failed(e: &str) {
+    close();
+    zp::diag::warn(format!("[app] login window: {e}"));
+    crate::toast::push(&tr("loginFailed"), Tone::Error);
 }
 
 fn close() {
     crate::topbar::login_busy(false);
     TRY.set(TRY.get() + 1);
-    CAPTURE.with(|c| c.borrow_mut().take());
-    if let Some(l) = LOGIN.with(|l| l.borrow_mut().take()) {
-        hide(l);
+    if LOGIN.take().is_some() {
+        crate::settings::signing_changed();
     }
 }
 
-fn hide(login: Login) {
-    #[cfg(target_os = "linux")]
-    {
-        use gtk::prelude::*;
-        // SAFETY: nikt poza nami go nie używa; close() zostawia okno, bo obsługa „delete” wstrzymuje zamknięcie
-        unsafe { login.host.destroy() };
-        // zegar pompy ginie razem z oknem, więc zniknięcie trzeba wysłać do serwera okien tutaj
-        while gtk::events_pending() {
-            gtk::main_iteration_do(false);
-        }
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        use slint::ComponentHandle;
-        let _ = login._host.hide();
-    }
-}
-
-/// queue_login_capture i schedule_login_cookie_sync: kilka prób co sekundę, aż ciasteczka konta dojdą.
-fn schedule_capture(attempt: u32) {
-    let delay = if attempt == 0 {
-        CAPTURE_DELAY
-    } else {
-        Duration::from_secs(1)
-    };
-    let t = slint::Timer::default();
-    t.start(slint::TimerMode::SingleShot, delay, move || capture(attempt));
-    CAPTURE.with(|c| *c.borrow_mut() = Some(t));
-}
-
-fn capture(attempt: u32) {
-    let cookies = LOGIN.with(|l| l.borrow().as_ref().map(|l| l.webview.cookies()));
-    let Some(cookies) = cookies else { return };
-    let raw: Vec<zp::RawCookie> = cookies
-        .unwrap_or_default()
-        .into_iter()
-        .map(|c| zp::RawCookie {
-            name: c.name().to_string(),
-            value: c.value().to_string(),
-            host: c.domain().unwrap_or_default().to_string(),
-            path: c.path().unwrap_or("/").to_string(),
-            secure: c.secure().unwrap_or(false),
-            http_only: c.http_only().unwrap_or(false),
-        })
-        .collect();
-    if zp::login_cookies(raw).unwrap_or(false) {
-        signed(true);
-    } else if attempt + 1 < CAPTURE_TRIES {
-        schedule_capture(attempt + 1);
-    } else {
-        crate::toast::push(&tr("loginFailed"), Tone::Error);
-    }
+/// Okno logowania jest otwarte.
+pub fn signing() -> bool {
+    LOGIN.with(|l| l.borrow().is_some())
 }
 
 fn save_session() {
@@ -999,24 +789,4 @@ pub fn toggle(id: &str) -> bool {
         zp::diag::warn(format!("[app] forgetting the saved sign-in: {e}"));
     }
     true
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn proxy_urls_become_wry_endpoints() {
-        let http = super::proxy_config("http://user:pw@10.0.0.1:8080/").unwrap();
-        assert!(matches!(http, wry::ProxyConfig::Http(e) if e.host == "10.0.0.1" && e.port == "8080"));
-        let socks = super::proxy_config("socks5h://proxy.lan:1080").unwrap();
-        assert!(matches!(socks, wry::ProxyConfig::Socks5(e) if e.host == "proxy.lan"));
-        assert!(super::proxy_config("ftp://x:1").is_none());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn the_login_window_keeps_smartscreen_and_the_proxy() {
-        let args = super::browser_args(Some("http://127.0.0.1:18999"));
-        assert_eq!(args, "--proxy-server=http://127.0.0.1:18999");
-        assert_eq!(super::browser_args(None), "");
-    }
 }
