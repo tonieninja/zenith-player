@@ -537,6 +537,8 @@ pub struct WinitWindowAdapter {
     pub(crate) self_weak: Weak<Self>,
     pending_redraw: Cell<bool>,
     constraints: Cell<corelib::window::LayoutConstraints>,
+    // Zenith: skala i powiększenie, z którymi granice rozmiaru trafiły do okna
+    constraints_scale: Cell<(f32, f32)>,
     /// Indicates if the window is shown, from the perspective of the API user.
     shown: Cell<WindowVisibility>,
     window_level: Cell<winit::window::WindowLevel>,
@@ -658,6 +660,7 @@ impl WinitWindowAdapter {
             self_weak: self_weak.clone(),
             pending_redraw: Default::default(),
             constraints: Default::default(),
+            constraints_scale: Default::default(),
             shown: Default::default(),
             window_level: Default::default(),
             maximized: Cell::default(),
@@ -1024,6 +1027,13 @@ impl WinitWindowAdapter {
 
         // Only until the component's own title reaches the window
         attrs = attrs.with_title(i_slint_core::window::application_name().to_string());
+
+        // Zenith: okno z ramką ma na macOS systemowe przyciski i rogi, a pasek pod nimi rysuje program
+        #[cfg(target_os = "macos")]
+        {
+            use winit::platform::macos::WindowAttributesExtMacOS;
+            attrs = attrs.with_titlebar_transparent(true).with_title_hidden(true).with_fullsize_content_view(true);
+        }
 
         #[cfg(target_arch = "wasm32")]
         {
@@ -2334,11 +2344,17 @@ impl WindowAdapter for WinitWindowAdapter {
         }
 
         let new_constraints = properties.layout_constraints();
-        if new_constraints == self.constraints.get() {
+        // Zenith: granice idą do okna w pikselach, więc po zmianie skali trzeba je podać od nowa
+        let scale = (sf, zoom());
+        let changed = new_constraints != self.constraints.get();
+        if !changed && scale == self.constraints_scale.get() {
             return;
         }
+        // przy przenosinach na inny ekran nowy rozmiar dopiero idzie z systemu, więc tam okno się nie poprawia
+        let fit = changed || scale.1 != self.constraints_scale.get().1;
 
         self.constraints.set(new_constraints);
+        self.constraints_scale.set(scale);
 
         let resizable = window_is_resizable(new_constraints.min, new_constraints.max);
         // we must call set_resizable before setting the min and max size otherwise setting the min and max size don't work on X11
@@ -2347,12 +2363,18 @@ impl WindowAdapter for WinitWindowAdapter {
         // the client-side rendering ends up passing a zero width/height to the renderer.
         let winit_min_inner =
             new_constraints.min.map(logical_size_to_winit).map(filter_out_zero_width_or_height);
+        // Zenith: duże powiększenie na małym ekranie nie może wymusić okna większego od ekranu
+        let screen = winit_window_or_none.as_window().and_then(|w| w.current_monitor()).map(|m| m.size().to_logical::<f64>(sf as f64));
+        let winit_min_inner = winit_min_inner.map(|m| match screen {
+            Some(s) if s.width > 0. => winit::dpi::LogicalSize::new(m.width.min(s.width), m.height.min(s.height)),
+            _ => m,
+        });
         winit_window_or_none.set_min_inner_size(winit_min_inner, sf as f64);
         let winit_max_inner =
             new_constraints.max.map(logical_size_to_winit).map(filter_out_zero_width_or_height);
         winit_window_or_none.set_max_inner_size(winit_max_inner, sf as f64);
 
-        if !platform_dictates_window_size() {
+        if fit && !platform_dictates_window_size() {
             adjust_window_size_to_satisfy_constraints(self, winit_min_inner, winit_max_inner);
         }
 

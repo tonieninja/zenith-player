@@ -70,17 +70,22 @@ pub fn show<T: ComponentHandle + 'static>(
     if zp::native_wayland() {
         reveal(w);
     }
-    ready(w, move |w| {
+    let open = move |w: &T| {
         tune(w);
         #[cfg(windows)]
         // SAFETY: bez argumentów, czyta tylko stan tego wątku
         let before = unsafe { GetActiveWindow() };
         reveal(w);
         #[cfg(windows)]
-        w.window().with_winit_window(|ww| {
-            use winit::platform::windows::WindowExtWindows;
-            ww.set_skip_taskbar(true);
-        });
+        {
+            let weak = w.as_weak();
+            crate::lyricsview::between_frames(move || {
+                use winit::platform::windows::WindowExtWindows;
+                if let Some(w) = weak.upgrade() {
+                    w.window().with_winit_window(|ww| ww.set_skip_taskbar(true));
+                }
+            });
+        }
         if focus {
             w.window().with_winit_window(|ww| ww.focus_window());
         }
@@ -89,6 +94,19 @@ pub fn show<T: ComponentHandle + 'static>(
             // SAFETY: okno tego samego wątku, przed chwilą aktywne
             let _ = unsafe { SetActiveWindow(before) };
         }
+    };
+    ready(w, move |w| {
+        #[cfg(windows)]
+        {
+            let weak = w.as_weak();
+            crate::lyricsview::between_frames(move || {
+                if let Some(w) = weak.upgrade() {
+                    open(&w);
+                }
+            });
+        }
+        #[cfg(not(windows))]
+        open(w);
     });
 }
 

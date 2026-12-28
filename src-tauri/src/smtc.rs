@@ -2,16 +2,18 @@ use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
     SeekDirection,
 };
-use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+#[cfg(not(windows))]
 thread_local! {
-    static MC: RefCell<Option<MediaControls>> = const { RefCell::new(None) };
-    #[cfg(windows)]
-    static MORE: RefCell<Option<more::Smtc>> = const { RefCell::new(None) };
+    static MC: std::cell::RefCell<Option<MediaControls>> = const { std::cell::RefCell::new(None) };
 }
+#[cfg(windows)]
+static MC: Mutex<Option<MediaControls>> = Mutex::new(None);
+#[cfg(windows)]
+static MORE: Mutex<Option<more::Smtc>> = Mutex::new(None);
 static SHUFFLE: AtomicBool = AtomicBool::new(false);
 static RATE: AtomicU64 = AtomicU64::new(0);
 
@@ -226,7 +228,42 @@ fn create() -> Option<MediaControls> {
     Some(mc)
 }
 
+fn later(job: impl FnOnce(&mut Option<MediaControls>) + Send + 'static) {
+    #[cfg(windows)]
+    crate::host::on_main(move || {
+        if host_window().is_some() {
+            aside(Box::new(move || {
+                job(&mut MC.lock().unwrap_or_else(|p| p.into_inner()))
+            }));
+        }
+    });
+    #[cfg(not(windows))]
+    crate::host::on_main(move || MC.with(|mc| job(&mut mc.borrow_mut())));
+}
+
+#[cfg(windows)]
+fn aside(job: Box<dyn FnOnce() + Send>) {
+    type Jobs = std::collections::VecDeque<Box<dyn FnOnce() + Send>>;
+    static JOBS: Mutex<(Jobs, bool)> = Mutex::new((Jobs::new(), false));
+    let mut jobs = JOBS.lock().unwrap_or_else(|p| p.into_inner());
+    jobs.0.push_back(job);
+    if std::mem::replace(&mut jobs.1, true) {
+        return;
+    }
+    crate::rt::spawn_blocking(|| loop {
+        let next = {
+            let mut jobs = JOBS.lock().unwrap_or_else(|p| p.into_inner());
+            let next = jobs.0.pop_front();
+            jobs.1 = next.is_some();
+            next
+        };
+        let Some(job) = next else { return };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+    });
+}
+
 fn apply(
+    slot: &mut Option<MediaControls>,
     meta: Option<Meta>,
     meta_changed: bool,
     playing: bool,
@@ -234,63 +271,58 @@ fn apply(
     rate: f64,
     loop_mode: Option<String>,
 ) {
-    MC.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if slot.is_none() {
-            let mut tried = TRIED_AT.lock().unwrap_or_else(|p| p.into_inner());
-            if tried.is_some_and(|at| at.elapsed() < RETRY_INIT) {
-                return;
-            }
-            *tried = Some(Instant::now());
-            drop(tried);
-            *slot = create();
-            #[cfg(windows)]
-            if slot.is_some() {
-                let more = hwnd().and_then(more::attach);
-                MORE.with(|m| *m.borrow_mut() = more);
-            }
+    if slot.is_none() {
+        let mut tried = TRIED_AT.lock().unwrap_or_else(|p| p.into_inner());
+        if tried.is_some_and(|at| at.elapsed() < RETRY_INIT) {
+            return;
         }
-        let Some(mc) = slot.as_mut() else { return };
-        match &meta {
-            Some(m) => {
-                if meta_changed {
-                    let art = crate::cover_cache::panel_art(&m.art);
-                    #[cfg(windows)]
-                    let art = MORE.with(|s| match s.borrow().as_ref() {
-                        Some(smtc) => {
-                            more::cover(smtc, art.as_deref());
-                            None
-                        }
-                        None => art,
-                    });
-                    let _ = mc.set_metadata(MediaMetadata {
-                        title: Some(&m.title),
-                        artist: Some(&m.artist),
-                        album: Some(&m.album),
-                        cover_url: art.as_deref(),
-                        duration: (m.dur_ms > 0).then(|| Duration::from_millis(m.dur_ms)),
-                    });
-                }
-                let progress = Some(MediaPosition(Duration::from_secs_f64(position.max(0.0))));
-                let _ = mc.set_playback(if playing {
-                    MediaPlayback::Playing { progress }
-                } else {
-                    MediaPlayback::Paused { progress }
+        *tried = Some(Instant::now());
+        drop(tried);
+        *slot = create();
+        #[cfg(windows)]
+        if slot.is_some() {
+            let more = hwnd().and_then(more::attach);
+            *MORE.lock().unwrap_or_else(|p| p.into_inner()) = more;
+        }
+    }
+    let Some(mc) = slot.as_mut() else { return };
+    match &meta {
+        Some(m) => {
+            if meta_changed {
+                let art = crate::cover_cache::panel_art(&m.art);
+                #[cfg(windows)]
+                let art = match MORE.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+                    Some(smtc) => {
+                        more::cover(smtc, art.as_deref());
+                        None
+                    }
+                    None => art,
+                };
+                let _ = mc.set_metadata(MediaMetadata {
+                    title: Some(&m.title),
+                    artist: Some(&m.artist),
+                    album: Some(&m.album),
+                    cover_url: art.as_deref(),
+                    duration: (m.dur_ms > 0).then(|| Duration::from_millis(m.dur_ms)),
                 });
             }
-            None => {
-                let _ = mc.set_playback(MediaPlayback::Stopped);
-            }
+            let progress = Some(MediaPosition(Duration::from_secs_f64(position.max(0.0))));
+            let _ = mc.set_playback(if playing {
+                MediaPlayback::Playing { progress }
+            } else {
+                MediaPlayback::Paused { progress }
+            });
         }
-        #[cfg(windows)]
-        MORE.with(|m| {
-            if let Some(smtc) = m.borrow().as_ref() {
-                more::show(smtc, rate, loop_mode.as_deref());
-            }
-        });
-        #[cfg(not(windows))]
-        let _ = (rate, loop_mode);
-    });
+        None => {
+            let _ = mc.set_playback(MediaPlayback::Stopped);
+        }
+    }
+    #[cfg(windows)]
+    if let Some(smtc) = MORE.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        more::show(smtc, rate, loop_mode.as_deref());
+    }
+    #[cfg(not(windows))]
+    let _ = (rate, loop_mode);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -344,18 +376,18 @@ pub fn mpris_update(
     if let Some(m) = meta.clone().filter(|_| changed) {
         crate::cover_cache::fetch_panel_art(&m.art.clone(), move || show_cover(m));
     }
-    crate::host::on_main(move || apply(meta, changed, playing, position, rate, loop_mode));
+    later(move |mc| apply(mc, meta, changed, playing, position, rate, loop_mode));
 }
 
 fn show_cover(m: Meta) {
-    crate::host::on_main(move || {
+    later(move |mc| {
         if LAST.lock().unwrap_or_else(|p| p.into_inner()).as_ref() != Some(&m) {
             return;
         }
         let playing = PLAYING.load(Ordering::SeqCst);
         let rate = f64::from_bits(RATE.load(Ordering::SeqCst));
         let rate = if rate > 0.0 { rate } else { 1.0 };
-        apply(Some(m), true, playing, position_now(), rate, None);
+        apply(mc, Some(m), true, playing, position_now(), rate, None);
     });
 }
 
@@ -376,6 +408,69 @@ mod tests {
         *CLOCK.lock().unwrap() = Some((42.0, Instant::now() - Duration::from_secs(4), 1.5));
         assert!((position_now() - 48.0).abs() < 0.2);
         PLAYING.store(false, Ordering::SeqCst);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn media_panel_jobs_keep_their_order() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        for i in 0..200 {
+            let tx = tx.clone();
+            aside(Box::new(move || tx.send(i).unwrap()));
+        }
+        drop(tx);
+        assert!(rx.iter().eq(0..200));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "na chwilę dodaje wpis do panelu multimediów"]
+    fn media_panel_shows_a_session_made_beside_the_window_thread() {
+        use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Manager;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, PeekMessageW, PM_REMOVE,
+        };
+        host_window().unwrap();
+        for title in ["Zenith panel 1", "Zenith panel 2"] {
+            let (title, artist) = (title.to_string(), "Zenith".to_string());
+            let song = Meta {
+                title,
+                artist,
+                album: String::new(),
+                art: String::new(),
+                dur_ms: 60_000,
+            };
+            aside(Box::new(move || {
+                apply(
+                    &mut MC.lock().unwrap(),
+                    Some(song),
+                    true,
+                    true,
+                    1.0,
+                    1.0,
+                    None,
+                )
+            }));
+        }
+        let titles = || -> windows::core::Result<Vec<String>> {
+            let all = Manager::RequestAsync()?.join()?.GetSessions()?;
+            let title = |s: windows::Media::Control::GlobalSystemMediaTransportControlsSession| {
+                Ok(s.TryGetMediaPropertiesAsync()?.join()?.Title()?.to_string())
+            };
+            all.into_iter().map(title).collect()
+        };
+        let until = Instant::now() + Duration::from_secs(5);
+        while !titles().is_ok_and(|t| t.iter().any(|t| t == "Zenith panel 2")) {
+            assert!(Instant::now() < until, "{:?}", titles());
+            // SAFETY: MSG z zer jest poprawny, a kolejka komunikatów należy do tego wątku
+            unsafe {
+                let mut msg = std::mem::zeroed();
+                while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    DispatchMessageW(&msg);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     #[cfg(windows)]

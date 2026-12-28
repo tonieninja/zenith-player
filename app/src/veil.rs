@@ -96,6 +96,17 @@ fn begin(w: &AppWindow, area: [f32; 4], kind: Kind) -> bool {
     on
 }
 
+pub fn settled(w: &AppWindow, kind: Kind) -> Kind {
+    if !w.global::<Theme>().get_scenic() {
+        return kind;
+    }
+    match kind {
+        Kind::Slide { .. } | Kind::Push(_) => Kind::Fade,
+        Kind::Swap(_) => Kind::Swap(0.0),
+        k => k,
+    }
+}
+
 pub fn page(w: &AppWindow, from: &str, to: &str, back: bool) {
     let size = w.window().size().to_logical(w.window().scale_factor());
     let stage = crate::playerview::layout() == crate::playerview::CINEMA && (from == "player") != (to == "player");
@@ -103,7 +114,7 @@ pub fn page(w: &AppWindow, from: &str, to: &str, back: bool) {
         true => [0.0, 0.0, size.width, size.height],
         false => page_area(w),
     };
-    enter(w, area, page_kind(from, to, back));
+    enter(w, area, settled(w, page_kind(from, to, back)));
 }
 
 pub fn page_area(w: &AppWindow) -> [f32; 4] {
@@ -132,6 +143,9 @@ pub fn sidebar(w: &AppWindow, from: f32) {
     let size = w.window().size().to_logical(w.window().scale_factor());
     let y = w.global::<Theme>().get_titlebar_h();
     let (rest, h) = (size.width - w.get_dock_w(), size.height - y - w.get_player_h());
+    if w.global::<Theme>().get_scenic() {
+        return start(w, [0.0, 0.0, rest, size.height], Kind::Fade);
+    }
     if w.global::<crate::ui::Nav>().get_tab() == "player" {
         return start(w, [0.0, y, rest, h], Kind::Fade);
     }
@@ -149,13 +163,13 @@ fn column(w: &AppWindow, [x, y, wd]: [f32; 3]) -> [f32; 4] {
 pub fn below(w: &AppWindow, at: [f32; 3], dy: f32) {
     let area = column(w, at);
     if area[3] > 0.0 && dy != 0.0 {
-        start(w, area, Kind::Slide { from: (0.0, dy.clamp(-area[3], area[3])), fade: false });
+        start(w, area, settled(w, Kind::Slide { from: (0.0, dy.clamp(-area[3], area[3])), fade: false }));
     }
 }
 
 pub fn swap(w: &AppWindow, at: [f32; 3], dy: f32) {
     w.global::<Settings>().set_bare(true);
-    if !begin(w, column(w, at), Kind::Swap(dy)) {
+    if !begin(w, column(w, at), settled(w, Kind::Swap(dy))) {
         let weak = w.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_millis(16), move || {
             if let Some(w) = weak.upgrade() {
@@ -195,7 +209,7 @@ pub fn rows(w: &AppWindow, top: f32, old: &[Row], new: &[Row]) {
     let y = (head + y - top).max(head);
     let area = [x, y, size.width - x - 12.0, size.height - y - w.get_player_h()];
     if area[3] > 0.0 && by.abs() < size.height && !w.global::<crate::ui::Queue>().get_open() {
-        start(w, area, Kind::Slide { from: (0.0, by), fade: false });
+        start(w, area, settled(w, Kind::Slide { from: (0.0, by), fade: false }));
     }
 }
 
@@ -226,6 +240,14 @@ pub fn all(w: &AppWindow) {
 }
 
 pub fn install(w: &AppWindow) {
+    #[cfg(windows)]
+    crate::aside::ready(w, |w| {
+        let weak = w.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_secs(1), move || {
+            let owner = weak.upgrade().filter(allowed).and_then(|w| crate::chrome::hwnd_of(&w));
+            owner.into_iter().for_each(crate::layers::windows::prepare);
+        });
+    });
     let weak = w.as_weak();
     w.global::<Pages>().on_turned(move || {
         if let Some(w) = weak.upgrade().filter(|_| !crate::explore::filling()) {
@@ -252,6 +274,12 @@ pub fn running() -> bool {
     return layers::running();
     #[cfg(not(windows))]
     false
+}
+
+pub fn quick(w: &AppWindow) -> bool {
+    use i_slint_backend_winit::WinitWindowAccessor;
+    let rate = w.window().with_winit_window(|w| w.current_monitor()?.refresh_rate_millihertz()).flatten();
+    cfg!(windows) && rate.is_some_and(|r| r > 125_000)
 }
 
 #[cfg(windows)]
@@ -289,6 +317,7 @@ mod layers {
     }
 
     fn end(id: u32) {
+        i_slint_backend_winit::release_events();
         let gone = V.with(|v| {
             let v = &mut v.borrow_mut().1;
             v.iter().position(|x| x.id == id && x.until <= Instant::now()).map(|i| v.remove(i))
@@ -316,7 +345,11 @@ mod layers {
         if let Some((id, drawn, _)) = over.filter(|o| !o.1 || matches!(o.2, Kind::Slide { .. })) {
             entered(w, owner);
             if drawn {
-                i_slint_backend_winit::after_frame(owner.0 as isize, move || run(id, retake(id)));
+                let weak = w.as_weak();
+                i_slint_backend_winit::after_frame(owner.0 as isize, move || {
+                    run(id, retake(id));
+                    light(&weak, owner);
+                });
             }
             return Ok(true);
         }
@@ -329,6 +362,9 @@ mod layers {
         let old = comp.shot(owner, &group, rect)?;
         old.place(x0 as f32, y0 as f32)?;
         comp.commit()?;
+        if matches!(kind, Kind::Slide { .. } | Kind::Push(_) | Kind::Swap(_) | Kind::DrawerIn) {
+            comp.grow(rect, if matches!(kind, Kind::Swap(_)) { 2 } else { 1 })?;
+        }
         let id = V.with(|v| {
             let v = &mut *v.borrow_mut();
             v.1.retain(|o| o.rect != rect || over.is_some());
@@ -337,6 +373,7 @@ mod layers {
             v.0
         });
         let again = w.as_weak();
+        let next = w.as_weak();
         entered(w, owner);
         i_slint_backend_winit::after_frame(owner.0 as isize, move || {
             V.with(|v| v.borrow_mut().1.iter_mut().filter(|x| x.id == id).for_each(|x| x.drawn = true));
@@ -344,15 +381,26 @@ mod layers {
                 Kind::Swap(_) => empty(id, rect, kind, k, again),
                 _ => run(id, go(id, rect, kind, k)),
             }
+            light(&next, owner);
         });
         let weak = w.as_weak();
         slint::Timer::single_shot(Duration::from_millis(1500), move || {
             end(id);
             if let (Kind::Swap(_), Some(w)) = (kind, weak.upgrade()) {
-                w.global::<crate::ui::Settings>().set_bare(false);
+                let s = w.global::<crate::ui::Settings>();
+                s.set_bare(false);
+                s.set_half(false);
             }
         });
         Ok(true)
+    }
+
+    fn light(weak: &slint::Weak<AppWindow>, owner: HWND) {
+        let Some(w) = weak.upgrade().filter(super::quick) else { return };
+        i_slint_backend_winit::hold_events();
+        i_slint_backend_winit::after_build(owner.0 as isize, i_slint_backend_winit::release_events);
+        slint::Timer::single_shot(Duration::from_millis(500), i_slint_backend_winit::release_events);
+        w.window().request_redraw();
     }
 
     fn over([x0, y0, x1, y1]: [usize; 4]) -> Option<(u32, bool, Kind)> {
@@ -416,11 +464,24 @@ mod layers {
         }));
         slint::Timer::single_shot(Duration::ZERO, move || {
             let Some(w) = weak.upgrade() else { return };
-            w.global::<crate::ui::Settings>().set_bare(false);
-            if let Some(owner) = crate::chrome::hwnd_of(&w) {
-                i_slint_backend_winit::after_frame(owner.0 as isize, move || run(id, go(id, rect, kind, k)));
-                w.window().request_redraw();
+            let half = super::quick(&w);
+            let s = w.global::<crate::ui::Settings>();
+            s.set_half(half);
+            s.set_bare(false);
+            let Some(key) = crate::chrome::hwnd_of(&w).map(|h| h.0 as isize) else { return };
+            w.window().request_redraw();
+            let last = move || i_slint_backend_winit::after_frame(key, move || run(id, go(id, rect, kind, k)));
+            if !half {
+                return last();
             }
+            i_slint_backend_winit::after_frame(key, move || {
+                slint::Timer::single_shot(Duration::ZERO, move || {
+                    let Some(w) = weak.upgrade() else { return };
+                    w.global::<crate::ui::Settings>().set_half(false);
+                    w.window().request_redraw();
+                    last();
+                });
+            });
         });
     }
 

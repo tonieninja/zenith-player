@@ -20,6 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const POOL: usize = 24;
+const SHOTS: usize = 4;
 const RESIZE: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(
     SWP_NOMOVE.0 | SWP_NOZORDER.0 | SWP_NOACTIVATE.0 | SWP_NOREDRAW.0 | SWP_NOCOPYBITS.0 | SWP_NOSENDCHANGING.0,
 );
@@ -66,6 +67,22 @@ pub fn for_veil(window: HWND) -> Result<std::rc::Rc<Compositor>> {
     let c = std::rc::Rc::new(Compositor::new(window)?);
     SHARED.with(|s| *s.borrow_mut() = Some(c.clone()));
     Ok(c)
+}
+
+pub fn prepare(window: HWND) {
+    let add = move || {
+        let Ok(c) = for_veil(window) else { return };
+        let added = if c.shots.borrow().len() < SHOTS {
+            c.blank().map(|hwnd| c.shots.borrow_mut().push(hwnd)).is_ok()
+        } else {
+            c.stock(window, 1).unwrap_or(false)
+        };
+        if added {
+            prepare(window);
+        }
+    };
+    let wait = std::time::Duration::from_millis(30);
+    slint::Timer::single_shot(wait, move || crate::lyricsview::between_frames(add));
 }
 
 pub fn existing() -> Option<std::rc::Rc<Compositor>> {
@@ -136,6 +153,14 @@ impl Compositor {
 
     pub fn veil(&self) -> Result<Node> {
         self.group_in(&self.under)
+    }
+
+    pub fn raise(&self, node: &Node) -> Result<()> {
+        // SAFETY: jak w `group_in`
+        unsafe {
+            node.parent.RemoveVisual(&node.visual)?;
+            node.parent.AddVisual(&node.visual, false, None)
+        }
     }
 
     pub fn veil_under(&self) -> Result<Node> {
@@ -340,19 +365,35 @@ impl Compositor {
         Ok(true)
     }
 
+    fn blank(&self) -> Result<HWND> {
+        let hwnd = cloaked(self.window, 1, 1)?;
+        // SAFETY: okno powstało wyżej
+        unsafe {
+            SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
+            let _ = ShowWindow(hwnd, SW_SHOWNA);
+        }
+        Ok(hwnd)
+    }
+
+    pub fn grow(&self, [x0, y0, x1, y1]: [usize; 4], n: usize) -> Result<()> {
+        while self.shots.borrow().len() < n {
+            let hwnd = self.blank()?;
+            self.shots.borrow_mut().push(hwnd);
+        }
+        // SAFETY: okna tego wątku, z zapasu albo założone wyżej
+        self.shots.borrow().iter().rev().take(n).try_for_each(|hwnd| unsafe {
+            SetWindowPos(*hwnd, None, 0, 0, (x1 - x0) as i32, (y1 - y0) as i32, RESIZE)
+        })
+    }
+
     pub fn shot(&self, owner: HWND, parent: &Node, [x0, y0, x1, y1]: [usize; 4]) -> Result<Node> {
         let (w, h) = ((x1 - x0) as i32, (y1 - y0) as i32);
         i_slint_backend_winit::finish_frame();
         let spare = self.shots.borrow_mut().pop();
-        self.fill(spare.map_or_else(|| cloaked(owner, w, h), Ok)?, Some(parent), |hwnd| {
+        self.fill(spare.map_or_else(|| self.blank(), Ok)?, Some(parent), |hwnd| {
             // SAFETY: oba okna żyją, a ich DC wracają do systemu przed wyjściem
             unsafe {
-                if spare.is_some() {
-                    SetWindowPos(hwnd, None, 0, 0, w, h, RESIZE)?;
-                } else {
-                    SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
-                    let _ = ShowWindow(hwnd, SW_SHOWNA);
-                }
+                SetWindowPos(hwnd, None, 0, 0, w, h, RESIZE)?;
                 let (from, to) = (GetDC(Some(owner)), GetDC(Some(hwnd)));
                 let copied = BitBlt(to, 0, 0, w, h, Some(from), x0 as i32, y0 as i32, SRCCOPY);
                 ReleaseDC(Some(hwnd), to);
@@ -544,7 +585,7 @@ fn bury(hwnd: HWND) {
 }
 
 fn close_next() {
-    slint::Timer::single_shot(std::time::Duration::ZERO, || {
+    crate::lyricsview::between_frames(|| {
         if let Some(hwnd) = DEAD.with(|d| d.borrow_mut().pop()).filter(|h| !reuse(*h)) {
             // SAFETY: okno utworzone w `layer` albo `shot` na tym wątku
             let _ = unsafe { DestroyWindow(hwnd) };
@@ -563,7 +604,7 @@ fn reuse(hwnd: HWND) -> bool {
             return false;
         }
         let shot = GetLayeredWindowAttributes(hwnd, None, None, None).is_ok();
-        let (mut to, most) = if shot { (c.shots.borrow_mut(), 2) } else { (c.spare.borrow_mut(), POOL) };
+        let (mut to, most) = if shot { (c.shots.borrow_mut(), SHOTS) } else { (c.spare.borrow_mut(), POOL) };
         let kept = to.len() < most
             && if shot { SetWindowPos(hwnd, None, 0, 0, 1, 1, RESIZE) } else { upload(hwnd, &[0], 1, 1) }.is_ok();
         if kept {
