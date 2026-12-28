@@ -50,9 +50,10 @@ box archlinux:base-devel '
 
 archive='
   export DEBIAN_FRONTEND=noninteractive
-  tar -xzf /bundle/tarball/zenith-*-linux-x86_64.tar.gz -C /tmp
-  cd /tmp/zenith-*
   apt-get update -qq
+  apt-get install -y -qq --no-install-recommends xz-utils > /dev/null
+  tar -xJf /bundle/tarball/zenith-*-linux-x86_64.tar.xz -C /tmp
+  cd /tmp/zenith-*
   ./install.sh > /tmp/said
   grep "sudo apt install" /tmp/said
   apt-get install -y -qq --no-install-recommends $(sed -n "s/.*sudo apt install//p" /tmp/said) > /dev/null

@@ -24,6 +24,12 @@ it('releases carry the native window with the real profile', () => {
   expect(read('app/Cargo.toml')).toMatch(/\[\[bin\]\]\nname = "zenith-player"/);
 });
 
+it('the rustc wrapper still knows the crate with the generated window code', () => {
+  const crate = /^name = "(.+)"/m.exec(read('app/ui/Cargo.toml'))[1].replaceAll('-', '_');
+  expect(read('scripts/rustc-ui.rs')).toContain(`name == "${crate}"`);
+  expect(read('scripts/release-flags.sh')).toContain('export RUSTC_WRAPPER=');
+});
+
 it('every manifest carries the same version', () => {
   const json = ['package.json', 'src-tauri/tauri.conf.json'].map(
     (p) => JSON.parse(read(p)).version

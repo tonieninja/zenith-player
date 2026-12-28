@@ -17,6 +17,7 @@ for deb in "$debs"/Zenith_*.deb; do
   mkdir "$dir"
   sed "s/^pkgver=.*/pkgver=$version/" "$recipe" > "$dir/PKGBUILD"
   sed "s/^CARCH=.*/CARCH='$arch'/" /etc/makepkg.conf > "$dir/makepkg.conf"
+  echo 'COMPRESSZST=(zstd -c -T0 --ultra -22 -)' >> "$dir/makepkg.conf"
   cp "$deb" "$dir/$source"
   chown -R builder "$dir"
   (cd "$dir" && runuser -u builder -- env HOME=/home/builder makepkg --config "$dir/makepkg.conf" --nodeps --skipinteg)

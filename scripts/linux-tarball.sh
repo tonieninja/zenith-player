@@ -21,4 +21,4 @@ sed "s/@APT@/$apt/; s/@PACMAN@/$pacman/" "$root/packaging/tarball/install.sh" > 
 chmod 755 "$work/$name/install.sh"
 
 mkdir -p "$out"
-tar -C "$work" --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" "$name"
+XZ_OPT=-9 tar -C "$work" --owner=0 --group=0 --numeric-owner -cJf "$out/$name.tar.xz" "$name"

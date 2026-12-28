@@ -33,9 +33,11 @@ it.runIf(wix)('the MSI template differs from the one in Tauri only where we say 
     .replace(/^\s*<!-- zenith: [\s\S]*?<!-- \/zenith -->\n/gm, '')
     .replace(/^ *<!-- bez folderu z instalatora EXE.*\n/m, '')
     .trim();
-  const theirs = wix.replace(
-    / *<!-- NOTE: The order of RegistrySearch[\s\S]*?(?= *<RegistrySearch Id="PrevInstallDirWithName")/,
-    '        <Property Id="INSTALLDIR">\n'
-  );
+  const theirs = wix
+    .replace(
+      / *<!-- NOTE: The order of RegistrySearch[\s\S]*?(?= *<RegistrySearch Id="PrevInstallDirWithName")/,
+      '        <Property Id="INSTALLDIR">\n'
+    )
+    .replace('EmbedCab="yes"', 'EmbedCab="yes" CompressionLevel="high"');
   expect(ours).toBe(theirs.trim());
 });

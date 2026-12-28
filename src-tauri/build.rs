@@ -1,3 +1,5 @@
+use std::io::Write;
+
 fn faad2() {
     let dir = "vendor/faad2";
     println!("cargo:rerun-if-changed={dir}");
@@ -27,8 +29,36 @@ fn faad2() {
         .compile("faad");
 }
 
+fn texts() {
+    let dir = "../src/i18n/locales";
+    println!("cargo:rerun-if-changed={dir}");
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let read = |path: &std::path::Path| -> std::collections::BTreeMap<String, String> {
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    };
+    let en = read(&std::path::Path::new(dir).join("en.json"));
+    std::fs::write(
+        out.join("keys.rs"),
+        format!("{:?}", en.keys().collect::<Vec<_>>()),
+    )
+    .unwrap();
+    for file in std::fs::read_dir(dir).unwrap().flatten() {
+        let own = read(&file.path());
+        let to = out.join(file.path().with_extension("z").file_name().unwrap());
+        let mut z = flate2::write::DeflateEncoder::new(
+            std::fs::File::create(to).unwrap(),
+            flate2::Compression::best(),
+        );
+        for (key, text) in &en {
+            write!(z, "{}\0", own.get(key).unwrap_or(text)).unwrap();
+        }
+        z.finish().unwrap();
+    }
+}
+
 fn main() {
     faad2();
+    texts();
     if std::env::var("CARGO_CFG_TARGET_OS").ok().as_deref() == Some("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").ok().as_deref() == Some("msvc")
     {

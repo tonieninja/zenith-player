@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::OnceLock;
 use tokio::runtime::Runtime;
 use tokio::task::JoinHandle;
@@ -23,6 +24,7 @@ where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
 {
+    let f: Pin<Box<dyn Future<Output = F::Output> + Send>> = Box::pin(f);
     runtime().spawn(f)
 }
 
@@ -31,6 +33,7 @@ where
     F: FnOnce() -> R + Send + 'static,
     R: Send + 'static,
 {
+    let f: Box<dyn FnOnce() -> R + Send> = Box::new(f);
     runtime().spawn_blocking(f)
 }
 

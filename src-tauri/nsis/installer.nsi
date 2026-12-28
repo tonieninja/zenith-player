@@ -11,6 +11,8 @@ ManifestDPIAwareness PerMonitorV2
 !else
   ; Set the compression algorithm. We default to LZMA.
   SetCompressor /SOLID "{{compression}}"
+  ; w domyślnych 8 MB kompresor nie widzi powtórzeń z dalszej części programu
+  SetCompressorDictSize 64
 !endif
 
 ; przy podpisywaniu bundler podpisuje kopie wtyczek NSIS i bez tego wbudowane zostałyby niepodpisane
