@@ -253,6 +253,14 @@ fn scan(c: &Connection, out: &Outside) -> rusqlite::Result<()> {
     tx.commit()
 }
 
+/// Sam odsłuch: spis całej biblioteki zajmuje przy 10 tys. utworów 40 ms, a nic w niej nie przybyło.
+fn new_plays(c: &Connection) -> rusqlite::Result<()> {
+    let tx = c.unchecked_transaction()?;
+    let mut seq = top(&tx)?;
+    scan_plays(&tx, now_ms(), &mut seq)?;
+    tx.commit()
+}
+
 fn scan_plays(c: &Connection, now: i64, seq: &mut i64) -> rusqlite::Result<()> {
     let last: i64 = c
         .query_row("SELECT seq FROM sync_peers WHERE id='plays'", [], |r| {
@@ -756,7 +764,8 @@ async fn send(link: &relay::Link, since: i64) -> Result<i64, String> {
 }
 
 /// Rozsyła własne zmiany; same odsłuchy czekają, żeby nie zużyć dziennego limitu serwera.
-async fn tell(link: &relay::Link, last: &mut Option<Instant>) {
+/// Oddaje liczbę swoich zapisów, bo wzięte za zmianę w bibliotece kazałyby spisać ją od nowa.
+async fn tell(link: &relay::Link, last: &mut Option<Instant>) -> i64 {
     let waiting = with(|c| {
         let sent = own(c)?.1;
         let mut q =
@@ -766,17 +775,21 @@ async fn tell(link: &relay::Link, last: &mut Option<Instant>) {
             .collect::<rusqlite::Result<Vec<bool>>>()?;
         Ok((sent, kinds))
     });
-    let Ok((sent, kinds)) = waiting else { return };
+    let Ok((sent, kinds)) = waiting else { return 0 };
     let rested = last.is_none_or(|l| l.elapsed() >= PLAYS_GAP);
     if kinds.is_empty() || (kinds == [true] && !rested) {
-        return;
+        return 0;
     }
     *last = Some(Instant::now());
     let done = send(link, sent).await;
-    if let Ok(hi) = done {
-        let _ = with(|c| c.execute("UPDATE sync_peers SET seq=?1 WHERE id=''", [hi]));
-    }
+    let wrote = match done {
+        Ok(hi) => {
+            with(|c| c.execute("UPDATE sync_peers SET seq=?1 WHERE id=''", [hi])).unwrap_or(0)
+        }
+        Err(_) => 0,
+    };
     note(done.map(|_| ()));
+    wrote as i64
 }
 
 /// Prosi pozostałe komputery o to, czego tu jeszcze nie ma.
@@ -916,7 +929,7 @@ fn take(d: &Delta, items: &[Item]) -> Result<bool, String> {
 
 fn written() -> i64 {
     let db = with(|c| c.query_row("SELECT total_changes()", [], |r| r.get::<_, i64>(0)));
-    db.unwrap_or(0) + crate::prefs::favorites_rev()
+    db.unwrap_or(0) - crate::db::played() + crate::prefs::favorites_rev()
 }
 
 fn link() -> Option<relay::Link> {
@@ -925,7 +938,7 @@ fn link() -> Option<relay::Link> {
 
 pub(crate) async fn run(mut changed: tokio::sync::watch::Receiver<u64>) {
     let mut linked = Room::default();
-    let mut writes = -1;
+    let (mut writes, mut heard) = (-1, 0);
     let mut told = None;
     loop {
         changed.mark_unchanged();
@@ -938,23 +951,35 @@ pub(crate) async fn run(mut changed: tokio::sync::watch::Receiver<u64>) {
         };
         let fresh = linked != link.room;
         // licznik zapisów jest za darmo, a spis całej biblioteki już nie
-        if fresh || written() != writes {
-            let done = crate::rt::spawn_blocking(|| {
+        let (before, plays) = (written(), crate::db::played());
+        let whole = fresh || before != writes;
+        if whole || plays != heard {
+            let done = crate::rt::spawn_blocking(move || {
                 let _g = gate();
-                let out = outside();
-                with(|c| scan(c, &out))
+                let out = whole.then(outside);
+                with(|c| {
+                    let was = c.total_changes();
+                    out.map_or_else(|| new_plays(c), |o| scan(c, &o))?;
+                    Ok((c.total_changes() - was) as i64)
+                })
             });
-            if let Ok(Err(e)) = done.await {
-                note(Err(e));
-            }
-            writes = written();
+            // stan sprzed spisu i tylko jego zapisy: cudza zmiana z tej chwili każe spisać jeszcze raz
+            writes = match done.await {
+                Ok(Ok(n)) => before + n,
+                Ok(Err(e)) => {
+                    note(Err(e));
+                    written()
+                }
+                Err(_) => written(),
+            };
+            heard = plays;
         }
         if fresh {
             linked = link.room.clone();
             relay::catch_up(&link).await;
             ask(&link).await;
         }
-        tell(&link, &mut told).await;
+        writes += tell(&link, &mut told).await;
         tokio::select! {
             r = changed.changed() => if r.is_err() { return },
             _ = tokio::time::sleep(TICK) => {}
@@ -1040,6 +1065,13 @@ mod tests {
         }
         assert_eq!(swap(&a, &b), 0);
         assert_eq!(n(&a, "plays"), 1);
+        b.execute(
+            "INSERT INTO plays(title,artist,at,artist_key,title_key,listened) VALUES('U','A',?1,'a','u',60)",
+            [now_ms()],
+        )
+        .unwrap();
+        new_plays(&b).unwrap();
+        assert_eq!(n(&b, "sync_items WHERE kind='play'"), 2);
     }
 
     #[test]
