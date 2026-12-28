@@ -79,7 +79,7 @@ fn type_label(t: &Value) -> String {
         (_, "podcast") => "typePodcast",
         _ => "typeTrack",
     };
-    tr(key).to_uppercase()
+    zp::i18n::upper(&tr(key))
 }
 
 /// Podpis wiersza: wykonawca, „ • odtworzenia” (utwór ze Spotify ma w tym miejscu czas) i dopisek odcinka.
@@ -102,13 +102,13 @@ fn subtitle(t: &Value) -> String {
 fn shown_of(st: &St) -> Vec<Value> {
     let keep = zp::filters::Keep::now();
     if st.filter.is_some() {
-        return st.items.iter().filter(|t| keep.track(t, None)).cloned().collect();
+        return st.items.iter().filter(|t| keep.shows(t, None)).cloned().collect();
     }
     let hero = st.hero.as_ref().map(|h| s(h, "id"));
     st.sections
         .iter()
         .flat_map(|sec| sec["items"].as_array().into_iter().flatten())
-        .filter(|i| keep.track(i, None))
+        .filter(|i| keep.shows(i, None))
         .filter(|i| hero.as_deref() != Some(i["id"].as_str().unwrap_or("")))
         .take(ALL_MAX)
         .cloned()
@@ -327,13 +327,12 @@ fn hero_lines(w: &AppWindow) {
     let (Some(title), true) = (title, bw > 0.0 && size > 0.0) else {
         return;
     };
-    w.set_probe_size(size);
-    w.set_probe_weight(900);
-    w.set_probe_spacing(-2.0);
+    crate::home::head_probe(w, size, 900, -2.0);
     let lines = crate::home::wrap(&title, bw, |t| {
         w.set_probe_text(t.into());
         w.get_probe_w()
     });
+    w.set_probe_head(false);
     let lines: Vec<SharedString> = crate::playerview::clamp_lines(lines, 2)
         .into_iter()
         .map(Into::into)
@@ -448,6 +447,9 @@ fn shown_page(w: &AppWindow, page: Result<Value, String>) {
     let concerts = (tr("searchConcerts"), CONCERTS.to_string());
     let mut theirs: Vec<(String, String)> = theirs.collect();
     theirs.sort_by_key(|c| rank(&c.1));
+    if zp::filters::hide_podcasts() {
+        theirs.retain(|c| !["EgWKAQJQ", "EgWKAQJI"].iter().any(|k| c.1.starts_with(k)));
+    }
     // bez konta Spotify jego filtr to tylko prośba o połączenie, więc czeka na końcu
     let at = if crate::spotify::ready(w) { 0 } else { theirs.len() };
     theirs.insert(at, spotify);
@@ -476,7 +478,7 @@ fn shown_page(w: &AppWindow, page: Result<Value, String>) {
         .map(Into::into)
         .collect();
     r.set_chips(ModelRc::new(VecModel::from(titles)));
-    r.set_hero_label(label.to_uppercase().into());
+    r.set_hero_label(zp::i18n::upper(&label).into());
     if let Some(h) = &hero {
         hero_cover(h);
     }

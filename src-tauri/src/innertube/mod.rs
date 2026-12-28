@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use regex::Regex;
@@ -26,19 +26,19 @@ pub mod releases;
 pub mod uploads;
 
 use parse::{
-    about_text, account_profile, arr, artist_header, artist_names, chart_countries,
+    about_text, account_profile, arr, artist_header, artist_names, artist_photo, chart_countries,
     continuation_token, correction, created_playlist_id, episode_about, extract_all_tracks,
-    find_renderer, header_covers, home_chips, like_status, mood_groups, page_library,
+    find_renderer, header_covers, home_chips, like_status, list_info, mood_groups, page_library,
     parse_shelves, playlist_entries, playlist_head, playlist_root, radio_chips, related_browse_id,
     says_logged_in, says_logged_out, search_chips, song_credits, suggested_songs, suggestions,
     suggestions_token, taste_picks, AccountProfile, ArtistHeader, Chip, Correction, Credits,
-    Labels, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip, Section, TastePick, Track,
+    Labels, ListInfo, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip, Section, TastePick, Track,
     UPLOADED_ALBUM,
 };
 
 pub use find::{
-    find_on_youtube_native, search_filter_native, search_page_native, suggestions_native,
-    video_twin_native,
+    find_on_youtube_native, near_search, search_filter_native, search_page_native,
+    suggestions_native, video_twin_native,
 };
 pub(crate) use find::{other_versions_native, similarity, song_by, song_twin_native};
 pub use native::*;
@@ -143,7 +143,112 @@ fn request(ctx: &Ctx, fields: Value) -> Value {
 }
 
 async fn post(ctx: &Ctx, action: &str, body: &Value, secs: u64) -> Result<Reply, String> {
+    let key = early_key(ctx, action, body);
+    let ready = {
+        let mut sent = early();
+        sent.iter()
+            .position(|e| e.key == key)
+            .map(|i| sent.swap_remove(i))
+    };
+    if let Some(e) = ready.filter(|e| e.at.elapsed() < EARLY_FOR) {
+        if let Some(reply) = e.task.await.ok().and_then(Result::ok).filter(Reply::ok) {
+            return Ok(reply);
+        }
+    }
     post_masked(ctx, action, body, secs, None).await
+}
+
+/// Zapytanie wysłane przed kliknięciem albo Enterem; odpowiedź może jeszcze lecieć.
+struct Early {
+    action: &'static str,
+    /// konto, rodzaj i treść, bo innemu kontu YouTube odpowiada inaczej
+    key: String,
+    at: Instant,
+    task: tokio::task::JoinHandle<Result<Reply, String>>,
+}
+
+static EARLY: Mutex<Vec<Early>> = Mutex::new(Vec::new());
+const EARLY_FOR: Duration = Duration::from_secs(20);
+
+fn early() -> std::sync::MutexGuard<'static, Vec<Early>> {
+    EARLY.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn early_key(ctx: &Ctx, action: &str, body: &Value) -> String {
+    format!("{}{:?}\n{action}{body}", ctx.cookie, ctx.who.headers())
+}
+
+/// `sure`: przycisk już wciśnięty, więc to nie zgadywanie i idzie też w sieci z limitem danych.
+fn ask_early(action: &'static str, fields: Vec<Value>, sure: bool) {
+    let mut sent = Vec::new();
+    for f in fields {
+        let Ok((ctx, _)) = native::native() else {
+            return;
+        };
+        let body = request(&ctx, f);
+        let key = early_key(&ctx, action, &body);
+        if early()
+            .iter()
+            .any(|e| e.key == key && e.at.elapsed() < EARLY_FOR)
+        {
+            return;
+        }
+        let task = crate::rt::spawn(async move {
+            if !sure && !crate::quality::may_guess().await {
+                return Err("metered".into());
+            }
+            post_masked(&ctx, action, &body, 14, None).await
+        });
+        sent.push(Early {
+            action,
+            key,
+            at: Instant::now(),
+            task,
+        });
+    }
+    let mut all = early();
+    all.retain(|e| {
+        let other = e.action != action;
+        if !other {
+            e.task.abort();
+        }
+        other
+    });
+    all.extend(sent);
+    drop(all);
+    // nieużyta odpowiedź to do 600 KB
+    crate::rt::spawn(async {
+        tokio::time::sleep(EARLY_FOR).await;
+        early().retain(|e| e.at.elapsed() < EARLY_FOR);
+    });
+}
+
+/// Czy pod tym id jest strona albumu, wykonawcy, audycji albo playlisty z YouTube Music.
+pub fn is_page_id(id: &str) -> bool {
+    // id filmu też bywa na „PL” albo „UU”
+    let page = parse::to_playlist_browse_id(id);
+    !is_video_id(id)
+        && !id.contains(':')
+        && ["VL", "UC", "MPRE", "MPSP"]
+            .iter()
+            .any(|p| page.starts_with(p))
+}
+
+/// Kursor stanął na karcie albo wcisnął ją przycisk (`sure`): jej strona leci, zanim padnie kliknięcie.
+pub fn near_page(id: &str, sure: bool) {
+    // otwierana już kiedyś strona stoi od razu z kopii na dysku, a sieć ją tylko odświeża
+    if !sure
+        && ["artist", "list"]
+            .iter()
+            .any(|k| crate::kept::has(&format!("{k}:{id}")))
+    {
+        return;
+    }
+    ask_early(
+        "browse",
+        vec![json!({ "browseId": parse::to_playlist_browse_id(id) })],
+        sure,
+    );
 }
 
 /// `fields` przycina odpowiedź po stronie YouTube do wymienionych pól.
@@ -333,18 +438,22 @@ async fn browse_page(
         }
     };
     let data = browse(ctx, fields, visitor.as_deref()).await?;
-    let (countries, country) = chart_countries(&data);
-    Ok(BrowsePage {
+    Ok(page_of(&data, l))
+}
+
+fn page_of(data: &Value, l: &Labels) -> BrowsePage {
+    let (countries, country) = chart_countries(data);
+    BrowsePage {
         countries,
         country,
-        sections: parse_shelves(&data, l),
-        next: continuation_token(&data),
+        sections: parse_shelves(data, l),
+        next: continuation_token(data),
         visitor: data["responseContext"]["visitorData"]
             .as_str()
             .map(String::from),
-        chips: home_chips(&data),
-        header: artist_header(&data),
-    })
+        chips: home_chips(data),
+        header: artist_header(data),
+    }
 }
 
 /// Język zapytań: ten sam, w którym okno pokazuje teksty.
@@ -392,6 +501,7 @@ pub struct PlaylistPage {
     /// Token propozycji pod własną playlistą.
     suggest: Option<String>,
     covers: Option<Value>,
+    info: ListInfo,
 }
 
 async fn playlist_page(
@@ -424,7 +534,9 @@ async fn playlist_page(
         });
     };
     // utwory albumu nie mają wykonawcy, a odcinki nazwy audycji; nagłówek je zna
-    let title = playlist_head(&data).title;
+    let PlaylistHead {
+        title, description, ..
+    } = playlist_head(&data);
     let album_artist = if browse_id.starts_with("MPRE") {
         find_renderer(&data, "musicResponsiveHeaderRenderer")
             .map(|h| artist_names(arr(&h["straplineTextOne"]["runs"])))
@@ -446,6 +558,10 @@ async fn playlist_page(
         playlist_id,
         saved,
         suggest: suggestions_token(&data),
+        info: ListInfo {
+            about: description,
+            ..list_info(&data, l)
+        },
         covers: header_covers(&data).filter(|_| browse_id.starts_with("MPRE")),
         tracks: extract_all_tracks(root, l),
         next: continuation_token(root),
@@ -750,6 +866,14 @@ pub struct SearchPage {
     fix: Option<Correction>,
 }
 
+fn search_fields(query: &str, params: Option<&str>) -> Value {
+    let mut f = json!({ "query": query });
+    if let Some(p) = params.filter(|p| !p.is_empty()) {
+        f["params"] = json!(p);
+    }
+    f
+}
+
 async fn search(
     ctx: &Ctx,
     l: &Labels,
@@ -760,13 +884,7 @@ async fn search(
     let paged = continuation.is_some();
     let fields = match continuation {
         Some(token) => json!({ "continuation": token }),
-        None => {
-            let mut f = json!({ "query": query.unwrap_or_default() });
-            if let Some(p) = params.filter(|p| !p.is_empty()) {
-                f["params"] = json!(p);
-            }
-            f
-        }
+        None => search_fields(&query.unwrap_or_default(), params.as_deref()),
     };
     let data = api_json(ctx, "search", fields, 10).await?;
     // odpowiedź na token powtarza w `contents` nagłówek pierwszej strony, wyniki są tylko w continuationContents
