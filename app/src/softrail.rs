@@ -143,6 +143,11 @@ impl Rail {
         Ok(())
     }
 
+    /// Miejsce szyny zna tu układ okna, więc przesuwa się sama.
+    pub fn shift(&mut self, _: [f32; 4]) -> Result<()> {
+        Ok(())
+    }
+
     /// Świeży tekst wchodzi łagodnie: krycie jedzie od zera, gdy szyna pokaże się dopiero w następnym obiegu.
     pub fn enter(&self) -> Result<()> {
         if let Some(w) = self.window.upgrade() {
@@ -268,7 +273,7 @@ impl Rail {
         }
         let haze = s.haze(i);
         if haze > 0.0 {
-            let (t, pad) = hazy(&d.face, haze);
+            let (t, pad) = hazy(&d.face, haze, 1);
             let (w, h) = (t.w as f32, t.h as f32);
             row.second = !row.second;
             *(if row.second { &mut row.b } else { &mut row.a }) = tile(image(&t), left - pad, top - pad, w, h);
