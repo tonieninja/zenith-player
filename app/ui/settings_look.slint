@@ -66,6 +66,7 @@ component Chip inherits Rectangle {
 }
 
 component Heading inherits Text {
+    font-family: Theme.head-font;
     font-weight: Theme.fw-heavy;
     color: Theme.text-primary;
     wrap: word-wrap;
@@ -334,6 +335,8 @@ export component SettingsView inherits Rectangle {
                     animate shown { duration: Settings.bare || Theme.veils ? 0ms : Theme.dur(220ms); easing: Theme.ease-out; }
                     opacity: self.shown;
                     head := HorizontalLayout {
+                        // zmienia się zawsze, bo klatka bez zmian nie odsłoniłaby działu z jedną kolumną
+                        opacity: Settings.half ? 0 : 1;
                         height: 54px;
                         padding-bottom: 14px;
                         spacing: 16px;
@@ -364,6 +367,7 @@ export component SettingsView inherits Rectangle {
                         }
                     }
                     if root.home: VerticalLayout {
+                        opacity: Settings.half ? 0 : 1;
                         for p in Settings.picks: VerticalLayout {
                             padding-bottom: 12px;
                             Plate {
@@ -422,6 +426,7 @@ export component SettingsView inherits Rectangle {
                         spacing: 16px;
                         alignment: start;
                         for k in cards.n: VerticalLayout {
+                            opacity: Settings.half && k > 0 ? 0 : 1;
                             width: (root.main-w - (cards.n - 1) * 16px) / cards.n;
                             alignment: start;
                             for g in Settings.groups: VerticalLayout {
