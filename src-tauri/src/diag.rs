@@ -323,7 +323,8 @@ fn push(level: Level, line: String) {
     if cfg!(any(debug_assertions, not(windows)))
         && (level != Level::Debug || crate::debug_log_enabled())
     {
-        eprintln!("{msg}");
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), "{msg}");
     }
     let mut g = LOG.lock().unwrap_or_else(|p| p.into_inner());
     if g.len() >= MAX_LINES {
@@ -437,6 +438,27 @@ pub fn nerd_stats(src: String) -> NerdStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_stderr_does_not_end_the_program() {
+        use std::process::{Command, Stdio};
+        const NAME: &str = "diag::tests::a_closed_stderr_does_not_end_the_program";
+        if std::env::var_os("ZENITH_MUTE_CHILD").is_some() {
+            let _ = std::io::stdin().read_line(&mut String::new());
+            return error("nobody reads this".into());
+        }
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture", NAME])
+            .env("ZENITH_MUTE_CHILD", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stderr.take());
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
+    }
 
     #[test]
     fn query_strings_never_reach_the_log() {

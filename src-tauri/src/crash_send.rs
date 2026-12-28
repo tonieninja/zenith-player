@@ -125,6 +125,12 @@ pub(crate) fn report(all: &[Entry], i: usize, crash_dir: &Path) -> serde_json::V
                 .collect()
         })
         .unwrap_or_default();
+    let mut next = all[i + 1..].iter().map(Entry::msg);
+    let back = next
+        .find(|m| m.starts_with(crate::crash::HANG))
+        .and_then(|m| m.split_once("is back"))
+        .filter(|_| k == "hang")
+        .map_or(String::new(), |m| format!(", back{}", m.1));
     let mut body = json!({
         "app": env!("CARGO_PKG_VERSION"),
         "os": chars(&crate::report::os_name(), 80),
@@ -132,7 +138,7 @@ pub(crate) fn report(all: &[Entry], i: usize, crash_dir: &Path) -> serde_json::V
         "gpu": chars(&gpu(), 120),
         "kind": k,
         "place": chars(place, 200),
-        "summary": chars(&no_ids(&crate::diag::anonymize(msg)), 600),
+        "summary": chars(&no_ids(&crate::diag::anonymize(msg)), 600) + &back,
         "plugins": plugins,
         "log": log,
     });
@@ -294,6 +300,23 @@ mod tests {
             None
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_hang_report_says_if_the_window_came_back() {
+        let at = |s: &str| Entry::at(1000, Level::Error, s);
+        let hang = "[hang] main thread has not responded for 10 s";
+        let back = at("[hang] main thread is back after 12.4 s");
+        let all = [at(hang), at("[app] x"), back, at(hang)];
+        let said = |i| report(&all, i, Path::new("none"))["summary"].clone();
+        let stuck = "main thread has not responded for 10 s";
+        assert_eq!(said(0), format!("{stuck}, back after 12.4 s"));
+        assert_eq!(said(3), stuck);
+        let at = "at libwayland.client.so.0+0x6A1C < zenith+0x52F1B30";
+        let all = [Entry::at(1000, Level::Error, &format!("{hang} {at}"))];
+        let r = report(&all, 0, Path::new("none"));
+        assert_eq!(r["place"], "libwayland.client.so.0+0x6A1C");
+        assert_eq!(r["summary"], format!("{stuck} {at}"));
     }
 
     fn one_post(path: &str) -> (String, std::thread::JoinHandle<String>) {

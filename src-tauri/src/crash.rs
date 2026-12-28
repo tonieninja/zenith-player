@@ -131,12 +131,16 @@ fn collect(dir: &Path, closed: bool) {
     if let Some(tail) = last_words(&text(&dir.join(STDERR)), calm) {
         diag::error(format!("{CRASH} stderr of the previous run: {tail}"));
     }
-    if std::fs::remove_file(dir.join(HUNG)).is_ok() {
+    if hung(dir, closed) {
         diag::error(format!(
             "{HANG} the previous run ended while the window was not responding"
         ));
     }
     prune(dir);
+}
+
+fn hung(dir: &Path, closed: bool) -> bool {
+    std::fs::remove_file(dir.join(HUNG)).is_ok() && !closed
 }
 
 fn prune(dir: &Path) {
@@ -168,13 +172,42 @@ pub fn watch_main(post: impl Fn(Box<dyn FnOnce() + Send>) -> bool + Send + 'stat
     let limit = Duration::from_secs(10);
     let _ = std::thread::Builder::new()
         .name("zenith-watchdog".into())
-        .spawn(move || watch(post, tick, limit, on_hang, on_back));
+        .spawn(move || {
+            #[cfg(windows)]
+            let post = {
+                let low = std::cell::Cell::new(false);
+                move |f| {
+                    note_memory(&low);
+                    post(f)
+                }
+            };
+            watch(post, tick, limit, on_hang, on_back)
+        });
+}
+
+#[cfg(windows)]
+fn note_memory(low: &std::cell::Cell<bool>) {
+    let (left, used) = imp::memory();
+    let was = low.replace(running_out(left, low.get()));
+    if low.get() && !was {
+        diag::warn(format!(
+            "[zenith] the computer is running out of memory: {} MB left, Zenith holds {} MB",
+            left >> 20,
+            used >> 20
+        ));
+    }
+}
+
+#[cfg(windows)]
+fn running_out(left: u64, was: bool) -> bool {
+    left < if was { 1 << 30 } else { 512 << 20 }
 }
 
 fn on_hang(stale: Duration) {
     diag::error(format!(
-        "{HANG} main thread has not responded for {} s",
-        stale.as_secs()
+        "{HANG} main thread has not responded for {} s{}",
+        stale.as_secs(),
+        imp::main_stack()
     ));
     if let Some(dir) = DIR.get() {
         let _ = std::fs::write(dir.join(HUNG), b"");
@@ -210,8 +243,10 @@ fn watch(
             return;
         }
         std::thread::sleep(tick);
-        if sent.elapsed() > tick * 3 {
-            beat.store(ms(), Ordering::Relaxed);
+        if sent.elapsed() >= limit {
+            if hung.is_none() {
+                beat.store(ms(), Ordering::Relaxed);
+            }
             continue;
         }
         let last = beat.load(Ordering::Relaxed);
@@ -485,6 +520,28 @@ mod imp {
         }
     }
 
+    pub fn main_stack() -> &'static str {
+        ""
+    }
+
+    pub fn memory() -> (u64, u64) {
+        use windows_sys::Win32::System::ProcessStatus::*;
+        use windows_sys::Win32::System::SystemInformation::*;
+        // SAFETY: obie struktury to same liczby, a ich rozmiar trafia do pola, z którego czyta go system
+        unsafe {
+            let mut s: MEMORYSTATUSEX = std::mem::zeroed();
+            s.dwLength = size_of_val(&s) as u32;
+            let mut p: PROCESS_MEMORY_COUNTERS_EX = std::mem::zeroed();
+            p.cb = size_of_val(&p) as u32;
+            let known = GlobalMemoryStatusEx(&mut s) != 0;
+            K32GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut p).cast(), p.cb);
+            (
+                if known { s.ullAvailPageFile } else { u64::MAX },
+                p.PrivateUsage as u64,
+            )
+        }
+    }
+
     pub fn dump_main(path: &Path) {
         dump_tid(path, MAIN.load(SeqCst));
     }
@@ -543,7 +600,7 @@ mod imp {
     use std::fmt::Write as _;
     use std::os::fd::{AsRawFd, IntoRawFd};
     use std::path::Path;
-    use std::sync::atomic::{AtomicI32, Ordering::SeqCst};
+    use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering::SeqCst};
     use std::sync::OnceLock;
 
     const SIGNALS: [c_int; 5] = [
@@ -555,6 +612,13 @@ mod imp {
     ];
     static FD: AtomicI32 = AtomicI32::new(-1);
     static OLD: OnceLock<[libc::sigaction; 5]> = OnceLock::new();
+    static MAIN: AtomicI32 = AtomicI32::new(0);
+    static CALLS: [AtomicUsize; 24] = [const { AtomicUsize::new(0) }; 24];
+    static GOT: AtomicUsize = AtomicUsize::new(0);
+
+    fn ask() -> c_int {
+        libc::SIGRTMIN() + 7
+    }
 
     pub fn install(dir: &Path) -> Result<(), String> {
         let f = std::fs::File::create(dir.join(SUMMARY)).map_err(|e| e.to_string())?;
@@ -570,16 +634,72 @@ mod imp {
             let mut old: [libc::sigaction; 5] = std::mem::zeroed();
             let mut act: libc::sigaction = std::mem::zeroed();
             act.sa_sigaction = on_signal as *const () as usize;
-            act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+            libc::backtrace([std::ptr::null_mut(); 1].as_mut_ptr(), 1);
             for (i, &s) in SIGNALS.iter().enumerate() {
                 libc::sigaction(s, std::ptr::null(), &mut old[i]);
             }
             let _ = OLD.set(old);
             for &s in &SIGNALS {
+                let spare = if s == libc::SIGABRT {
+                    0
+                } else {
+                    libc::SA_ONSTACK
+                };
+                act.sa_flags = libc::SA_SIGINFO | spare;
                 libc::sigaction(s, &act, std::ptr::null_mut());
             }
         }
+        listen();
         Ok(())
+    }
+
+    pub fn listen() {
+        // SAFETY: zerowa struktura to poprawny sigaction, a handler żyje przez cały program
+        unsafe {
+            let mut act: libc::sigaction = std::mem::zeroed();
+            act.sa_sigaction = on_ask as *const () as usize;
+            act.sa_flags = libc::SA_SIGINFO | libc::SA_RESTART;
+            libc::backtrace([std::ptr::null_mut(); 1].as_mut_ptr(), 1);
+            libc::sigaction(ask(), &act, std::ptr::null_mut());
+            MAIN.store(libc::syscall(libc::SYS_gettid) as i32, SeqCst);
+        }
+    }
+
+    extern "C" fn on_ask(_: c_int, _: *mut libc::siginfo_t, ctx: *mut c_void) {
+        let mut calls = [std::ptr::null_mut(); CALLS.len()];
+        // SAFETY: errno wraca do przerwanego kodu, a backtrace wczytało swoją bibliotekę już w install
+        unsafe {
+            let errno = *libc::__errno_location();
+            let n = libc::backtrace(calls.as_mut_ptr(), calls.len() as c_int).max(0) as usize;
+            let at = pc(ctx);
+            let from = calls[..n].iter().position(|&c| c as usize == at);
+            let calls = &calls[from.unwrap_or(0)..n];
+            for (to, c) in CALLS.iter().zip(calls) {
+                to.store(*c as usize, SeqCst);
+            }
+            GOT.store(calls.len(), SeqCst);
+            *libc::__errno_location() = errno;
+        }
+    }
+
+    pub fn main_stack() -> String {
+        GOT.store(0, SeqCst);
+        // SAFETY: sygnał ma swój handler od install i idzie do wątku tego procesu
+        unsafe { libc::syscall(libc::SYS_tgkill, libc::getpid(), MAIN.load(SeqCst), ask()) };
+        for _ in 0..50 {
+            if GOT.load(SeqCst) > 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let mut b = Buf::new();
+        for c in &CALLS[..GOT.load(SeqCst)] {
+            let _ = b.write_str(if b.n == 0 { " at " } else { " < " });
+            // SAFETY: dladdr przyjmuje każdy adres
+            unsafe { module(&mut b, c.load(SeqCst)) };
+        }
+        plain(&mut b);
+        String::from_utf8_lossy(b.bytes()).into_owned()
     }
 
     extern "C" fn on_signal(sig: c_int, info: *mut libc::siginfo_t, ctx: *mut c_void) {
@@ -602,8 +722,36 @@ mod imp {
             if let (Some(old), Some(i)) = (OLD.get(), SIGNALS.iter().position(|&s| s == sig)) {
                 libc::sigaction(sig, &old[i], std::ptr::null_mut());
             }
+            if sig == libc::SIGABRT {
+                let b = callers(pc(ctx));
+                libc::write(FD.load(SeqCst), b.bytes().as_ptr().cast(), b.n);
+            }
             if outside {
                 libc::raise(sig);
+            }
+        }
+    }
+
+    unsafe fn callers(at: usize) -> Buf {
+        let (mut b, mut name) = (Buf::new(), [0u8; 16]);
+        libc::prctl(libc::PR_GET_NAME, name.as_mut_ptr());
+        let name = CStr::from_ptr(name.as_ptr().cast()).to_bytes();
+        let _ = write!(b, ", thread {}", String::from_utf8_lossy(name));
+        let mut calls = [std::ptr::null_mut(); 24];
+        let n = libc::backtrace(calls.as_mut_ptr(), calls.len() as c_int).max(0) as usize;
+        let from = calls[..n].iter().position(|&c| c as usize == at);
+        for &c in &calls[from.map_or(0, |i| i + 1)..n] {
+            let _ = b.write_str(" < ");
+            module(&mut b, c as usize);
+        }
+        plain(&mut b);
+        b
+    }
+
+    fn plain(b: &mut Buf) {
+        for c in &mut b.b[..b.n] {
+            if matches!(*c, b'-' | b'_') {
+                *c = b'.';
             }
         }
     }
@@ -659,6 +807,9 @@ mod imp {
     pub fn install(_dir: &std::path::Path) -> Result<(), String> {
         Ok(())
     }
+    pub fn main_stack() -> &'static str {
+        ""
+    }
     pub fn dump_main(_path: &std::path::Path) {}
     pub fn dump_audio(_path: &std::path::Path) {}
     pub fn note_audio() {}
@@ -678,6 +829,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn little_memory_is_told_once_until_it_comes_back() {
+        let gb = 1 << 30;
+        assert!(running_out(gb / 4, false) && !running_out(gb * 3 / 4, false));
+        assert!(running_out(gb * 3 / 4, true) && !running_out(gb, true));
+        let (left, used) = imp::memory();
+        assert!(left > 0 && left < u64::MAX && used > 0 && used < 64 * gb);
     }
 
     #[test]
@@ -776,6 +937,18 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_slept_as_a_whole_is_not_a_hang() {
+        let posts = AtomicUsize::new(0);
+        let post = move |f: Box<dyn FnOnce() + Send>| {
+            f();
+            std::thread::sleep(Duration::from_millis(60));
+            posts.fetch_add(1, Ordering::SeqCst) < 3
+        };
+        let (tick, limit) = (Duration::from_millis(40), Duration::from_millis(80));
+        watch(post, tick, limit, |s| panic!("{s:?}"), |_| ());
+    }
+
+    #[test]
     fn the_previous_crash_lands_in_the_log_and_waits_for_sending() {
         let dir = tmp("collect");
         std::fs::write(
@@ -811,6 +984,30 @@ mod tests {
             !names.iter().any(|n| n == HUNG || n == SUMMARY),
             "{names:?}"
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_stuck_window_thread_says_where_it_stands() {
+        imp::listen();
+        let asked = std::thread::spawn(imp::main_stack);
+        while !asked.is_finished() {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let at = asked.join().unwrap();
+        assert!(at.starts_with(" at ") && at.contains("+0x"), "{at}");
+        assert!(at.contains(" < "), "{at}");
+    }
+
+    #[test]
+    fn a_marker_left_after_closing_is_not_a_hang() {
+        let dir = tmp("hung");
+        for (closed, told) in [(false, true), (true, false)] {
+            std::fs::write(dir.join(HUNG), b"").unwrap();
+            assert_eq!(hung(&dir, closed), told);
+            assert!(!dir.join(HUNG).exists());
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -924,6 +1121,7 @@ mod tests {
             said.contains("sent by sh") && said.ends_with("adapter lost"),
             "{said}"
         );
+        assert!(said.contains(", thread ") && said.contains(" < "), "{said}");
     }
 
     #[cfg(any(windows, target_os = "linux"))]
