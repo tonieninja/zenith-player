@@ -82,6 +82,7 @@
     },
     "linux": {
       "rpm": {
+        "compression": { "type": "xz", "level": 9 },
         "desktopTemplate": "linux/zenith.desktop",
         "postInstallScript": "linux/postinst.sh",
         "files": {
@@ -100,6 +101,7 @@
         ]
       },
       "deb": {
+        "compression": { "type": "xz", "level": 9 },
         "section": "sound",
         "desktopTemplate": "linux/zenith.desktop",
         "postInstallScript": "linux/postinst.sh",
@@ -114,7 +116,7 @@
           "libx11-xcb1",
           "libasound2t64 | libasound2"
         ],
-        "recommends": ["pulseaudio-utils", "fonts-noto-cjk", "fonts-noto-color-emoji"]
+        "recommends": ["pkexec | policykit-1", "pulseaudio-utils", "fonts-noto-cjk", "fonts-noto-color-emoji"]
       }
     }
   },

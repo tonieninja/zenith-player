@@ -1,3 +1,5 @@
+use std::io::Write;
+
 // AAC wielokanałowy i HE-AAC; makra te same, które ustawia CMake biblioteki
 fn faad2() {
     let dir = "vendor/faad2";
@@ -28,8 +30,38 @@ fn faad2() {
         .compile("faad");
 }
 
+/// Teksty okna: klucze raz i spakowane teksty każdego języka; jako JSON zajmowały pięć razy więcej.
+fn texts() {
+    let dir = "../src/i18n/locales";
+    println!("cargo:rerun-if-changed={dir}");
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let read = |path: &std::path::Path| -> std::collections::BTreeMap<String, String> {
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    };
+    let en = read(&std::path::Path::new(dir).join("en.json"));
+    std::fs::write(
+        out.join("keys.rs"),
+        format!("{:?}", en.keys().collect::<Vec<_>>()),
+    )
+    .unwrap();
+    for file in std::fs::read_dir(dir).unwrap().flatten() {
+        let own = read(&file.path());
+        let to = out.join(file.path().with_extension("z").file_name().unwrap());
+        let mut z = flate2::write::DeflateEncoder::new(
+            std::fs::File::create(to).unwrap(),
+            flate2::Compression::best(),
+        );
+        for (key, text) in &en {
+            // brakujący klucz dostaje angielski tekst
+            write!(z, "{}\0", own.get(key).unwrap_or(text)).unwrap();
+        }
+        z.finish().unwrap();
+    }
+}
+
 fn main() {
     faad2();
+    texts();
     if std::env::var("CARGO_CFG_TARGET_OS").ok().as_deref() == Some("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").ok().as_deref() == Some("msvc")
     {

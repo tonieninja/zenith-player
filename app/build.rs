@@ -1,11 +1,17 @@
+use std::io::Write;
+
 /// Licencje bibliotek trafiają tylko do wydań: czytanie ich trwa kilka sekund i wymaga Node.
 fn licenses() {
-    let out = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("licenses.txt");
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let packed = std::fs::File::create(out.join("licenses.z")).unwrap();
+    let mut packed = flate2::write::DeflateEncoder::new(packed, flate2::Compression::best());
+    let out = out.join("licenses.txt");
     println!("cargo:rerun-if-changed=Cargo.lock");
     println!("cargo:rerun-if-changed=../scripts/dependencies.mjs");
     println!("cargo:rerun-if-env-changed=ZENITH_LICENSES");
     if std::env::var("PROFILE").as_deref() != Ok("release") && std::env::var_os("ZENITH_LICENSES").is_none() {
-        return std::fs::write(out, "Libraries in Zenith: release build only").unwrap();
+        packed.write_all(b"Libraries in Zenith: release build only").unwrap();
+        return;
     }
     let made = std::process::Command::new("node")
         .current_dir("..")
@@ -14,6 +20,7 @@ fn licenses() {
         .status();
     // wydanie bez tekstów licencji łamałoby licencje tych bibliotek
     assert!(made.is_ok_and(|s| s.success()), "scripts/dependencies.mjs native");
+    packed.write_all(&std::fs::read(out).unwrap()).unwrap();
 }
 
 /// Wydanie bez identyfikatora otworzyłoby pusty profil QA, czyli dla użytkownika zniknęłoby wszystko.

@@ -3,7 +3,20 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const PERMISSIONS = ['player', 'storage'];
-const SKINS = ['', 'coral', 'fjord', 'pixel', 'contrast', 'mono', 'gazette', 'brut'];
+const SKINS = [
+  '',
+  'coral',
+  'fjord',
+  'pixel',
+  'contrast',
+  'mono',
+  'gazette',
+  'brut',
+  'glass',
+  'hifi',
+  'mochi',
+  'blueprint',
+];
 
 export function look(t) {
   const bad = (why) => {

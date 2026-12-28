@@ -218,7 +218,7 @@ fn form_os(flatpak: bool) -> &'static str {
         Kind::Deb => "Linux (deb)",
         Kind::Rpm => "Linux (rpm)",
         Kind::AppImage => "Linux (AppImage)",
-        _ => "Linux (AUR, Nix, tar.gz or your own build)",
+        _ => "Linux (AUR, Nix, tar.xz or your own build)",
     }
 }
 
