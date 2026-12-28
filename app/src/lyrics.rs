@@ -6,6 +6,7 @@ use crate::layers::windows::{Compositor, Node};
 use crate::lyricsheet::*;
 use crate::lyricsview::Verse;
 use crate::paint::Tile;
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 pub use windows::core::Result;
@@ -19,8 +20,10 @@ const FEATHER_SLICES: usize = 8;
 const SPARE: usize = 12;
 /// A tyle zwykły: litery, wypełnienie z blaskiem, poświata i jedna albo dwie długie sylaby.
 const SUNG: usize = 6;
-/// Dopóki trwa przejście, zamykanie okien opóźniałoby jego klatki.
+/// Dopóki trwa przejście, zakładanie i zamykanie okien opóźniałoby jego klatki.
 const CLOSE_AFTER: Duration = Duration::from_millis(600);
+/// Praca na jeden obieg pętli: z ostatnim rozpoczętym kawałkiem mieści się obok klatki 200 Hz.
+const PIECE: Duration = Duration::from_millis(1);
 
 /// Wypełnienie jednego wiersza ekranu: suwak jedzie z krawędzią, a treść pasków cofa się o tyle samo, więc stoi.
 struct WipeRow {
@@ -54,10 +57,59 @@ struct Wipe {
     span: f64,
 }
 
+/// Wypełnienie w budowie: całe naraz trzymało okno do 8 ms, dłużej niż klatkę.
+struct Making {
+    rows: std::vec::IntoIter<(usize, Sweep)>,
+    now: Option<Band>,
+    /// litery z cieniem i numer części, z której są
+    fill: Option<(usize, Tile)>,
+    span: f64,
+    out: Vec<WipeRow>,
+    lifts: Vec<Lift>,
+    cuts: Vec<[f32; 4]>,
+    sources: Vec<Node>,
+}
+
+/// Wiersz ekranu w budowie: jego źródła i to, co jeszcze z nich powstanie.
+struct Band {
+    fill: usize,
+    row: karaoke::Row,
+    frames: Vec<(f64, f32)>,
+    text: Node,
+    glow: Node,
+    pad: f32,
+    above: f32,
+    full: f32,
+    jobs: VecDeque<Job>,
+}
+
+enum Job {
+    Whole,
+    Window(f32, f32, Option<karaoke::Swell>),
+    Glow,
+}
+
+/// Litery wiersza, którego warstwy powstają w kolejnych obiegach pętli, i to, co z nich już stoi.
+struct Ready {
+    i: usize,
+    state: State,
+    d: Rc<Drawn>,
+    made: Option<(Fresh, Option<Making>)>,
+}
+
+/// Zmiana wiersza w toku: jej warstwy powstają niewidoczne, w kolejnych obiegach pętli, a ekran zmienia się na końcu.
+struct Change {
+    from: f32,
+    shift: f32,
+    near: Vec<usize>,
+    /// gotowe warstwy pierwszych wierszy z `near`
+    fresh: Vec<Fresh>,
+}
+
 /// Litery wiersza w jednym kroju razem z ich wypełnieniem.
 struct Face {
     body: Node,
-    _text: Node,
+    text: Node,
     wipe: Option<Wipe>,
     /// lewy górny róg i szerokość kafelka w wierszu, px fizyczne
     at: (f32, f32),
@@ -93,6 +145,13 @@ struct Fresh {
     sharp: Option<Rc<Drawn>>,
 }
 
+/// Czego brakuje wierszowi; `kept` to jego ostre litery, gdy mają już dobry krój.
+struct Wants {
+    face: bool,
+    glow: bool,
+    kept: Option<Rc<Drawn>>,
+}
+
 pub struct Rail {
     comp: Rc<Compositor>,
     owner: HWND,
@@ -101,8 +160,12 @@ pub struct Rail {
     sheet: Sheet<Shown>,
     /// niewidoczna, dopóki `draw_next` nie narysuje jej wierszy
     pub waits: bool,
-    /// litery śpiewanego wiersza, którego warstwy powstaną w następnych obiegach pętli
-    ready: Option<(usize, State, Rc<Drawn>)>,
+    /// wiersze zapasu poza ekranem czekają na `draw_next`
+    pub late: bool,
+    ready: Option<Ready>,
+    change: Option<Change>,
+    /// szyna sprzed zmiany rozmiaru albo napisów; stoi na ekranie, dopóki ta czeka
+    pub was: Option<Box<Rail>>,
 }
 
 /// Zmiany warstw po zniknięciu szyny.
@@ -113,9 +176,16 @@ pub fn flush() {
 /// Warstwy wierszy schodzą po wierszu na obieg pętli: wszystkie naraz zajmowały całą klatkę.
 fn close(mut rows: Vec<Shown>) {
     match rows.pop() {
-        Some(_) => slint::Timer::single_shot(Duration::ZERO, move || close(rows)),
+        Some(_) => crate::lyricsview::between_frames(move || close(rows)),
         None => flush(),
     }
+}
+
+fn frame(comp: &Compositor, view: &Node, [x, y, w, h]: [f32; 4], scale: f32) -> Result<()> {
+    view.place(x, y)?;
+    // poświata pierwszej i ostatniej litery wychodzi poza kolumnę tekstu
+    let side = 32.0 * scale;
+    comp.clip(view, -side, 0.0, w + 2.0 * side, h)
 }
 
 impl Drop for Rail {
@@ -141,16 +211,26 @@ impl Rail {
         scale: f32,
         style: Style,
     ) -> Result<Self> {
-        let [x, y, w, h] = rect;
+        let [_, _, w, h] = rect;
         let view = comp.front()?;
-        view.place(x, y)?;
-        // poświata pierwszej i ostatniej litery wychodzi poza kolumnę tekstu
-        let side = 32.0 * scale;
-        comp.clip(&view, -side, 0.0, w + 2.0 * side, h)?;
+        frame(&comp, &view, rect, scale)?;
         let track = comp.group(Some(&view))?;
         let sheet = Sheet::new(w, h, scale, style, false)
             .map_err(|e| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e))?;
-        Ok(Rail { comp, owner, view, track, sheet, waits: false, ready: None })
+        Ok(Rail { comp, owner, view, track, sheet, waits: false, late: false, ready: None, change: None, was: None })
+    }
+
+    /// Gotowe wiersze w innym miejscu okna: rozciągane woła to przy każdym kroku, a `new` dopiero na końcu.
+    pub fn shift(&mut self, rect: [f32; 4]) -> Result<()> {
+        for r in [Some(&*self), self.was.as_deref()].into_iter().flatten() {
+            frame(&r.comp, &r.view, rect, r.sheet.scale)?;
+        }
+        self.comp.commit()
+    }
+
+    /// W innych barwach stary tekst byłby przez chwilę nieczytelny na nowym tle, więc wtedy nie może zostać na ekranie.
+    pub fn same_ink(&self, style: &Style) -> bool {
+        (self.sheet.style.text, self.sheet.style.ink) == (style.text, style.ink)
     }
 
     /// Poświata ::before (miękka) albo ::after kafelka, którego lewy górny róg stoi w (x, y) wiersza.
@@ -174,52 +254,88 @@ impl Rail {
 
     /// Jak `set_lines`, ale wiersze rysuje `draw_next`, po jednym: wszystkie naraz zatrzymywały okno na 40 ms.
     pub fn lay(&mut self, lines: Vec<Verse>, timing: Vec<Timing>, idx: Option<usize>) -> Result<()> {
-        self.sheet.fill(lines, timing, idx);
-        self.track.place(0.0, self.sheet.scroll.to())?;
+        self.sheet.lay(lines, timing, idx);
         self.waits = true;
         self.view.set_opacity(0.0)
     }
 
-    /// Następny krok szyny z `lay`: wiersz, a po ostatnim łagodne wejście i okna na zapas; false, gdy już wszystko jest.
+    /// Następny krok szyny: wiersz, po ostatnim łagodne wejście, a potem okna na zapas; false, gdy nie ma co robić.
     pub fn draw_next(&mut self) -> Result<bool> {
-        if !self.waits {
-            return self.comp.stock(self.owner, SPARE);
+        if let Some(mut c) = self.change.take() {
+            if self.prepare(&mut c, PIECE)? {
+                self.change = Some(c);
+            } else {
+                self.apply(c)?;
+            }
+            return Ok(true);
+        }
+        let waits = self.waits;
+        if waits && !self.sheet.measured() {
+            self.sheet.measure_next(PIECE);
+            self.track.place(0.0, self.sheet.scroll.to())?;
+            return Ok(true);
         }
         let near = self.sheet.near(-self.sheet.scroll.now());
         let old = |sheet: &Sheet<Shown>, i: usize| {
-            sheet.rows[i].shown.as_ref().is_none_or(|s| s.drawn != sheet.rows[i].state || s.haze != sheet.haze(i))
+            let stale = |s: &Shown| waits && (s.drawn != sheet.rows[i].state || s.haze != sheet.haze(i));
+            sheet.rows[i].shown.as_ref().is_none_or(stale)
         };
         if let Some(i) = near.into_iter().find(|&i| old(&self.sheet, i)) {
-            // śpiewany wiersz to kilka okien i najwięcej liczenia, więc litery, okna i warstwy idą w osobnych obiegach
+            // litery i warstwy wiersza razem zajmują większość klatki, a śpiewany ma jeszcze kilka okien
             let state = self.sheet.rows[i].state;
-            if state == State::Active && self.ready.as_ref().is_none_or(|r| (r.0, r.1) != (i, state)) {
-                self.ready = Some((i, state, Rc::new(self.sheet.draw(i, state, self.sheet.wipes(i)))));
+            let sung = state == State::Active;
+            if self.ready.as_ref().is_none_or(|r| (r.i, r.state) != (i, state)) {
+                let d = Rc::new(self.sheet.draw(i, state, sung && self.sheet.wipes(i)));
+                self.ready = Some(Ready { i, state, d, made: None });
                 return Ok(true);
             }
-            if state == State::Active && self.comp.stock(self.owner, SUNG)? {
+            if sung && self.comp.stock(self.owner, SUNG)? {
                 return Ok(true);
             }
-            self.sheet.rows[i].shown = None;
-            let ready = self.ready.take().filter(|r| (r.0, r.1) == (i, state)).map(|r| r.2);
-            let new = self.draw_new(i, ready)?;
+            let Some(mut r) = self.ready.take() else { return Ok(true) };
+            let new = if waits && sung && self.sheet.wipes(i) {
+                let t = Instant::now();
+                while self.sung_step(&mut r)? {
+                    if t.elapsed() > PIECE {
+                        self.ready = Some(r);
+                        return Ok(true);
+                    }
+                }
+                self.sheet.rows[i].shown = None;
+                r.made.map(|m| m.0).unwrap_or_default()
+            } else {
+                self.sheet.rows[i].shown = None;
+                self.draw_new(i, Some(r.d))?
+            };
             self.show(i, new, 0.0, 0.0)?;
             // wypełnienie liczy się od tej chwili, a jego animacja rusza dopiero z commit
             self.comp.commit()?;
             return Ok(true);
         }
+        if !waits {
+            return self.comp.stock(self.owner, SPARE);
+        }
         self.waits = false;
         // zmiana wiersza w trakcie rysowania przestawiła te już gotowe
         self.sync(-self.sheet.scroll.to(), 0.0)?;
-        self.view.fade(&self.comp.motion(&[Step { at: 0.0, secs: 0.3, from: 0.0, to: 1.0, ease: Ease::Linear }])?)?;
+        match self.was.take() {
+            Some(_) => self.view.set_opacity(1.0)?,
+            None => {
+                let step = Step { at: 0.0, secs: 0.3, from: 0.0, to: 1.0, ease: Ease::Linear };
+                self.view.fade(&self.comp.motion(&[step])?)?;
+            }
+        }
         self.comp.commit()?;
-        Ok(true)
+        // okna na zapas powstają po wejściu odtwarzacza, bo zabierały jego klatkom odświeżenia
+        slint::Timer::single_shot(CLOSE_AFTER, crate::lyricsview::draw_rest);
+        Ok(false)
     }
 
     /// Tekst poprzedniego utworu gaśnie, a warstwy znikają, gdy już go nie widać.
     pub fn leave(mut self) -> Result<()> {
         const OUT: f64 = 0.18;
         if self.waits {
-            return Ok(());
+            return self.was.take().map_or(Ok(()), |r| r.leave());
         }
         self.view.fade(&self.comp.motion(&[Step { at: 0.0, secs: OUT, from: 1.0, to: 0.0, ease: Ease::Linear }])?)?;
         self.comp.commit()?;
@@ -240,6 +356,10 @@ impl Rail {
 
     /// Wiersz pod myszą (`y` w px fizycznych od górnej krawędzi szyny, None poza nią).
     pub fn hover(&mut self, y: Option<f32>) -> Result<()> {
+        // po ostatnim kawałku zmiany wiersza okno woła to jeszcze raz
+        if self.change.is_some() {
+            return Ok(());
+        }
         let row = y.and_then(|y| self.sheet.row_at(y));
         if row == self.sheet.hover {
             return Ok(());
@@ -264,6 +384,7 @@ impl Rail {
     /// Kółko przesuwa listę o `dy` px fizycznych (dodatnie w dół) w granicach: auto;
     /// po chwili spokoju następna zmiana wiersza wraca do środka.
     pub fn scroll_by(&mut self, dy: f32) -> Result<()> {
+        self.finish()?;
         self.sheet.away = Some(Instant::now());
         let to = self.sheet.wheel_to(dy);
         let from = -self.sheet.scroll.now();
@@ -283,11 +404,85 @@ impl Rail {
         if idx == self.sheet.idx {
             return Ok(());
         }
+        self.finish()?;
         let shift = self.sheet.activate(idx);
         let to = -self.sheet.scroll.to();
-        self.track.place(0.0, -to)?;
-        self.sync(to - shift, shift)?;
+        // wiersze szyny z `lay` rysuje `draw_next`
+        if self.waits {
+            self.track.place(0.0, -to)?;
+            return self.comp.commit();
+        }
+        self.tidy();
+        let from = to - shift;
+        let mut near = self.in_view(self.sheet.reach(from), from);
+        // ruch wypełnienia liczy się od końca zmiany, więc śpiewany wiersz powstaje ostatni
+        near.sort_by_key(|&i| self.sheet.rows[i].state == State::Active);
+        self.ready = None;
+        self.change = Some(Change { from, shift, near, fresh: Vec::new() });
+        self.late = true;
+        Ok(())
+    }
+
+    /// Zaczęta zmiana wiersza od razu do końca.
+    pub fn finish(&mut self) -> Result<()> {
+        let Some(mut c) = self.change.take() else { return Ok(()) };
+        self.prepare(&mut c, Duration::MAX)?;
+        self.apply(c)
+    }
+
+    /// Rysuje warstwy zmiany przez najwyżej `most` i jeden kawałek; false, gdy ma już wszystkie.
+    fn prepare(&mut self, c: &mut Change, most: Duration) -> Result<bool> {
+        let t = Instant::now();
+        while let Some(&i) = c.near.get(c.fresh.len()) {
+            if t.elapsed() > most {
+                return Ok(true);
+            }
+            c.fresh.extend(self.piece(i)?);
+        }
+        Ok(false)
+    }
+
+    /// Kolejny kawałek wiersza `i`; None, gdy nie jest ostatni.
+    fn piece(&mut self, i: usize) -> Result<Option<Fresh>> {
+        let state = self.sheet.rows[i].state;
+        let karaoke = state == State::Active && self.sheet.wipes(i);
+        let Some(mut r) = self.ready.take() else {
+            let Some(wants) = self.wants(i) else { return Ok(Some(Fresh::default())) };
+            let d = wants.kept.unwrap_or_else(|| Rc::new(self.sheet.draw(i, state, karaoke)));
+            self.ready = Some(Ready { i, state, d, made: None });
+            return Ok(None);
+        };
+        if !karaoke {
+            return self.draw_new(i, Some(r.d)).map(Some);
+        }
+        if self.sung_step(&mut r)? {
+            self.ready = Some(r);
+            return Ok(None);
+        }
+        Ok(r.made.map(|m| m.0))
+    }
+
+    fn apply(&mut self, c: Change) -> Result<()> {
+        self.sheet.near(c.from);
+        self.track.place(0.0, self.sheet.scroll.to())?;
+        self.show_all(&c.near, c.fresh, c.shift)?;
         self.comp.commit()
+    }
+
+    fn show_all(&mut self, near: &[usize], fresh: Vec<Fresh>, shift: f32) -> Result<()> {
+        for (&i, new) in near.iter().zip(fresh) {
+            let wait = if shift == 0.0 { 0.0 } else { wave_wait(i, self.sheet.idx, shift > 0.0) };
+            self.show(i, new, shift, wait)?;
+        }
+        Ok(())
+    }
+
+    /// Ruch rusza od razu, bez czekania do 12 ms na wiersze, których jeszcze nie widać.
+    fn in_view(&mut self, mut near: Vec<usize>, from: f32) -> Vec<usize> {
+        let all = near.len();
+        near.retain(|&i| self.sheet.rows[i].shown.is_some() || self.sheet.seen(i, from));
+        self.late |= near.len() < all;
+        near
     }
 
     /// Zgaszone kroje i poświaty oddają pamięć DWM od razu: następny wiersz bywa dopiero za minutę.
@@ -311,24 +506,22 @@ impl Rail {
             return Ok(());
         }
         let near = self.sheet.near(from);
+        let near = self.in_view(near, from);
         self.tidy();
         // najpierw rysowanie, potem ruch: rysunek trwa milisekundy i rozjechałby wiersze ruszające razem
         let fresh = near.iter().map(|&i| self.draw_new(i, None)).collect::<Result<Vec<_>>>()?;
-        for (&i, new) in near.iter().zip(fresh) {
-            let wait = if shift == 0.0 { 0.0 } else { wave_wait(i, self.sheet.idx, shift > 0.0) };
-            self.show(i, new, shift, wait)?;
-        }
-        Ok(())
+        self.show_all(&near, fresh, shift)
     }
 
     /// Zegar piosenki z przesunięciem tekstu; wypełnienie rusza od nowa po rozjeździe, pauzie albo zmianie tempa.
     pub fn set_clock(&mut self, pos: f64, rate: f64) -> Result<()> {
-        if self.tidy() {
+        if self.change.is_none() && self.tidy() {
             self.comp.commit()?;
         }
         if !self.sheet.retime(pos, rate) {
             return Ok(());
         }
+        self.finish()?;
         let Some(i) = self.sheet.idx else { return Ok(()) };
         let face = |r: &mut Self| r.sheet.rows.get_mut(i)?.shown.as_mut().map(|s| s.face.wipe.take());
         let Some(mut wipe) = face(self).flatten() else { return Ok(()) };
@@ -340,160 +533,217 @@ impl Rail {
         self.comp.commit()
     }
 
-    /// Warstwy wypełnienia nad `over` (literami bazowymi) w grupie wiersza: każda śpiewana część ma własne źródło,
-    /// bo pas jednej wychodzi o 0,6 em poza tekst i odsłaniałby litery drugiej.
-    fn make_wipe(
-        &self,
-        i: usize,
-        group: &Node,
-        over: &Node,
-        d: &Drawn,
-    ) -> Result<Option<Wipe>> {
-        let row = &self.sheet.rows[i];
-        let fills = &d.fills;
-        let Some(timing) = row.timing.as_ref().filter(|_| !fills.is_empty()) else {
-            return Ok(None);
+    /// Kolejny kawałek śpiewanego wiersza; false, gdy wszystko stoi. W czekającej szynie wiersz powstaje od nowa.
+    fn sung_step(&self, r: &mut Ready) -> Result<bool> {
+        let sh = self.sheet.rows[r.i].shown.as_ref().filter(|_| !self.waits);
+        let Some((new, making)) = &mut r.made else {
+            let made = match sh {
+                None => Some(self.new_group()?),
+                Some(_) => None,
+            };
+            let group = made.as_ref().or(sh.map(|sh| &sh.group)).expect("nowa albo pokazana");
+            let face = self.bare_face(r.i, group, sh.map(|sh| &sh.face), &r.d)?;
+            let new = Fresh { group: made, face: Some(face), glow: None, sharp: None };
+            r.made = Some((new, self.start_wipe(r.i, &r.d)));
+            return Ok(true);
         };
+        let (Some(group), Some(face)) = (new.group.as_ref().or(sh.map(|sh| &sh.group)), &mut new.face) else {
+            return Ok(false);
+        };
+        if new.glow.is_none() {
+            let (x, top) = (self.sheet.text_x(r.i), 11.0 * self.sheet.scale - r.d.top as f32);
+            new.glow = Some(self.glow_layer(group, r.d.lit(), false, x, top)?);
+            return Ok(true);
+        }
+        // ruch wypełnienia liczy się od chwili, w której powstaje, więc idzie ostatni, tuż przed commit
+        if let Some(mut m) = making.take() {
+            if self.wipe_step(r.i, &mut m, &face.body, &face.text, &r.d)? {
+                *making = Some(m);
+                return Ok(true);
+            }
+            face.wipe = Some(self.end_wipe(r.i, m, &face.body, &face.text, &r.d)?);
+        }
+        Ok(false)
+    }
+
+    /// Grupa niepokazanego wiersza: niewidoczna, bo obce commit przed `show` pokazałoby ją nie na miejscu.
+    fn new_group(&self) -> Result<Node> {
+        let group = self.comp.group(Some(&self.track))?;
+        group.set_opacity(0.0)?;
+        Ok(group)
+    }
+
+    fn start_wipe(&self, i: usize, d: &Drawn) -> Option<Making> {
+        let timing = self.sheet.rows[i].timing.as_ref().filter(|_| !d.fills.is_empty())?;
+        let span = self.sheet.span(timing, &d.fills);
+        let fills = d.fills.iter().enumerate();
+        let rows: Vec<_> =
+            fills.flat_map(|(n, f)| self.sheet.sweep(timing, f, span).into_iter().map(move |r| (n, r))).collect();
+        Some(Making {
+            rows: rows.into_iter(),
+            now: None,
+            fill: None,
+            span,
+            out: Vec::new(),
+            lifts: Vec::new(),
+            cuts: Vec::new(),
+            sources: Vec::with_capacity(d.fills.len() * 2),
+        })
+    }
+
+    /// Kolejny kawałek wypełnienia nad `over` (literami bazowymi) w grupie wiersza; false, gdy nic nie zostało.
+    /// Każda śpiewana część ma własne źródło, bo pas jednej wychodzi o 0,6 em poza tekst i odsłaniałby litery drugiej.
+    fn wipe_step(&self, i: usize, m: &mut Making, group: &Node, over: &Node, d: &Drawn) -> Result<bool> {
         let s = self.sheet.scale;
         let x0 = self.sheet.text_x(i);
-        let feather = self.sheet.feather();
-        let span = self.sheet.span(timing, fills);
         let [ir, ig, ib] = self.sheet.style.ink;
-        let n = FEATHER_SLICES as f32;
-        let mut out = Vec::new();
-        let mut lifts = Vec::new();
-        let mut cuts = Vec::new();
-        let mut sources = Vec::with_capacity(fills.len() * 2);
-        for f in fills {
-            let rows = self.sheet.sweep(timing, f, span);
-            let fill = self.sheet.shadowed(&f.tile);
-            // skórka bez poświat (pixel) ma ją przezroczystą
-            let dim = if self.sheet.style.glows { 1.0 } else { 0.0 };
-            for (r, frames) in rows {
-                // każdy wiersz ekranu świeci z własnego wycinka: wspólna poświata byłaby ucięta równo w połowie odstępu
-                let band = [0.0, r.y0, fill.w as f32, r.y1];
-                let above = r.y0.clamp(0.0, fill.h as f32);
-                let letters = fill.crop(band);
-                let (glow, gpad) = self.sheet.glow(&f.tile.crop(band), &[(11.0, [ir, ig, ib, 0.28 * dim])]);
-                let src_text = self
-                    .comp
-                    .layer(self.owner, Some(group), &letters.px, letters.w, letters.h)?;
-                src_text.set_opacity(0.0)?;
-                let src_glow = self
-                    .comp
-                    .layer(self.owner, Some(group), &glow.px, glow.w, glow.h)?;
-                src_glow.set_opacity(0.0)?;
-                // do końca blasku przed pierwszą literą, inaczej zaśpiewany wiersz miałby z lewej równą krawędź
-                let full = r.w + gpad + feather;
-                let (left, top) = (x0, 11.0 * s + f.y);
-                let sweep = |slider: Node, left: f32, top: f32, glow: bool, text: bool| -> Result<WipeRow> {
-                    slider.place(left + r.x, top)?;
-                    let mut slices = Vec::with_capacity(FEATHER_SLICES + 1);
-                    for k in 0..=FEATHER_SLICES {
-                        // pasek 0 to pełne wypełnienie do początku krawędzi, kolejne coraz słabiej do jej końca
-                        let (x0, x1, o) = match k {
-                            0 => (-full, -feather, 1.0),
-                            _ => {
-                                let j = (k - 1) as f32;
-                                let at = |q: f32| -feather + feather * q / n;
-                                (at(j), at(j + 1.0), 1.0 - (j + 0.5) / n)
-                            }
-                        };
-                        let slice = self.comp.group(Some(&slider))?;
-                        self.comp.clip(&slice, x0, r.y0 - gpad, x1 - x0, r.y1 - r.y0 + 2.0 * gpad)?;
-                        let content = self.comp.group(Some(&slice))?;
-                        let mut shown = Vec::with_capacity(2);
-                        // bez `over` nowy węzeł leży pod rodzeństwem, więc litery idą przed poświatą
-                        if text {
-                            let t = self.comp.alias(&content, &src_text, None)?;
-                            t.place(0.0, above)?;
-                            // krycie na grupie kazałoby DWM składać każdy pasek osobno poza ekranem, w każdej klatce
-                            t.set_opacity(o)?;
-                            shown.push(t);
-                        }
-                        if glow {
-                            let mut g = self.comp.alias(&content, &src_glow, None)?;
-                            self.comp.scale_fixed(&mut g, GLOW_SHRINK as f32)?;
-                            g.place(-gpad, above - gpad)?;
-                            g.set_opacity(o)?;
-                            shown.push(g);
-                        }
-                        slices.push((slice, content, shown));
-                    }
-                    Ok(WipeRow { slider, slices, frames: frames.clone(), x: r.x, left, top, w: r.w, feather })
-                };
-                let swells = self.sheet.swells(timing, f, &r);
-                if swells.is_empty() {
-                    out.push(sweep(self.comp.group_over(group, over)?, left, top, true, true)?);
-                    sources.extend([src_text, src_glow]);
-                    continue;
-                }
+        // skórka bez poświat (pixel) ma ją przezroczystą
+        let dim = if self.sheet.style.glows { 1.0 } else { 0.0 };
+        let Some(band) = &mut m.now else {
+            let Some((n, (r, frames))) = m.rows.next() else { return Ok(false) };
+            let Some(timing) = self.sheet.rows[i].timing.as_ref() else { return Ok(false) };
+            let f = &d.fills[n];
+            let fill = match m.fill.take() {
+                Some((of, fill)) if of == n => fill,
+                _ => self.sheet.shadowed(&f.tile),
+            };
+            // każdy wiersz ekranu świeci z własnego wycinka: wspólna poświata byłaby ucięta równo w połowie odstępu
+            let cut = [0.0, r.y0, fill.w as f32, r.y1];
+            let above = r.y0.clamp(0.0, fill.h as f32);
+            let letters = fill.crop(cut);
+            let (glow, pad) = self.sheet.glow(&f.tile.crop(cut), &[(11.0, [ir, ig, ib, 0.28 * dim])]);
+            let text = self.comp.layer(self.owner, Some(group), &letters.px, letters.w, letters.h)?;
+            text.set_opacity(0.0)?;
+            let glow = self.comp.layer(self.owner, Some(group), &glow.px, glow.w, glow.h)?;
+            glow.set_opacity(0.0)?;
+            // do końca blasku przed pierwszą literą, inaczej zaśpiewany wiersz miałby z lewej równą krawędź
+            let full = r.w + pad + self.sheet.feather();
+            let swells = self.sheet.swells(timing, f, &r);
+            let mut jobs = VecDeque::new();
+            if swells.is_empty() {
+                jobs.push_back(Job::Whole);
+            } else {
                 // wiersz dzieli się na okna przy długich sylabach: w każdym jedzie ta sama krawędź, a rosną tylko one
-                let mut windows = Vec::new();
                 let mut from = -full;
                 for sw in swells {
-                    windows.push((from, sw.x0, None));
+                    jobs.push_back(Job::Window(from, sw.x0, None));
                     from = sw.x1;
-                    windows.push((sw.x0, sw.x1, Some(sw)));
+                    jobs.push_back(Job::Window(sw.x0, sw.x1, Some(sw)));
                 }
-                windows.push((from, r.x + r.w + full, None));
-                windows.retain(|w| w.1 > w.0);
-                for (wx0, wx1, swell) in windows {
-                    let pivot = self.comp.group_over(group, over)?;
-                    pivot.place(left, top)?;
-                    let window = self.comp.group(Some(&pivot))?;
-                    self.comp.clip(&window, wx0, r.y0, wx1 - wx0, r.y1 - r.y0)?;
-                    out.push(sweep(self.comp.group(Some(&window))?, 0.0, 0.0, false, true)?);
-                    if let Some(swell) = swell {
-                        let (y0, y1) = (r.y0.clamp(0.0, f.tile.h as f32), r.y1.clamp(0.0, f.tile.h as f32));
-                        let dy = f.y + d.top as f32;
-                        cuts.push([wx0, y0 + dy, wx1, y1 + dy]);
-                        // litery bazowe tej sylaby rosną razem z wypełnieniem, więc znikają ze wspólnego kafelka
-                        let base = self.comp.group(Some(&pivot))?;
-                        self.comp.clip(&base, wx0, y0, wx1 - wx0, y1 - y0)?;
-                        let letters = self.comp.alias(&base, over, None)?;
-                        letters.place(0.0, -dy)?;
-                        let syllable = f.tile.crop([wx0, y0, wx1, y1]);
-                        let light = [(18.0, [ir, ig, ib, 0.3 * dim]), (8.0, [ir, ig, ib, 0.35 * dim])];
-                        let (halo, pad) = self.sheet.glow(&syllable, &light);
-                        let mut halo = self.comp.layer(self.owner, Some(&pivot), &halo.px, halo.w, halo.h)?;
-                        self.comp.scale_fixed(&mut halo, GLOW_SHRINK as f32)?;
-                        halo.place(wx0 - pad, y0 - pad)?;
-                        halo.set_opacity(0.0)?;
-                        sources.extend([base, letters]);
-                        let center = ((wx0 + wx1) / 2.0, (y0 + y1) / 2.0);
-                        let grow = karaoke::lift(wx1 - wx0, self.sheet.style.font * s);
-                        lifts.push(Lift { group: pivot, halo, center, swell, grow });
-                    } else {
-                        sources.push(pivot);
-                    }
-                    sources.push(window);
-                }
+                jobs.push_back(Job::Window(from, r.x + r.w + full, None));
+                jobs.retain(|j| !matches!(j, Job::Window(x0, x1, _) if x1 <= x0));
                 // poświata jedzie w całości pod oknami, bo przycięta do nich miałaby widoczne pionowe krawędzie
-                out.push(sweep(self.comp.group_over(group, over)?, left, top, true, false)?);
-                sources.extend([src_text, src_glow]);
+                jobs.push_back(Job::Glow);
             }
-        }
-        if !cuts.is_empty() {
-            over.set_opacity(0.0)?;
-            let at = 11.0 * s - d.top as f32;
-            for [ax, ay, bx, by] in karaoke::outside(&cuts, d.face.w as f32, d.face.h as f32) {
-                let part = self.comp.group_over(group, over)?;
-                part.place(x0, at)?;
-                self.comp.clip(&part, ax, ay, bx - ax, by - ay)?;
-                sources.push(self.comp.alias(&part, over, None)?);
-                sources.push(part);
-            }
-        }
-        let mut wipe = Wipe {
-            rows: out,
-            lifts,
-            _sources: sources,
-            start: timing.start,
-            span,
+            m.fill = Some((n, fill));
+            m.now = Some(Band { fill: n, row: r, frames, text, glow, pad, above, full, jobs });
+            return Ok(true);
         };
+        let (f, r) = (&d.fills[band.fill], band.row);
+        let (left, top) = (x0, 11.0 * s + f.y);
+        match band.jobs.pop_front() {
+            None => {
+                if let Some(b) = m.now.take() {
+                    m.sources.extend([b.text, b.glow]);
+                }
+            }
+            Some(Job::Whole) => {
+                m.out.push(self.sweep_row(band, self.comp.group_over(group, over)?, left, top, true, true)?);
+            }
+            Some(Job::Glow) => {
+                m.out.push(self.sweep_row(band, self.comp.group_over(group, over)?, left, top, true, false)?);
+            }
+            Some(Job::Window(wx0, wx1, swell)) => {
+                let pivot = self.comp.group_over(group, over)?;
+                pivot.place(left, top)?;
+                let window = self.comp.group(Some(&pivot))?;
+                self.comp.clip(&window, wx0, r.y0, wx1 - wx0, r.y1 - r.y0)?;
+                m.out.push(self.sweep_row(band, self.comp.group(Some(&window))?, 0.0, 0.0, false, true)?);
+                if let Some(swell) = swell {
+                    let (y0, y1) = (r.y0.clamp(0.0, f.tile.h as f32), r.y1.clamp(0.0, f.tile.h as f32));
+                    let dy = f.y + d.top as f32;
+                    m.cuts.push([wx0, y0 + dy, wx1, y1 + dy]);
+                    // litery bazowe tej sylaby rosną razem z wypełnieniem, więc znikają ze wspólnego kafelka
+                    let base = self.comp.group(Some(&pivot))?;
+                    self.comp.clip(&base, wx0, y0, wx1 - wx0, y1 - y0)?;
+                    let letters = self.comp.alias(&base, over, None)?;
+                    letters.place(0.0, -dy)?;
+                    let syllable = f.tile.crop([wx0, y0, wx1, y1]);
+                    let light = [(18.0, [ir, ig, ib, 0.3 * dim]), (8.0, [ir, ig, ib, 0.35 * dim])];
+                    let (halo, pad) = self.sheet.glow(&syllable, &light);
+                    let mut halo = self.comp.layer(self.owner, Some(&pivot), &halo.px, halo.w, halo.h)?;
+                    self.comp.scale_fixed(&mut halo, GLOW_SHRINK as f32)?;
+                    halo.place(wx0 - pad, y0 - pad)?;
+                    halo.set_opacity(0.0)?;
+                    m.sources.extend([base, letters]);
+                    let center = ((wx0 + wx1) / 2.0, (y0 + y1) / 2.0);
+                    let grow = karaoke::lift(wx1 - wx0, self.sheet.style.font * s);
+                    m.lifts.push(Lift { group: pivot, halo, center, swell, grow });
+                } else {
+                    m.sources.push(pivot);
+                }
+                m.sources.push(window);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Suwak z krawędzią wypełnienia: paski liter, poświaty albo obu.
+    fn sweep_row(&self, b: &Band, slider: Node, left: f32, top: f32, glow: bool, text: bool) -> Result<WipeRow> {
+        let (r, feather, n) = (b.row, self.sheet.feather(), FEATHER_SLICES as f32);
+        slider.place(left + r.x, top)?;
+        let mut slices = Vec::with_capacity(FEATHER_SLICES + 1);
+        for k in 0..=FEATHER_SLICES {
+            // pasek 0 to pełne wypełnienie do początku krawędzi, kolejne coraz słabiej do jej końca
+            let (x0, x1, o) = match k {
+                0 => (-b.full, -feather, 1.0),
+                _ => {
+                    let j = (k - 1) as f32;
+                    let at = |q: f32| -feather + feather * q / n;
+                    (at(j), at(j + 1.0), 1.0 - (j + 0.5) / n)
+                }
+            };
+            let slice = self.comp.group(Some(&slider))?;
+            self.comp.clip(&slice, x0, r.y0 - b.pad, x1 - x0, r.y1 - r.y0 + 2.0 * b.pad)?;
+            let content = self.comp.group(Some(&slice))?;
+            let mut shown = Vec::with_capacity(2);
+            // bez `over` nowy węzeł leży pod rodzeństwem, więc litery idą przed poświatą
+            if text {
+                let t = self.comp.alias(&content, &b.text, None)?;
+                t.place(0.0, b.above)?;
+                // krycie na grupie kazałoby DWM składać każdy pasek osobno poza ekranem, w każdej klatce
+                t.set_opacity(o)?;
+                shown.push(t);
+            }
+            if glow {
+                let mut g = self.comp.alias(&content, &b.glow, None)?;
+                self.comp.scale_fixed(&mut g, GLOW_SHRINK as f32)?;
+                g.place(-b.pad, b.above - b.pad)?;
+                g.set_opacity(o)?;
+                shown.push(g);
+            }
+            slices.push((slice, content, shown));
+        }
+        Ok(WipeRow { slider, slices, frames: b.frames.clone(), x: r.x, left, top, w: r.w, feather })
+    }
+
+    /// Dziury po rosnących sylabach we wspólnym kafelku i ruch całego wypełnienia.
+    fn end_wipe(&self, i: usize, mut m: Making, group: &Node, over: &Node, d: &Drawn) -> Result<Wipe> {
+        if !m.cuts.is_empty() {
+            over.set_opacity(0.0)?;
+            let at = 11.0 * self.sheet.scale - d.top as f32;
+            for [ax, ay, bx, by] in karaoke::outside(&m.cuts, d.face.w as f32, d.face.h as f32) {
+                let part = self.comp.group_over(group, over)?;
+                part.place(self.sheet.text_x(i), at)?;
+                self.comp.clip(&part, ax, ay, bx - ax, by - ay)?;
+                m.sources.push(self.comp.alias(&part, over, None)?);
+                m.sources.push(part);
+            }
+        }
+        let start = self.sheet.rows[i].timing.as_ref().map_or(0.0, |t| t.start);
+        let mut wipe = Wipe { rows: m.out, lifts: m.lifts, _sources: m.sources, start, span: m.span };
         self.issue(&mut wipe)?;
-        Ok(Some(wipe))
+        Ok(wipe)
     }
 
     /// Krawędź wypełnienia R = x + (w + krawędź)·część; suwak jedzie z nią, treść pasków o tyle samo wstecz.
@@ -538,54 +788,77 @@ impl Rail {
 
     /// Kafelek kroju w grupie wiersza, nad `under`, razem z wypełnieniem.
     fn make_face(&self, i: usize, group: &Node, under: Option<&Face>, d: &Drawn) -> Result<Face> {
+        let mut face = self.bare_face(i, group, under, d)?;
+        if let Some(mut m) = self.start_wipe(i, d) {
+            while self.wipe_step(i, &mut m, &face.body, &face.text, d)? {}
+            face.wipe = Some(self.end_wipe(i, m, &face.body, &face.text, d)?);
+        }
+        Ok(face)
+    }
+
+    fn bare_face(&self, i: usize, group: &Node, under: Option<&Face>, d: &Drawn) -> Result<Face> {
         let haze = self.sheet.haze(i);
         let body = match under {
             Some(f) => self.comp.group_over(group, &f.body)?,
             None => self.comp.group(Some(group))?,
         };
+        if under.is_some() {
+            // do `show` widać poprzedni krój
+            body.set_opacity(0.0)?;
+        }
         let at = (self.sheet.text_x(i), 11.0 * self.sheet.scale - d.top as f32);
-        let soft = (haze > 0.0).then(|| hazy(&d.face, haze));
+        // w pełnym rozmiarze szeroki wiersz rozmywał się 6,5 ms; słabsze rozmycie w połowie rozmiaru traci kształt
+        let f = if haze >= 2.5 { 2 } else { 1 };
+        let soft = (haze > 0.0).then(|| hazy(&d.face, haze, f));
         let (t, pad) = soft.as_ref().map_or((&d.face, 0.0), |(t, pad)| (t, *pad));
-        let text = self.comp.layer(self.owner, Some(&body), &t.px, t.w, t.h)?;
+        let mut text = self.comp.layer(self.owner, Some(&body), &t.px, t.w, t.h)?;
+        if f > 1 {
+            self.comp.scale_fixed(&mut text, f as f32)?;
+        }
         text.place(at.0 - pad, at.1 - pad)?;
-        let wipe = self.make_wipe(i, &body, &text, d)?;
-        Ok(Face { body, _text: text, wipe, at, w: d.face.w as f32 })
+        Ok(Face { body, text, wipe: None, at, w: d.face.w as f32 })
     }
 
-    /// Rysuje to, czego brakuje wierszowi w jego nowym stanie, z liter `ready`, jeśli już są; bez ruchu i pokazywania.
-    fn draw_new(&self, i: usize, ready: Option<Rc<Drawn>>) -> Result<Fresh> {
+    /// Co wiersz musi dostać w swoim nowym stanie; None, gdy może zostać, jak jest.
+    fn wants(&self, i: usize) -> Option<Wants> {
         let state = self.sheet.rows[i].state;
         let karaoke = state == State::Active && self.sheet.wipes(i);
         let sh = self.sheet.rows[i].shown.as_ref();
         let hazed = sh.is_some_and(|sh| sh.haze != self.sheet.haze(i));
         if !hazed && sh.is_some_and(|sh| sh.drawn == state) {
-            return Ok(Fresh::default());
+            return None;
         }
         let boost = self.sheet.style.boost;
         let look = face_look(state, boost);
         // nieśpiewana część aktywnego wiersza ma inny kolor niż reszta, więc wejście i wyjście z niej to nowy kafelek
-        let new_face =
+        let face =
             karaoke || hazed || sh.is_none_or(|sh| sh.face.wipe.is_some() || face_look(sh.drawn, boost) != look);
         let (soft, full) = (state == State::Next, state == State::Active);
         // aktywny dostaje świeżą poświatę z kafelka w swoim kroju, a miękka z poprzedniego razu się nadaje
-        let glows = full || soft && sh.is_none_or(|sh| sh.soft.is_none());
-        if !new_face && !glows {
-            return Ok(Fresh::default());
-        }
+        let glow = full || soft && sh.is_none_or(|sh| sh.soft.is_none());
         let kept = sh.filter(|sh| !karaoke && face_look(sh.drawn, boost) == look).and_then(|sh| sh.sharp.clone());
-        let d = kept.or(ready).unwrap_or_else(|| Rc::new(self.sheet.draw(i, state, karaoke)));
+        (face || glow).then_some(Wants { face, glow, kept })
+    }
+
+    /// Rysuje to, czego brakuje wierszowi w jego nowym stanie, z liter `ready`, jeśli już są; bez ruchu i pokazywania.
+    fn draw_new(&self, i: usize, ready: Option<Rc<Drawn>>) -> Result<Fresh> {
+        let Some(wants) = self.wants(i) else { return Ok(Fresh::default()) };
+        let state = self.sheet.rows[i].state;
+        let karaoke = state == State::Active && self.sheet.wipes(i);
+        let sh = self.sheet.rows[i].shown.as_ref();
+        let d = wants.kept.or(ready).unwrap_or_else(|| Rc::new(self.sheet.draw(i, state, karaoke)));
         let made = match sh {
-            None => Some(self.comp.group(Some(&self.track))?),
+            None => Some(self.new_group()?),
             Some(_) => None,
         };
         let group = made.as_ref().or(sh.map(|sh| &sh.group)).expect("nowa albo pokazana");
-        let face = match new_face {
+        let face = match wants.face {
             true => Some(self.make_face(i, group, sh.map(|sh| &sh.face), &d)?),
             false => None,
         };
         let (x, top) = (self.sheet.text_x(i), 11.0 * self.sheet.scale - d.top as f32);
-        let glow = match glows {
-            true => Some(self.glow_layer(group, d.lit(), soft, x, top)?),
+        let glow = match wants.glow {
+            true => Some(self.glow_layer(group, d.lit(), state == State::Next, x, top)?),
             false => None,
         };
         let sharp = (self.sheet.style.haze && !karaoke).then_some(d);
@@ -699,6 +972,10 @@ impl Rail {
 
     /// Wysokość całej listy i docelowe przewinięcie w px fizycznych, dla paska przewijania.
     pub fn extent(&self) -> (f32, f32) {
+        // wiersze czekającej szyny nie mają jeszcze wysokości i pasek przewijania znikałby na chwilę
+        if let Some(was) = &self.was {
+            return was.extent();
+        }
         self.sheet.extent()
     }
 

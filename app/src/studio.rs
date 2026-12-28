@@ -23,6 +23,7 @@ struct St {
 }
 
 thread_local! {
+    static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
     static ST: Box<RefCell<St>> = Box::default();
     static TICK: Timer = Timer::default();
 }
@@ -330,6 +331,38 @@ fn clear() {
     });
 }
 
+/// Plik z tekstem upuszczony na okno: do otwartego edytora albo od razu do grającego utworu.
+pub fn dropped(path: std::path::PathBuf) {
+    let weak = WINDOW.with(|w| w.borrow().clone());
+    let Some(w) = weak.upgrade() else { return };
+    if w.global::<Studio>().get_open() {
+        zp::rt::spawn_blocking(move || fill_from(&weak, &path));
+        return;
+    }
+    let track = headless::current_track();
+    if !track.is_object() {
+        return toast::push(&tr("dropNothing"), Tone::Error);
+    }
+    zp::rt::spawn_blocking(move || {
+        let id = id_of(&track);
+        let before = studio::mine(&id).unwrap_or_default();
+        let saved = studio::from_file(&path).ok_or("studioBadFile").and_then(|rows| {
+            studio::keep(&id, &rows).map_err(|e| {
+                zp::diag::warn(format!("[app] own lyrics: {e}"));
+                "studioFailed"
+            })
+        });
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            if let Err(why) = saved {
+                return toast::push(&tr(why), Tone::Error);
+            }
+            crate::lyricsview::rewritten(&w, &track);
+            let undo = move |w: &AppWindow| restore(w, track.clone(), before.clone());
+            toast::push_action(&tr("studioSaved"), Tone::Success, 6000, &tr("undo"), undo);
+        });
+    });
+}
+
 fn keep(w: &AppWindow, rows: Vec<Row>, done: &'static str) {
     let (track, id) = ST.with(|s| (s.borrow().track.clone(), id_of(&s.borrow().track)));
     let weak = w.as_weak();
@@ -382,14 +415,18 @@ fn import(w: &AppWindow) {
         let Some(path) = zp::pick_file_blocking("LRC, TTML, TXT", &["lrc", "ttml", "xml", "txt"]) else {
             return;
         };
-        let rows = studio::from_file(&path);
-        let _ = weak.upgrade_in_event_loop(move |w| match rows {
-            Some(rows) => {
-                ST.with(|s| s.borrow_mut().rows = rows);
-                fill_text(&w);
-            }
-            None => toast::push(&tr("studioBadFile"), Tone::Error),
-        });
+        fill_from(&weak, &path);
+    });
+}
+
+fn fill_from(weak: &slint::Weak<AppWindow>, path: &std::path::Path) {
+    let rows = studio::from_file(path);
+    let _ = weak.upgrade_in_event_loop(move |w| match rows {
+        Some(rows) => {
+            ST.with(|s| s.borrow_mut().rows = rows);
+            fill_text(&w);
+        }
+        None => toast::push(&tr("studioBadFile"), Tone::Error),
     });
 }
 
@@ -444,6 +481,7 @@ fn share(w: &AppWindow) {
 }
 
 pub fn install(w: &AppWindow) {
+    WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
     let g = w.global::<Studio>();
     let weak = w.as_weak();
     g.on_act(move |what| {
