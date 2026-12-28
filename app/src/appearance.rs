@@ -60,6 +60,8 @@ thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
     // kolor okładki po mainColor/vividColor albo średniej; None to brak okładki lub sama czerń i biel
     static COVER: Cell<Option<[u8; 3]>> = const { Cell::new(None) };
+    // druga barwa tej samej okładki, dla przycisku „Kolory z tej piosenki”
+    static COVER_2: Cell<Option<[u8; 3]>> = const { Cell::new(None) };
     // motyw systemu z winit; None, zanim okno go poda
     static SYSTEM_LIGHT: Cell<Option<bool>> = const { Cell::new(None) };
     // wiersze grającego utworu są po wietnamsku
@@ -105,14 +107,26 @@ pub fn source() -> String {
 }
 
 fn system_accent() -> Option<Rgba> {
-    SYSTEM_ACCENT.with(|c| {
-        *c.borrow_mut().get_or_insert_with(|| {
-            zp::system_accent()
-                .as_deref()
-                .and_then(hex)
-                .or_else(|| stored("zenith_system_accent"))
-        })
-    })
+    if let Some(known) = SYSTEM_ACCENT.with(|c| *c.borrow()) {
+        return known;
+    }
+    let keep = |got: Option<String>| {
+        let c = got.as_deref().and_then(hex).or_else(|| stored("zenith_system_accent"));
+        SYSTEM_ACCENT.set(Some(c));
+        c
+    };
+    if cfg!(windows) {
+        return keep(zp::system_accent());
+    }
+    // portal pulpitu na Linuksie wstaje nawet kilkanaście sekund, a okno by przez ten czas stało
+    zp::rt::spawn_blocking(move || {
+        let got = zp::system_accent();
+        let _ = slint::invoke_from_event_loop(move || {
+            keep(got);
+            repaint();
+        });
+    });
+    keep(None)
 }
 
 fn hex_of(c: Rgba) -> String {
@@ -183,7 +197,6 @@ pub fn faint(primary: bool, c: slint::Color) -> bool {
     a.max(b) / a.min(b) < 3.0
 }
 
-/// Id kafelka `i` z color_tiles.
 /// Miniatura stylu okna w barwach, które miałby teraz (motyw i paleta bez zmian).
 pub fn skin_tile(id: &str, name: String) -> crate::ui::SetTile {
     use crate::skin::{of, read, Skin};
@@ -197,8 +210,11 @@ pub fn skin_tile(id: &str, name: String) -> crate::ui::SetTile {
         c: t.primary.to_slint(),
         ink: t.text_primary.to_slint(),
         round: match skin {
-            Skin::Pixel | Skin::Mono => 0.0,
+            Skin::Pixel | Skin::Mono | Skin::Blueprint => 0.0,
             Skin::Brut => 0.4,
+            Skin::Hifi => 0.3,
+            Skin::Glass => 1.2,
+            Skin::Mochi => 1.4,
             _ => 1.0,
         },
         // „Zenith Pixel” rejestruje się dopiero przy włączonej skórce
@@ -207,6 +223,7 @@ pub fn skin_tile(id: &str, name: String) -> crate::ui::SetTile {
     }
 }
 
+/// Id kafelka `i` z color_tiles.
 pub fn tile_source(i: usize) -> Option<&'static str> {
     ["own", "cover", "system"]
         .get(i)
@@ -383,12 +400,17 @@ pub fn tokens_with(skin: crate::skin::Skin, light: bool, src: &str) -> Tokens {
     };
     // paleta i okładka barwią powierzchnie skórki, więc skórka idzie pierwsza
     skin.surfaces(&mut t);
+    // niebieski papier jest jaśniejszy od innych ciemnych teł, więc barwy na nim też
+    let floor = if skin == crate::skin::Skin::Blueprint { 0.74 } else { 0.66 };
     if let Some(p) = primary {
         t.primary = if light {
             clamp_l(p, 0.0, 0.5)
         } else {
-            clamp_l(p, 0.66, 1.0)
+            clamp_l(p, floor, 1.0)
         };
+    }
+    if !light {
+        t.accent_1 = clamp_l(t.accent_1, floor, 1.0);
     }
     let tint = match src {
         "cover" => cover.map(to_rgba),
@@ -409,8 +431,8 @@ pub fn tokens_with(skin: crate::skin::Skin, light: bool, src: &str) -> Tokens {
     t
 }
 
-/// Poświata z okładki: elipsa 85% × 60% u góry okna, 45% koloru do 72% promienia.
-fn ambient_image(c: [u8; 3]) -> Image {
+/// Poświata z okładki: elipsa 85% × 60% u góry okna, kolor znika na 72% promienia.
+fn ambient_image(c: [u8; 3], strength: f32) -> Image {
     // gradient jest gładki, więc wystarczy mały obraz rozciągnięty na okno
     let (w, h) = (128u32, 80u32);
     let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(w, h);
@@ -420,7 +442,7 @@ fn ambient_image(c: [u8; 3]) -> Image {
         let dx = (x / w as f32 - 0.5) / 0.85;
         let dy = (y / h as f32) / 0.6;
         let t = (dx * dx + dy * dy).sqrt() / 0.72;
-        let a = (0.45 * (1.0 - t).max(0.0) * 255.0).round() as u8;
+        let a = (strength * (1.0 - t).max(0.0) * 255.0).round() as u8;
         *px = Rgba8Pixel {
             r: c[0],
             g: c[1],
@@ -433,9 +455,20 @@ fn ambient_image(c: [u8; 3]) -> Image {
 
 /// Nakłada tokeny i tła na okno.
 pub fn paint(window: &AppWindow, t: &Tokens) {
+    use crate::skin::Skin;
+    let own = matches!(crate::skin::read(), Skin::Glass | Skin::Hifi | Skin::Mochi | Skin::Blueprint).then(|| {
+        let hex = |c: Rgba| [c.r, c.g, c.b].iter().fold(0, |n, v| n << 8 | (v.clamp(0.0, 1.0) * 255.0).round() as u32);
+        (hex(t.raised_2), hex(theme::mix(t.text_primary, 0.4, t.raised_2)))
+    });
+    crate::covers::dress_empty(own);
     paint_theme(&window.global::<Theme>(), t);
     crate::mini::retheme(t);
     crate::overlay::retheme(t);
+}
+
+/// Dwie barwy grającej okładki jako #rrggbb; None, gdy nic nie gra albo okładki jeszcze nie ma.
+pub fn cover_pair() -> Option<[String; 2]> {
+    Some([COVER.get()?, COVER_2.get()?].map(|c| hex_of(to_rgba(c))))
 }
 
 /// Kolor okładki do poświaty mini okna, także gdy motyw jej nie używa.
@@ -509,9 +542,14 @@ pub fn paint_theme(g: &Theme, t: &Tokens) {
         (_, true) => ([1.0, 1.0], [0.4, 0.85]),
         _ => ([0.94, 0.98], [0.4, 0.85]),
     };
+    // własne barwy użytkownika barwią też scenę stylu
+    let own_colors = [crate::colors::PRIMARY, "zenith_color_secondary", crate::colors::TINT];
+    let tinted = pal || cover.is_some() || source() == "system" || own_colors.iter().any(|k| stored(k).is_some());
+    g.set_tinted(tinted);
+    g.set_frost(crate::pane::frost());
     let back = match (fill > 0.0, skin.backdrop(t)) {
         (true, _) => theme::glass_backdrop(t, fill, cover.is_some()),
-        (false, Some(flat)) => [flat; 5],
+        (false, Some(stops)) => stops,
         (false, None) => theme::backdrop(t, glass, over),
     };
     let back: Vec<slint::Color> = back.iter().map(|c| c.to_slint()).collect();
@@ -521,7 +559,8 @@ pub fn paint_theme(g: &Theme, t: &Tokens) {
     g.set_palette(pal && cover.is_none() && plain);
     g.set_cover_theme(cover.is_some() && (plain || fill > 0.0));
     let glow = cover.filter(|_| glow_on());
-    g.set_ambient(glow.map(ambient_image).unwrap_or_default());
+    let strength = crate::plugin_opts::level("ambient-glow:strength") as f32;
+    g.set_ambient(glow.map(|c| ambient_image(c, strength)).unwrap_or_default());
     g.set_mesh_1(
         glow.map_or(Rgba::default(), |c| to_rgba(c).alpha(0.24))
             .to_slint(),
@@ -543,11 +582,20 @@ pub fn paint_theme(g: &Theme, t: &Tokens) {
         crate::skin::Skin::Gazette if cfg!(windows) && zp::innertube::native_lang() == "vi" => Some("Cambria"),
         s => s.font(),
     };
-    let font = Some(font.trim()).filter(|f| !f.is_empty()).or(own);
-    g.set_font(font.unwrap_or("Segoe UI Variable Display").into());
     let vietnamese = VIETNAMESE.get() || zp::innertube::native_lang() == "vi";
+    skin.load_fonts();
+    let picked = Some(font.trim()).filter(|f| !f.is_empty());
+    // z krojów stylów komplet liter wietnamskich ma tylko Nunito
+    let head = skin.head_font().filter(|f| picked.is_none() && (*f == skin.font().unwrap_or("") || zp::innertube::native_lang() != "vi"));
+    let font = picked.or(own);
+    let window_font = font.unwrap_or("Segoe UI Variable Display");
+    g.set_font(window_font.into());
+    g.set_head_on(head.is_some());
+    g.set_head_font(head.unwrap_or(window_font).into());
     let lyrics = if vietnamese { "Be Vietnam Pro" } else { "Outfit" };
-    let sung = Some(sung.trim()).filter(|f| !f.is_empty()).or(font);
+    let own_sung = if picked.is_none() { skin.sung_font() } else { None };
+    let own_sung = own_sung.map(|f| if vietnamese && skin != crate::skin::Skin::Mochi { lyrics } else { f });
+    let sung = Some(sung.trim()).filter(|f| !f.is_empty()).or(own_sung).or(font);
     g.set_lyrics_font(sung.unwrap_or(lyrics).into());
 }
 
@@ -570,6 +618,7 @@ pub fn repaint() {
         let t = tokens_for(!crate::cinema::stage() && is_light());
         paint(&w, &t);
         crate::brand::retheme(&w, &t);
+        crate::pane::refresh(&w);
         crate::playerview::retitle(&w);
     }
 }
@@ -585,7 +634,15 @@ pub fn system_theme(light: bool) {
 
 /// Najmocniejsza barwa w 12 przedziałach z sąsiadami; szare okładki nie mają akcentu.
 pub fn main_color(px: &[u8]) -> Option<[f64; 3]> {
-    const HUES: usize = 12;
+    let bins = hues(px);
+    let best = strongest(&bins, 0..HUES)?;
+    let [.., n] = wide(&bins, best);
+    (n >= (px.len() / 4) as f64 / 100.0).then(|| mean(wide(&bins, best)))
+}
+
+const HUES: usize = 12;
+
+fn hues(px: &[u8]) -> [[f64; 4]; HUES] {
     let mut bins = [[0.0f64; 4]; HUES];
     for p in px.as_chunks::<4>().0 {
         let [r, g, b, a] = [p[0], p[1], p[2], p[3]].map(f64::from);
@@ -601,19 +658,42 @@ pub fn main_color(px: &[u8]) -> Option<[f64; 3]> {
             bin[k] += v * w;
         }
     }
-    let wide: Vec<[f64; 4]> = (0..HUES)
-        .map(|i| {
-            let (a, b, c) = (bins[i], bins[(i + 1) % HUES], bins[(i + HUES - 1) % HUES]);
-            [0, 1, 2, 3].map(|k| a[k] + b[k] + c[k])
-        })
-        .collect();
-    let best = wide
-        .iter()
-        .fold(wide[0], |a, b| if b[3] > a[3] { *b } else { a });
-    if best[3] < (px.len() / 4) as f64 / 100.0 {
-        return None;
-    }
-    Some([0, 1, 2].map(|k| (best[k] / best[3]).round()))
+    bins
+}
+
+/// Przedział razem z oboma sąsiadami.
+fn wide(bins: &[[f64; 4]; HUES], i: usize) -> [f64; 4] {
+    let (a, b, c) = (bins[i], bins[(i + 1) % HUES], bins[(i + HUES - 1) % HUES]);
+    [0, 1, 2, 3].map(|k| a[k] + b[k] + c[k])
+}
+
+fn strongest(bins: &[[f64; 4]; HUES], of: impl Iterator<Item = usize>) -> Option<usize> {
+    of.fold(None, |best: Option<usize>, i| match best {
+        Some(b) if wide(bins, i)[3] <= wide(bins, b)[3] => best,
+        _ => Some(i),
+    })
+}
+
+fn mean(c: [f64; 4]) -> [f64; 3] {
+    [0, 1, 2].map(|k| (c[k] / c[3]).round())
+}
+
+/// Druga barwa okładki: najmocniejsza co najmniej 90° od głównej, a bez takiej jaśniejszy odcień głównej.
+pub fn second_color(px: &[u8]) -> Option<[u8; 3]> {
+    let main = cover_color(px)?;
+    let bins = hues(px);
+    let far = main_color(px).and_then(|_| {
+        let best = strongest(&bins, 0..HUES)?;
+        let i = strongest(&bins, (3..=HUES - 3).map(|k| (best + k) % HUES))?;
+        let c = wide(&bins, i);
+        (c[3] >= wide(&bins, best)[3] * 0.06).then(|| clean(mean(c)))
+    });
+    Some(far.map_or_else(|| main.map(|v| v + ((255 - v) as f32 * 0.45) as u8), |c| c.map(|v| v.clamp(0.0, 255.0) as u8)))
+}
+
+/// Sam kolor z ciemnej okładki jest na akcencie brudny, więc idzie do połowy w stronę czystej barwy.
+fn clean(m: [f64; 3]) -> [f64; 3] {
+    vivid_color(m).map_or(m, |v| [0, 1, 2].map(|i| (m[i] + (v[i] - m[i]) * 0.5).round()))
 }
 
 fn hue(r: f64, g: f64, b: f64, max: f64, d: f64) -> f64 {
@@ -667,17 +747,15 @@ fn average_of(px: &[u8]) -> Option<[f64; 3]> {
 
 /// Kolor okładki z pikseli RGBA 32 × 32.
 pub fn cover_color(px: &[u8]) -> Option<[u8; 3]> {
-    let main = main_color(px);
-    let color = match (main, main.and_then(vivid_color)) {
-        // sam kolor z ciemnej okładki jest na akcencie brudny, więc idzie do połowy w stronę czystej barwy
-        (Some(m), Some(v)) => Some([0, 1, 2].map(|i| (m[i] + (v[i] - m[i]) * 0.5).round())),
-        _ => average_of(px),
-    };
+    let color = main_color(px).filter(|m| vivid_color(*m).is_some()).map(clean).or_else(|| average_of(px));
     color.map(|c| c.map(|v| v.clamp(0.0, 255.0) as u8))
 }
 
 /// Nowa okładka grającego utworu (None: brak albo bez koloru); przelicza motyw tylko przy zmianie.
-pub fn set_cover(c: Option<[u8; 3]>) {
+pub fn set_cover(c: Option<[u8; 3]>, second: Option<[u8; 3]>) {
+    if COVER_2.replace(second).is_some() != second.is_some() {
+        crate::settings::patch("colors:song", |r| r.disabled = second.is_none());
+    }
     if COVER.replace(c) == c {
         return;
     }
@@ -742,6 +820,7 @@ mod tests {
         for id in PALETTES.iter().map(|p| p.0).chain(["own"]) {
             for skin in [
                 Skin::Zenith, Skin::Coral, Skin::Fjord, Skin::Pixel, Skin::Contrast, Skin::Mono, Skin::Gazette, Skin::Brut,
+                Skin::Glass, Skin::Hifi, Skin::Mochi, Skin::Blueprint,
             ] {
                 for light in [false, true] {
                     let t = tokens_with(skin, light, id);
@@ -776,6 +855,14 @@ mod tests {
         // sama szarość: rozjaśniona średnia
         let grey: Vec<u8> = (0..1024).flat_map(|_| [100, 100, 100, 255]).collect();
         assert_eq!(cover_color(&grey), Some([178, 178, 178]));
+        assert_eq!(second_color(&grey), Some([212, 212, 212]));
+        // jedna barwa: drugi kolor to jej jaśniejszy odcień; z niebieskim kawałkiem jest nim niebieski
+        assert!(second_color(&px).is_some_and(|c| c[0] > 200 && c[1] > 80), "{:?}", second_color(&px));
+        for p in px.chunks_mut(4).step_by(8) {
+            p.copy_from_slice(&[30, 40, 200, 255]);
+        }
+        let c = second_color(&px).unwrap();
+        assert!(c[2] > 200 && c[0] < 60, "{c:?}");
     }
 
     #[test]

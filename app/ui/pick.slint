@@ -1,5 +1,6 @@
 // Okienka wyboru czcionki i koloru; wybór od razu widać w całym oknie, a Escape go cofa.
 import { Theme } from "theme.slint";
+import { Frost } from "skins.slint";
 import { Press, SlideKeys } from "press.slint";
 import { Tr } from "shell.slint";
 import { PmScroll, PmField, PmButton } from "playlists.slint";
@@ -310,6 +311,7 @@ export component PickLayer inherits Rectangle {
         animate opacity { duration: Theme.fade-in(320ms); easing: Theme.ease-pop; }
         border-radius: 18px * Theme.round;
         background: @linear-gradient(160deg, Theme.raised 0%, Theme.bar 100%);
+        Frost { r: parent.border-radius; }
         border-width: 1px;
         border-color: Theme.ink-a(0.14);
         drop-shadow-offset-y: 24px;

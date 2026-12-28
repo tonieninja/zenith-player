@@ -1,5 +1,6 @@
 // title="…" z wersji webowej: jeden dymek na okno, pokazuje się po 0,5 s najechania na kontrolkę.
 import { Theme } from "theme.slint";
+import { Frost } from "skins.slint";
 import { Press } from "press.slint";
 import { Tr } from "shell.slint";
 
@@ -82,7 +83,8 @@ component Bubble inherits Rectangle {
     border-radius: 8px * Theme.round;
     background: Theme.skin == "pixel" ? Theme.tip : Theme.raised;
     border-width: 1px;
-    border-color: Theme.skin == "pixel" ? Theme.dk : Theme.skin == "contrast" ? Theme.line : Theme.ink-a(0.1);
+    border-color: Theme.rich ? Theme.sheet-line : Theme.skin == "pixel" ? Theme.dk : Theme.skin == "contrast" ? Theme.line : Theme.ink-a(0.1);
+    Frost { r: parent.border-radius; }
     drop-shadow-offset-y: 4px;
     drop-shadow-blur: 14px;
     drop-shadow-color: #000000.with-alpha(0.35 * Theme.shade);

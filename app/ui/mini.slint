@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { KeyArea, SlideKeys } from "press.slint";
 import { WithTip, TipLayer } from "tip.slint";
 import { Swap } from "fly.slint";
+import { MiniScene, RichFace, RichPlay, RichTrack, Dial } from "skins.slint";
 
 // fokus klawiatury stoi na przycisku albo suwaku, więc okno pokazuje je jak pod kursorem
 global Held {
@@ -80,7 +81,7 @@ export component Btn inherits Rectangle {
     // jak przycisk w dużym oknie: we Fjordzie koło w kolorze akcentu, w pozostałych stylach kształt przycisków
     property <bool> disc: play && Theme.skin == "fjord";
     border-radius: disc ? side / 2 : min(Theme.pill, side / 2);
-    background: disc ? Theme.accent-1 : play ? (ta.has-hover ? Theme.primary-2 : Theme.primary)
+    background: Theme.rich && !bare ? transparent : disc ? Theme.accent-1 : play ? (ta.has-hover ? Theme.primary-2 : Theme.primary)
         : ta.has-hover ? Theme.ink-a(bare ? 0.1 : 0.18) : card ? Theme.bg.with-alpha(0.6) : bare ? transparent : Theme.ink-a(0.08);
     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     accessible-role: button;
@@ -88,12 +89,22 @@ export component Btn inherits Rectangle {
     accessible-checkable: bare;
     accessible-checked: on;
     accessible-action-default => { root.clicked(); }
+    if Theme.rich && root.play: RichPlay {
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+    }
+    if Theme.rich && !root.play && !root.bare: RichFace {
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+        radius: root.side / 2;
+    }
     Image {
         width: root.icon-size * (ta.pressed ? 0.9 : 1);
         height: self.width;
         animate width { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         source: root.icon;
-        colorize: root.disc ? Theme.on-accent : root.play ? Theme.on-primary : root.on ? Theme.accent-1
+        colorize: root.disc ? Theme.on-accent : root.play && Theme.rich ? (Theme.paper ? Theme.text-primary : Theme.cta-ink(Theme.on-primary))
+            : root.play ? Theme.on-primary : root.on ? Theme.accent-1
             : root.bare && !ta.has-hover ? Theme.text-secondary : Theme.text-strong;
     }
     ta := KeyArea {
@@ -176,7 +187,13 @@ export component Seek inherits Rectangle {
             }
         }
     }
-    rail := Rectangle {
+    if Theme.hifi: Dial { x: -2px; width: parent.width + 4px; lit: true; }
+    if Theme.rich: RichTrack {
+        at: root.dragging ? root.at : root.progress;
+        lit: root.show;
+        handle: root.live;
+    }
+    if !Theme.rich: Rectangle {
         y: (parent.height - self.height) / 2;
         height: root.show ? 5px : 3px;
         animate height { duration: Theme.dur(150ms); easing: Theme.ease-out; }
@@ -190,7 +207,7 @@ export component Seek inherits Rectangle {
             background: @linear-gradient(90deg, root.c1 0%, root.c2 100%);
         }
     }
-    if root.show: Rectangle {
+    if root.show && !Theme.rich: Rectangle {
         x: root.at * root.width - 5.5px;
         y: (root.height - 11px) / 2;
         width: 11px;
@@ -281,7 +298,13 @@ export component Volume inherits Rectangle {
         accessible-value: Math.round(root.value * 100) + "%";
         accessible-action-increment => { root.changed(min(1, root.value + 0.05)); }
         accessible-action-decrement => { root.changed(max(0, root.value - 0.05)); }
-        Rectangle {
+        if Theme.hifi: Dial { x: -2px; width: parent.width + 4px; lit: true; }
+        if Theme.rich: RichTrack {
+            at: root.value;
+            lit: sta.has-hover;
+            handle: false;
+        }
+        if !Theme.rich: Rectangle {
             y: (parent.height - 3px) / 2;
             height: 3px;
             border-radius: 2px;
@@ -293,7 +316,7 @@ export component Volume inherits Rectangle {
                 background: Theme.ink-a(0.75);
             }
         }
-        Rectangle {
+        if !Theme.rich: Rectangle {
             x: root.value * (parent.width - 10px);
             y: (parent.height - 10px) / 2;
             width: 10px;
@@ -542,6 +565,7 @@ export component MiniWindow inherits Window {
             reject
         }
 
+        if Theme.rich: MiniScene { }
         // radialna poświata koloru okładki w lewym górnym rogu
         Rectangle {
             background: @radial-gradient(circle, Theme.fade(root.c1, 0.17) 0%, transparent 58%);
@@ -549,7 +573,7 @@ export component MiniWindow inherits Window {
             height: parent.height * 3;
             x: -parent.width * 1.2;
             y: -parent.height * 1.5;
-            visible: !root.card && root.has-track;
+            visible: !root.card && root.has-track && !Theme.rich;
         }
         Rectangle {
             border-width: 1px;
@@ -587,6 +611,11 @@ export component MiniWindow inherits Window {
                     width: parent.width;
                     height: parent.height;
                     source: root.cover;
+                }
+                if Theme.paper: Rectangle {
+                    border-radius: parent.border-radius;
+                    border-width: 1.5px;
+                    border-color: Theme.text-primary;
                 }
             }
             controls := HorizontalLayout {
@@ -628,8 +657,9 @@ export component MiniWindow inherits Window {
                     spacing: 6px;
                     Text {
                         text: root.title-text;
-                        font-size: 13px;
-                        font-weight: Theme.fw-heavy;
+                        font-size: Theme.head-on ? 14px * Theme.head-k : 13px;
+                        font-family: Theme.head-font;
+                        font-weight: Theme.head-on ? Theme.fw-head : Theme.fw-heavy;
                         color: Theme.text-strong;
                         overflow: elide;
                         horizontal-stretch: 1;

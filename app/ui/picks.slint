@@ -12,6 +12,9 @@ export struct PickLook {
     ink: color,
     accent: color,
     primary: color,
+    // odmiana stylu z własnym rysunkiem: glass, hifi, mochi albo blueprint
+    kind: string,
+    dark: bool,
 }
 
 export struct PickOpt {
@@ -33,6 +36,363 @@ export struct PickSet {
     // window, layout, dot albo text
     shape: string,
     opts: [PickOpt],
+}
+
+// tafle szkła na tkaninie: menu, treść i pasek odtwarzacza
+component MiniGlass inherits Rectangle {
+    in property <PickLook> look;
+    property <length> side: root.width * 22%;
+    property <length> foot: root.height * 22%;
+    property <brush> pane: look.dark ? @linear-gradient(180deg, #0a1216b8 0%, #0a121694 100%) : @linear-gradient(180deg, #ffffffb8 0%, #ffffff94 100%);
+    property <brush> rim: look.dark ? @linear-gradient(180deg, #ffffffd9 0%, #ffffff38 50%, #ffffff80 100%) : @linear-gradient(180deg, #ffffff 0%, #ffffff80 50%, #ffffffd0 100%);
+    Image {
+        width: 100%;
+        height: 100%;
+        source: look.dark ? @image-url("skins/silk-dark.jpg") : @image-url("skins/silk-light.jpg");
+        image-fit: cover;
+    }
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: root.side;
+        height: root.height - 8px;
+        border-radius: 7px;
+        background: root.pane;
+        border-width: 1px;
+        border-color: root.rim;
+        for i in 4: Rectangle {
+            x: 6px;
+            y: 9px + i * 8px;
+            width: i == 0 ? 50% * parent.width : parent.width - 13px;
+            height: 3px;
+            border-radius: 1.5px;
+            background: look.ink.with-alpha(i == 1 ? 1 : 0.5);
+        }
+    }
+    Rectangle {
+        x: root.side + 8px;
+        y: 4px;
+        width: root.width - self.x - 4px;
+        height: root.height - root.foot - 12px;
+        border-radius: 7px;
+        background: root.pane;
+        border-width: 1px;
+        border-color: root.rim;
+        for i in 3: Rectangle {
+            property <length> d: (parent.width - 6 * 4px) / 3;
+            x: 6px + i * (self.d + 6px);
+            y: 7px;
+            width: self.d;
+            height: min(self.d, parent.height - 20px);
+            border-radius: 5px;
+            background: look.ink.with-alpha(0.22 + i * 0.12);
+        }
+        for i in 2: Rectangle {
+            x: 6px;
+            y: parent.height - 11px + i * 4.5px;
+            width: (i == 0 ? 42% : 26%) * parent.width;
+            height: 2.5px;
+            border-radius: 1.2px;
+            background: look.ink.with-alpha(i == 0 ? 0.85 : 0.5);
+        }
+    }
+    Rectangle {
+        x: root.side + 8px;
+        y: root.height - root.foot - 4px;
+        width: root.width - self.x - 4px;
+        height: root.foot;
+        border-radius: self.height / 2;
+        background: root.pane;
+        border-width: 1px;
+        border-color: root.rim;
+        Rectangle {
+            x: 5px;
+            width: parent.height - 9px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: look.ink;
+        }
+        Rectangle {
+            x: parent.height + 4px;
+            width: parent.width - self.x - 12px;
+            height: 3px;
+            border-radius: 1.5px;
+            background: look.ink.with-alpha(0.32);
+            Rectangle {
+                x: 0;
+                width: 46%;
+                border-radius: 1.5px;
+                background: look.ink;
+            }
+        }
+    }
+}
+
+// aluminium między drewnianymi boczkami, płyta za okładką i czarne okienko skali
+component MiniHifi inherits Rectangle {
+    in property <PickLook> look;
+    property <length> side: root.width * 25%;
+    property <length> foot: root.height * 28%;
+    property <length> art: (root.height - root.foot) * 0.6;
+    Image {
+        width: 100%;
+        height: 100%;
+        source: look.dark ? @image-url("skins/plate-dark.jpg") : @image-url("skins/plate-light.jpg");
+        image-fit: cover;
+    }
+    for i in 2: Image {
+        x: i * (root.width - 5px);
+        width: 5px;
+        height: root.height;
+        source: @image-url("skins/cheek.jpg");
+        image-fit: fill;
+    }
+    for i in 4: Rectangle {
+        x: 11px;
+        y: 8px + i * 9px;
+        width: root.side - 22px;
+        height: 2.5px;
+        background: look.ink.with-alpha(i == 1 ? 1 : 0.45);
+        Rectangle {
+            x: parent.width + 4px;
+            width: 3px;
+            height: 3px;
+            border-radius: 1.5px;
+            background: i == 1 ? #ffb347 : #00000090;
+        }
+    }
+    Rectangle { x: root.side; y: 6px; width: 1px; height: root.height - root.foot - 10px; background: look.dark ? #000000c0 : #6f675799; }
+    Rectangle { x: root.side + 1px; y: 6px; width: 1px; height: root.height - root.foot - 10px; background: look.dark ? #ffffff20 : #ffffffd9; }
+    property <length> art-x: root.side + (root.width - 5px - root.side - root.art * 1.4) / 2;
+    property <length> art-y: (root.height - root.foot - root.art) / 2 + 2px;
+    Rectangle {
+        x: root.art-x + root.art * 0.44;
+        y: root.art-y + root.art * 0.03;
+        width: root.art * 0.94;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: #0c0c0c;
+        for k in [0.86, 0.7, 0.54]: Rectangle {
+            width: parent.width * k;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 1px;
+            border-color: #ffffff1c;
+        }
+        Rectangle {
+            width: 36%;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: #a33c00;
+        }
+    }
+    Rectangle {
+        x: root.art-x;
+        y: root.art-y;
+        width: root.art;
+        height: root.art;
+        background: #17120d;
+        for h[i] in [0.24, 0.5, 0.7, 0.42, 0.2]: Rectangle {
+            x: parent.width * (0.2 + i * 0.14);
+            width: parent.width * 0.07;
+            height: parent.height * h;
+            border-radius: self.width / 2;
+            background: #ff9a2e;
+        }
+    }
+    Rectangle {
+        x: root.width * 0.24;
+        y: root.height - root.foot * 0.78;
+        width: root.width * 0.52;
+        height: root.foot * 0.52;
+        border-radius: 1.5px;
+        background: #0b0805;
+        for i in 13: Rectangle {
+            x: parent.width * (i + 0.6) / 13.2;
+            y: parent.height - self.height - 2.5px;
+            width: 1px;
+            height: mod(i, 4) == 0 ? 6px : 3.5px;
+            background: #ffb347;
+        }
+        Rectangle {
+            x: 40% * parent.width;
+            y: 1.5px;
+            width: 1.5px;
+            height: parent.height - 3px;
+            background: #ff4a22;
+        }
+    }
+    for p in [0.14, 0.86]: Rectangle {
+        x: p * root.width - self.width / 2;
+        y: root.height - root.foot * 0.52 - self.height / 2;
+        width: 11px;
+        height: 11px;
+        border-radius: 5.5px;
+        background: @linear-gradient(145deg, #fbf3e2 0%, #8d8069 100%);
+    }
+}
+
+// klocki w kolorach dango i baner z kulkami na patyku
+component MiniMochi inherits Rectangle {
+    in property <PickLook> look;
+    property <color> isle: look.dark ? #472329 : #fffaf0;
+    property <color> crust: look.dark ? #23100f : #e3cfae;
+    background: look.bg;
+    Rectangle {
+        x: 5px;
+        y: 5px;
+        width: root.width * 21%;
+        height: root.height - 12px;
+        border-radius: 9px;
+        background: root.crust;
+        Rectangle { y: 0; height: parent.height - 2px; border-radius: 9px; background: root.isle; }
+        for c[i] in [#f3a8b7, #a9bd6b, #e9bb6a, #b3485a]: Rectangle {
+            x: 5px;
+            y: 7px + i * 11px;
+            width: 9px;
+            height: 8px;
+            border-radius: 4px;
+            background: c;
+            Rectangle { x: 13px; width: root.width * 21% - 25px; height: 2.5px; border-radius: 1.2px; background: look.ink.with-alpha(0.4); }
+        }
+    }
+    Rectangle {
+        x: root.width * 21% + 10px;
+        y: 6px;
+        width: root.width - self.x - 6px;
+        height: root.height * 48%;
+        border-radius: 9px;
+        background: #cc7889;
+        Rectangle { y: 0; height: parent.height - 2.5px; border-radius: 9px; background: #f3a8b7; clip: true;
+            Image {
+                height: 116%;
+                width: self.height * 330 / 244;
+                x: parent.width - self.width - 2px;
+                y: -8% * parent.height;
+                source: @image-url("skins/dango.png");
+            }
+        }
+        for i in 2: Rectangle { x: 7px; y: 9px + i * 6px; width: (i == 0 ? 30% : 20%) * parent.width; height: 3px; border-radius: 1.5px; background: #40191f; }
+    }
+    Rectangle {
+        x: root.width * 21% + 10px;
+        y: root.height - self.height - 6px;
+        width: root.width - self.x - 6px;
+        height: root.height * 28%;
+        border-radius: self.height / 2;
+        background: root.crust;
+        Rectangle { y: 0; height: parent.height - 2px; border-radius: self.height / 2; background: root.isle; }
+        Rectangle { x: 5px; y: (parent.height - 2px - self.height) / 2; width: parent.height - 8px; height: parent.height - 10px; border-radius: self.height / 2; background: #f3a8b7; }
+        Rectangle {
+            property <length> mid: (parent.height - 2px) / 2;
+            x: parent.height + 5px;
+            y: self.mid - 1px;
+            width: parent.width - self.x - 12px;
+            height: 2px;
+            border-radius: 1px;
+            background: #c69a63;
+            for c[i] in [#f5b3c0, #fff4e2]: Rectangle { x: 14px + i * 7px; y: -3px; width: 8px; height: 8px; border-radius: 4px; background: c; }
+            Image { x: 27px; y: -6px; width: 14px; height: 11.9px; source: @image-url("skins/mochi.svg"); }
+        }
+    }
+}
+
+// arkusz z ramką i okładką w liniach wymiarowych
+component MiniBlueprint inherits Rectangle {
+    in property <PickLook> look;
+    property <color> pen: look.ink;
+    property <length> art: root.height * 0.42;
+    background: look.bg;
+    for i in 15: Rectangle {
+        x: root.width * i / 14;
+        width: 1px;
+        background: root.pen.with-alpha(0.07);
+    }
+    for i in 9: Rectangle {
+        y: root.height * i / 8;
+        height: 1px;
+        background: root.pen.with-alpha(0.07);
+    }
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: root.width - 8px;
+        height: root.height - 8px;
+        border-width: 1.5px;
+        border-color: root.pen;
+        Rectangle {
+            x: 23% * parent.width;
+            y: 0;
+            width: 1px;
+            height: parent.height * 76%;
+            background: root.pen;
+        }
+        Rectangle {
+            x: 0;
+            y: parent.height * 76%;
+            height: 1px;
+            background: root.pen;
+        }
+        for i in 3: Rectangle {
+            x: 5px;
+            y: 7px + i * 8px;
+            width: parent.width * 23% - 10px;
+            height: 1.5px;
+            background: i == 1 ? look.accent : root.pen.with-alpha(0.6);
+        }
+    }
+    Rectangle {
+        x: root.width * 0.46;
+        y: root.height * 0.24;
+        width: root.art;
+        height: root.art;
+        border-width: 1.5px;
+        border-color: root.pen;
+        clip: true;
+        Image {
+            width: 100%;
+            height: 100%;
+            source: @image-url("skins/hatch.png");
+            horizontal-tiling: repeat;
+            vertical-tiling: repeat;
+            colorize: root.pen.with-alpha(0.7);
+        }
+    }
+    Rectangle {
+        x: root.width * 0.46 + root.art + 6px;
+        y: root.height * 0.24;
+        width: 1px;
+        height: root.art;
+        background: look.accent;
+        for y in [0, 1]: Rectangle {
+            x: -2px;
+            y: y * (parent.height - 1px);
+            width: 5px;
+            height: 1px;
+            background: look.accent;
+        }
+    }
+    Rectangle {
+        x: root.width * 0.3;
+        y: root.height * 0.85;
+        width: root.width * 0.56;
+        height: 1px;
+        background: root.pen;
+        for i in 13: Rectangle {
+            x: parent.width * i / 12;
+            y: mod(i, 3) == 0 ? -4px : -2px;
+            width: 1px;
+            height: mod(i, 3) == 0 ? 5px : 3px;
+            background: root.pen;
+        }
+        Rectangle {
+            x: parent.width * 0.4;
+            y: -6px;
+            width: 2px;
+            height: 9px;
+            background: look.accent;
+        }
+    }
 }
 
 // okno w skali kafelka: pasek boczny, okładki i odtwarzacz na dole
@@ -102,6 +462,19 @@ component MiniWindow inherits Rectangle {
     }
 }
 
+component MiniLook inherits Rectangle {
+    in property <PickLook> look;
+    in property <float> round: 1;
+    if look.kind == "glass": MiniGlass { look: root.look; }
+    if look.kind == "hifi": MiniHifi { look: root.look; }
+    if look.kind == "mochi": MiniMochi { look: root.look; }
+    if look.kind == "blueprint": MiniBlueprint { look: root.look; }
+    if look.kind != "glass" && look.kind != "hifi" && look.kind != "mochi" && look.kind != "blueprint": MiniWindow {
+        look: root.look;
+        round: root.round;
+    }
+}
+
 component PickTile inherits Rectangle {
     in property <PickOpt> opt;
     in property <string> shape;
@@ -140,7 +513,7 @@ component PickTile inherits Rectangle {
                     : @image-url("icons/palette.svg");
                 colorize: Theme.text-primary;
             }
-            if root.shape == "window": MiniWindow {
+            if root.shape == "window": MiniLook {
                 look: opt.look;
                 round: opt.round;
             }
@@ -148,7 +521,7 @@ component PickTile inherits Rectangle {
                 x: parent.width / 2;
                 width: parent.width / 2;
                 clip: true;
-                MiniWindow {
+                MiniLook {
                     x: -parent.width;
                     width: parent.width * 2;
                     look: opt.look-2;
@@ -218,12 +591,12 @@ component PickTile inherits Rectangle {
         width: 16px;
         height: 16px;
         border-radius: 8px * Theme.round;
-        background: Theme.accent-fill;
+        background: Theme.rich ? Theme.accent-1 : Theme.accent-fill;
         Image {
             width: 11px;
             height: 11px;
             source: @image-url("icons/check.svg");
-            colorize: Theme.on-accent;
+            colorize: Theme.rich ? Theme.on-accent : #ffffff;
         }
     }
     ta := KeyArea {
@@ -254,14 +627,24 @@ export component PickGrid inherits Rectangle {
     property <length> cell-h: root.dot ? root.min-w : root.bare ? 48px : root.art-h + 6px + Theme.lh(12.5px);
     property <int> rows: ceil(root.n / root.cols);
     height: root.n == 0 ? 0 : root.rows * root.cell-h + (root.rows - 1) * (root.dot || root.bare ? root.gap : 12px);
-    for o[i] in set.opts: PickTile {
+    // 12 miniatur i 43 kropki w jednej klatce zatrzymywały okno na 25 ms, więc dochodzą po kilka
+    property <int> step: root.dot ? 8 : 2;
+    property <int> ready: root.step;
+    Timer {
+        interval: 5ms;
+        running: root.ready < root.n;
+        triggered => { root.ready += root.step; }
+    }
+    for o[i] in set.opts: Rectangle {
         x: mod(i, root.cols) * (root.cell-w + root.gap);
         y: floor(i / root.cols) * (root.cell-h + (root.dot || root.bare ? root.gap : 12px));
         width: root.cell-w;
         height: root.cell-h;
-        art-h: root.art-h;
-        opt: o;
-        shape: root.set.shape;
-        clicked => { root.picked(o.id); }
+        if i < root.ready: PickTile {
+            art-h: root.art-h;
+            opt: o;
+            shape: root.set.shape;
+            clicked => { root.picked(o.id); }
+        }
     }
 }

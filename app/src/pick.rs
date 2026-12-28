@@ -61,9 +61,28 @@ fn is_font(key: &str) -> bool {
     key == FONT || key == LYRICS_FONT
 }
 
+/// Obok okna, bo na Linuksie `fc-list` po zmianie czcionek odświeża ich spis nawet kilkanaście sekund.
+pub fn with_fonts(then: impl FnOnce(Vec<String>) + 'static) {
+    let task = zp::rt::spawn_blocking(zp::system_fonts);
+    let _ = slint::spawn_local(async move {
+        if let Ok(all) = task.await {
+            then(all);
+        }
+    });
+}
+
 pub fn font(w: &AppWindow, key: &'static str, title: &str) {
+    let weak = w.as_weak();
+    let title = title.to_string();
+    with_fonts(move |all| {
+        if let Some(w) = weak.upgrade() {
+            fonts(&w, key, &title, all);
+        }
+    });
+}
+
+fn fonts(w: &AppWindow, key: &'static str, title: &str, mut all: Vec<String>) {
     start(w, key, title);
-    let mut all = zp::system_fonts();
     let now = crate::settings::font(key);
     if !all.iter().any(|f| f.eq_ignore_ascii_case(&now)) {
         all.insert(0, now);

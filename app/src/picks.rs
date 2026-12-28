@@ -27,8 +27,10 @@ fn tr(key: &str) -> String {
     zp::i18n::current().get(key).to_string()
 }
 
-fn look(t: &Tokens) -> PickLook {
+fn look(skin: crate::skin::Skin, t: &Tokens) -> PickLook {
     PickLook {
+        kind: skin.look().into(),
+        dark: t.dark,
         bg: t.bg.to_slint(),
         bar: t.bar.to_slint(),
         ink: t.text_strong.to_slint(),
@@ -43,7 +45,10 @@ fn round(skin: &str) -> f32 {
         "coral" => 0.75,
         "fjord" => 0.5,
         "brut" => 0.4,
-        "pixel" | "mono" => 0.0,
+        "hifi" => 0.3,
+        "glass" => 1.2,
+        "mochi" => 1.4,
+        "pixel" | "mono" | "blueprint" => 0.0,
         _ => 1.0,
     }
 }
@@ -121,16 +126,19 @@ fn set(id: &str) -> Option<PickSet> {
             };
             match id {
                 "theme" => {
-                    o.look = look(&tokens_with(skin, v == "light", &src));
+                    o.look = look(skin, &tokens_with(skin, v == "light", &src));
                     o.half = v == "system";
-                    o.look_2 = look(&tokens_with(skin, true, &src));
+                    o.look_2 = look(skin, &tokens_with(skin, true, &src));
                 }
-                "skin" => o.look = look(&tokens_with(crate::skin::of(Some(&v)), light, &src)),
+                "skin" => {
+                    let of = crate::skin::of(Some(&v));
+                    o.look = look(of, &tokens_with(of, light, &src));
+                }
                 // okładka i system nie mają własnych barw, więc zamiast próbki dostają ikonę
                 "colors" if v != "cover" && v != "system" => {
                     let t = tokens_with(skin, light, &v);
                     let tile = color_tiles().into_iter().find(|t| t.swatch && t.name == o.name);
-                    o.look = tile.map_or(look(&t), |c| PickLook { bar: c.a, primary: c.b, accent: c.c, ..look(&t) });
+                    o.look = tile.map_or(look(skin, &t), |c| PickLook { bar: c.a, primary: c.b, accent: c.c, ..look(skin, &t) });
                     // bez własnych kolorów „własne” to zwykły Zenith
                     if v == "own" && prefs::value(crate::colors::PRIMARY).is_none() {
                         o.name = tr("colorDefault").into();

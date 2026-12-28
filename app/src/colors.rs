@@ -119,6 +119,18 @@ fn color_row(primary: bool) -> SetRow {
     }
 }
 
+/// Zapisuje barwy grającej okładki jako własne, więc zostają po zmianie utworu.
+fn song_row() -> SetRow {
+    SetRow {
+        kind: 3,
+        name: tr("colorFromSong").into(),
+        desc: tr("colorFromSongDesc").into(),
+        button: tr("colorFromSongDo").into(),
+        disabled: crate::appearance::cover_pair().is_none(),
+        ..row("song")
+    }
+}
+
 fn good(l: &Look) -> bool {
     let code = |c: &String| hex(c).as_ref() == Some(c);
     code(&l.primary) && code(&l.secondary) && (l.tint.is_empty() || code(&l.tint))
@@ -267,7 +279,7 @@ fn looks() -> Vec<SetTile> {
 }
 
 pub fn rows() -> Vec<SetRow> {
-    let mut rows = vec![head(), color_row(true), color_row(false), source_row()];
+    let mut rows = vec![head(), color_row(true), color_row(false), song_row(), source_row()];
     let looks = looks();
     if !looks.is_empty() {
         rows.push(SetRow {
@@ -383,6 +395,16 @@ pub fn press(id: &str, which: i32) -> bool {
         "colors:head" => {
             KEYS.iter().for_each(|k| prefs::clear(k));
             crate::appearance::repaint();
+            return true;
+        }
+        "colors:song" => {
+            if let Some([a, b]) = crate::appearance::cover_pair() {
+                prefs::put(key(true), &a);
+                prefs::put(key(false), &b);
+                prefs::put(SOURCE, "own");
+                prefs::clear(TINT);
+                crate::appearance::repaint();
+            }
             return true;
         }
         "colors:primary" => true,

@@ -1,5 +1,6 @@
 // Dzwonek na Głównej: przycisk z licznikiem i lista nowości nad stroną.
 import { Theme } from "theme.slint";
+import { Frost } from "skins.slint";
 import { Press } from "press.slint";
 import { Tr } from "shell.slint";
 import { Icon, Arrow } from "feed.slint";
@@ -45,12 +46,14 @@ export component BellButton inherits Rectangle {
         width: max(16px, count.preferred-width + 8px);
         height: 16px;
         border-radius: Theme.skin == "pixel" ? 0 : 8px;
-        background: Theme.accent-fill;
+        // żółty akcent rysunku przyciemniony pod biały napis robił się oliwkowy
+        property <bool> bright: Theme.paper && Theme.dark;
+        background: bright ? Theme.accent-1 : Theme.accent-fill;
         count := Text {
             text: Bell.unread > 9 ? "9+" : Bell.unread;
             font-size: 10px;
             font-weight: 700;
-            color: #ffffff;
+            color: bright ? Theme.bg : #ffffff;
         }
     }
 }
@@ -150,6 +153,7 @@ export component BellLayer inherits Rectangle {
             background: Theme.sheet;
             border-width: 1px;
             border-color: Theme.sheet-line;
+            Frost { r: parent.border-radius; }
             drop-shadow-offset-y: 16px;
             drop-shadow-blur: 40px;
             drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
@@ -169,8 +173,9 @@ export component BellLayer inherits Rectangle {
                 width: parent.width - 36px - clear.width - 8px;
                 height: 52px;
                 text: Tr.get("bellTitle", Tr.rev);
-                font-size: 16px;
-                font-weight: Theme.fw-heavy;
+                font-size: 16px * Theme.head-k;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-on ? Theme.fw-head : Theme.fw-heavy;
                 color: Theme.sheet-ink;
                 vertical-alignment: center;
                 overflow: elide;
