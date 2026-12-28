@@ -1,11 +1,13 @@
 use crate::ui::{AppWindow, Tray};
 use slint::ComponentHandle;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::Duration;
 use zenith_player_lib as zp;
 
 thread_local! {
     static TRAY: RefCell<Option<(Tray, slint::Timer)>> = const { RefCell::new(None) };
+    static ICONS: RefCell<[slint::Image; 2]> = RefCell::default();
+    static PAUSED: Cell<bool> = const { Cell::new(false) };
 }
 
 #[cfg(windows)]
@@ -30,6 +32,15 @@ pub fn ready() -> bool {
     TRAY.with(|t| t.borrow().is_some())
 }
 
+#[cfg(target_os = "macos")]
+pub fn set_shown(on: bool) {
+    TRAY.with(|t| {
+        if let Some((tray, _)) = t.borrow().as_ref() {
+            tray.set_shown(on);
+        }
+    });
+}
+
 pub fn texts_changed() {
     TRAY.with(|t| {
         if let Some((tray, _)) = t.borrow().as_ref() {
@@ -38,12 +49,17 @@ pub fn texts_changed() {
     });
 }
 
-pub fn set_icon(img: slint::Image) {
+pub fn set_icons(icons: [slint::Image; 2]) {
+    ICONS.replace(icons);
     TRAY.with(|t| {
         if let Some((tray, _)) = t.borrow().as_ref() {
-            tray.set_own_icon(img);
+            show_icon(tray);
         }
     });
+}
+
+fn show_icon(tray: &Tray) {
+    tray.set_own_icon(ICONS.with(|i| i.borrow()[usize::from(PAUSED.get())].clone()));
 }
 
 fn menu_text(s: &str) -> slint::SharedString {
@@ -70,6 +86,10 @@ fn refresh(tray: &Tray) {
     let now = menu_text(&status[0]);
     if tray.get_now_line() != now {
         tray.set_now_line(now);
+    }
+    let paused = !status[0].is_empty() && zp::native_audio::headless::shown_snapshot().paused;
+    if PAUSED.replace(paused) != paused {
+        show_icon(tray);
     }
     let sleep = menu_text(&status[1]);
     if tray.get_sleep_line() != sleep {
@@ -111,6 +131,23 @@ pub fn bring_up(w: &AppWindow) {
     w.window().with_winit_window(|ww| ww.focus_window());
 }
 
+pub fn put_away(w: &AppWindow) {
+    let _ = w.hide();
+    crate::engine::set_visible(false);
+}
+
+pub fn toggle(w: &AppWindow) {
+    if !zp::host::main_focused() || !crate::engine::visible() {
+        return bring_up(w);
+    }
+    if ready() && reachable() {
+        crate::place::save(w);
+        put_away(w);
+    } else {
+        w.window().set_minimized(true);
+    }
+}
+
 pub fn install(window: &AppWindow, quit: impl Fn() + 'static) -> bool {
     #[cfg(target_os = "linux")]
     if !zp::sni_host_present() {
@@ -123,11 +160,13 @@ pub fn install(window: &AppWindow, quit: impl Fn() + 'static) -> bool {
             return false;
         }
     };
-    label(&tray);
-    refresh(&tray);
-    if let Some(icon) = crate::app_icon::custom(Some(32)) {
-        tray.set_own_icon(icon);
+    if cfg!(target_os = "macos") {
+        tray.set_name("".into());
     }
+    label(&tray);
+    ICONS.replace(crate::app_icon::tray());
+    show_icon(&tray);
+    refresh(&tray);
     let weak = window.as_weak();
     let tray_weak = tray.as_weak();
     tray.on_action(move |a| match a.as_str() {

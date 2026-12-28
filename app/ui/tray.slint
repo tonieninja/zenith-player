@@ -14,7 +14,10 @@ export component Tray inherits SystemTrayIcon {
     in property <image> own-icon;
     icon: root.own-icon.width > 0 ? root.own-icon : @image-url("../../src-tauri/icons/32x32.png");
     tooltip: root.tip;
-    title: "Zenith Player";
+    in property <string> name: "Zenith Player";
+    title: root.name;
+    in property <bool> shown: true;
+    visible: root.shown;
     clicked => {
         root.action("click");
     }
