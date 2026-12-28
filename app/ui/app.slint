@@ -18,6 +18,8 @@ export { Tray } from "tray.slint";
 export { Rail, RailRow, RailTile } from "rail.slint";
 import { Lic, LicenseLayer } from "license.slint";
 export { Lic }
+import { Upd, UpdNote, UpdateLayer } from "update.slint";
+export { Upd, UpdNote }
 import { Form, FormField, FormPair, FormLayer } from "form.slint";
 export { Form, FormField, FormPair }
 import { Onb, OnbChoice, OnboardingLayer, TourLayer, TourRect } from "onboarding.slint";
@@ -480,11 +482,11 @@ export component AppWindow inherits Window {
     changed panes => { Pane.needed(); }
     changed icons => { Nav.icons = self.icons; Brand.needed(); }
     changed sidebar-w => { Nav.icons = self.icons; Brand.needed(); }
-    property <bool> modal: Pm.open || Form.open || LibDlg.open || Mv.open || Onb.open || RadioMany.open || Lic.open || Pick.open || Studio.open;
+    property <bool> modal: Pm.open || Form.open || LibDlg.open || Mv.open || Onb.open || RadioMany.open || Lic.open || Pick.open || Studio.open || Upd.open;
     // każde okno ma swój bit, więc przejście robi też to otwarte nad innym albo zamiast niego
     property <int> layers: (Pm.open ? 1 : 0) + (Pm.open && Pm.confirm ? 2 : 0) + (Form.open ? 4 : 0) + (LibDlg.open ? 8 : 0)
         + (Mv.open ? 16 : 0) + (Onb.open ? 32 : 0) + (RadioMany.open ? 64 : 0) + (Lic.open ? 128 : 0) + (Pick.open ? 256 : 0)
-        + (Studio.open ? 512 : 0) + (Top.login-busy ? 1024 : 0);
+        + (Studio.open ? 512 : 0) + (Top.login-busy ? 1024 : 0) + (Upd.open ? 2048 : 0);
     changed layers => { Keys.modal(self.modal); }
     // co pokazuje otwarta strona: szkielet, treść, „pusto” albo błąd; w wynikach także filtr i jego pusta lista
     property <int> phase: Nav.tab == "home" ? Home.state
@@ -521,7 +523,7 @@ export component AppWindow inherits Window {
     property <int> home-rev: Keys.home-rev;
     changed home-rev => { keys.focus(); }
     // zamknięte okno dialogowe oddaje klawisze skrótom
-    property <bool> dialog: LibDlg.open || Lic.open || Form.open || Studio.open;
+    property <bool> dialog: LibDlg.open || Lic.open || Form.open || Studio.open || Upd.open;
     changed dialog => {
         if !root.dialog {
             keys.focus();
@@ -852,6 +854,12 @@ export component AppWindow inherits Window {
             height: root.height;
         }
         if Lic.open: LicenseLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        if Upd.open: UpdateLayer {
             x: 0;
             y: 0;
             width: root.width;
