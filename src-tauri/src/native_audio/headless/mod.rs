@@ -28,8 +28,7 @@ struct H {
     busy: bool,
     // zadanie, które trzyma busy; zastąpione nie może go zwolnić
     busy_gen: u64,
-    // ((indeks, crossfade, cichy ogon), koniec słyszalnego dźwięku): cisza na końcu pliku nie wydłuża przejścia
-    tail: Option<((usize, bool, bool), Option<f64>)>,
+    tail: Option<Tail>,
     // pozycja z ostatniego tyknięcia; heard to sekundy faktycznie zagrane, bez przewinięć
     cur_t: f64,
     heard: f64,
@@ -46,6 +45,16 @@ struct H {
     // „Poprzedni” wraca do ostatnio granych, a nie do sąsiada w kolejce; `last` to utwór, który gra
     played: Vec<String>,
     last: Option<String>,
+}
+
+/// Końcówka grającego utworu i początek następnego, pod przejście między nimi.
+struct Tail {
+    // indeks, crossfade, cichy ogon
+    key: (usize, bool, bool),
+    // koniec słyszalnego dźwięku: cisza na końcu pliku nie wydłuża przejścia
+    end: Option<f64>,
+    out: Option<Env>,
+    into: Option<(usize, Env)>,
 }
 
 static H_: Mutex<Option<H>> = Mutex::new(None);
@@ -351,6 +360,14 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
         Some(u) => Some(u),
         None => resolve(&id).await,
     };
+    if let Some(t) = crate::live::of_video(&id).filter(|_| url.is_none() && !overtaken()) {
+        h(|h| {
+            spotify::swap(&mut h.plan, &id, &t);
+            h.queue_rev += 1;
+        });
+        id = t["id"].as_str().unwrap_or("").into();
+        url = resolve(&id).await;
+    }
     // odmowa wszystkich klientów i yt-dlp ani brak sieci nie zmienią się w sekundę, a pytanie trwa do minuty
     let final_no = || {
         let kind = crate::stream::stream_last_failure(Some(id.clone()));
@@ -397,18 +414,20 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
     let wanted = || starting().filter(|_| !live);
     let at = wanted().unwrap_or(0.0);
     let started = match url {
-        Some(url) if fade > 0.0 && at == 0.0 => match crossfade(url.clone(), fade).await {
-            Ok(_) => true,
-            // twardy start po przerwanym przejściu grałby wbrew pauzie
-            Err(_) if overtaken() => {
-                h(|h| h.fade_started_for = None);
-                return;
+        Some(url) if fade > 0.0 && at == 0.0 => {
+            match crossfade(url.clone(), fade, blend(i)).await {
+                Ok(_) => true,
+                // twardy start po przerwanym przejściu grałby wbrew pauzie
+                Err(_) if overtaken() => {
+                    h(|h| h.fade_started_for = None);
+                    return;
+                }
+                Err(_) => {
+                    run_cmd(Cmd::SetSrc { url });
+                    play().await.is_ok()
+                }
             }
-            Err(_) => {
-                run_cmd(Cmd::SetSrc { url });
-                play().await.is_ok()
-            }
-        },
+        }
         Some(url) => {
             run_cmd(Cmd::SetSrc { url });
             if at > 0.0 {
@@ -522,6 +541,52 @@ fn spawn_now(f: impl std::future::Future<Output = ()> + Send + 'static) {
     });
 }
 
+/// Kształt przejścia do utworu `i`; po kliknięciu nowy ma być słychać od razu, chyba że ktoś chce pełnego przejścia.
+fn blend(i: usize) -> Blend {
+    h(|h| {
+        let auto = h.fade_started_for == Some(i);
+        let tail = h.tail.as_ref().filter(|_| auto);
+        let shape = match auto || skip_fade(&h.plan) >= h.plan["crossfade"].as_f64().unwrap_or(0.0)
+        {
+            true => Shape::named(h.plan["crossfadeShape"].as_str().unwrap_or("")),
+            false => Shape::Skip,
+        };
+        let into = tail.and_then(|t| t.into.as_ref()).filter(|n| n.0 == i);
+        Blend {
+            shape,
+            out: tail.and_then(|t| t.out.clone()),
+            into: into.map(|n| n.1.clone()),
+        }
+    })
+}
+
+pub const VOLUME_STEP: &str = "zenith_volume_step_keys";
+
+/// O ile zmienia głośność jedno naciśnięcie skrótu.
+fn volume_step() -> f64 {
+    let own = crate::prefs::value(VOLUME_STEP).and_then(|v| v.parse::<f64>().ok());
+    own.filter(|v| (0.01..=0.2).contains(v)).unwrap_or(0.05)
+}
+
+/// Ile sekund trwa przejście po ręcznej zmianie utworu.
+pub fn skip_fade(p: &Value) -> f64 {
+    let cf = p["crossfade"].as_f64().unwrap_or(0.0);
+    p["crossfadeSkip"]
+        .as_f64()
+        .unwrap_or(1.2)
+        .clamp(0.0, cf.max(0.0))
+}
+
+/// Jak rozkręca się następny utwór: cichy wstęp dłużej trzyma stary na wierzchu.
+async fn listen_ahead(url: String, next: usize) {
+    let env = intro(url).await;
+    h(|h| {
+        if let Some(t) = &mut h.tail {
+            t.into = env.map(|e| (next, e));
+        }
+    });
+}
+
 // przenikanie mogło ruszyć, zanim przyszedł adres; następny tick spróbuje jeszcze raz
 fn preroll_or_retry(url: &str, lead: bool, next: usize) {
     if !preroll(url, lead) {
@@ -571,8 +636,12 @@ pub fn warm(ids: Vec<String>) {
     });
 }
 
-/// Przycisk myszy wciśnięty na utworze, który zagra po puszczeniu, więc to już nie zgadywanie.
+/// Przycisk myszy wciśnięty na utworze albo karcie: zagra albo otworzy się po puszczeniu, więc to już nie zgadywanie.
 pub fn press(id: String) {
+    if crate::innertube::is_page_id(&id) {
+        crate::rt::spawn(async move { crate::innertube::near_page(&id, true) });
+        return;
+    }
     if starting().is_some() {
         return;
     }
@@ -580,12 +649,23 @@ pub fn press(id: String) {
     crate::rt::spawn(async move { resolve(&id).await });
 }
 
-/// Kursor stanął na utworze: do kliknięcia zostaje zwykle kilkaset ms, czyli tyle, ile zajmuje adres.
+/// Kursor stanął na utworze albo karcie: do kliknięcia zostaje zwykle kilkaset ms, tyle co adres albo strona.
 pub fn near(id: String) {
-    static ASKED: Mutex<VecDeque<(String, Instant)>> = Mutex::new(VecDeque::new());
-    let mut asked = ASKED.lock().unwrap_or_else(|p| p.into_inner());
-    if starting().is_none() && may_ask(&mut asked, &id, Instant::now()) {
-        warm(vec![id]);
+    // osobno utwory i strony, żeby przeglądanie okładek nie zabrało zapytań utworom
+    static ASKED: [Mutex<VecDeque<(String, Instant)>>; 2] =
+        [const { Mutex::new(VecDeque::new()) }; 2];
+    let page = crate::innertube::is_page_id(&id);
+    let mut asked = ASKED[usize::from(page)]
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    if starting().is_some() || !may_ask(&mut asked, &id, Instant::now()) {
+        return;
+    }
+    match page {
+        true => drop(crate::rt::spawn(async move {
+            crate::innertube::near_page(&id, false)
+        })),
+        false => warm(vec![id]),
     }
 }
 
@@ -743,11 +823,17 @@ pub fn on_tick(s: &Snapshot) {
     }
     if is_headless() {
         now_playing(false);
+        super::decks::set_sleepy(plugins::sleep_fade());
         match plugins::tick(s) {
             Some(plugins::Act::Seek(t)) => return seek_to(t),
             Some(plugins::Act::Next) => return action("next"),
             Some(plugins::Act::Pause) => {
                 pause();
+                // na pauzie zegar stoi, więc głośność wraca tutaj, gdy końcówka już wybrzmiała
+                crate::rt::spawn(async {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    super::decks::set_sleepy(plugins::sleep_fade());
+                });
                 return;
             }
             None => {}
@@ -766,11 +852,11 @@ pub fn on_tick(s: &Snapshot) {
         warm_next();
     }
     // stop po tym utworze: przejście nie może zacząć następnego przed końcem
-    if plugins::sleep_holds(at_queue_end()) {
+    if plugins::sleep_holds(end_here()) {
         return;
     }
     let Some(d) = s.d else { return };
-    let (cf, gapless, loop_one, cur, next, fade_for, pre_for, tail) = h(|h| {
+    let (cf, gapless, loop_one, cur, next, fade_for, pre_for, seen) = h(|h| {
         (
             h.plan["crossfade"].as_f64().unwrap_or(0.0),
             h.plan["gapless"].as_bool().unwrap_or(false),
@@ -779,15 +865,9 @@ pub fn on_tick(s: &Snapshot) {
             next_index(&h.plan),
             h.fade_started_for,
             h.prefetched_for,
-            h.tail,
+            h.tail.as_ref().map(|t| t.key),
         )
     });
-    // bit-perfect nie miesza dwóch utworów, więc zamiast przenikania przejście zszywa je bez przerwy
-    let (cf, gapless) = if exclusive::active() {
-        (0.0, gapless || cf > 0.0)
-    } else {
-        (cf, gapless)
-    };
     // powtórka utworu to też przejście: crossfade albo gapless w samego siebie
     let Some(next) = (if loop_one { Some(cur) } else { next }) else {
         if d - s.t < 40.0 {
@@ -796,8 +876,7 @@ pub fn on_tick(s: &Snapshot) {
         return;
     };
     // bez crossfade zszywa każde przejście; z nim tylko album, a dopięte po nim radio dostaje crossfade
-    let gapless = gapless
-        && (cf <= 0.0 || !h(|h| other_album(&h.plan["queue"][cur], &h.plan["queue"][next])));
+    let gapless = gapless && (cf <= 0.0 || h(|h| stitched(&h.plan, cur, next)));
     let fading = cf > 0.0 && !gapless;
     let trim = decode::TRIM_TAILS.load(Ordering::Relaxed);
     // zwykłą powtórkę bez przenikania robi seek w on_ended, więc nie ma czego wczytywać
@@ -806,33 +885,56 @@ pub fn on_tick(s: &Snapshot) {
     }
     let rate = with(|st| st.rate).unwrap_or(1.0).max(0.1);
     let key = (cur, fading, trim);
-    let known_end = tail.filter(|t| t.0 == key).and_then(|t| t.1);
-    let end = known_end.filter(|e| *e > 0.0).map_or(d, |e| e.min(d));
+    let next_d = h(|h| h.plan["queue"][next]["durationSec"].as_f64());
+    let cap = fade_cap(cf, d / rate, next_d.map(|n| n / rate));
+    let end = h(|h| {
+        let t = h.tail.as_ref().filter(|t| t.key == key)?;
+        let last = t.end.filter(|e| *e > 0.0).map_or(d, |e| e.min(d));
+        let Some(out) = t.out.as_ref().filter(|_| fading) else {
+            return Some(last);
+        };
+        let into = t.into.as_ref().filter(|n| n.0 == next).map(|n| &n.1);
+        let secs = cap * rate;
+        let e = blend::end(out, into, last, d, secs);
+        // kto przewinął dalej, niż przejście miało ruszyć, chce usłyszeć końcówkę
+        let passed = s.t > e - secs + rate && fade_for != Some(next);
+        Some(if passed { last } else { e })
+    })
+    .unwrap_or(d);
     // czas ścienny: przy 2× prędkości 6 s utworu mija w 3 s, a crossfade liczy się w sekundach zegara
     let remaining = (end - s.t) / rate;
     // długość z metadanych bywa dłuższa niż dźwięk i zostawiała ok. 350 ms ciszy między utworami albumu
     let left = with(|st| st.decks[st.active].out.left()).flatten();
     let remaining = left.map_or(remaining, |l| l.min(remaining));
-    if (fading || trim) && d - s.t < cf + 25.0 && tail.map(|t| t.0) != Some(key) {
-        h(|h| h.tail = Some((key, None)));
+    if (fading || trim) && d - s.t < cf + 35.0 && seen != Some(key) {
+        let new = Tail {
+            key,
+            end: None,
+            out: None,
+            into: None,
+        };
+        h(|h| h.tail = Some(new));
         let src = s.src.clone();
         crate::rt::spawn(async move {
-            let end = tail_end(src, d, fading, trim).await;
+            let (end, out) = tail_end(src, d, fading, trim).await;
             h(|h| {
-                if h.tail.is_some_and(|t| t.0 == key) {
-                    h.tail = Some((key, end));
+                if let Some(t) = h.tail.as_mut().filter(|t| t.key == key) {
+                    (t.end, t.out) = (end, out);
                 }
             });
         });
     }
     let again = Some(s.src.clone()).filter(|u| loop_one && !u.is_empty());
-    let lead = if fading { cf + 20.0 } else { 12.0 };
+    let lead = if fading { cf + 30.0 } else { 12.0 };
     // w trakcie przenikania drugi deck jest zajęty i preroll by przepadł, więc czekamy na jego koniec
     let busy = with(|st| st.fading).unwrap_or(false);
     if remaining < lead && pre_for != Some(next) && !busy {
         h(|h| h.prefetched_for = Some(next));
         if let Some(u) = &again {
             preroll_or_retry(u, fading, next);
+            if fading {
+                crate::rt::spawn(listen_ahead(u.clone(), next));
+            }
         } else if let Some(id) = h(|h| track_id(&h.plan, next)).filter(|id| !crate::live::is_id(id))
         {
             // stacji tu nie ma, bo wczytana z wyprzedzeniem pobierałaby się dalej także na pauzie
@@ -847,12 +949,13 @@ pub fn on_tick(s: &Snapshot) {
                 };
                 if let Some(u) = url {
                     preroll_or_retry(&u, fading, next);
+                    if fading {
+                        listen_ahead(u, next).await;
+                    }
                 }
             });
         }
     }
-    let next_d = h(|h| h.plan["queue"][next]["durationSec"].as_f64());
-    let cap = fade_cap(cf, d / rate, next_d.map(|n| n / rate));
     let automix = fading && h(|h| h.plan["automix"].as_bool().unwrap_or(false));
     let cap = if automix && d - s.t < cf + 25.0 {
         automix_cap(cap, rate, end, d, &s.src, next)
@@ -1014,7 +1117,7 @@ pub fn on_ended() {
         log_current(h(|h| h.heard));
     }
     let (loop_one, next) = h(|h| (loop_mode(&h.plan) == "one", next_index(&h.plan)));
-    if plugins::stop_here(at_queue_end()) {
+    if plugins::stop_here(end_here()) {
         save_state();
         announce(false);
         return;
@@ -1119,10 +1222,10 @@ pub fn action(action: &str) {
             seek_to(s.d.map_or(to, |d| to.min(d)));
         }
         "seek-back" => seek_to((shown_position(&snapshot()) - 10.0).max(0.0)),
-        // skróty głośności działają w zasobniku tak samo jak przy otwartym oknie, krok 5%
+        // skróty głośności działają w zasobniku tak samo jak przy otwartym oknie
         "volume-up" | "volume-down" => {
-            let step = if action == "volume-up" { 0.05 } else { -0.05 };
-            set_volume(with(|st| st.master).unwrap_or(0.8) + step);
+            let way = if action == "volume-up" { 1.0 } else { -1.0 };
+            set_volume(with(|st| st.master).unwrap_or(0.8) + way * volume_step());
         }
         "mute" => {
             let (m, v) = with(|st| (st.muted, st.master)).unwrap_or((false, 0.8));
@@ -1345,9 +1448,6 @@ pub fn log_removed() {
     log_current(h(|h| h.heard));
 }
 
-// MANUAL_FADE_SECS: po kliknięciu nowy utwór ma być słychać od razu, a nie po pełnym przenikaniu
-const MANUAL_FADE: f64 = 0.35;
-
 /// Wybór utworu: kolejka od razu wskazuje nowy, a start poprzednio wybranego ustępuje.
 fn play_at(i: usize) {
     crate::mark("play");
@@ -1358,9 +1458,8 @@ fn play_at(i: usize) {
         return;
     }
     let old = super::snapshot();
-    let cf = h(|h| h.plan["crossfade"].as_f64().unwrap_or(0.0));
     let fade = if old.has_source && !old.paused {
-        cf.min(MANUAL_FADE)
+        h(|h| skip_fade(&h.plan))
     } else {
         0.0
     };

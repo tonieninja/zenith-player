@@ -3,12 +3,19 @@ use super::*;
 pub(super) static WAVES: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
 
 /// Koniec słyszalnej muzyki: `fade` szuka wygaszenia pod crossfade, `trim` długiego cichego ogona.
-pub async fn tail_end(url: String, d: f64, fade: bool, trim: bool) -> Option<f64> {
+pub async fn tail_end(url: String, d: f64, fade: bool, trim: bool) -> (Option<f64>, Option<Env>) {
     if url.is_empty() || !d.is_finite() || d < 30.0 {
-        return None;
+        return (None, None);
     }
-    with_buf(url, move |buf| {
-        decode::audible_end(buf, d, fade, trim).ok().flatten()
+    with_buf(url, move |buf| decode::audible_end(buf, d, fade, trim).ok())
+        .await
+        .unwrap_or_default()
+}
+
+/// Jak rozkręca się następny utwór; jego początek pobiera już przygotowany deck.
+pub async fn intro(url: String) -> Option<Env> {
+    with_buf(url, |buf| {
+        Env::new(&decode::loudness(buf, 0.0, blend::INTRO).ok()?)
     })
     .await
 }
