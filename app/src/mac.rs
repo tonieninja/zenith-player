@@ -2,9 +2,13 @@ use objc2::ffi::class_addMethod;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
 use objc2::{sel, MainThreadMarker};
-use objc2_app_kit::NSApplication;
-use objc2_foundation::{ns_string, NSArray, NSDateFormatter, NSLocale, NSURL};
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSView, NSWindowButton, NSWindowStyleMask};
+use objc2_foundation::{ns_string, NSArray, NSDateFormatter, NSLocale, NSPoint, NSRect, NSURL};
+use slint::ComponentHandle;
 use std::sync::OnceLock;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+pub const LIGHTS: f32 = 80.0;
 
 static SHOW: OnceLock<fn()> = OnceLock::new();
 
@@ -51,6 +55,58 @@ pub fn install(on_show: fn()) {
     }
     app.setDelegate(None);
     app.setDelegate(Some(&delegate));
+}
+
+pub fn places() {
+    let bar = crate::settings::plugin_on("system-tray");
+    crate::tray::set_shown(bar);
+    let Some(app) = MainThreadMarker::new().map(NSApplication::sharedApplication) else { return };
+    let dock = !bar || crate::plugin_opts::flag("zenith_dock_icon", true);
+    let policy = if dock { NSApplicationActivationPolicy::Regular } else { NSApplicationActivationPolicy::Accessory };
+    if app.activationPolicy() != policy {
+        app.setActivationPolicy(policy);
+        #[allow(deprecated)]
+        app.activateIgnoringOtherApps(true);
+    }
+}
+
+pub fn lights(w: &crate::ui::AppWindow, win: &winit::window::Window) {
+    let zoom = w.window().scale_factor() / win.scale_factor() as f32;
+    w.set_lights(LIGHTS / zoom);
+    let Ok(RawWindowHandle::AppKit(handle)) = win.window_handle().map(|h| h.as_raw()) else { return };
+    // SAFETY: żywy widok tego okna, a zdarzenia przychodzą w głównym wątku
+    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+    let Some(window) = view.window() else { return };
+    if window.styleMask().contains(NSWindowStyleMask::FullScreen) {
+        return;
+    }
+    let kinds = [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton];
+    let [Some(close), Some(mini), Some(full)] = kinds.map(|b| window.standardWindowButton(b)) else { return };
+    // SAFETY: widoki czytane w głównym wątku
+    let Some(bar) = (unsafe { close.superview() }) else { return };
+    // SAFETY: jak wyżej
+    let Some(holder) = (unsafe { bar.superview() }) else { return };
+    let height = f64::from(w.get_lights_h() * zoom);
+    let mut frame = holder.frame();
+    let own = close.frame();
+    let margin = (height - own.size.height) / 2.0;
+    let step = mini.frame().origin.x - own.origin.x;
+    let place = |n: f64| {
+        let x = margin + n * step.abs();
+        let mirrored = i_slint_core::mirrored();
+        NSPoint::new(if mirrored { frame.size.width - x - own.size.width } else { x }, margin)
+    };
+    if frame.size.height == height && own.origin == place(0.0) {
+        return;
+    }
+    let places = [place(0.0), place(1.0), place(2.0)];
+    frame.origin.y = window.frame().size.height - height;
+    frame.size.height = height;
+    holder.setFrame(frame);
+    bar.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), frame.size));
+    for (button, at) in [close, mini, full].iter().zip(places) {
+        button.setFrameOrigin(at);
+    }
 }
 
 pub fn twelve_hours() -> bool {
