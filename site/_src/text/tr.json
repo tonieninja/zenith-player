@@ -1,6 +1,6 @@
 {
   "name": "Türkçe",
-  "tytul": "Zenith, bilgisayar için küçük bir YouTube Music oynatıcısı",
+  "tytul": "Zenith Player, bilgisayar için küçük bir YouTube Music oynatıcısı",
   "opis": "Windows, Linux ve macOS için ücretsiz, açık kaynaklı YouTube Music oynatıcısı. Kendi penceresi ve kendi ses motoru, pencere açıkken yaklaşık {ram} MB bellek, eşzamanlı sözler ve sıfır reklam.",
   "pomin": "İçeriğe geç",
   "menu": "Menü",
@@ -49,9 +49,9 @@
     "okna": ["Mini oynatıcı", "Kare kapak"]
   },
   "wyglad": {
-    "h2": "Sekiz pencere stili",
+    "h2": "On iki pencere stili",
     "wybor": "Pencere stili",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Siyah beyaz", "Mono", "Gazette", "Brut"],
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Siyah beyaz", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
     "alt": "Seçilen stilde Zenith oynatıcısı: solda kapak ve sıra, sağda eşzamanlı sözler",
     "pora": ["Açık", "Koyu"],
     "pokaz": "Pencerenin teması"
@@ -88,7 +88,7 @@
           ["Bölümler", "uzun mikslerde ve konserlerde"],
           ["Dalga biçimli ilerleme çubuğu", "bütün şarkının şekli"],
           ["Müzik videoları", "kapağın yerinde ya da kısa sessiz döngü olarak"],
-          ["Uyku zamanlayıcısı", "15 ile 90 dakika arası, bu şarkıdan sonra ya da sıra bitince"],
+          ["Uyku zamanlayıcısı", "5 ile 120 dakika arası, bu şarkıdan sonra ya da sıra bitince"],
           ["A-B döngüsü", "şarkının istediğin iki noktası arasında"],
           ["Yorumlar", "YouTube’dan, sıranın yanında"],
           ["Dinleme odası", "arkadaşlarla aynı anda aynı şarkı, oda koduyla"]
@@ -137,7 +137,7 @@
         "Ses",
         [
           ["15 bantlı ekolayzer", "hazır ayarlar, AutoEq ve Equalizer APO profilleriyle"],
-          ["Geçiş ve boşluksuz çalma", "2 ile 12 saniye arası ya da hiç boşluk yok"],
+          ["Geçiş ve boşluksuz çalma", "1 ile 15 saniye arası ya da hiç boşluk yok"],
           ["Ses normalleştirme", "her şarkı seçtiğin düzeyde"],
           ["Karaoke", "vokali kendi bilgisayarında ayırır"],
           ["Alıştırma modu", "vokali, davulu, bası ya da kalanı kısar"],
@@ -170,7 +170,7 @@
       [
         "Görünüm ve kontrol",
         [
-          ["8 stil ve 6 düzen", "açık ve koyu"],
+          ["12 stil ve 6 düzen", "açık ve koyu"],
           ["{motywy} renk teması", "ya da kapaktan veya duvar kâğıdından renkler"],
           ["Görselleştirici", "sesle birlikte hareket eder"],
           ["Mini oynatıcı", "her zaman üstte"],
@@ -296,8 +296,8 @@
     "zdjecie": "Bu sitedeki Güneş’i NASA’nın Güneş Dinamikleri Gözlemevi fotoğrafladı."
   },
   "porownanie": {
-    "h1": "Zenith diğerlerinin yanında",
-    "opis": "Zenith, Aeri, limusic ve Pear Desktop yan yana: bellek, sözler, ses, yayınlama, temalar ve Zenith’te olmayanlar.",
+    "h1": "Zenith Player, Aeri (ytm-rs), limusic ve Pear Desktop yan yana",
+    "opis": "Zenith Player, Aeri, limusic ve Pear Desktop yan yana: bellek, sözler, ses, yayınlama, temalar ve Zenith’te olmayanlar.",
     "wstep": "Windows, Linux ve macOS için dört ücretsiz, açık kaynaklı YouTube Music oynatıcısı. Birini ben yapıyorum, o yüzden diğerlerinin önde olduğu satırlar da burada.",
     "co": "Ne",
     "wiersze": [
@@ -305,14 +305,14 @@
         "Yapıldığı araç",
         "Kendi penceresi ve kendi ses motoru, Rust ile",
         "Kendi penceresi (egui) ve Rust ile ses",
-        "Sistemin WebView’ü (Tauri), libmpv ile ses. Yerel sürümü betada",
+        "Rust ile kendi penceresi (GPUI), libmpv ile ses",
         "Electron içinde YouTube Music sitesi"
       ],
       [
         "Şarkı çalarken bellek",
         "yaklaşık {ram} MB",
-        "aynı şekilde ölçüldüğünde yaklaşık 80 MB",
-        "yayımlanmış bir sayı yok",
+        "0.5.1’de aynı şekilde ölçüldüğünde yaklaşık 36 MB. Geliştiricileri ortalama 27 MB diyor",
+        "2.0.1’de aynı şekilde ölçüldüğünde yaklaşık 125 MB",
         "aynı şekilde ölçüldüğünde yaklaşık 515 MB"
       ],
       [
@@ -326,7 +326,7 @@
         "Ekolayzer",
         "15 bant ve kulaklığın için düzeltme",
         "10 bant ve hazır ayarlar",
-        "README’sinde de kodunda da yok",
+        "10 bant, hazır ayarlar ve kulaklıklar için düzeltmeler",
         "Eklentiyle"
       ],
       [
@@ -353,7 +353,7 @@
       [
         "Telefonun",
         "Telefonun tarayıcısında kumanda, sözlerle",
-        "Kumanda yok",
+        "Kendi Android uygulamasıyla, henüz alfa",
         "Kendi Android uygulaması müziği devralabilir",
         "Kendi araçların için bir API"
       ],
@@ -380,9 +380,9 @@
       ],
       [
         "Görünüm",
-        "8 pencere stili, 6 düzen, {motywy} renk teması",
+        "12 pencere stili, 6 düzen, {motywy} renk teması",
         "30 tema ve insanların yenilerini paylaştığı bir site",
-        "Renk paletleri, yazı tipleri, duvar kâğıdından renkler",
+        "Renk paletleri, yazı tipleri, kapaktan renkler",
         "Kendi CSS’in"
       ],
       [
@@ -392,8 +392,8 @@
         "Hayır",
         "Yaklaşık 40 tane yerleşik"
       ],
-      ["Arayüz dilleri", "{jezyki}", "23", "26", "60’tan fazla"],
-      ["Windows’ta imzalı", "Hayır, sistem seni uyarır", "Evet", "Hayır", "Hayır"],
+      ["Arayüz dilleri", "{jezyki}", "23", "27", "60’tan fazla"],
+      ["Windows’ta imzalı", "Hayır, sistem seni uyarır", "Hayır", "Hayır", "Hayır"],
       ["Lisans", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
     ],
     "data": "{data} tarihinde her programın README’sinden, kaynak kodundan ve sürüm notlarından denetlendi.",
@@ -405,7 +405,7 @@
       ],
       [
         "Aeri",
-        "İmzalı kurulum, çok sayıda hazır tema ya da arkadaşların da şarkı eklediği bir oda."
+        "Topluluğun paylaştığı çok sayıda tema ya da arkadaşların da şarkı eklediği bir oda."
       ],
       [
         "limusic",
@@ -446,7 +446,7 @@
       "Oturum açtıysan şarkılar YouTube Music beğenilerine ve listelerine gider. Hesapsızken Zenith’te, bilgisayarında kalır."
     ],
     "inne": "Başka yerlerden",
-    "zrodla": "Aynı pencere Apple Music, Deezer ve TIDAL bağlantılarını, yapıştırılmış bir şarkı listesini, Google Takeout’taki YouTube Music geçmişini ve kendi dosyalarının klasörlerini de alır."
+    "zrodla": "Aynı pencere Apple Music, Deezer ve TIDAL bağlantılarını, yapıştırılmış bir şarkı listesini, Google Takeout’taki YouTube Music oynatma listelerini ve geçmişini ve kendi dosyalarının klasörlerini de alır."
   },
   "zgubiona": {
     "h1": "Burada şu an gece",

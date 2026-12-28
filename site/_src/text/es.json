@@ -1,6 +1,6 @@
 {
   "name": "Español",
-  "tytul": "Zenith, un reproductor pequeño de YouTube Music para el ordenador",
+  "tytul": "Zenith Player, un reproductor pequeño de YouTube Music para el ordenador",
   "opis": "Reproductor gratuito y de código abierto de YouTube Music para Windows, Linux y macOS. Ventana propia y motor de sonido propio, unos {ram} MB de memoria con la ventana abierta, letras sincronizadas y sin anuncios.",
   "pomin": "Saltar al contenido",
   "menu": "Menú",
@@ -52,9 +52,9 @@
     "okna": ["Minirreproductor", "Portada cuadrada"]
   },
   "wyglad": {
-    "h2": "Ocho estilos de ventana",
+    "h2": "Doce estilos de ventana",
     "wybor": "Estilo de la ventana",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Blanco y negro", "Mono", "Gazette", "Brut"],
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Blanco y negro", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
     "alt": "El reproductor de Zenith en el estilo elegido: a la izquierda la portada y la cola, a la derecha la letra sincronizada",
     "pora": ["Claro", "Oscuro"],
     "pokaz": "Tema de la ventana"
@@ -88,7 +88,7 @@
           ["Capítulos", "de mezclas largas y conciertos"],
           ["Barra con forma de onda", "la forma de toda la canción"],
           ["Vídeos musicales", "en lugar de la portada, o como un bucle corto sin sonido"],
-          ["Temporizador de apagado", "de 15 a 90 minutos, tras esta canción o al acabar la cola"],
+          ["Temporizador de apagado", "de 5 a 120 minutos, tras esta canción o al acabar la cola"],
           ["Bucle A-B", "entre dos puntos cualesquiera de la canción"],
           ["Comentarios", "de YouTube, junto a la cola"],
           ["Sala de escucha", "la misma canción a la vez con amigos, con un código de sala"]
@@ -137,7 +137,7 @@
         "Sonido",
         [
           ["Ecualizador de 15 bandas", "con ajustes listos y perfiles de AutoEq y Equalizer APO"],
-          ["Fundido y sin pausas", "de 2 a 12 segundos, o ninguna pausa"],
+          ["Fundido y sin pausas", "de 1 a 15 segundos, o ninguna pausa"],
           ["Normalización de volumen", "cada canción al nivel que elijas"],
           ["Karaoke", "quita la voz en tu ordenador"],
           ["Modo de práctica", "baja la voz, la batería, el bajo o el resto"],
@@ -176,7 +176,7 @@
       [
         "Aspecto y control",
         [
-          ["8 estilos y 6 diseños", "claros y oscuros"],
+          ["12 estilos y 6 diseños", "claros y oscuros"],
           ["{motywy} temas de color", "o colores de la portada o del fondo de pantalla"],
           ["Visualizador", "se mueve con el sonido"],
           ["Minirreproductor", "siempre encima"],
@@ -305,8 +305,8 @@
     "zdjecie": "El Sol de esta página lo fotografió el Observatorio de Dinámica Solar de la NASA."
   },
   "porownanie": {
-    "h1": "Zenith junto a los demás",
-    "opis": "Zenith, Aeri, limusic y Pear Desktop lado a lado: memoria, letras, sonido, transmisión, temas y lo que Zenith no tiene.",
+    "h1": "Zenith Player junto a Aeri (ytm-rs), limusic y Pear Desktop",
+    "opis": "Zenith Player, Aeri, limusic y Pear Desktop lado a lado: memoria, letras, sonido, transmisión, temas y lo que Zenith no tiene.",
     "wstep": "Cuatro reproductores gratuitos y de código abierto de YouTube Music para Windows, Linux y macOS. Uno lo hago yo, así que aquí también están las filas en las que los otros van por delante.",
     "co": "Qué",
     "wiersze": [
@@ -314,14 +314,14 @@
         "Hecho con",
         "Ventana propia y motor de sonido propio, en Rust",
         "Ventana propia (egui) y sonido en Rust",
-        "El WebView del sistema (Tauri), sonido con libmpv. Hay una versión nativa en beta",
+        "Ventana propia (GPUI) en Rust, sonido con libmpv",
         "La web de YouTube Music en Electron"
       ],
       [
         "Memoria con una canción sonando",
         "unos {ram} MB",
-        "unos 80 MB, medido igual",
-        "no publica ninguna cifra",
+        "unos 36 MB en la 0.5.1, medido igual. Sus autores dan 27 MB de media",
+        "unos 125 MB en la 2.0.1, medido igual",
         "unos 515 MB, medido igual"
       ],
       [
@@ -335,7 +335,7 @@
         "Ecualizador",
         "15 bandas y una corrección para tus auriculares",
         "10 bandas con ajustes listos",
-        "No aparece en su README ni en su código",
+        "10 bandas con ajustes listos y correcciones para auriculares",
         "Un plugin"
       ],
       [
@@ -356,7 +356,7 @@
       [
         "Tu teléfono",
         "Mando en el navegador del teléfono, con la letra",
-        "Sin mando",
+        "Con su propia aplicación de Android, en fase alfa",
         "Su propia aplicación de Android puede tomar el relevo",
         "Una API para tus herramientas"
       ],
@@ -383,9 +383,9 @@
       ],
       [
         "Aspecto",
-        "8 estilos de ventana, 6 diseños, {motywy} temas de color",
+        "12 estilos de ventana, 6 diseños, {motywy} temas de color",
         "30 temas y una web donde la gente comparte más",
-        "Paletas, tipos de letra, colores del fondo de pantalla",
+        "Paletas, tipos de letra, colores de la portada",
         "Tu propio CSS"
       ],
       [
@@ -395,8 +395,8 @@
         "No",
         "Unos 40 incluidos"
       ],
-      ["Idiomas de la interfaz", "{jezyki}", "23", "26", "Más de 60"],
-      ["Firmado en Windows", "No, el sistema te avisa", "Sí", "No", "No"],
+      ["Idiomas de la interfaz", "{jezyki}", "23", "27", "Más de 60"],
+      ["Firmado en Windows", "No, el sistema te avisa", "No", "No", "No"],
       ["Licencia", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
     ],
     "data": "Comprobado el {data} en los README, el código fuente y las notas de versión de cada programa.",
@@ -408,7 +408,7 @@
       ],
       [
         "Aeri",
-        "Un instalador firmado, muchos temas listos o una sala donde los amigos también añaden canciones."
+        "Muchos temas de la comunidad o una sala donde los amigos también añaden canciones."
       ],
       [
         "limusic",
@@ -449,7 +449,7 @@
       "Si has iniciado sesión, las canciones llegan a tus me gusta y playlists de YouTube Music. Sin cuenta se quedan en Zenith, en tu ordenador."
     ],
     "inne": "Desde otros sitios",
-    "zrodla": "La misma ventana acepta enlaces de Apple Music, Deezer y TIDAL, una lista de canciones pegada, tu historial de YouTube Music de Google Takeout y carpetas con tus archivos."
+    "zrodla": "La misma ventana acepta enlaces de Apple Music, Deezer y TIDAL, una lista de canciones pegada, tus playlists y tu historial de YouTube Music de Google Takeout y carpetas con tus archivos."
   },
   "zgubiona": {
     "h1": "Aquí es de noche",

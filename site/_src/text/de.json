@@ -1,6 +1,6 @@
 {
   "name": "Deutsch",
-  "tytul": "Zenith, ein kleiner Desktop-Player für YouTube Music",
+  "tytul": "Zenith Player, schlanke Desktop-App für YouTube Music",
   "opis": "Kostenloser Open-Source-Player für YouTube Music unter Windows, Linux und macOS. Eigenes Fenster und eigene Audio-Engine, rund {ram} MB Arbeitsspeicher bei offenem Fenster, synchrone Songtexte und keine Werbung.",
   "pomin": "Zum Inhalt springen",
   "menu": "Menü",
@@ -55,9 +55,9 @@
     "okna": ["Mini-Player", "Quadratisches Cover"]
   },
   "wyglad": {
-    "h2": "Acht Fensterstile",
+    "h2": "Zwölf Fensterstile",
     "wybor": "Fensterstil",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Schwarz-Weiß", "Mono", "Gazette", "Brut"],
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Schwarz-Weiß", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
     "alt": "Der Player von Zenith im gewählten Stil: links Cover und Warteschlange, rechts der synchrone Songtext",
     "pora": ["Hell", "Dunkel"],
     "pokaz": "Design des Fensters"
@@ -91,7 +91,7 @@
           ["Kapitel", "in langen Mixes und Konzerten"],
           ["Wellenform in der Zeitleiste", "die Form des ganzen Songs"],
           ["Musikvideos", "anstelle des Covers oder als kurze stumme Schleife"],
-          ["Schlaftimer", "15 bis 90 Minuten, nach diesem Song oder am Ende der Warteschlange"],
+          ["Schlaftimer", "5 bis 120 Minuten, nach diesem Song oder am Ende der Warteschlange"],
           ["A-B-Schleife", "zwischen zwei beliebigen Stellen im Song"],
           ["Kommentare", "von YouTube, neben der Warteschlange"],
           ["Hörraum", "derselbe Song zur selben Zeit mit Freunden, per Raumcode"]
@@ -140,7 +140,7 @@
         "Klang",
         [
           ["15-Band-Equalizer", "mit Voreinstellungen, AutoEq- und Equalizer-APO-Profilen"],
-          ["Überblenden und lückenlos", "2 bis 12 Sekunden oder gar keine Lücke"],
+          ["Überblenden und lückenlos", "1 bis 15 Sekunden oder gar keine Lücke"],
           ["Lautstärkeangleichung", "jeder Song auf dem Pegel, den du wählst"],
           ["Karaoke", "nimmt den Gesang auf deinem Computer heraus"],
           ["Übungsmodus", "macht Gesang, Schlagzeug, Bass oder den Rest leiser"],
@@ -173,7 +173,7 @@
       [
         "Aussehen und Bedienung",
         [
-          ["8 Stile und 6 Layouts", "hell und dunkel"],
+          ["12 Stile und 6 Layouts", "hell und dunkel"],
           ["{motywy} Farbthemen", "oder Farben vom Cover oder Hintergrundbild"],
           ["Visualizer", "bewegt sich mit dem Ton"],
           ["Mini-Player", "immer im Vordergrund"],
@@ -302,8 +302,8 @@
     "zdjecie": "Die Sonne auf dieser Seite hat das Solar Dynamics Observatory der NASA fotografiert."
   },
   "porownanie": {
-    "h1": "Zenith neben den anderen",
-    "opis": "Zenith, Aeri, limusic und Pear Desktop nebeneinander: Arbeitsspeicher, Songtexte, Ton, Übertragung, Themen und das, was Zenith nicht hat.",
+    "h1": "Zenith Player neben Aeri (ytm-rs), limusic und Pear Desktop",
+    "opis": "Zenith Player, Aeri, limusic und Pear Desktop nebeneinander: Arbeitsspeicher, Songtexte, Ton, Übertragung, Themen und das, was Zenith nicht hat.",
     "wstep": "Vier kostenlose Open-Source-Player für YouTube Music unter Windows, Linux und macOS. Einen davon mache ich, deshalb stehen hier auch die Zeilen, in denen die anderen vorn liegen.",
     "co": "Was",
     "wiersze": [
@@ -311,14 +311,14 @@
         "Gebaut mit",
         "Eigenes Fenster und eigene Audio-Engine, in Rust",
         "Eigenes Fenster (egui) und Ton in Rust",
-        "WebView des Systems (Tauri), Ton über libmpv. Eine native Version ist in der Beta",
+        "Eigenes Fenster (GPUI) in Rust, Ton über libmpv",
         "Die Website von YouTube Music in Electron"
       ],
       [
         "Arbeitsspeicher bei laufendem Song",
         "rund {ram} MB",
-        "rund 80 MB, genauso gemessen",
-        "keine Angabe",
+        "rund 36 MB in 0.5.1, genauso gemessen. Die Autoren nennen im Schnitt 27 MB",
+        "rund 125 MB in 2.0.1, genauso gemessen",
         "rund 515 MB, genauso gemessen"
       ],
       [
@@ -332,7 +332,7 @@
         "Equalizer",
         "15 Bänder und eine Korrektur für deine Kopfhörer",
         "10 Bänder mit Voreinstellungen",
-        "Weder in der README noch im Code",
+        "10 Bänder mit Voreinstellungen und Korrekturen für Kopfhörer",
         "Ein Plugin"
       ],
       [
@@ -359,7 +359,7 @@
       [
         "Dein Handy",
         "Fernbedienung im Browser des Handys, mit Songtext",
-        "Keine Fernbedienung",
+        "Über die eigene Android-App, noch Alpha",
         "Die eigene Android-App kann die Musik übernehmen",
         "Eine API für eigene Werkzeuge"
       ],
@@ -386,9 +386,9 @@
       ],
       [
         "Aussehen",
-        "8 Fensterstile, 6 Layouts, {motywy} Farbthemen",
+        "12 Fensterstile, 6 Layouts, {motywy} Farbthemen",
         "30 Themen und eine Seite, auf der Leute weitere teilen",
-        "Farbpaletten, Schriften, Farben vom Hintergrundbild",
+        "Farbpaletten, Schriften, Farben vom Cover",
         "Eigenes CSS"
       ],
       [
@@ -398,8 +398,8 @@
         "Nein",
         "Rund 40 eingebaute"
       ],
-      ["Sprachen der Oberfläche", "{jezyki}", "23", "26", "Über 60"],
-      ["Unter Windows signiert", "Nein, das System warnt dich", "Ja", "Nein", "Nein"],
+      ["Sprachen der Oberfläche", "{jezyki}", "23", "27", "Über 60"],
+      ["Unter Windows signiert", "Nein, das System warnt dich", "Nein", "Nein", "Nein"],
       ["Lizenz", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
     ],
     "data": "Geprüft am {data}, anhand der READMEs, des Quellcodes und der Versionshinweise jedes Programms.",
@@ -411,7 +411,7 @@
       ],
       [
         "Aeri",
-        "Ein signierter Installer, viele fertige Themen oder ein Raum, in dem auch Freunde Songs hinzufügen."
+        "Viele Themen aus der Community oder ein Raum, in dem auch Freunde Songs hinzufügen."
       ],
       [
         "limusic",
@@ -452,7 +452,7 @@
       "Wenn du angemeldet bist, landen die Songs in deinen Likes und Playlists bei YouTube Music. Ohne Konto bleiben sie in Zenith auf deinem Computer."
     ],
     "inne": "Von anderswo",
-    "zrodla": "Dasselbe Fenster nimmt Links von Apple Music, Deezer und TIDAL, eine eingefügte Songliste, deinen YouTube-Music-Verlauf aus Google Takeout und Ordner mit eigenen Dateien."
+    "zrodla": "Dasselbe Fenster nimmt Links von Apple Music, Deezer und TIDAL, eine eingefügte Songliste, deine YouTube-Music-Playlists und den Verlauf aus Google Takeout und Ordner mit eigenen Dateien."
   },
   "zgubiona": {
     "h1": "Hier ist gerade Nacht",
