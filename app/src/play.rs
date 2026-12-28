@@ -178,6 +178,7 @@ pub fn tracks_of<'a>(t: &Value, list: impl Into<Cow<'a, [Value]>>, from: Option<
 fn start(queue: Vec<Value>, at: usize, from: Option<String>, page: Option<&str>, order: Value) {
     crate::radio::reset();
     crate::recent::started(page, from.as_deref(), queue.get(at));
+    let queue = headless::with_queue(|q, i| with_added(queue, at, q, i));
     headless::set_plan_value("playingFromId", page.map_or(Value::Null, |p| plain(p).into()));
     headless::play_queue(queue, at, from.as_deref());
     if !order.is_null() {
@@ -185,7 +186,17 @@ fn start(queue: Vec<Value>, at: usize, from: Option<String>, page: Option<&str>,
     }
     headless::set_plan_value(ORDER, order);
     crate::player::poke();
-    with_window(crate::playerview::open);
+    if crate::plugin_opts::flag("zenith_open_player", true) {
+        with_window(crate::playerview::open);
+    }
+}
+
+fn with_added(mut queue: Vec<Value>, at: usize, old: &[Value], i: usize) -> Vec<Value> {
+    let Some(now) = queue.get(at).map(|t| key(t).to_string()) else { return queue };
+    let run = old.iter().skip(i + 1).take_while(|t| t["added"] == true);
+    let kept: Vec<Value> = run.filter(|t| key(t) != now).cloned().collect();
+    queue.splice(at + 1..at + 1, kept);
+    queue
 }
 
 const FROM: [&str; 20] = [
@@ -519,6 +530,54 @@ pub fn collection(card: Value, shuffle: bool) {
     });
 }
 
+pub fn folder(cards: Vec<Value>, title: String, shuffle: bool) {
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
+    toast::push_for(&tr("openingPlaylist").replace("{name}", &title), Tone::Info, 2000);
+    let _ = slint::spawn_local(async move {
+        let (mut all, mut seen) = (Vec::<Value>::new(), HashSet::<String>::new());
+        let mut failed = false;
+        for part in cards.chunks(4) {
+            let asked: Vec<_> = part.iter().map(|c| zp::rt::spawn(crate::recs::collection(c.clone(), |_| ()))).collect();
+            for task in asked {
+                let got = task.await.map_err(|e| e.to_string()).and_then(|r| r);
+                if SEQ.load(Ordering::Relaxed) != seq {
+                    return;
+                }
+                let had = all.len();
+                match got {
+                    Ok(page) => all.extend(new_tracks(&page, &mut seen)),
+                    Err(e) => {
+                        zp::diag::warn(format!("[app] folder: {e}"));
+                        failed = true;
+                    }
+                }
+                if shuffle || all.len() == had {
+                    continue;
+                }
+                if had == 0 {
+                    start(all.clone(), 0, Some(title.clone()), None, Value::Null);
+                } else {
+                    append_tail(&all, had, &title);
+                }
+            }
+        }
+        if failed {
+            toast::push(&tr("playlistOpenFailed"), Tone::Error);
+        } else if all.is_empty() {
+            toast::push(&tr("collectionEmptyDesc"), Tone::Info);
+        }
+        if shuffle && !all.is_empty() {
+            let order = order_of(&all);
+            start(smart_shuffle(all), 0, Some(title), None, order);
+        }
+    });
+}
+
+fn new_tracks(page: &Value, seen: &mut HashSet<String>) -> Vec<Value> {
+    let items = page["items"].as_array().into_iter().flatten();
+    items.filter(|t| seen.insert(key(t).to_string())).cloned().collect()
+}
+
 pub fn artist_from(avatar: &Value, header: &Value, sections: &[Value], mode: &str) {
     let name = header["name"]
         .as_str()
@@ -527,7 +586,8 @@ pub fn artist_from(avatar: &Value, header: &Value, sections: &[Value], mode: &st
         .unwrap_or("")
         .to_string();
     let card = |id: &str| {
-        json!({ "id": id, "type": "artist", "artistId": avatar["id"], "title": name, "artist": name, "cover": avatar["cover"],
+        json!({ "id": id, "type": "artist", "artistId": avatar["id"], "title": name, "artist": name,
+            "cover": crate::covers::url(avatar, crate::covers::Size::Medium),
             "coverSmall": avatar["coverSmall"], "coverLarge": avatar["coverLarge"] })
     };
     if let (true, Some(radio)) = (mode == "radio", header["radioId"].as_str()) {
@@ -609,6 +669,27 @@ fn append_tail(all: &[Value], first: usize, title: &str) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_folder_takes_a_repeated_track_once() {
+        let page = |ids: &[&str]| json!({ "items": ids.iter().map(|id| json!({ "id": id })).collect::<Vec<_>>() });
+        let mut seen = HashSet::new();
+        assert_eq!(new_tracks(&page(&["a", "b", "a"]), &mut seen).len(), 2);
+        assert_eq!(new_tracks(&page(&["b", "c"]), &mut seen), [json!({ "id": "c" })]);
+        assert!(new_tracks(&Value::Null, &mut seen).is_empty());
+    }
+
+    #[test]
+    fn songs_added_by_hand_outlive_the_queue_they_were_added_to() {
+        let t = |id: &str| json!({ "id": id });
+        let hand = |id: &str| json!({ "id": id, "added": true });
+        let old = [hand("z"), t("a"), hand("b"), hand("y"), t("c"), hand("d")];
+        let ids = |q: Vec<Value>| q.iter().map(|t| key(t).to_string()).collect::<String>();
+        assert_eq!(ids(with_added(vec![t("x"), t("y"), t("w")], 1, &old, 1)), "xybw");
+        assert_eq!(ids(with_added(vec![t("x")], 0, &old, 5)), "x");
+        assert_eq!(ids(with_added(vec![t("x")], 0, &[], 0)), "x");
+        assert!(with_added(Vec::new(), 0, &old, 1).is_empty());
+    }
 
     #[test]
     fn a_card_with_an_artist_opens_the_page() {

@@ -121,6 +121,7 @@ pub mod sidebar;
 pub mod signin;
 pub mod skin;
 pub mod smart;
+pub mod resume;
 pub mod sorts;
 pub mod sound;
 pub mod spotify;

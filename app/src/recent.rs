@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 use zenith_player_lib::{self as zp, innertube, prefs};
 
 const KEY: &str = "zenith_recent";
@@ -148,7 +149,7 @@ pub fn fill(w: &AppWindow) {
             all.extend(from_history(&noted));
         }
         let keep = zp::filters::Keep::now();
-        all.retain(|t| keep.track(t, None));
+        all.retain(|t| keep.shows(t, None));
         compose(all, &pins)
     });
     let weak = w.as_weak();
@@ -189,26 +190,52 @@ pub fn covers_for(w: &AppWindow) {
     let px = (COVER * w.window().scale_factor()).round().max(1.0) as u32;
     let gen = GEN.get() + 1;
     GEN.set(gen);
-    let urls: Vec<String> = SHOWN.with_borrow(|l| l.iter().map(|t| covers::url(t, Size::Medium)).collect());
-    for (i, url) in urls.into_iter().enumerate() {
-        let zoom = if url.contains("i.ytimg.com/vi/") { 1.34 } else { 1.0 };
+    let of = |t: &Value| (covers::url(t, Size::Medium), s(t, "cover").to_string());
+    let urls: Vec<(String, String)> = SHOWN.with_borrow(|l| l.iter().map(of).collect());
+    for (i, (url, song)) in urls.into_iter().enumerate() {
         zp::rt::spawn(async move {
-            let (bytes, lost) = covers::get(covers::cache_px(px), url).await;
-            let fitted = move || bytes.and_then(|b| covers::fit(&b, px, px, zoom)).unwrap_or_else(|| covers::stub(px, px));
-            let Ok(buf) = zp::rt::heavy(fitted).await else { return };
-            let _ = slint::invoke_from_event_loop(move || {
-                let rows = ROWS.with(Rc::clone);
-                if let Some(row) = rows.row_data(i).filter(|_| GEN.get() == gen) {
-                    rows.set_row_data(i, RecentTile { cover: Image::from_rgb8(buf), has_cover: true, ..row });
-                    if lost {
-                        covers::later(move || {
-                            if GEN.get() == gen {
-                                WINDOW.with_borrow(slint::Weak::upgrade).iter().for_each(covers_for);
-                            }
-                        });
-                    }
+            let side = covers::cache_px(px);
+            let mut photo = std::pin::pin!(covers::get(side, url.clone()));
+            let mut got = None;
+            let artist = url != song && !song.is_empty();
+            if artist {
+                got = tokio::time::timeout(Duration::from_millis(300), &mut photo).await.ok();
+                if !matches!(got, Some((Some(_), _))) {
+                    put_cover(i, gen, px, covers::get(side, song.clone()).await.0, &song).await;
                 }
-            });
+            }
+            let (bytes, lost) = match got {
+                Some(got) => got,
+                None => photo.await,
+            };
+            if bytes.is_some() || !artist {
+                put_cover(i, gen, px, bytes, &url).await;
+            }
+            if lost {
+                let _ = slint::invoke_from_event_loop(move || again(gen));
+            }
+        });
+    }
+}
+
+async fn put_cover(i: usize, gen: u64, px: u32, bytes: Option<Vec<u8>>, url: &str) {
+    let zoom = if url.contains("i.ytimg.com/vi/") { 1.34 } else { 1.0 };
+    let fitted = move || bytes.and_then(|b| covers::fit(&b, px, px, zoom)).unwrap_or_else(|| covers::stub(px, px));
+    let Ok(buf) = zp::rt::heavy(fitted).await else { return };
+    let _ = slint::invoke_from_event_loop(move || {
+        let rows = ROWS.with(Rc::clone);
+        if let Some(row) = rows.row_data(i).filter(|_| GEN.get() == gen) {
+            rows.set_row_data(i, RecentTile { cover: Image::from_rgb8(buf), has_cover: true, ..row });
+        }
+    });
+}
+
+fn again(gen: u64) {
+    if GEN.get() == gen {
+        covers::later(move || {
+            if GEN.get() == gen {
+                WINDOW.with_borrow(slint::Weak::upgrade).iter().for_each(covers_for);
+            }
         });
     }
 }

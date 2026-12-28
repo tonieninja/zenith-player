@@ -199,7 +199,7 @@ fn head(kind: Kind) -> String {
             _ => tr("upNext"),
         },
     };
-    t.to_uppercase()
+    zp::i18n::upper(&t)
 }
 
 pub fn install(w: &AppWindow) {
@@ -837,7 +837,7 @@ fn reorder(rows: &[usize], to: usize) {
     }
 }
 
-fn playing() -> bool {
+pub fn playing() -> bool {
     let s = headless::shown_snapshot();
     !s.paused && s.has_source
 }
@@ -1055,7 +1055,7 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
         items.push(item("played", "", "queueRemovePlayed"));
     }
     if ST.with(|s| s.borrow().sorting.is_none()) && len.saturating_sub(index) > 2 {
-        let section = tr("queueSort").to_uppercase();
+        let section = zp::i18n::upper(&tr("queueSort"));
         items.push(item("tempo", &section, "queueSortTempo"));
         items.push(item("genre", &section, "queueSortGenre"));
     }
