@@ -50,7 +50,7 @@ pub fn at(src: &str, i: usize) -> Option<Vec<Value>> {
 }
 
 pub fn open(w: &AppWindow, src: &str, tracks: Vec<Value>, anchor: [f32; 4]) {
-    let head = tr("pmSelected").replace("{n}", &tracks.len().to_string()).to_uppercase();
+    let head = zp::i18n::upper(&tr("pmSelected").replace("{n}", &tracks.len().to_string()));
     let liked = tracks.iter().all(|t| crate::favorites::rating(id(t)).0);
     let (removal, list) = match src {
         "queue" => (tr("removeFromQueue"), None),

@@ -1,10 +1,12 @@
 // Ulubione: lista w favorites.json, serce utworu i polubienie na koncie.
 use crate::toast::{self, Tone};
-use crate::ui::{AppWindow, Playing};
+use crate::ui::{AppWindow, Hearts, Playing};
 use serde_json::Value;
 use slint::ComponentHandle;
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::hash::{BuildHasher, RandomState};
+use std::sync::{LazyLock, Mutex};
 use zenith_player_lib as zp;
 
 const MAX: usize = zp::prefs::FAVORITES_MAX_TRACKS;
@@ -35,6 +37,81 @@ impl St {
     }
 }
 
+/// Skróty id utworów z sercem: wiersze pytają o nie przy rysowaniu, a lista ma do kilku tysięcy pozycji.
+#[derive(Default)]
+struct Marks {
+    hash: RandomState,
+    // lista z dysku i pobrane polubione konta
+    lists: HashSet<u64>,
+    // podane przez YouTube przy wierszach stron
+    pages: HashSet<u64>,
+    // zdjęte tutaj; strona zapamiętana wcześniej wciąż mówi, że serce jest
+    off: HashSet<u64>,
+}
+
+impl Marks {
+    fn has(&self, id: &str) -> bool {
+        let k = self.hash.hash_one(id);
+        self.lists.contains(&k) || self.pages.contains(&k)
+    }
+
+    fn see(&mut self, t: &Value) -> bool {
+        let k = self.hash.hash_one(t["id"].as_str().unwrap_or(""));
+        match t["liked"] == true && !self.off.contains(&k) {
+            true => self.pages.insert(k),
+            false => self.pages.remove(&k),
+        }
+    }
+
+    fn drop(&mut self, id: &str) {
+        let k = self.hash.hash_one(id);
+        self.pages.remove(&k);
+        self.off.insert(k);
+    }
+}
+
+static MARKS: LazyLock<Mutex<Marks>> = LazyLock::new(Mutex::default);
+
+fn marks<R>(f: impl FnOnce(&mut Marks) -> R) -> R {
+    f(&mut MARKS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+fn redraw(w: &AppWindow) {
+    let h = w.global::<Hearts>();
+    h.set_rev(h.get_rev() + 1);
+}
+
+/// Serca z konta przy wierszach wczytanej strony; z dowolnego wątku, zanim wiersze trafią do okna.
+pub fn seen(tracks: &[Value]) {
+    if marks(|m| tracks.iter().filter(|t| m.see(t)).count()) > 0 {
+        let _ = slint::invoke_from_event_loop(|| with_window(redraw));
+    }
+}
+
+pub fn seen_liked(id: &str) -> bool {
+    marks(|m| m.pages.contains(&m.hash.hash_one(id)))
+}
+
+pub fn dropped(ids: &[String]) {
+    marks(|m| ids.iter().for_each(|id| m.drop(id)));
+}
+
+/// Inne konto: serca z poprzedniego nic już nie znaczą.
+pub fn forget() {
+    marks(|m| (m.pages, m.off) = Default::default());
+    marked(&[]);
+}
+
+/// Układa serca od nowa z listy i z polubionych konta.
+pub fn marked(account: &[Value]) {
+    let ids: Vec<String> = ST.with(|s| {
+        let s = s.borrow();
+        s.list.iter().chain(account).filter_map(|t| Some(t["id"].as_str()?.to_string())).collect()
+    });
+    marks(|m| m.lists = ids.iter().map(|id| m.hash.hash_one(id.as_str())).collect());
+    with_window(redraw);
+}
+
 thread_local! {
     static ST: Box<RefCell<St>> = Box::default();
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
@@ -63,6 +140,8 @@ fn show(w: &AppWindow) {
 
 pub fn install(w: &AppWindow) {
     WINDOW.with(|x| *x.borrow_mut() = w.as_weak());
+    w.global::<Hearts>().on_has(|id, _| marks(|m| m.has(&id)));
+    w.global::<Hearts>().on_foreign(|id| zp::spotify_catalog::is_id(&id));
     read();
 }
 
@@ -129,6 +208,7 @@ pub fn on_track(w: &AppWindow, track: &Value) {
                 return;
             }
             with_window(show);
+            seen(&[serde_json::json!({ "id": id, "liked": status == Some("LIKE") })]);
             // kciuk w dół dany na koncie poza Zenithem baza zna dopiero z tej odpowiedzi
             if status == Some("DISLIKE") {
                 ST.with(|s| s.borrow_mut().disliked.insert(id.clone()));
@@ -321,6 +401,8 @@ pub fn toggle_of(pick: Option<&Value>) {
             }
             s.disliked.remove(&id);
         }
+        let mine = s.list.iter().enumerate().filter(|(_, t)| t["id"].as_str() == Some(&id));
+        let places: Vec<_> = mine.map(|(i, t)| (i, t.clone())).collect();
         let note = if like {
             let full = s.list.len() >= MAX;
             let e = entry(&track);
@@ -335,9 +417,10 @@ pub fn toggle_of(pick: Option<&Value>) {
         };
         let body = note.map(|_| serde_json::to_string(&s.list).unwrap_or_default());
         let text = |k: &str| track[k].as_str().unwrap_or("").to_string();
-        Some((id, like, text("title"), text("artist"), note, body))
+        let (title, artist) = (text("title"), text("artist"));
+        Some((id, like, title, artist, note, body, track, places))
     });
-    let Some((id, like, title, artist, note, body)) = picked else {
+    let Some((id, like, title, artist, note, body, track, places)) = picked else {
         return;
     };
     with_window(show);
@@ -347,8 +430,12 @@ pub fn toggle_of(pick: Option<&Value>) {
     }
     crate::library::favorites_changed();
     crate::autodl::soon();
-    if let Some(k) = note {
-        toast::push_for(&tr(k), Tone::Success, 1800);
+    match note {
+        Some(k) if like => toast::push_for(&tr(k), Tone::Success, 1800),
+        Some(k) => toast::push_action(&tr(k), Tone::Success, 6000, &tr("undo"), move |_| {
+            relike(std::slice::from_ref(&track), &places);
+        }),
+        None => {}
     }
     let rating = i32::from(like);
     let (rid, title, artist) = (id.clone(), title, artist);
@@ -426,6 +513,7 @@ pub fn synced(items: Vec<zp::sync::Item>) {
             }
         });
         with_window(show);
+        crate::library::mark_hearts();
     }
     zp::rt::spawn_blocking(|| {
         let down = zp::db_disliked().unwrap_or_default();
@@ -587,6 +675,19 @@ fn rate_all(tracks: &[Value], like: bool, body: Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heart_taken_off_here_beats_an_older_page() {
+        let row = |liked: bool| serde_json::json!({ "id": "a", "liked": liked });
+        let mut m = Marks::default();
+        assert!(m.see(&row(true)) && m.has("a"));
+        // drugi raz to samo nie odświeża wierszy
+        assert!(!m.see(&row(true)));
+        m.drop("a");
+        assert!(!m.has("a") && !m.see(&row(true)) && !m.has("a"));
+        m.lists.insert(m.hash.hash_one("a"));
+        assert!(m.has("a"));
+    }
 
     #[test]
     fn another_computer_adds_and_removes_favorites() {
