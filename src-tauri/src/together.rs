@@ -158,7 +158,7 @@ pub async fn join(text: &str) -> Result<(), String> {
 }
 
 async fn start(code: String, server: String, host: bool) -> Result<(), String> {
-    let s = tokio::task::spawn_blocking(move || open(code, server, host))
+    let s = crate::rt::spawn_blocking(move || open(code, server, host))
         .await
         .map_err(|e| e.to_string())?
         .ok_or("no session")?;
