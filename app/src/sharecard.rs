@@ -570,7 +570,7 @@ fn recap_text(r: &Value, title: &str, accent: slint::Color) -> Result<Vec<Ink>, 
     }
     for (head, key, name, top) in [("recapTopArtists", "topArtists", "name", 700.0), ("recapTopTracks", "topTracks", "title", 1010.0)] {
         pen.font(28.0, 700, white(0.55));
-        pen.fit(&tr(head).to_uppercase(), PAD, top, full, 0.0);
+        pen.fit(&zp::i18n::upper(&tr(head)), PAD, top, full, 0.0);
         let max = full - 60.0;
         for (i, row) in r[key].as_array().into_iter().flatten().take(5).enumerate() {
             let y = top + 58.0 + i as f32 * 50.0;

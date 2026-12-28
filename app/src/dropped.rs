@@ -21,8 +21,12 @@ pub fn file(path: &Path) {
 
 pub fn open(paths: Vec<String>) {
     if let [one] = &paths[..] {
-        if Path::new(one).extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+        let is = |ext: &str| Path::new(one).extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
+        if is("json") {
             return crate::settings::backup_dropped(one.into());
+        }
+        if is("lrc") || is("ttml") {
+            return crate::studio::dropped(one.into());
         }
     }
     let task = zp::rt::spawn_blocking(move || zp::local_open_dropped(paths));

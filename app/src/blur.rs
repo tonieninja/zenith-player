@@ -37,10 +37,34 @@ fn box_rows(src: &[f32], dst: &mut [f32], w: usize, h: usize, size: usize) {
     }
 }
 
+fn box_cols(src: &[f32], dst: &mut [f32], w: usize, h: usize, size: usize) {
+    let r = size / 2;
+    let inv = 1.0 / size as f32;
+    let row = |y: usize| &src[y * w..(y + 1) * w];
+    let none = vec![0.0; w];
+    let mut acc = none.clone();
+    for y in 0..h.min(r + 1) {
+        acc.iter_mut().zip(row(y)).for_each(|(a, v)| *a += v);
+    }
+    for (y, out) in dst.chunks_exact_mut(w).enumerate() {
+        let add = if y + r + 1 < h { row(y + r + 1) } else { &none[..] };
+        let sub = if y >= r { row(y - r) } else { &none[..] };
+        for (((o, a), add), sub) in out.iter_mut().zip(&mut acc).zip(add).zip(sub) {
+            *o = *a * inv;
+            *a = *a + add - sub;
+        }
+    }
+}
+
 fn transpose(src: &[f32], out: &mut [f32], w: usize, h: usize) {
-    for y in 0..h {
-        for x in 0..w {
-            out[x * h + y] = src[y * w + x];
+    const N: usize = 16;
+    for top in (0..h).step_by(N) {
+        for left in (0..w).step_by(N) {
+            for y in top..(top + N).min(h) {
+                for x in left..(left + N).min(w) {
+                    out[x * h + y] = src[y * w + x];
+                }
+            }
         }
     }
 }
@@ -59,18 +83,18 @@ pub fn gauss_row(src: &[f32], sigma: f32) -> Vec<f32> {
 }
 
 pub fn gauss(src: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
-    if sigma < 0.5 {
+    if sigma < 0.5 || src.is_empty() {
         return src.to_vec();
     }
     let mut a = src.to_vec();
     let mut b = vec![0.0; w * h];
     for (w, h) in [(w, h), (h, w)] {
-        for s in boxes(sigma).into_iter().filter(|s| *s > 1) {
-            box_rows(&a, &mut b, w, h, s);
-            std::mem::swap(&mut a, &mut b);
-        }
         transpose(&a, &mut b, w, h);
         std::mem::swap(&mut a, &mut b);
+        for s in boxes(sigma).into_iter().filter(|s| *s > 1) {
+            box_cols(&a, &mut b, h, w, s);
+            std::mem::swap(&mut a, &mut b);
+        }
     }
     a
 }
@@ -97,6 +121,21 @@ pub fn shrink_alpha(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn columns_at_once_give_the_same_pixels() {
+        let (w, h) = (37, 21);
+        let img: Vec<f32> = (0..w * h).map(|i| (i * 7919 % 256) as f32).collect();
+        let mut turned = vec![0.0; w * h];
+        transpose(&img, &mut turned, w, h);
+        for size in [3, 5, 41] {
+            let (mut one, mut all, mut back) = (vec![0.0; w * h], vec![0.0; w * h], vec![0.0; w * h]);
+            box_rows(&turned, &mut one, h, w, size);
+            box_cols(&img, &mut all, w, h, size);
+            transpose(&one, &mut back, h, w);
+            assert_eq!(all, back, "pudełko {size}");
+        }
+    }
 
     #[test]
     fn blur_keeps_energy_and_spreads_like_gauss() {

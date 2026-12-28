@@ -4,7 +4,7 @@ use crate::layers::motion::Anim;
 use crate::lyricsview::Verse;
 use crate::paint::{compose, Painter, Tile, OUTFIT_LH};
 use i_slint_core::textlayout::sharedparley::{zenith_probe_arm, zenith_probe_take, ZenithProbe};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub const SLIDE_SECS: f64 = 0.9;
 pub const WHEEL_SECS: f64 = 0.32;
@@ -159,23 +159,29 @@ impl Drawn {
     }
 }
 
-pub fn hazy(t: &Tile, sigma: f32) -> (Tile, f32) {
-    let pad = (3.0 * sigma).ceil() as usize;
-    let (tw, w, h) = (t.w as usize, t.w as usize + 2 * pad, t.h as usize + 2 * pad);
+pub fn hazy(t: &Tile, sigma: f32, f: usize) -> (Tile, f32) {
+    let own = if f > 1 { (3 * f * f - 1) as f32 / 12.0 } else { 0.0 };
+    let sigma = (sigma * sigma - own).max(0.0).sqrt() / f as f32;
+    let pad = (3.0 * sigma).ceil() as usize + (f > 1) as usize;
+    let (tw, w, h) = (t.w as usize, (t.w as usize).div_ceil(f) + 2 * pad, (t.h as usize).div_ceil(f) + 2 * pad);
+    let part = 1.0 / (f * f) as f32;
     let mut px = vec![0u32; w * h];
     let white = t.px.iter().all(|p| p.rotate_left(8) == *p);
     for shift in if white { &[0][..] } else { &[0, 8, 16, 24] } {
         let mut ch = vec![0f32; w * h];
-        for (i, p) in t.px.iter().enumerate() {
-            ch[(i / tw + pad) * w + i % tw + pad] = (p >> shift & 255) as f32;
+        for (to, rows) in ch.chunks_exact_mut(w).skip(pad).zip(t.px.chunks((tw * f).max(1))) {
+            for row in rows.chunks_exact(tw) {
+                let blocks = to[pad..].iter_mut().zip(row.chunks(f));
+                blocks.for_each(|(o, b)| *o += b.iter().map(|p| (p >> shift & 255) as f32).sum::<f32>() * part);
+            }
         }
         let soft = crate::blur::gauss(&ch, w, h, sigma);
-        px.iter_mut().zip(&soft).for_each(|(o, v)| *o |= (v.round().clamp(0.0, 255.0) as u32) << shift);
+        px.iter_mut().zip(&soft).for_each(|(o, v)| *o |= ((v.clamp(0.0, 255.0) + 0.5) as u32) << shift);
     }
     if white {
         px.iter_mut().for_each(|p| *p *= 0x0101_0101);
     }
-    (Tile { px, w: w as i32, h: h as i32 }, pad as f32)
+    (Tile { px, w: w as i32, h: h as i32 }, (pad * f) as f32)
 }
 
 pub fn wave_wait(i: usize, active: Option<usize>, down: bool) -> f64 {
@@ -207,6 +213,7 @@ pub struct Sheet<S> {
     pub scroll: Anim,
     pub away: Option<Instant>,
     pub rows: Vec<Row<S>>,
+    todo: usize,
     pub idx: Option<usize>,
     pub hover: Option<usize>,
     pub clock: Clock,
@@ -226,6 +233,7 @@ impl<S> Sheet<S> {
             scroll: Anim::still(0.0),
             away: None,
             rows: Vec::new(),
+            todo: 0,
             idx: None,
             hover: None,
             clock: Clock { pos: 0.0, at: Instant::now(), rate: 0.0 },
@@ -233,6 +241,11 @@ impl<S> Sheet<S> {
     }
 
     pub fn fill(&mut self, lines: Vec<Verse>, timing: Vec<Timing>, idx: Option<usize>) {
+        self.lay(lines, timing, idx);
+        self.measure_next(Duration::MAX);
+    }
+
+    pub fn lay(&mut self, lines: Vec<Verse>, timing: Vec<Timing>, idx: Option<usize>) {
         let mut timing = timing.into_iter();
         self.idx = idx;
         self.rows = lines
@@ -247,12 +260,29 @@ impl<S> Sheet<S> {
                 timing: timing.next(),
             })
             .collect();
-        for i in 0..self.rows.len() {
-            self.rows[i].h = self.measure(&self.rows[i].text, self.rows[i].state);
-        }
+        self.todo = 0;
         self.hover = None;
-        self.layout();
-        self.scroll = Anim::still(-self.target());
+        self.scroll = Anim::still(0.0);
+    }
+
+    pub fn measured(&self) -> bool {
+        self.todo >= self.rows.len()
+    }
+
+    pub fn measure_next(&mut self, most: Duration) {
+        let from = Instant::now();
+        while !self.measured() {
+            let i = self.todo;
+            self.rows[i].h = self.measure(&self.rows[i].text, self.rows[i].state);
+            self.todo += 1;
+            if from.elapsed() >= most {
+                break;
+            }
+        }
+        if self.measured() {
+            self.layout();
+            self.scroll = Anim::still(-self.target());
+        }
     }
 
     pub fn activate(&mut self, idx: Option<usize>) -> f32 {
@@ -276,15 +306,27 @@ impl<S> Sheet<S> {
         (-self.scroll.to() + dy).clamp(0.0, self.end())
     }
 
-    pub fn near(&mut self, from: f32) -> Vec<usize> {
+    pub fn reach(&self, from: f32) -> Vec<usize> {
         let to = -self.scroll.to();
         let lo = from.min(to) - self.h / 4.0;
         let hi = from.max(to) + self.h * 1.25;
         let near = |r: &Row<S>| r.y + r.h >= lo && r.y <= hi;
-        for r in self.rows.iter_mut().filter(|r| !near(r)) {
-            r.shown = None;
-        }
         (0..self.rows.len()).filter(|&i| near(&self.rows[i])).collect()
+    }
+
+    pub fn near(&mut self, from: f32) -> Vec<usize> {
+        let near = self.reach(from);
+        for (i, r) in self.rows.iter_mut().enumerate() {
+            if near.binary_search(&i).is_err() {
+                r.shown = None;
+            }
+        }
+        near
+    }
+
+    pub fn seen(&self, i: usize, from: f32) -> bool {
+        let (r, to) = (&self.rows[i], -self.scroll.to());
+        r.y + 2.0 * r.h >= from.min(to) && r.y - r.h <= from.max(to) + self.h
     }
 
     pub fn retime(&mut self, pos: f64, rate: f64) -> bool {
@@ -688,10 +730,34 @@ mod tests {
     #[test]
     fn a_blurred_tile_keeps_its_ink_and_grows_by_the_margin() {
         let dot = Tile { px: vec![0xffff_ffff; 400], w: 20, h: 20 };
-        let (t, pad) = hazy(&dot, 2.0);
+        let (t, pad) = hazy(&dot, 2.0, 1);
         assert_eq!((t.w, t.h, pad), (32, 32, 6.0));
         let ink: u32 = t.px.iter().map(|p| p >> 24).sum();
         assert!((ink as f32 / (400.0 * 255.0) - 1.0).abs() < 0.03, "{ink}");
+    }
+
+    #[test]
+    fn a_blur_drawn_at_half_size_looks_like_the_full_one() {
+        let (w, h) = (41, 35);
+        let on = |x: i32, y: i32| (4..11).contains(&x) && y > 3 || (4..37).contains(&x) && (25..32).contains(&y);
+        let px = (0..w * h).map(|i| if on(i % w, i / w) { 0xffff_ffff } else { 0 }).collect();
+        let letter = Tile { px, w, h };
+        for sigma in [2.5, 3.0, 5.3] {
+            let ((big, a), (small, b)) = (hazy(&letter, sigma, 1), hazy(&letter, sigma, 2));
+            let at = |t: &Tile, x: i32, y: i32| {
+                let inside = (0..t.w).contains(&x) && (0..t.h).contains(&y);
+                if inside { (t.px[(y * t.w + x) as usize] >> 24) as f32 } else { 0.0 }
+            };
+            let grown = |x: i32, y: i32| {
+                let (u, v) = ((x as f32 + b + 0.5) / 2.0 - 0.5, (y as f32 + b + 0.5) / 2.0 - 0.5);
+                let (i, j, s, t) = (u.floor() as i32, v.floor() as i32, u - u.floor(), v - v.floor());
+                let row = |j| at(&small, i, j) * (1.0 - s) + at(&small, i + 1, j) * s;
+                row(j) * (1.0 - t) + row(j + 1) * t
+            };
+            let spots = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
+            let worst = spots.map(|(x, y)| (at(&big, x + a as i32, y + a as i32) - grown(x, y)).abs()).fold(0.0, f32::max);
+            assert!(worst < 10.0, "σ {sigma}: {worst}");
+        }
     }
 
     #[test]

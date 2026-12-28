@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { Frost } from "skins.slint";
 import { Bevel, SkinButton, SkinField } from "skin.slint";
 import { KeyArea, Press } from "press.slint";
 import { Tr } from "shell.slint";
@@ -90,7 +91,7 @@ component FieldView inherits Rectangle {
         y: 0;
         height: Theme.lh(11px);
         width: parent.width;
-        text: root.f.label.to-uppercase();
+        text: Tr.upper(root.f.label, Tr.rev);
         font-size: 11px;
         font-weight: Theme.fw-heavy;
         letter-spacing: 1.5px;
@@ -218,9 +219,14 @@ component FieldView inherits Rectangle {
             width: now.preferred-width + 28px + 2px;
             border-radius: 10px * Theme.round;
             border-width: 1px;
-            border-color: Theme.ink-a(0.14);
-            background: now-ta.has-hover ? Theme.ink-a(now-ta.pressed ? 0.15 : 0.1) : Theme.ink-a(0.05);
+            border-color: Theme.rich ? transparent : Theme.ink-a(0.14);
+            background: Theme.rich ? transparent : now-ta.has-hover ? Theme.ink-a(now-ta.pressed ? 0.15 : 0.1) : Theme.ink-a(0.05);
             animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            if Theme.rich: SkinButton {
+                hover: now-ta.has-hover;
+                pressed: now-ta.pressed;
+                radius: parent.border-radius;
+            }
             now := Text {
                 text: Tr.get("tweakNow", Tr.rev);
                 font-size: 13px;
@@ -318,6 +324,7 @@ export component FormLayer inherits Rectangle {
         background: Theme.sheet;
         border-width: 1px;
         border-color: Theme.sheet-line;
+        Frost { r: parent.border-radius; }
         drop-shadow-offset-y: 40px;
         drop-shadow-blur: 100px;
         drop-shadow-color: #000000.with-alpha(0.85 * Theme.shade);
@@ -342,8 +349,9 @@ export component FormLayer inherits Rectangle {
                 width: parent.width - 25px - 24px - 26px - 12px;
                 height: parent.height - 1px;
                 text: Form.title;
-                font-size: 18px;
-                font-weight: Theme.fw-heavy;
+                font-size: 18px * Theme.head-k;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-on ? Theme.fw-head : Theme.fw-heavy;
                 color: Theme.sheet-ink;
                 vertical-alignment: center;
                 overflow: elide;
@@ -447,8 +455,12 @@ export component FormLayer inherits Rectangle {
                     height: 9px * 2 + Theme.lh(13px) + 2px;
                     border-radius: 10px * Theme.round;
                     border-width: 1px;
-                    border-color: tag-in.has-focus ? Theme.accent-2 : Theme.ink-a(0.12);
-                    background: Theme.ink-a(0.05);
+                    border-color: Theme.rich ? transparent : tag-in.has-focus ? Theme.accent-2 : Theme.ink-a(0.12);
+                    background: Theme.rich ? transparent : Theme.ink-a(0.05);
+                    if Theme.rich: SkinField {
+                        focused: tag-in.has-focus;
+                        radius: parent.border-radius;
+                    }
                     if tag-in.text == "": Text {
                         x: 13px;
                         width: parent.width - 26px;
@@ -512,7 +524,7 @@ export component FormLayer inherits Rectangle {
                 if Form.pills.length > 0: VerticalLayout {
                     spacing: 8px;
                     Text {
-                        text: Form.pills-label.to-uppercase();
+                        text: Tr.upper(Form.pills-label, Tr.rev);
                         font-size: 11px;
                         font-weight: Theme.fw-heavy;
                         letter-spacing: 1.5px;
@@ -527,18 +539,24 @@ export component FormLayer inherits Rectangle {
                             width: self.w;
                             border-radius: 10px * Theme.round;
                             border-width: 1px;
-                            border-color: self.on ? transparent : Theme.ink-a(0.12);
-                            background: self.on ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
+                            border-color: self.on || Theme.rich ? transparent : Theme.ink-a(0.12);
+                            background: Theme.rich ? transparent : self.on ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
                                 : @linear-gradient(135deg, Theme.ink-a(pill-ta.has-hover ? 0.1 : 0.05) 0%, Theme.ink-a(pill-ta.has-hover ? 0.1 : 0.05) 100%);
                             animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                             drop-shadow-offset-y: self.on ? 6px : 0;
                             drop-shadow-blur: self.on ? 16px : 0;
-                            drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
+                            drop-shadow-color: Theme.rich ? transparent : #000000.with-alpha(0.4 * Theme.shade);
+                            if Theme.rich: SkinButton {
+                                hover: pill-ta.has-hover;
+                                pressed: pill-ta.pressed;
+                                on: parent.on;
+                                radius: parent.border-radius;
+                            }
                             Text {
                                 text: p;
                                 font-size: 12px;
                                 font-weight: Theme.fw-bold;
-                                color: parent.on ? Theme.on-primary : pill-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                                color: parent.on ? (Theme.rich ? Theme.btn-ink(Theme.on-primary, true) : Theme.on-primary) : pill-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
                                 animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                             }
                             pill-ta := KeyArea {
@@ -632,15 +650,21 @@ export component FormLayer inherits Rectangle {
                             y: parent.hover ? -1px : 0;
                             animate y { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
                             border-radius: 10px * Theme.round;
-                            background: @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%);
+                            background: Theme.rich ? transparent : @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%);
                             drop-shadow-offset-y: 8px;
                             drop-shadow-blur: 22px;
-                            drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
+                            drop-shadow-color: Theme.rich ? transparent : #000000.with-alpha(0.45 * Theme.shade);
+                            if Theme.rich: SkinButton {
+                                hover: ok-ta.has-hover;
+                                pressed: ok-ta.pressed;
+                                cta: true;
+                                radius: Theme.mochi ? self.height / 2 : parent.border-radius;
+                            }
                             ok := Text {
                                 text: !Form.busy || Form.card ? Form.ok : Form.busy-text != "" ? Form.busy-text : Tr.get("working", Tr.rev);
                                 font-size: 13px;
                                 font-weight: Theme.fw-heavy;
-                                color: Theme.on-primary;
+                                color: Theme.rich ? Theme.cta-ink(Theme.on-primary) : Theme.on-primary;
                             }
                         }
                         ok-ta := Press {

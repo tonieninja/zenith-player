@@ -202,10 +202,15 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
     }
 }
 
-fn font(vw: f32, k: f32, min: f32, max: f32, page: Option<[f32; 2]>) -> f32 {
+fn size(w: &AppWindow) -> [f32; 2] {
+    let s = w.window().size().to_logical(w.window().scale_factor());
+    [s.width, s.height]
+}
+
+fn font([vw, vh]: [f32; 2], k: f32, min: f32, max: f32, page: Option<[f32; 2]>) -> f32 {
     let base = match page {
         Some([w, h]) => (w * 0.037).min(h * 0.09).clamp(18.0, 44.0) * k / 0.02,
-        None if crate::cinema::stage() => (vw * 0.029).clamp(24.0, 64.0),
+        None if crate::cinema::stage() => (vw * 0.029).min(vh * 0.052).clamp(24.0, 88.0),
         None => (vw * k).clamp(min, max),
     };
     base * scale_pct() as f32 / 100.0
@@ -292,11 +297,19 @@ pub fn install(w: &AppWindow) {
             s.area = [x, y, width, height];
             (wider && s.state == 2 && s.ruby.is_some(), opening)
         });
-        with_window(match (plain, opening) {
+        let whole: fn(&AppWindow) = match (plain, opening) {
             (true, _) => show_lines,
             (_, true) => rebuild_after_frame,
             _ => rebuild,
+        };
+        if width <= 0.0 || height <= 0.0 || !crate::stretch::going() {
+            return with_window(whole);
+        }
+        with_window(|w| {
+            let rect = rail_rect(w, [x, y, width, height]);
+            with_rail(w, |r, _| r.shift(rect));
         });
+        crate::stretch::settle(("lyrics", 0), move || with_window(whole));
     });
     l.on_tool(|name| with_window(|w| tool(w, &name)));
     l.on_sources(|x, y, width, height| with_window(|w| sources(w, [x, y, width, height])));
@@ -310,6 +323,14 @@ pub fn install(w: &AppWindow) {
         });
     });
     l.on_pick(|y| with_window(|w| pick(w, y)));
+    l.on_menu(|at, x, y| {
+        with_window(|w| {
+            let at = at * w.window().scale_factor();
+            let row = ST.with(|s| s.borrow().rail.as_ref().and_then(|r| r.row_at(at)));
+            copy_menu(w, row, [x, y, 0.0, 0.0]);
+        });
+    });
+    l.on_menu_row(|row, x, y| with_window(|w| copy_menu(w, usize::try_from(row).ok(), [x, y, 0.0, 0.0])));
     {
         l.on_hover(|y| {
             ST.with(|s| s.borrow_mut().hover_y = (y >= 0.0).then_some(y));
@@ -516,9 +537,8 @@ fn plain_ruby(w: &AppWindow, area: [f32; 4], kana: &[Option<Ruby>]) -> Vec<Optio
         }
     };
     let theme = w.global::<Theme>();
-    let vw = w.window().size().to_logical(k).width;
-    let fs = font(vw, 0.02, 17.0, 24.0, page(w, area));
-    let ink = theme.get_text_primary();
+    let fs = font(size(w), 0.02, 17.0, 24.0, page(w, area));
+    let ink = if w.global::<Lyrics>().get_lit() { theme.get_lamp_soft() } else { theme.get_text_primary() };
     let t = &p.tile;
     t.set_family(theme.get_lyrics_font());
     kana.iter()
@@ -608,6 +628,40 @@ fn pick(w: &AppWindow, y: f32) {
     }
 }
 
+fn copy_menu(w: &AppWindow, row: Option<usize>, anchor: [f32; 4]) {
+    let (at, all, link) = ST.with(|s| {
+        let s = s.borrow();
+        let time = row.filter(|_| s.state == 1).and_then(|i| s.times.get(i));
+        let at = time.map(|t| t - (s.offset_ms + global_offset()) as f64 / 1000.0);
+        let own = crate::playerview::video_id(&s.id) && s.track["upload"].is_null();
+        let link = at.filter(|_| own).map(|at| crate::trackmenu::link(&s.id, Some(at)));
+        (at, s.texts(), link)
+    });
+    let line = row.and_then(|i| all.get(i)).filter(|l| !l.trim().is_empty()).cloned();
+    let item = |key: &str, label: String| crate::trackmenu::item(key, "", label);
+    let mut items = Vec::new();
+    if line.is_some() {
+        items.push(item("line", tr("lyricsCopyLine")));
+    }
+    if let Some(at) = at.filter(|_| link.is_some()) {
+        items.push(item("link", tr("ctxCopyLinkAt").replace("{time}", &crate::trackmenu::clock(at))));
+    }
+    items.push(item("all", tr("lyricsCopyAll")));
+    if line.is_some() {
+        items.push(item("share", tr("shareCard")));
+    }
+    crate::menu::open(w, "lyrics-copy", anchor, items, move |w, key| {
+        if key == "share" {
+            return crate::form::share(w, line.as_deref().unwrap_or_default());
+        }
+        if key == "link" {
+            return crate::collection::copy_link(link.as_deref().unwrap_or_default());
+        }
+        let text = if key == "line" { line.clone().unwrap_or_default() } else { all.join("\n") };
+        crate::settings::copy(&text, "nameCopied");
+    });
+}
+
 pub fn on_tick(w: &AppWindow, track: &Value) {
     let id = track["id"].as_str().unwrap_or("").to_string();
     if ST.with(|s| s.borrow().id != id) {
@@ -673,7 +727,7 @@ fn load(w: &AppWindow, track: &Value, id: String) {
     show_title(w);
     rebuild(w);
     if zp::live::is_id(&id) {
-        apply(gen, Ok(Default::default()));
+        ST.with(|s| s.borrow_mut().state = 3);
         l.set_state(4);
     } else if !id.is_empty() {
         fetch(track.clone(), gen, 0);
@@ -714,7 +768,9 @@ fn show_title(w: &AppWindow) {
         .map(|f| t.get("lyricsSwitchedFrom").replace("{from}", &f))
         .unwrap_or_default();
     l.set_caption(caption.into());
-    crate::menu::update(w, "lyrics", source_items());
+    if crate::menu::is_open("lyrics") {
+        crate::menu::update(w, "lyrics", source_items());
+    }
     if l.get_provider() != title.as_str() {
         l.set_provider(title.into());
         l.set_title_in(false);
@@ -746,7 +802,7 @@ fn source_items() -> Vec<crate::ui::MenuItem> {
         providers.push("File".into());
     }
     providers.extend(enabled);
-    let section = t.get("lyricsSources").to_uppercase();
+    let section = zp::i18n::upper(t.get("lyricsSources"));
     let mut items: Vec<crate::ui::MenuItem> = providers
         .iter()
         .map(|p| {
@@ -777,7 +833,7 @@ fn source_items() -> Vec<crate::ui::MenuItem> {
         .collect();
     items.push(crate::ui::MenuItem {
         key: "search".into(),
-        section: t.get("lyricsWrong").to_uppercase().into(),
+        section: zp::i18n::upper(t.get("lyricsWrong")).into(),
         label: t.get("lyricsSearch").into(),
         hint: "".into(),
         mark: false,
@@ -785,7 +841,7 @@ fn source_items() -> Vec<crate::ui::MenuItem> {
     });
     items.push(crate::ui::MenuItem {
         key: "edit".into(),
-        section: t.get("lyricsWrong").to_uppercase().into(),
+        section: zp::i18n::upper(t.get("lyricsWrong")).into(),
         label: t.get("studioTitle").into(),
         ..Default::default()
     });
@@ -952,18 +1008,39 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
         let l = w.global::<Lyrics>();
         let area = ST.with(|s| s.borrow().area);
         let still = l.get_state() == state || crate::veil::running();
+        let show = move |w: &AppWindow| {
+            show_title(w);
+            let l = w.global::<Lyrics>();
+            l.set_state(state);
+            l.set_hint(hint.into());
+            if !same {
+                show_lines(w);
+            }
+            sync(w);
+        };
         if !still && crate::cinema::on() {
             crate::veil::all(w);
-        } else if !still && state > 1 && area[2] > 0.0 {
-            crate::veil::start(w, area, crate::veil::Kind::Fade);
+        } else if !still && area[2] > 0.0 {
+            let w = w.as_weak();
+            let current = move || ST.with(|s| (s.borrow().gen, s.borrow().state) == (gen, state));
+            return between_frames(move || {
+                let Some(w) = w.upgrade().filter(|_| current()) else { return };
+                w.global::<Lyrics>().set_state(-1);
+                if state == 1 {
+                    return after_frame(&w, move |w| {
+                        if current() {
+                            show(w);
+                        }
+                    });
+                }
+                crate::veil::under(&w, area, crate::veil::Kind::Fade, move |w| {
+                    if current() {
+                        show(w);
+                    }
+                });
+            });
         }
-        show_title(w);
-        l.set_state(state);
-        l.set_hint(hint.into());
-        if !same {
-            show_lines(w);
-        }
-        sync(w);
+        show(w);
     });
 }
 
@@ -1093,8 +1170,8 @@ fn guarded(w: &AppWindow, f: impl FnOnce()) {
 fn rebuild_after_frame(w: &AppWindow) {
     #[cfg(windows)]
     if let Some(h) = crate::chrome::hwnd_of(w) {
-        i_slint_backend_winit::after_frame(h.0 as isize, || {
-            slint::Timer::single_shot(Duration::ZERO, || with_window(rebuild));
+        i_slint_backend_winit::after_build(h.0 as isize, || {
+            between_frames(|| with_window(rebuild));
         });
         return w.window().request_redraw();
     }
@@ -1118,9 +1195,19 @@ fn with_rail(
         if let Err(e) = f(&mut r, k).and_then(|_| r.hover(hover)) {
             zp::diag::warn(format!("[app] lyric rail: {e}"));
         }
+        #[cfg(windows)]
+        if std::mem::take(&mut r.late) {
+            draw_rest();
+        }
         ST.with(|s| s.borrow_mut().rail = Some(r));
     });
     thumb(w);
+}
+
+fn rail_rect(w: &AppWindow, area: [f32; 4]) -> [f32; 4] {
+    let k = w.window().scale_factor();
+    let width = (area[2] - 2.0).max(1.0) * k;
+    [crate::layers::flip_x(w.window(), (area[0] - 4.0) * k, width), area[1] * k, width, area[3] * k]
 }
 
 fn build(w: &AppWindow) {
@@ -1140,12 +1227,12 @@ fn build(w: &AppWindow) {
         return crate::lyrics::flush();
     }
     #[cfg(windows)]
-    let fresh = old.as_ref().is_none_or(|o| o.waits);
+    let was = old.and_then(|mut o| if o.waits { o.was.take() } else { Some(Box::new(o)) });
     #[cfg(not(windows))]
     let fresh = old.is_none();
+    #[cfg(not(windows))]
     drop(old);
     let k = w.window().scale_factor();
-    let vw = w.window().size().to_logical(k).width;
     let theme = w.global::<Theme>();
     let rgb = |c: slint::Color| [c.red(), c.green(), c.blue()];
     let unit = |c: slint::Color| {
@@ -1158,13 +1245,14 @@ fn build(w: &AppWindow) {
     let stage = crate::cinema::stage();
     let karaoke = prefs::value("zenith_light_lyrics").as_deref() != Some("1");
     let light = if stage { theme.get_ink() } else { theme.get_accent_2() };
-    let accent = unit(light);
+    let lit = w.global::<Lyrics>().get_lit();
+    let accent = unit(if lit { theme.get_lamp() } else { light });
     let style = crate::lyricsheet::Style {
         family: theme.get_lyrics_font(),
-        font: font(vw, 0.0215, 18.0, 26.0, page(w, area)),
-        boost: theme.get_text_boost().max(if stage { 0.5 } else { 0.0 }),
-        text: rgb(theme.get_text_strong()),
-        ink: unit(theme.get_ink()),
+        font: font(size(w), 0.0215, 18.0, 26.0, page(w, area)),
+        boost: theme.get_text_boost().max(if stage { 0.5 } else if lit { 0.3 } else { 0.0 }),
+        text: rgb(if lit { theme.get_lamp_soft() } else { theme.get_text_strong() }),
+        ink: if lit { accent } else { unit(theme.get_ink()) },
         glow: [accent[0], accent[1], accent[2], if stage { 0.16 } else { 0.28 }],
         shade: theme.get_shade(),
         karaoke,
@@ -1172,26 +1260,25 @@ fn build(w: &AppWindow) {
         glows: theme.get_skin() != "pixel",
         dim: (theme.get_skin() == "contrast").then_some(0.75),
     };
-    let width = (area[2] - 2.0).max(1.0) * k;
-    let rect = [
-        crate::layers::flip_x(w.window(), (area[0] - 4.0) * k, width),
-        area[1] * k,
-        width,
-        area[3] * k,
-    ];
+    let rect = rail_rect(w, area);
     let (lines, timing, idx) = ST.with(|s| {
         let s = s.borrow();
         (s.verses(), (0..s.timing.len()).map(|i| s.timing_of(i)).collect(), s.idx)
     });
     let (t, rate) = clock(&headless::shown_snapshot());
+    #[cfg(windows)]
+    let steps = was.as_ref().is_none_or(|o| o.same_ink(&style));
     let rail = crate::lyrics::Rail::open(w, rect, k, style).and_then(|mut r| {
         r.set_clock(t, rate)?;
         #[cfg(windows)]
-        if fresh {
+        if steps {
             r.lay(lines, timing, idx)?;
+            r.was = was;
             draw_rest();
             return Ok(r);
         }
+        #[cfg(windows)]
+        drop(was);
         r.set_lines(lines, timing, idx)?;
         #[cfg(not(windows))]
         if fresh {
@@ -1209,9 +1296,71 @@ fn build(w: &AppWindow) {
     thumb(w);
 }
 
+fn after_frame(w: &AppWindow, f: impl FnOnce(&AppWindow) + 'static) {
+    #[cfg(windows)]
+    if let Some(h) = crate::chrome::hwnd_of(w).filter(|_| crate::engine::visible()) {
+        let weak = w.as_weak();
+        i_slint_backend_winit::after_frame(h.0 as isize, move || {
+            if let Some(w) = weak.upgrade() {
+                f(&w);
+            }
+        });
+        return w.window().request_redraw();
+    }
+    f(w)
+}
+
+pub fn between_frames(f: impl FnOnce() + 'static) {
+    #[cfg(not(windows))]
+    f();
+    #[cfg(windows)]
+    {
+        let waiting = JOBS.try_with(|j| {
+            j.borrow_mut().push_back(Box::new(f));
+            j.borrow().len()
+        });
+        if waiting == Ok(1) {
+            next_job();
+        }
+    }
+}
+
 #[cfg(windows)]
-fn draw_rest() {
-    Timer::single_shot(Duration::ZERO, || {
+type Job = Box<dyn FnOnce()>;
+#[cfg(windows)]
+thread_local!(static JOBS: RefCell<std::collections::VecDeque<Job>> = RefCell::default());
+
+#[cfg(windows)]
+fn next_job() {
+    const ROOM: Duration = Duration::from_millis(2);
+    let run = || {
+        let (f, more) = JOBS.with_borrow_mut(|j| (j.pop_front(), !j.is_empty()));
+        if more {
+            next_job();
+        }
+        f.into_iter().for_each(|f| f());
+    };
+    let drawn = move || match i_slint_backend_winit::frame_due() {
+        true => Timer::single_shot(Duration::ZERO, run),
+        false => run(),
+    };
+    Timer::single_shot(Duration::ZERO, move || {
+        let soon = slint::platform::duration_until_next_timer_update().filter(|d| *d < ROOM);
+        match soon.filter(|_| !i_slint_backend_winit::frame_due()) {
+            Some(d) => Timer::single_shot(d, drawn),
+            None => drawn(),
+        }
+    });
+}
+
+#[cfg(windows)]
+pub fn draw_rest() {
+    thread_local!(static ASKED: Cell<bool> = const { Cell::new(false) });
+    if ASKED.replace(true) {
+        return;
+    }
+    between_frames(|| {
+        ASKED.set(false);
         let mut left = false;
         with_window(|w| {
             with_rail(w, |r, _| {
@@ -1262,5 +1411,29 @@ mod tests {
         assert_eq!(offset_text(0, "en"), "0.0 s");
         assert_eq!(offset_text(-500, "pl"), "-0,5 s");
         assert_eq!(offset_text(1500, "en"), "+1.5 s");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn jobs_run_one_per_turn_and_never_right_before_a_frame() {
+        let ran = std::rc::Rc::new(Cell::new(0));
+        let job = || {
+            let ran = ran.clone();
+            between_frames(move || ran.set(ran.get() + 1));
+        };
+        let turn = slint::platform::update_timers_and_animations;
+        let frame = Timer::default();
+        frame.start(TimerMode::Repeated, Duration::from_millis(4), || {});
+        job();
+        job();
+        turn();
+        assert_eq!(ran.get(), 1);
+        turn();
+        assert_eq!(ran.get(), 2);
+        frame.start(TimerMode::Repeated, Duration::from_millis(1), || {});
+        job();
+        turn();
+        turn();
+        assert_eq!(ran.get(), 2, "klatka za 1 ms");
     }
 }

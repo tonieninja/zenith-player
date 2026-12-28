@@ -90,8 +90,8 @@ pub fn line_scale(text: &str) -> f32 {
 
 fn labels() -> ModelRc<SharedString> {
     let v: Vec<SharedString> = vec![
-        tr("auxLyricsIdle").to_uppercase().into(),
-        tr("auxLyricsNone").to_uppercase().into(),
+        zp::i18n::upper(&tr("auxLyricsIdle")).into(),
+        zp::i18n::upper(&tr("auxLyricsNone")).into(),
         tr("auxLyricsIdleHint").into(),
         tr("winClose").into(),
         tr("auxDrag").into(),
@@ -218,7 +218,7 @@ fn open(kind: &'static str) {
         let weak = w.as_weak();
         w.on_placed(move |y, rows| {
             let weak = weak.clone();
-            Timer::single_shot(Duration::ZERO, move || {
+            crate::lyricsview::between_frames(move || {
                 if let Some(w) = weak.upgrade().filter(|_| shown()) {
                     raise(kind, &w, y, rows);
                 }
@@ -352,6 +352,10 @@ fn close(kind: &str) {
         FILL.with(Timer::stop);
         GLIDE.with(Timer::stop);
     }
+}
+
+pub fn refrost(img: &slint::Image) {
+    each(|_, w| w.global::<Theme>().set_frost(img.clone()));
 }
 
 pub fn retheme(t: &Tokens) {
