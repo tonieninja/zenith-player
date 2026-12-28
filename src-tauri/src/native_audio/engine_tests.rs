@@ -215,7 +215,9 @@ async fn plays_seeks_loops_and_crossfades_end_to_end() {
     run_cmd(Cmd::Pause);
     assert!(with(|st| st.decks[1 - st.active].src.ends_with("tone.m4a")).unwrap());
     play().await.unwrap();
-    crossfade(url("tone.m4a"), 0.6).await.unwrap();
+    crossfade(url("tone.m4a"), 0.6, Default::default())
+        .await
+        .unwrap();
     let s = snapshot();
     assert!(s.crossfading && s.src.ends_with("tone.m4a"));
     // na wolnym komputerze drugi utwór rusza później niż zegar testu
@@ -228,7 +230,9 @@ async fn plays_seeks_loops_and_crossfades_end_to_end() {
     assert!((g0 - 1.0).abs() < 1e-9 || (g1 - 1.0).abs() < 1e-9);
     assert!(with(|st| st.decks[1 - st.active].src.is_empty()).unwrap());
 
-    crossfade(url("tone.webm"), 0.3).await.unwrap();
+    crossfade(url("tone.webm"), 0.3, Default::default())
+        .await
+        .unwrap();
     let s = until(2.0, |s| !s.crossfading).await;
     assert!(s.src.ends_with("tone.webm") && !s.paused);
 
@@ -237,7 +241,9 @@ async fn plays_seeks_loops_and_crossfades_end_to_end() {
     run_cmd(Cmd::Seek { t: 2.6 });
     assert!(preroll(&me, true));
     let t0 = Instant::now();
-    crossfade(me.clone(), 4.0).await.unwrap();
+    crossfade(me.clone(), 4.0, Default::default())
+        .await
+        .unwrap();
     let s = until(3.0, |s| !s.crossfading).await;
     let took = t0.elapsed();
     assert!(took < Duration::from_millis(1500), "fade took {took:?}");
@@ -246,7 +252,7 @@ async fn plays_seeks_loops_and_crossfades_end_to_end() {
 
     // album bez przerw: głośność zmieniona po uzbrojeniu następnego decku gra już w nim
     run_cmd(Cmd::Seek { t: 2.2 });
-    let next = tokio::spawn(crossfade(url("tone.m4a"), 0.0));
+    let next = tokio::spawn(crossfade(url("tone.m4a"), 0.0, Default::default()));
     tokio::time::sleep(Duration::from_millis(300)).await;
     run_cmd(Cmd::Volume { v: 0.5 });
     next.await.unwrap().unwrap();
@@ -281,12 +287,14 @@ async fn plays_seeks_loops_and_crossfades_end_to_end() {
     run_cmd(Cmd::Rate { r: 2.0 });
     until(5.0, |s| s.d.is_some()).await;
     play().await.unwrap();
-    let a = snapshot().t;
+    // na zajętej maszynie pierwsza próbka gra z opóźnieniem, więc czas liczy się od niej
+    let a = until(2.0, |s| s.t > 0.05).await.t;
+    let from = Instant::now();
     tokio::time::sleep(Duration::from_millis(400)).await;
-    let moved = snapshot().t - a;
+    let speed = (snapshot().t - a) / from.elapsed().as_secs_f64();
     assert!(
-        moved > 0.55 && moved < 1.0,
-        "speed set while loading moved {moved}"
+        speed > 1.4 && speed < 2.5,
+        "speed set while loading: {speed}"
     );
     run_cmd(Cmd::Rate { r: 1.0 });
 

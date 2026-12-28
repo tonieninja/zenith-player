@@ -70,20 +70,21 @@ pub enum Cmd {
         #[serde(default)]
         level: dsp::NormLevel,
     },
-    /// Tryb nocny, dźwięk mono i balans od -1 (lewy) do 1 (prawy).
+    /// Tryb nocny (siła 1–3, zero wyłącza), dźwięk mono i balans od -1 (lewy) do 1 (prawy).
     Listening {
-        night: bool,
+        night: u8,
         mono: bool,
         balance: f64,
     },
-    /// Drugi kanał ciszej w każdym uchu, na słuchawki.
+    /// Drugi kanał ciszej w każdym uchu, na słuchawki; siła 1–3, zero wyłącza.
     Crossfeed {
-        on: bool,
+        strength: u8,
     },
-    /// Wygaszanie przy pauzie w ms (0 wyłącza) i płynna zmiana głośności.
+    /// Wygaszanie przy pauzie, wejście po niej i zmiana głośności w ms; zero wyłącza.
     Ramps {
         pause: u32,
-        volume: bool,
+        resume: u32,
+        volume: u32,
     },
     Reverb {
         wet: f64,
@@ -92,11 +93,16 @@ pub enum Cmd {
     Scene {
         kind: u8,
     },
+    /// Cisza dłuższa niż `keep` sekund znika; `peak` to próg w dB szczytu.
     SkipSilence {
         on: bool,
+        keep: f64,
+        peak: f64,
     },
     TrimTails {
         on: bool,
+        #[serde(default = "decode::tail_db")]
+        db: f64,
     },
     AbortAll,
     ReleaseInactive,
@@ -209,17 +215,22 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
             Cmd::Eq { bands, bass } => output::set_eq(&bands, bass),
             Cmd::Reverb { wet } => output::set_reverb(wet),
             Cmd::Scene { kind } => output::set_scene(kind),
-            Cmd::SkipSilence { on } => decode::SKIP_SILENCE.store(on, Ordering::SeqCst),
-            Cmd::TrimTails { on } => decode::TRIM_TAILS.store(on, Ordering::SeqCst),
+            Cmd::SkipSilence { on, keep, peak } => decode::skip_silence(on, keep, peak),
+            Cmd::TrimTails { on, db } => decode::trim_tails(on, db),
             Cmd::Listening {
                 night,
                 mono,
                 balance,
             } => output::set_listening(night, mono, balance),
-            Cmd::Crossfeed { on } => output::set_feed(on),
-            Cmd::Ramps { pause, volume } => {
-                st.pause_ms = pause.min(2000);
-                st.smooth_volume = volume;
+            Cmd::Crossfeed { strength } => output::set_feed(strength),
+            Cmd::Ramps {
+                pause,
+                resume,
+                volume,
+            } => {
+                st.pause_ms = pause.min(3000);
+                st.resume_ms = resume.min(3000);
+                st.volume_ms = volume.min(3000);
             }
             Cmd::Norm { on, level } => {
                 let changed = !st.norm_on || norm_level() != level;
@@ -290,7 +301,7 @@ pub async fn play() -> Result<Snapshot, String> {
         let a = st.active;
         let rate = st.rate;
         apply_volume(&st, a);
-        let pause_ms = st.pause_ms;
+        let resume_ms = st.resume_ms;
         let d = &mut st.decks[a];
         if d.src.is_empty() {
             return Err("NotSupportedError: no source".into());
@@ -309,7 +320,7 @@ pub async fn play() -> Result<Snapshot, String> {
         d.want_play = true;
         if d.ready >= 4 && !d.buffering {
             if !was && d.out.resumed() {
-                d.out.glide.store(pause_ms, Ordering::SeqCst);
+                d.out.glide.store(resume_ms, Ordering::SeqCst);
             }
             set_playing(d, true);
         }
@@ -363,12 +374,39 @@ pub fn fade_len(want: f64, left: Option<f64>) -> f64 {
     left.map_or(MIN_FADE, |l| want.min(l)).max(MIN_FADE)
 }
 
-pub async fn crossfade(url: String, seconds: f64) -> Result<Snapshot, String> {
-    // bit-perfect nie nakłada utworów: ręczne przejście to zmiana źródła, a album zszywa gapless (poniżej 0,1 s)
-    if seconds >= 0.1 && exclusive::active() {
-        run_cmd(Cmd::SetSrc { url });
-        return play().await;
+/// Karta w trybie wyłącznym gra jeden format naraz, więc utwór w innym się nie nałoży: nowy wchodzi, gdy stary zgaśnie.
+/// `whole`: przejście samoczynne zaczyna się wcześniej, więc wychodzący gra do końca, a gaśnie dopiero na `secs` przed nim.
+async fn hand_over(url: String, secs: f64, whole: bool, token: u64) -> Result<Snapshot, String> {
+    let e = engine().ok_or("no engine")?;
+    let mut start = Instant::now();
+    loop {
+        {
+            let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
+            if st.fade_token != token {
+                return Err("superseded".into());
+            }
+            let a = st.active;
+            let left = dur_of(&st.decks[a]).map_or(f64::INFINITY, |d| {
+                (d - pos_of(&st.decks[a])) / st.rate.max(0.1)
+            });
+            if whole && left.is_finite() && left > secs {
+                start = Instant::now();
+            }
+            let t = start.elapsed().as_secs_f64() / secs;
+            // skończony utwór sam uruchomiłby następny drugi raz
+            if t >= 1.0 || left < 0.15 || !st.decks[a].want_play {
+                break;
+            }
+            st.decks[a].gain = (t * std::f64::consts::FRAC_PI_2).cos();
+            apply_volume(&st, a);
+        }
+        tokio::time::sleep(Duration::from_millis(16)).await;
     }
+    run_cmd(Cmd::SetSrc { url });
+    play().await
+}
+
+pub async fn crossfade(url: String, seconds: f64, blend: Blend) -> Result<Snapshot, String> {
     let e = engine().ok_or("no engine")?;
     let level = album_level(&url);
     let (token, gen, from_audible) = {
@@ -411,6 +449,26 @@ pub async fn crossfade(url: String, seconds: f64) -> Result<Snapshot, String> {
     }
     if !tok_ok(e) {
         return Err("superseded".into());
+    }
+    let clash = seconds >= 0.1 && exclusive::active() && {
+        let st = e.st.lock().unwrap_or_else(|p| p.into_inner());
+        let key = |i: usize| exclusive::target(st.decks[i].out.key());
+        key(0) != key(1)
+    };
+    if clash {
+        let skip = blend.shape == Shape::Skip || !from_audible;
+        let secs = if skip {
+            0.001
+        } else {
+            (seconds / 2.0).min(3.0)
+        };
+        let whole = !skip && {
+            let st = e.st.lock().unwrap_or_else(|p| p.into_inner());
+            let d = &st.decks[st.active];
+            // kliknięcie w środku utworu ma działać od razu, także z pełnym przejściem
+            dur_of(d).is_some_and(|l| (l - pos_of(d)) / st.rate.max(0.1) <= seconds + 0.5)
+        };
+        return hand_over(url, secs, whole, token).await;
     }
     // krótkie przejście albumu: zamiast nakładać utwory, następny wchodzi dokładnie po ostatniej próbce
     let gapless = seconds < 0.1 && from_audible;
@@ -467,6 +525,7 @@ pub async fn crossfade(url: String, seconds: f64) -> Result<Snapshot, String> {
     std::thread::spawn(move || {
         let mut last = Instant::now();
         let mut ran = 0.0f64;
+        let mut was = (1.0, 0.0);
         loop {
             let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
             // ten, kto przerwał przejście, sam sprząta decki; czyszczenie tutaj zabijało świeżo ładowany utwór
@@ -485,10 +544,16 @@ pub async fn crossfade(url: String, seconds: f64) -> Result<Snapshot, String> {
             }
             last = now;
             let t = (ran / dur).min(1.0);
-            st.decks[to].gain = (t * std::f64::consts::FRAC_PI_2).sin();
+            let own = |env: &Option<Env>, d: &Deck| env.as_ref().map_or(1.0, |e| e.at(pos_of(d)));
+            let (x, y) = (
+                own(&blend.out, &st.decks[from]),
+                own(&blend.into, &st.decks[to]),
+            );
+            was = blend::gains(blend.shape, t, x, y, was);
+            st.decks[to].gain = was.1.sqrt();
             apply_volume(&st, to);
             if audible {
-                st.decks[from].gain = g0 * (t * std::f64::consts::FRAC_PI_2).cos();
+                st.decks[from].gain = g0 * was.0.sqrt();
                 apply_volume(&st, from);
             }
             if t >= 1.0 {

@@ -1,9 +1,6 @@
 //! Podgląd najlepszego fragmentu innego utworu: własny milknie w miejscu, a po podglądzie gra dalej od tej samej próbki.
 use super::*;
 
-/// Długość podglądu w sekundach.
-const SPAN: f64 = 15.0;
-
 /// Początek okna `span` sekund z największą średnią; brzegi utworu to zwykle wstęp i wyciszenie.
 fn best(points: &[(f64, f64)], d: f64, span: f64) -> f64 {
     let last = (d - span - (d * 0.05).min(8.0)).max(0.0);
@@ -28,6 +25,7 @@ fn best(points: &[(f64, f64)], d: f64, span: f64) -> f64 {
 /// Gra podgląd utworu `id` do końca fragmentu albo do `alive() == false`; `ready` woła się tuż przed dźwiękiem.
 pub async fn chorus_preview(
     id: String,
+    span: f64,
     alive: impl Fn() -> bool + Send + Sync + 'static,
     ready: impl FnOnce() + Send + 'static,
 ) -> Result<(), String> {
@@ -57,12 +55,12 @@ pub async fn chorus_preview(
                 .map(|(i, v)| (i as f64 * d / 240.0, f64::from(*v)))
                 .collect(),
         };
-        let from = best(&points, d, SPAN);
+        let from = best(&points, d, span);
         let gain = gain_of(&id);
         // otwarcie karty może zmienić częstotliwość, wtedy próbki liczą się drugi raz
         for _ in 0..2 {
             let sr = output::sample_rate();
-            let pcm = decode::clip(b.clone(), from, SPAN, sr, &|| !gone())?;
+            let pcm = decode::clip(b.clone(), from, span, sr, &|| !gone())?;
             if !gone() || pcm.is_empty() {
                 return Ok(());
             }

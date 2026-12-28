@@ -34,7 +34,7 @@ pub(super) fn extend_radio() {
         return;
     };
     // po utworze czy po kolejce i tak stajemy, a dopięte radio odsunęłoby koniec kolejki
-    if !wanted || plugins::sleep_holds(true) {
+    if !wanted || plugins::sleep_holds(plugins::End::Queue) {
         hurry(None);
         return;
     }
