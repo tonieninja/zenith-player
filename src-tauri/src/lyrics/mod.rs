@@ -251,7 +251,7 @@ const fn lang(
 }
 
 // zh-CN ma Singapur, bo na gl=CN YouTube Music odpowiada błędem 400
-const LANGS: [Lang; 20] = [
+const LANGS: [Lang; 28] = [
     lang("en", "en-GB", "en", "US"),
     lang("pl", "pl-PL", "pl", "PL"),
     lang("de", "de-DE", "de", "DE"),
@@ -272,6 +272,14 @@ const LANGS: [Lang; 20] = [
     lang("th", "th-TH", "th", "TH"),
     lang("ar", "ar-EG", "ar", "EG"),
     lang("nl", "nl-NL", "nl", "NL"),
+    lang("cs", "cs-CZ", "cs", "CZ"),
+    lang("hu", "hu-HU", "hu", "HU"),
+    lang("ro", "ro-RO", "ro", "RO"),
+    lang("sv", "sv-SE", "sv", "SE"),
+    lang("el", "el-GR", "el", "GR"),
+    lang("da", "da-DK", "da", "DK"),
+    lang("nb", "nb-NO", "no", "NO"),
+    lang("fi", "fi-FI", "fi", "FI"),
 ];
 
 impl Lang {

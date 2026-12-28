@@ -211,6 +211,82 @@ pub(crate) fn parse_lrc(text: &str) -> Vec<Line> {
     normalize_synced(lines)
 }
 
+/// Pole YAML w jednej linii; tekst zawinięty albo blokowy to None.
+fn yaml_text(v: &str) -> Option<String> {
+    let v = v.trim();
+    if let Some(q) = v.strip_prefix('\'') {
+        return Some(q.strip_suffix('\'')?.replace("''", "'"));
+    }
+    match v.chars().next() {
+        Some('"') => serde_json::from_str(v).ok(),
+        Some('|' | '>' | '[' | '{' | '&' | '*' | '!') => None,
+        _ if matches!(v, "null" | "~") => Some(String::new()),
+        _ => Some(v.to_string()),
+    }
+}
+
+#[derive(Default)]
+struct Timed {
+    text: String,
+    start: Option<f64>,
+    end: Option<f64>,
+}
+
+/// Lyricsfile z LRCLIB: YAML z czasem każdego słowa. Zapis inny niż pole na linię oddaje None, wtedy zostaje LRC.
+pub(crate) fn parse_lyricsfile(text: &str) -> Option<Vec<Line>> {
+    let mut rows: Vec<(Timed, Vec<Timed>)> = Vec::new();
+    let mut top = None;
+    let body = text.lines().skip_while(|l| l.trim_end() != "lines:");
+    for raw in body.skip(1).filter(|l| !l.trim().is_empty()) {
+        let body = raw.trim_start();
+        let indent = raw.len() - body.len();
+        let item = body.strip_prefix("- ");
+        if indent == 0 && item.is_none() {
+            break;
+        }
+        let (key, value) = item.unwrap_or(body).split_once(':')?;
+        let top = *top.get_or_insert(indent);
+        if item.is_some() {
+            match rows.last_mut().filter(|_| indent > top) {
+                Some((_, words)) => words.push(Timed::default()),
+                None => rows.push(Default::default()),
+            }
+        }
+        let (row, words) = rows.last_mut()?;
+        let column = indent + 2 * usize::from(item.is_some());
+        let to = if column > top + 2 {
+            words.last_mut()?
+        } else {
+            row
+        };
+        let secs = || Some(js_num_str(value) / 1000.0).filter(|t| t.is_finite());
+        match key {
+            "text" => to.text = yaml_text(value)?,
+            "start_ms" => to.start = secs(),
+            "end_ms" => to.end = secs(),
+            _ => {}
+        }
+    }
+    let mut lines = Vec::new();
+    for (row, words) in rows {
+        let Some(t) = row.start else { continue };
+        let mut sung = Sung::default();
+        for (i, w) in words.iter().enumerate() {
+            let next = words.get(i + 1).map_or(row.end, |n| n.start);
+            let time = w.start.map(|s| (s, w.end.or(next).unwrap_or(s + 0.6)));
+            sung.push(&w.text, time);
+        }
+        let whole = squash(&sung.text) == squash(&row.text);
+        lines.push(Line {
+            words: sung.words(t).filter(|_| whole),
+            ..line(t, &row.text)
+        });
+        // koniec śpiewanego wiersza, po nim może zacząć się przerwa instrumentalna
+        lines.extend(row.end.filter(|e| *e > t).map(|e| line(e, "")));
+    }
+    Some(normalize_synced(lines))
+}
+
 fn first_set<'a>(vals: &[Option<&'a Value>]) -> Option<&'a Value> {
     vals.iter().copied().flatten().find(|v| !v.is_null())
 }
@@ -450,7 +526,7 @@ fn is_name_list(text: &str) -> bool {
     parts.len() >= 2
         && parts
             .iter()
-            .all(|p| re!(r"^\S+( \S+){0,3}$").is_match(p.trim()) && p.trim() == *p)
+            .all(|p| re!(r"^\S+( \S+){0,5}$").is_match(p.trim()) && p.trim() == *p)
 }
 
 pub(crate) fn strip_credits(lines: Vec<Line>, title: &str) -> Vec<Line> {
@@ -731,6 +807,34 @@ mod tests {
     }
 
     #[test]
+    fn a_lyricsfile_keeps_the_time_of_every_word_in_both_common_layouts() {
+        let flat = "version: '1.0'\nmetadata:\n  title: x\nlines:\n- text: It's: a day\n  start_ms: 1000\n  \
+            end_ms: 3000\n  words:\n  - text: 'It''s: '\n    start_ms: 1100\n  - text: \"a \"\n    start_ms: 1500\n    \
+            end_ms: 1700\n  - text: day\n    start_ms: 2000\n- text: two\n  start_ms: 9000\nplain: |-\n  - text: no\n";
+        let nested = "lines:\n  - text: \"It's: a day\"\n    start_ms: 1000\n    words:\n      - text: \"It's: \"\n        \
+            start_ms: 1100\n      - text: \"a \"\n        start_ms: 1500\n        end_ms: 1700\n      - text: day\n        \
+            start_ms: 2000\n    end_ms: 3000\n  - text: two\n    start_ms: 9000\n";
+        let sung = vec![(0.1, 0), (0.5, 5), (0.5, 5), (0.7, 7), (1.0, 7), (2.0, 11)];
+        let want = [
+            Line {
+                words: Some(sung),
+                ..line(1.0, "It's: a day")
+            },
+            line(3.0, "♪"),
+            line(9.0, "two"),
+        ];
+        assert_eq!(parse_lyricsfile(flat).unwrap(), want);
+        assert_eq!(parse_lyricsfile(nested).unwrap(), want);
+        let other = flat.replace("text: two", "text: >-");
+        assert_eq!(parse_lyricsfile(&other), None);
+        let torn = flat.replace("text: day\n    start", "text: night\n    start");
+        assert_eq!(
+            parse_lyricsfile(&torn).unwrap()[0],
+            line(1.0, "It's: a day")
+        );
+    }
+
+    #[test]
     fn lrc_joins_duet_lines_and_applies_the_offset_tag() {
         assert_eq!(
             parse_lrc("[offset:+500]\n[00:05.00]me\n[00:05.00]you\n[00:07.00]us"),
@@ -856,7 +960,7 @@ mod tests {
             l(2.0, "Lyrics by：Someone Else"),
             l(3.0, "Drums：A Drummer"),
             l(4.0, "Background Vocals : Someone"),
-            l(5.0, "Ann Example/Bob Example/Cy Example"),
+            l(5.0, "Ann Beth Cora Dana Example/Bob Example/Cy Example"),
             l(27.0, "line one"),
             l(40.0, "Note: line two"),
         ];
