@@ -2,6 +2,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 use crate::db::{artist_key, now_ms, title_key, with, with_idle, with_read};
 use crate::filters::Keep;
@@ -225,7 +226,26 @@ fn collections_with(c: &Connection, ids: &[String]) -> rusqlite::Result<Vec<i64>
     rows.collect()
 }
 
+// kolekcje w czasie na „Cofnij”: na liście już ich nie ma, a z bazy znikną po nim
+static GOING: Mutex<Vec<i64>> = Mutex::new(Vec::new());
+
+/// Chowa kolekcję przed usunięciem albo oddaje ją na listę; `false` należy się też po usunięciu, bo id wraca do obiegu.
+pub fn lib_collection_hide(id: i64, on: bool) {
+    let mut all = GOING.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|x| *x != id);
+    if on {
+        all.push(id);
+    }
+}
+
 pub fn lib_collections() -> Result<Vec<Collection>, String> {
+    let mut all = every_collection()?;
+    let going = GOING.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|c| !going.contains(&c.id));
+    Ok(all)
+}
+
+fn every_collection() -> Result<Vec<Collection>, String> {
     // filtry czytają ustawienia z tej samej bazy, więc zanim zostanie zajęta
     let keep = Keep::now();
     // panel boczny czeka na to przy starcie, gdy to drugie połączenie liczy statystyki
@@ -381,6 +401,39 @@ pub fn lib_collection_restore(id: i64, track: TrackIn, pos: i64) -> Result<(), S
         )?;
         Ok(())
     })
+}
+
+/// Stawia utwór przed innym z tej kolekcji, a bez niego na końcu.
+pub fn lib_collection_move(id: i64, video_id: &str, before: Option<&str>) -> Result<(), String> {
+    with(|c| {
+        let tx = c.unchecked_transaction()?;
+        put_before(&tx, id, video_id, before)?;
+        tx.commit()
+    })
+}
+
+fn put_before(
+    c: &Connection,
+    id: i64,
+    video_id: &str,
+    before: Option<&str>,
+) -> rusqlite::Result<()> {
+    let to: i64 = c.query_row(
+        "SELECT COALESCE(
+           (SELECT pos FROM lib_collection_items WHERE collection_id=?1 AND video_id=?2),
+           (SELECT MAX(pos) + 1 FROM lib_collection_items WHERE collection_id=?1), 0)",
+        params![id, before],
+        |r| r.get(0),
+    )?;
+    c.execute(
+        "UPDATE lib_collection_items SET pos=pos+1 WHERE collection_id=?1 AND pos>=?2",
+        params![id, to],
+    )?;
+    c.execute(
+        "UPDATE lib_collection_items SET pos=?3 WHERE collection_id=?1 AND video_id=?2",
+        params![id, video_id, to],
+    )?;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -616,6 +669,39 @@ mod tests {
         assert_eq!(with(&["a"]), [1, 2]);
         assert_eq!(with(&["a", "b", "a"]), [1]);
         assert!(with(&["c"]).is_empty() && with(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_song_moves_inside_its_own_collection_only() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(crate::db::SCHEMA).unwrap();
+        migrate(&c);
+        // dziura po zdjętym utworze i ta sama piosenka w drugiej kolekcji
+        c.execute_batch(
+            "INSERT INTO lib_collection_items(collection_id,video_id,pos)
+             VALUES(1,'a',0),(1,'b',1),(1,'c',4),(2,'a',0),(2,'c',1);",
+        )
+        .unwrap();
+        let order = |id: i64| -> String {
+            c.prepare(
+                "SELECT video_id FROM lib_collection_items WHERE collection_id=?1 ORDER BY pos",
+            )
+            .unwrap()
+            .query_map([id], |r| r.get::<_, String>(0))
+            .unwrap()
+            .flatten()
+            .collect()
+        };
+        for (song, before, want) in [
+            ("c", Some("a"), "cab"),
+            ("c", Some("b"), "acb"),
+            ("a", None, "cba"),
+            ("a", Some("b"), "cab"),
+        ] {
+            put_before(&c, 1, song, before).unwrap();
+            assert_eq!(order(1), want, "{song} przed {before:?}");
+        }
+        assert_eq!(order(2), "ac");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 // Menedżer playlist: lista z lewej, edycja wybranej z prawej
 import { Theme } from "theme.slint";
+import { Frost } from "skins.slint";
 import { Bevel, SkinButton, SkinField } from "skin.slint";
 import { KeyArea, Press } from "press.slint";
 import { Tr } from "shell.slint";
@@ -171,7 +172,8 @@ export component PmButton inherits Rectangle {
     SkinButton {
         hover: root.hover;
         pressed: ta.pressed;
-        on: root.accent && Theme.skin != "pixel";
+        on: root.accent && !Theme.rich && Theme.skin != "pixel";
+        cta: root.accent;
         radius: root.border-radius;
     }
     opacity: enabled ? 1 : 0.45;
@@ -191,7 +193,8 @@ export component PmButton inherits Rectangle {
             text: root.text;
             font-size: root.fs;
             font-weight: root.accent ? Theme.fw-semi : Theme.fw-medium;
-            color: root.danger ? Theme.danger : Theme.btn-ink(root.accent ? Theme.on-primary : Theme.text-strong, root.accent);
+            color: root.danger ? Theme.danger : Theme.rich && root.accent ? Theme.cta-ink(Theme.on-primary)
+                : Theme.btn-ink(root.accent ? Theme.on-primary : Theme.text-strong, root.accent);
             vertical-alignment: center;
         }
         if root.chevron: Icon {
@@ -306,10 +309,17 @@ export component PmField inherits Rectangle {
     lbl := Text {
         x: 0;
         y: 0;
-        text: root.label.to-uppercase();
+        text: Tr.upper(root.label, Tr.rev);
         font-size: 11px;
         letter-spacing: 0.55px;
         color: Theme.ink-a(0.55 + Theme.text-boost);
+    }
+    // obok pudełka, bo jego clip uciąłby ramkę i cień
+    SkinField {
+        y: box.y;
+        height: box.height;
+        focused: input.has-focus;
+        radius: box.border-radius;
     }
     box := Rectangle {
         y: lbl.preferred-height + 4px;
@@ -318,10 +328,6 @@ export component PmField inherits Rectangle {
         background: Theme.face(Theme.ink-a(0.05));
         border-width: 1px;
         border-color: Theme.face(input.has-focus ? Theme.fade(Theme.accent-1, 0.55) : Theme.ink-a(0.1));
-        SkinField {
-            focused: input.has-focus;
-            radius: parent.border-radius;
-        }
         clip: true;
         input := LineInput {
             x: 10px;
@@ -354,7 +360,7 @@ component KindTag inherits Rectangle {
     border-radius: min(Theme.pill, self.height / 2);
     background: kind == 1 ? #78c8ff24 : kind == 0 ? #ff789624 : Theme.ink-a(0.06);
     t := Text {
-        text: root.text.to-uppercase();
+        text: Tr.upper(root.text, Tr.rev);
         font-size: 10px;
         letter-spacing: 0.6px;
         color: root.kind == 1 ? #58b0f0.mix(Theme.text-strong, 0.65) : root.kind == 0 ? #ff5c86.mix(Theme.text-strong, 0.65)
@@ -408,9 +414,13 @@ component Side inherits Rectangle {
         Rectangle {
             height: 36px;
             border-radius: 10px * Theme.round;
-            background: Theme.ink-a(0.05);
+            background: Theme.rich ? transparent : Theme.ink-a(0.05);
             border-width: 1px;
-            border-color: search.has-focus ? Theme.fade(Theme.accent-1, 0.55) : Theme.ink-a(0.08);
+            border-color: Theme.rich ? transparent : search.has-focus ? Theme.fade(Theme.accent-1, 0.55) : Theme.ink-a(0.08);
+            if Theme.rich: SkinField {
+                focused: search.has-focus;
+                radius: parent.border-radius;
+            }
             Icon {
                 x: 12px;
                 size: 15px;
@@ -632,7 +642,7 @@ component Head inherits Rectangle {
         height: self.preferred-height;
         spacing: 8px;
         Text {
-            text: Pm.stats.to-uppercase();
+            text: Tr.upper(Pm.stats, Tr.rev);
             font-size: 12px;
             letter-spacing: 0.5px;
             color: Theme.ink-a(0.55 + Theme.text-boost);
@@ -658,7 +668,7 @@ component Head inherits Rectangle {
                 min-width: 170px;
                 spacing: 4px;
                 Text {
-                    text: Tr.get("pmPrivacy", Tr.rev).to-uppercase();
+                    text: Tr.upper(Tr.get("pmPrivacy", Tr.rev), Tr.rev);
                     font-size: 11px;
                     letter-spacing: 0.55px;
                     color: Theme.ink-a(0.55 + Theme.text-boost);
@@ -1124,6 +1134,7 @@ export component PlaylistsLayer inherits Rectangle {
         background: Theme.sheet;
         border-width: root.narrow ? 0 : 1px;
         border-color: Theme.sheet-line;
+        Frost { r: parent.border-radius; }
         drop-shadow-offset-y: 40px;
         drop-shadow-blur: 100px;
         drop-shadow-color: #000000.with-alpha(0.85 * Theme.shade);
@@ -1143,8 +1154,9 @@ export component PlaylistsLayer inherits Rectangle {
                 width: parent.width - 25px - 24px - 26px - 12px;
                 height: parent.height - 1px;
                 text: Tr.get("pmTitle", Tr.rev);
-                font-size: 18px;
-                font-weight: Theme.fw-heavy;
+                font-size: 18px * Theme.head-k;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-on ? Theme.fw-head : Theme.fw-heavy;
                 color: Theme.sheet-ink;
                 vertical-alignment: center;
                 overflow: elide;

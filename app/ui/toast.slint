@@ -1,5 +1,6 @@
 // Stos powiadomień w prawym dolnym rogu, nad paskiem odtwarzacza
 import { Theme } from "theme.slint";
+import { Frost } from "skins.slint";
 import { Press } from "press.slint";
 import { Tr } from "shell.slint";
 import { Bevel } from "skin.slint";
@@ -90,7 +91,8 @@ component ToastItem inherits Rectangle {
         border-radius: 12px * Theme.round;
         background: pixel ? Theme.bar : root.err ? Theme.raised.mix(#ff4d42, 0.86) : Theme.raised;
         border-width: pixel ? 0 : 1px;
-        border-color: root.err ? #ff64648c : root.t.tone == 2 ? #64dc9659 : Theme.skin == "contrast" ? Theme.line : Theme.ink-a(0.1);
+        border-color: root.err ? #ff64648c : root.t.tone == 2 ? #64dc9659 : Theme.rich ? Theme.sheet-line : Theme.skin == "contrast" ? Theme.line : Theme.ink-a(0.1);
+        Frost { r: parent.border-radius; }
         drop-shadow-offset-y: Toasts.layered ? 0 : 10px;
         drop-shadow-blur: Toasts.layered ? 0 : 30px;
         drop-shadow-color: Toasts.layered || pixel ? transparent : #000000.with-alpha(0.35 * Theme.shade);
