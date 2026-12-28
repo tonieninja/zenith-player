@@ -1,5 +1,6 @@
 //! Linie tekstu piosenki alfabetem łacińskim, czytania nad kanji i tłumaczenie.
 
+mod indic;
 mod ja;
 mod kana;
 mod ko;
@@ -161,6 +162,9 @@ fn romanize(lines: &[String], ja: Option<&ja::Dict>) -> Lines {
             _ if line.contains(is_han) => pinyin(line, &zh),
             _ if line.contains(|c| matches!(c, 'Ѐ'..='ӿ')) => letters::cyrillic(line),
             _ if line.contains(letters::is_arabic) => letters::arabic(line),
+            _ if line.contains(indic::is_indic) => indic::latin(line),
+            _ if line.contains(letters::is_greek) => letters::greek(line),
+            _ if line.contains(letters::is_georgian) => letters::georgian(line),
             _ => return None,
         };
         let text = tidy(&text);
@@ -218,7 +222,14 @@ pub fn known_langs() -> Vec<String> {
 
 /// Google podaje „pt” dla „pt-BR”; tylko odmiany chińskiego różnią się pismem.
 fn same_lang(a: &str, b: &str) -> bool {
-    let base = |l: &str| l.split('-').next().unwrap_or("").to_ascii_lowercase();
+    // Google nazywa bokmål „no”
+    let base = |l: &str| {
+        l.split('-')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .replace("no", "nb")
+    };
     a == b || base(a) == base(b) && base(a) != "zh"
 }
 
@@ -297,6 +308,8 @@ mod tests {
                 "Я тебя люблю",
                 "just english",
                 "مرحبا يا صديقي",
+                "तुम ही हो",
+                "Μου λείπεις",
                 "",
             ]),
             None,
@@ -307,6 +320,8 @@ mod tests {
             Some("Ya tebya lyublyu"),
             None,
             Some("mrhba ya sdiqi"),
+            Some("tum hi ho"),
+            Some("Mou leipeis"),
             None,
         ];
         assert_eq!(out.iter().map(Option::as_deref).collect::<Vec<_>>(), want);
@@ -339,7 +354,12 @@ mod tests {
         assert_eq!(translated(&json!({ "e": 1 }), &asked, "pl", &[]), None);
         let knows = translated(&answer, &asked, "pl", &["ko".into()]);
         assert_eq!(knows, Some(vec![None, None, None]));
-        assert!(same_lang("pt", "pt-BR") && !same_lang("zh-TW", "zh-CN") && !same_lang("", "en"));
+        assert!(
+            same_lang("pt", "pt-BR")
+                && same_lang("no", "nb")
+                && !same_lang("zh-TW", "zh-CN")
+                && !same_lang("", "en")
+        );
     }
 
     #[test]
