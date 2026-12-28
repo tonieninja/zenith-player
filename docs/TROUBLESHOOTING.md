@@ -1,32 +1,79 @@
-# Problems
+# Zenith Player: problems and fixes
 
-- **The Google sign-in window doesn't open on Windows:** that window needs the WebView2 Runtime, and Zenith offers
-  to install it. Signing in from a browser profile works without it.
-- **Home stays empty:** press _Copy anonymized logs_ in _Settings → System and updates → Logs_ and open an issue with them, cookies,
-  tokens and your user name are already removed. Proxies with their own root cert are fine.
-- **Playback stutters:** _Shift+I_ (or right-click the cover) opens stats for nerds with the codec, buffer,
-  output latency and underruns. A screenshot of it helps in an issue.
-- **Every track fails at school or work:** the network blocks YouTube. The error says so after three tracks. If you
-  have an HTTP, HTTPS or SOCKS5 proxy, enter it in _Settings → System and updates → Proxy_.
-- **A song isn't available in your country:** Zenith plays its music video, or the album version of a video, when that
-  one isn't blocked. The song is skipped only if every version is.
-- **YouTube asks to sign in on a VPN:** many people share that address, so YouTube wants proof you're not a bot. Sign
-  in, switch to another VPN server or use a proxy that isn't shared.
-- **Phone remote can't connect at school or in a hotel:** Windows marks that network as Public. Allow it in the
-  remote's options (only on a network you trust); some school Wi-Fi also blocks devices from seeing each other.
-- **Age-restricted song:** Zenith plays the same song from YouTube Music instead. A few have no version without
-  the age check, those need a signed-in account that Google has age-verified.
-- **The library is empty after signing in:** it may belong to another channel of your account. Open the account menu in
-  the title bar, choose _Switch channel_ and pick the one you use in YouTube Music.
-- **High CPU in lyrics:** turn on _Settings → Lyrics → Light lyrics mode_.
-- **Karaoke doesn't start on Windows:** it needs the Microsoft Visual C++ Redistributable. Install it and restart
-  Zenith.
-- **Bit-perfect turns itself off:** Windows doesn't allow exclusive mode for that device, or another app holds it.
-  Zenith says so and goes on playing in shared mode.
-- **SmartScreen or Gatekeeper blocks the app:** the builds aren't signed yet. On Windows click More info → Run
-  anyway. On macOS open it once, then System Settings → Privacy & Security → Open Anyway.
-- **The icon next to the clock is missing (Windows):** with User Account Control turned off, _Run Zenith_ at the end of the
-  5.0.0 installer starts it with fewer rights than the taskbar has. Quit Zenith and open it from the Start menu.
+## Songs don't play
+
+### Every song fails at school or work
+
+The network blocks YouTube, and Zenith says so after three songs. If you have an HTTP, HTTPS or SOCKS5 proxy, enter it in
+_Settings → System and updates → Proxy_.
+
+### YouTube says "Sign in to confirm you're not a bot"
+
+It happens on a VPN, because many people share its address. Sign in, switch to another VPN server or use a proxy
+that isn't shared.
+
+### A song isn't available in your country
+
+Zenith plays its music video, or the album version of a video, when that one isn't blocked. The song is skipped only
+if every version is.
+
+### A song has an age restriction
+
+Zenith plays the same song from YouTube Music instead. A few have no version without the age check, and those need a
+signed-in account that Google has age-verified.
+
+### The music stutters
+
+Press _Shift+I_, or right-click the cover, to open stats for nerds with the codec, buffer, output latency and underruns.
+A screenshot of it helps in an issue.
+
+## Signing in and the library
+
+### The Google sign-in window doesn't open on Windows
+
+That window needs the WebView2 Runtime, and Zenith offers to install it. Signing in from a browser profile works without it.
+
+### Home stays empty
+
+Press _Copy anonymized logs_ in _Settings → System and updates → Logs_ and open an issue with them. Cookies, tokens and
+your user name are already removed. Proxies with their own root certificate are fine.
+
+### The library is empty after signing in
+
+It may belong to another channel of your account. Open the account menu in the title bar, choose _Switch channel_ and
+pick the one you use in YouTube Music.
+
+## Installing and starting
+
+### SmartScreen or Gatekeeper blocks Zenith
+
+The builds aren't signed yet. On Windows click More info → Run anyway. On macOS open Zenith once, then go to
+System Settings → Privacy & Security → Open Anyway.
+
+### The icon next to the clock is missing on Windows
+
+With User Account Control turned off, _Run Zenith_ at the end of the 5.0.0 installer starts it with fewer rights than the
+taskbar has. Quit Zenith and open it from the Start menu.
+
+## Lyrics, karaoke and sound
+
+### Lyrics take a lot of processor time
+
+Turn on _Settings → Lyrics → Light lyrics mode_.
+
+### Karaoke doesn't start on Windows
+
+It needs the Microsoft Visual C++ Redistributable. Install it and restart Zenith.
+
+### Bit-perfect turns itself off
+
+Windows doesn't allow exclusive mode for that device, or another app holds it. Zenith says so and goes on playing in
+shared mode.
+
+## The phone remote can't connect
+
+At school or in a hotel Windows marks the network as Public. Allow it in the remote's options, only on a network you
+trust. Some school Wi-Fi also blocks devices from seeing each other.
 
 ## Going back to 4.10.2
 
