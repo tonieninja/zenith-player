@@ -5,6 +5,9 @@ use std::time::Duration;
 const SETTLE: Duration = Duration::from_millis(700);
 const COVER_PX: u32 = 240;
 
+pub const FRONT: &str = "zenith_notify_front";
+pub const COVER: &str = "zenith_notify_cover";
+
 static LAST: Mutex<String> = Mutex::new(String::new());
 static TURN: AtomicU64 = AtomicU64::new(0);
 
@@ -36,11 +39,11 @@ pub fn song(id: &str, title: &str, artist: &str, art: &str, playing: bool) {
         tokio::time::sleep(SETTLE).await;
         if TURN.load(Ordering::SeqCst) != turn
             || !crate::prefs::plugin_on("track-notify")
-            || crate::host::main_visible()
+            || (crate::host::main_visible() && crate::prefs::value(FRONT).as_deref() != Some("1"))
         {
             return;
         }
-        let cover = match art.is_empty() {
+        let cover = match art.is_empty() || crate::prefs::value(COVER).as_deref() == Some("0") {
             true => None,
             false => crate::cover_cache::get(COVER_PX, art).await.ok(),
         };

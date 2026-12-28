@@ -263,7 +263,9 @@ pub fn apply(on: bool) {
     if per_output() {
         find_output();
     }
-    na::zaudio_cmd(Cmd::Crossfeed { on: crossfeed() });
+    na::zaudio_cmd(Cmd::Crossfeed {
+        strength: if crossfeed() { crate::sound::strength("crossfeed:strength") } else { 0 },
+    });
     let (bands, bass) = if on {
         (bands(), bass())
     } else {

@@ -1,5 +1,6 @@
 use crate::ui::{SetRow, Settings};
 use slint::ComponentHandle;
+use crate::toast::{self, Tone};
 use std::cell::RefCell;
 use zenith_player_lib::{self as zp, prefs};
 
@@ -8,6 +9,7 @@ enum Unit {
     Secs,
     Ms,
     Pct,
+    Db,
 }
 
 #[derive(Clone, Copy)]
@@ -104,6 +106,27 @@ const OVERLAY_ALIGNS: &[(&str, &str)] = &[
     ("center", "overlayPosCenter"),
     ("top", "overlayPosTop"),
 ];
+const SHAPES: &[(&str, &str)] = &[
+    ("adaptive", "shapeAdaptive"),
+    ("even", "shapeEven"),
+    ("overlap", "shapeOverlap"),
+    ("gap", "shapeGap"),
+];
+const SKIPS: &[(&str, &str)] = &[
+    ("0", "skipCut"),
+    ("0.35", "skipShort"),
+    ("1.2", "skipSmooth"),
+    ("99", "skipFull"),
+];
+const STRENGTHS: &[(&str, &str)] = &[("1", "reverbLight"), ("2", "normNormal"), ("3", "reverbStrong")];
+const SIZES: &[(&str, &str)] = &[
+    ("8", "overlaySizeSm"),
+    ("13", "overlaySizeMd"),
+    ("22", "overlaySizeLg"),
+];
+const WAVES: &[(&str, &str)] = &[("bars", "waveBars"), ("smooth", "waveSmooth")];
+const FADE_PAUSE: &str = "zenith_fade_pause_ms";
+const FADE_RESUME: &str = "zenith_fade_resume_ms";
 const QUEUE: Option<(&str, bool, bool)> = Some(("zenith_remember_queue", true, true));
 
 #[rustfmt::skip]
@@ -131,11 +154,71 @@ const SPECS: &[Spec] = &[
     Spec { when: None, entry: "podcasts", id: "silence", name: "episodeSilence", desc: "episodeSilenceDesc",
         opt: Opt::Flag { key: "zenith_episode_silence", default: false } },
     Spec { when: None, entry: "crossfade", id: "secs", name: "crossfadeDuration", desc: "crossfadeDurationDesc",
-        opt: Opt::Range { key: "zenith_crossfade_secs", min: 2.0, max: 12.0, step: 1.0, default: 6.0, unit: Unit::Secs } },
+        opt: Opt::Range { key: "zenith_crossfade_secs", min: 1.0, max: 15.0, step: 1.0, default: 6.0, unit: Unit::Secs } },
+    Spec { when: None, entry: "crossfade", id: "shape", name: "crossfadeShape", desc: "crossfadeShapeDesc",
+        opt: Opt::Select { key: "zenith_crossfade_shape", values: SHAPES, default: "adaptive" } },
+    Spec { when: None, entry: "crossfade", id: "skip", name: "crossfadeSkip", desc: "",
+        opt: Opt::Select { key: "zenith_crossfade_skip", values: SKIPS, default: "1.2" } },
     Spec { when: None, entry: "crossfade", id: "automix", name: "automix", desc: "automixDesc",
         opt: Opt::Flag { key: "zenith_automix", default: false } },
-    Spec { when: None, entry: "fade-on-pause", id: "ms", name: "fadePauseMs", desc: "fadePauseDesc",
-        opt: Opt::Range { key: "zenith_fade_pause_ms", min: 0.0, max: 600.0, step: 20.0, default: 280.0, unit: Unit::Ms } },
+    Spec { when: None, entry: "fade-on-pause", id: "ms", name: "fadePauseMs", desc: "",
+        opt: Opt::Range { key: FADE_PAUSE, min: 0.0, max: 2000.0, step: 20.0, default: 280.0, unit: Unit::Ms } },
+    Spec { when: None, entry: "fade-on-pause", id: "resume", name: "fadeResumeMs", desc: "",
+        opt: Opt::Range { key: FADE_RESUME, min: 0.0, max: 2000.0, step: 20.0, default: 280.0, unit: Unit::Ms } },
+    Spec { when: None, entry: "smooth-volume", id: "ms", name: "volumeRampMs", desc: "",
+        opt: Opt::Range { key: "zenith_volume_ramp_ms", min: 60.0, max: 1000.0, step: 20.0, default: 180.0, unit: Unit::Ms } },
+    Spec { when: None, entry: "volume-step", id: "wheel", name: "volumeStepWheel", desc: "",
+        opt: Opt::Range { key: "zenith_volume_step_wheel", min: 0.01, max: 0.1, step: 0.01, default: 0.02, unit: Unit::Pct } },
+    Spec { when: None, entry: "volume-step", id: "keys", name: "volumeStepKeys", desc: "",
+        opt: Opt::Range { key: zp::native_audio::headless::VOLUME_STEP, min: 0.01, max: 0.2, step: 0.01, default: 0.05, unit: Unit::Pct } },
+    Spec { when: None, entry: "auto-pause-blur", id: "wait", name: "blurDelay", desc: "",
+        opt: Opt::Range { key: "zenith_blur_wait", min: 0.0, max: 60.0, step: 5.0, default: 0.0, unit: Unit::Secs } },
+    Spec { when: None, entry: "auto-pause-blur", id: "resume", name: "blurResume", desc: "",
+        opt: Opt::Flag { key: "zenith_blur_resume", default: false } },
+    Spec { when: None, entry: "skip-silence", id: "keep", name: "silenceKeep", desc: "",
+        opt: Opt::Range { key: "zenith_silence_keep", min: 0.1, max: 3.0, step: 0.1, default: 0.3, unit: Unit::Secs } },
+    Spec { when: None, entry: "skip-silence", id: "db", name: "silencePeak", desc: "",
+        opt: Opt::Range { key: "zenith_silence_db", min: -70.0, max: -30.0, step: 5.0, default: -50.0, unit: Unit::Db } },
+    Spec { when: None, entry: "trim-tails", id: "db", name: "silencePeak", desc: "",
+        opt: Opt::Range { key: "zenith_tail_db", min: -65.0, max: -25.0, step: 5.0, default: -45.0, unit: Unit::Db } },
+    Spec { when: None, entry: "chorus-preview", id: "span", name: "chorusSpan", desc: "",
+        opt: Opt::Range { key: "zenith_chorus_span", min: 5.0, max: 30.0, step: 5.0, default: 15.0, unit: Unit::Secs } },
+    Spec { when: None, entry: "chorus-preview", id: "hold", name: "chorusHold", desc: "",
+        opt: Opt::Range { key: "zenith_chorus_hold", min: 200.0, max: 1000.0, step: 50.0, default: 350.0, unit: Unit::Ms } },
+    Spec { when: None, entry: "night-mode", id: "strength", name: "fxStrength", desc: "",
+        opt: Opt::Select { key: "zenith_night_strength", values: STRENGTHS, default: "2" } },
+    Spec { when: None, entry: "crossfeed", id: "strength", name: "fxStrength", desc: "",
+        opt: Opt::Select { key: "zenith_crossfeed_strength", values: STRENGTHS, default: "2" } },
+    Spec { when: None, entry: "ambient-glow", id: "strength", name: "fxStrength", desc: "",
+        opt: Opt::Range { key: "zenith_glow", min: 0.15, max: 1.0, step: 0.05, default: 0.45, unit: Unit::Pct } },
+    Spec { when: None, entry: "visualizer", id: "height", name: "visHeight", desc: "",
+        opt: Opt::Select { key: "zenith_vis_height", values: SIZES, default: "13" } },
+    Spec { when: None, entry: "wave-seek", id: "style", name: "skin", desc: "",
+        opt: Opt::Select { key: "zenith_wave_style", values: WAVES, default: "bars" } },
+    Spec { when: None, entry: "window-title", id: "pattern", name: "titlePattern", desc: "titlePatternDesc",
+        opt: Opt::Text { key: "zenith_title_pattern", placeholder: "{artist} - {title} | Zenith" } },
+    Spec { when: None, entry: "track-notify", id: "front", name: "notifyFront", desc: "",
+        opt: Opt::Flag { key: zp::NOTIFY_FRONT, default: false } },
+    Spec { when: None, entry: "track-notify", id: "cover", name: "notifyCover", desc: "",
+        opt: Opt::Flag { key: zp::NOTIFY_COVER, default: true } },
+    Spec { when: None, entry: "sponsorblock", id: "music_offtopic", name: "sbNonMusic", desc: "",
+        opt: Opt::Flag { key: "zenith_sb_music_offtopic", default: true } },
+    Spec { when: None, entry: "sponsorblock", id: "sponsor", name: "sbSponsor", desc: "",
+        opt: Opt::Flag { key: "zenith_sb_sponsor", default: true } },
+    Spec { when: None, entry: "sponsorblock", id: "selfpromo", name: "sbSelf", desc: "",
+        opt: Opt::Flag { key: "zenith_sb_selfpromo", default: true } },
+    Spec { when: None, entry: "sponsorblock", id: "interaction", name: "sbInteraction", desc: "",
+        opt: Opt::Flag { key: "zenith_sb_interaction", default: true } },
+    Spec { when: None, entry: "sponsorblock", id: "intro", name: "sbIntro", desc: "",
+        opt: Opt::Flag { key: "zenith_sb_intro", default: false } },
+    Spec { when: None, entry: "sponsorblock", id: "outro", name: "sbOutro", desc: "",
+        opt: Opt::Flag { key: "zenith_sb_outro", default: false } },
+    Spec { when: None, entry: "sponsorblock", id: "preview", name: "sbPreview", desc: "",
+        opt: Opt::Flag { key: "zenith_sb_preview", default: false } },
+    Spec { when: None, entry: "openrgb", id: "pulse", name: "rgbPulse", desc: "",
+        opt: Opt::Flag { key: "zenith_openrgb_pulse", default: true } },
+    Spec { when: None, entry: "openrgb", id: "bright", name: "rgbBright", desc: "",
+        opt: Opt::Range { key: "zenith_openrgb_bright", min: 0.1, max: 1.0, step: 0.1, default: 1.0, unit: Unit::Pct } },
     Spec { when: None, entry: "preload-next", id: "depth", name: "preloadDepth", desc: "preloadDepthDesc",
         opt: Opt::Select { key: "zenith_preload_depth", values: DEPTHS, default: "2" } },
     Spec { when: None, entry: "loudness-normalization", id: "level", name: "normLevel", desc: "",
@@ -179,6 +262,7 @@ const SPECS: &[Spec] = &[
     Spec { when: None, entry: "discord-rpc", id: "app", name: "discordAppId", desc: "discordAppIdDesc",
         opt: Opt::Text { key: "zenith_discord_client_id", placeholder: "1514342633374486709" } },
     Spec { when: None, entry: "downloads", id: "hint", name: "", desc: "dlHint", opt: Opt::Note },
+    Spec { when: None, entry: "downloads", id: "folder", name: "dlFolder", desc: "", opt: Opt::Note },
     Spec { when: None, entry: "downloads", id: "tags", name: "dlTags", desc: "dlTagsDesc",
         opt: Opt::Flag { key: "zenith_download_tags", default: false } },
     Spec { when: Some(("zenith_download_tags", false, true)), entry: "downloads", id: "lyrics", name: "dlLyrics", desc: "dlLyricsDesc",
@@ -213,6 +297,7 @@ pub fn has(entry: &str) -> bool {
 }
 
 fn number(key: &str, min: f64, max: f64, default: f64) -> f64 {
+    let default = if key == FADE_RESUME { number(FADE_PAUSE, min, max, default) } else { default };
     prefs::value(key)
         .and_then(|v| v.parse::<f64>().ok())
         .filter(|v| (min..=max).contains(v))
@@ -252,6 +337,7 @@ fn shown(v: f64, unit: Unit) -> String {
         Unit::Secs => format!("{v} s"),
         Unit::Ms => format!("{v} ms"),
         Unit::Pct => format!("{}%", (v * 100.0).round()),
+        Unit::Db => format!("{v} dB"),
     }
 }
 
@@ -362,6 +448,14 @@ pub fn rows(entry: &str) -> Vec<SetRow> {
                     r.button_2 = if playable { tr("dlPlay") } else { String::new() }.into();
                 }
                 "downloads:limit" => r.note = limit_note(),
+                "downloads:folder" => {
+                    let own = prefs::value(zp::DOWNLOAD_DIR).is_some();
+                    r.kind = 3;
+                    r.desc = dir_shown().into();
+                    r.disabled = MOVING.get();
+                    r.button = tr("dlFolderPick").into();
+                    r.button_2 = if own { tr("dlFolderBack") } else { String::new() }.into();
+                }
                 _ => {}
             }
             r
@@ -417,6 +511,7 @@ struct Files {
 thread_local! {
     static DISCORD: RefCell<String> = RefCell::default();
     static FILES: RefCell<Files> = RefCell::default();
+    static MOVING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn read_files() {
@@ -467,7 +562,38 @@ fn limit_note() -> slint::SharedString {
         .into()
 }
 
+fn dir_shown() -> String {
+    zp::download_dir().map(|d| d.display().to_string()).unwrap_or_default()
+}
+
+fn pick_dir(back: bool) {
+    if MOVING.replace(true) {
+        return;
+    }
+    crate::settings::refresh();
+    zp::rt::spawn_blocking(move || {
+        let picked = if back { Ok(Some(String::new())) } else { std::panic::catch_unwind(zp::pick_folder_blocking) };
+        let done = picked.map(|dir| dir.map(|d| zp::downloads_folder(&d)));
+        let _ = slint::invoke_from_event_loop(move || {
+            MOVING.set(false);
+            crate::settings::refresh();
+            let (text, tone) = match done {
+                Ok(None) => return,
+                Ok(Some(Ok(0))) => (tr("dlFolderDone").replace("{dir}", &dir_shown()), Tone::Success),
+                Ok(Some(Ok(n))) => (tr("dlFolderLeft").replace("{n}", &n.to_string()), Tone::Error),
+                Ok(Some(Err(e))) => (toast::error_text(&e), Tone::Error),
+                Err(_) => (tr("loadFailed"), Tone::Error),
+            };
+            toast::push_for(&text, tone, 6000);
+        });
+    });
+}
+
 pub fn press(id: &str, which: i32) -> bool {
+    if id == "downloads:folder" {
+        pick_dir(which == 2);
+        return true;
+    }
     if id != "downloads:mix" || which != 2 {
         return false;
     }
@@ -499,11 +625,11 @@ fn meter() {
     let at = duck().1;
     g.set_meter_on_at(meter_pos(at));
     g.set_meter_off_at(meter_pos(at * 0.6));
-    level();
-    crate::settings::while_open("duck-on-voice", 100, level);
+    duck_level();
+    crate::settings::while_open("duck-on-voice", 100, duck_level);
 }
 
-fn level() {
+fn duck_level() {
     let Some(w) = crate::settings::window() else {
         return;
     };
@@ -617,6 +743,25 @@ pub fn text(id: &str, value: &str) -> Option<&'static str> {
     Some(s.entry)
 }
 
+pub fn level(id: &str) -> f64 {
+    match spec(id).map(|s| s.opt) {
+        Some(Opt::Range { key, min, max, default, .. }) => number(key, min, max, default),
+        _ => pick(id).parse().unwrap_or_default(),
+    }
+}
+
+pub fn pick(id: &str) -> String {
+    match spec(id).map(|s| s.opt) {
+        Some(Opt::Select { key, values, default }) => chosen(key, values, default),
+        Some(Opt::Text { key, .. }) => prefs::value(key).unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+pub fn is_on(id: &str) -> bool {
+    matches!(spec(id).map(|s| s.opt), Some(Opt::Flag { key, default }) if flag(key, default))
+}
+
 pub fn keys(entry: &str) -> impl Iterator<Item = &'static str> + '_ {
     SPECS
         .iter()
@@ -636,10 +781,6 @@ pub fn episode_steps() -> [i32; 2] {
     [secs("zenith_episode_back", 15.0), secs("zenith_episode_forward", 30.0)]
 }
 
-pub fn crossfade_secs() -> f64 {
-    number("zenith_crossfade_secs", 2.0, 12.0, 6.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -652,7 +793,19 @@ mod tests {
         assert_eq!(((max - min) / step).round() as i32 + 1, 10);
         assert_eq!(shown(0.2, Unit::Pct), "20%");
         assert!(spec("crossfade:secs").is_some() && spec("crossfade").is_none());
-        assert_eq!(keys("crossfade").count(), 2);
+        assert_eq!(keys("crossfade").count(), 4);
+    }
+
+    #[test]
+    fn every_option_the_program_reads_exists() {
+        for id in ["crossfade:secs", "crossfade:skip", "night-mode:strength", "visualizer:height", "volume-step:keys"] {
+            assert!(level(id) > 0.0, "{id}");
+        }
+        assert_eq!((pick("crossfade:shape").as_str(), pick("window-title:pattern").as_str()), ("adaptive", ""));
+        for (kind, on) in zp::native_audio::SEGMENTS {
+            assert_eq!(is_on(&format!("sponsorblock:{kind}")), on, "{kind}");
+        }
+        assert_eq!(shown(-50.0, Unit::Db), "-50 dB");
     }
 
     #[test]

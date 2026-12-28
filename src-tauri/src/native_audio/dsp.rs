@@ -600,6 +600,48 @@ fn bessel_i0(x: f64) -> f64 {
     s
 }
 
+#[cfg(any(test, not(target_arch = "x86_64")))]
+fn weigh_plain(frames: &[[f32; 8]], a: &[[f32; 4]], b: &[[f32; 4]], t: f32) -> [f32; 2] {
+    let mut sum = [0f32; 2];
+    for (x, (a, b)) in frames.iter().zip(a.iter().zip(b)) {
+        for k in 0..8 {
+            sum[k % 2] += x[k] * (a[k / 2] + (b[k / 2] - a[k / 2]) * t);
+        }
+    }
+    sum
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+use weigh_plain as weigh;
+
+#[cfg(target_arch = "x86_64")]
+fn weigh(frames: &[[f32; 8]], a: &[[f32; 4]], b: &[[f32; 4]], t: f32) -> [f32; 2] {
+    use std::arch::x86_64::*;
+    // SAFETY: SSE2 ma każdy procesor x86_64, a odczyty i zapis mieszczą się w tablicach po 4 i 8 liczb
+    unsafe {
+        let (t, mut lo, mut hi) = (_mm_set1_ps(t), _mm_setzero_ps(), _mm_setzero_ps());
+        for (x, (a, b)) in frames.iter().zip(a.iter().zip(b)) {
+            let a = _mm_loadu_ps(a.as_ptr());
+            let w = _mm_add_ps(a, _mm_mul_ps(_mm_sub_ps(_mm_loadu_ps(b.as_ptr()), a), t));
+            lo = _mm_add_ps(
+                lo,
+                _mm_mul_ps(_mm_loadu_ps(x.as_ptr()), _mm_unpacklo_ps(w, w)),
+            );
+            hi = _mm_add_ps(
+                hi,
+                _mm_mul_ps(_mm_loadu_ps(x.as_ptr().add(4)), _mm_unpackhi_ps(w, w)),
+            );
+        }
+        let four = _mm_add_ps(lo, hi);
+        let mut out = [0f32; 4];
+        _mm_storeu_ps(
+            out.as_mut_ptr(),
+            _mm_add_ps(four, _mm_movehl_ps(four, four)),
+        );
+        [out[0], out[1]]
+    }
+}
+
 impl Resampler {
     pub fn new(from: u32, to: u32) -> Option<Self> {
         if from == to || from == 0 || to == 0 {
@@ -689,16 +731,8 @@ impl Resampler {
             let start = ip as usize + 1 - taps / 2;
             let r0 = &self.table[p0 * taps..(p0 + 1) * taps];
             let r1 = &self.table[(p0 + 1) * taps..(p0 + 2) * taps];
-            let mut sum = [0f32; 8];
-            let frames = self.buf[start * 2..(start + taps) * 2].as_chunks::<8>().0;
-            let rows = r0.as_chunks::<4>().0.iter().zip(r1.as_chunks::<4>().0);
-            for (x, (a, b)) in frames.iter().zip(rows) {
-                for k in 0..8 {
-                    sum[k] += x[k] * (a[k / 2] + (b[k / 2] - a[k / 2]) * t);
-                }
-            }
-            out.push(sum[0] + sum[2] + sum[4] + sum[6]);
-            out.push(sum[1] + sum[3] + sum[5] + sum[7]);
+            let frames = self.buf[start * 2..(start + taps) * 2].as_chunks().0;
+            out.extend(weigh(frames, r0.as_chunks().0, r1.as_chunks().0, t));
             self.pos += self.step;
         }
         let keep_from = (self.pos as usize).saturating_sub(taps);
@@ -932,8 +966,14 @@ pub fn norm_update(sum: &mut f64, n: &mut u32, rms_db: f64, level: NormLevel) ->
 const NIGHT_BLOCK: usize = 32;
 const NIGHT_FROM_DB: f64 = -32.0;
 const NIGHT_KNEE_DB: f64 = 10.0;
-const NIGHT_SLOPE: f64 = 1.0 - 1.0 / 2.5;
-const NIGHT_MAKEUP_DB: f64 = 16.0 * NIGHT_SLOPE;
+fn night_slope(strength: u8) -> f64 {
+    match strength {
+        0 => 0.0,
+        1 => 1.0 - 1.0 / 1.6,
+        2 => 1.0 - 1.0 / 2.5,
+        _ => 1.0 - 1.0 / 5.0,
+    }
+}
 
 pub struct Night {
     sr: f64,
@@ -954,7 +994,8 @@ impl Night {
         self.gain == 1.0
     }
 
-    pub fn process(&mut self, stereo: &mut [f32], on: bool) {
+    pub fn process(&mut self, stereo: &mut [f32], strength: u8) {
+        let (on, slope) = (strength > 0, night_slope(strength));
         if !on && (self.gain - 1.0).abs() < 1e-3 {
             self.gain = 1.0;
             return;
@@ -965,7 +1006,11 @@ impl Night {
             let now = block.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / (2.0 * n);
             let k = follow(if now > self.power { 0.01 } else { 0.25 });
             self.power += (now - self.power) * k;
-            let want = if on { night_gain(self.power) } else { 1.0 };
+            let want = if on {
+                night_gain(self.power, slope)
+            } else {
+                1.0
+            };
             let to = self.gain + (want - self.gain) * follow(0.02) as f32;
             let step = (to - self.gain) / n as f32;
             for fr in block.as_chunks_mut::<2>().0 {
@@ -977,15 +1022,15 @@ impl Night {
     }
 }
 
-fn night_gain(power: f64) -> f32 {
+fn night_gain(power: f64, slope: f64) -> f32 {
     let over = 10.0 * power.max(1e-12).log10() - NIGHT_FROM_DB;
     let half = NIGHT_KNEE_DB / 2.0;
     let cut = match over {
         o if o <= -half => 0.0,
-        o if o < half => NIGHT_SLOPE * (o + half).powi(2) / (2.0 * NIGHT_KNEE_DB),
-        o => NIGHT_SLOPE * o,
+        o if o < half => slope * (o + half).powi(2) / (2.0 * NIGHT_KNEE_DB),
+        o => slope * o,
     };
-    10f64.powf((NIGHT_MAKEUP_DB - cut) / 20.0) as f32
+    10f64.powf((16.0 * slope - cut) / 20.0) as f32
 }
 
 pub struct Spread {
@@ -1039,9 +1084,11 @@ impl Spread {
 }
 
 const FEED_HZ: f64 = 700.0;
-const FEED_DB: f64 = 4.5;
+pub const FEED_DB: [f64; 3] = [9.5, 4.5, 3.0];
 
 pub struct Feed {
+    sr: u32,
+    strength: u8,
     lo: [f32; 2],
     hi: [f32; 3],
     gain: f32,
@@ -1054,13 +1101,20 @@ pub struct Feed {
 
 impl Feed {
     pub fn new(sr: u32) -> Self {
+        Self::strong(sr, 2)
+    }
+
+    fn strong(sr: u32, strength: u8) -> Self {
         let db = |v: f64| 10f64.powf(v / 20.0);
-        let low_db = -FEED_DB * 5.0 / 6.0 - 3.0;
-        let (low, high) = (db(low_db), 1.0 - db(FEED_DB / 6.0 - 3.0));
+        let apart = FEED_DB[usize::from(strength.clamp(1, 3)) - 1];
+        let low_db = -apart * 5.0 / 6.0 - 3.0;
+        let (low, high) = (db(low_db), 1.0 - db(apart / 6.0 - 3.0));
         let high_hz = FEED_HZ * 2f64.powf((low_db - 20.0 * high.log10()) / 12.0);
         let pole = |hz: f64| (-2.0 * std::f64::consts::PI * hz / f64::from(sr)).exp();
         let (l, h) = (pole(FEED_HZ), pole(high_hz));
         Feed {
+            sr,
+            strength,
             lo: [(low * (1.0 - l)) as f32, l as f32],
             hi: [(1.0 - high * (1.0 - h)) as f32, -h as f32, h as f32],
             gain: (1.0 / (1.0 - high + low)) as f32,
@@ -1076,7 +1130,11 @@ impl Feed {
         self.mix == 0.0
     }
 
-    pub fn process(&mut self, stereo: &mut [f32], on: bool) {
+    pub fn process(&mut self, stereo: &mut [f32], strength: u8) {
+        let on = strength > 0 && (strength == self.strength || self.idle());
+        if on && strength != self.strength {
+            *self = Self::strong(self.sr, strength);
+        }
         if !on && self.idle() {
             (self.zlo, self.zhi, self.last) = Default::default();
             return;
@@ -1423,13 +1481,13 @@ mod tests {
 
     #[test]
     fn crossfeed_shares_the_bass_and_keeps_the_top_apart() {
-        let hear = |hz: f64| {
+        let hear = |hz: f64, strength: u8| {
             let mut one = sine(hz, 48000, 0.5, 0.5);
             let mut both = one.clone();
             one.iter_mut().skip(1).step_by(2).for_each(|s| *s = 0.0);
             let was = rms(&both[24000..]);
-            Feed::new(48000).process(&mut one, true);
-            Feed::new(48000).process(&mut both, true);
+            Feed::new(48000).process(&mut one, strength);
+            Feed::new(48000).process(&mut both, strength);
             let ear = |ch: usize| {
                 let v: Vec<f32> = one[24000..].iter().skip(ch).step_by(2).copied().collect();
                 db(rms(&v), was)
@@ -1437,12 +1495,14 @@ mod tests {
             (ear(0), ear(1), db(rms(&both[24000..]), was))
         };
         for hz in [60.0, 700.0, 8000.0] {
-            println!("crossfeed {hz} Hz: {:.1?} dB", hear(hz));
+            println!("crossfeed {hz} Hz: {:.1?} dB", hear(hz, 2));
         }
-        let (low, high) = (hear(60.0), hear(8000.0));
-        assert!((low.0 - low.1 - FEED_DB).abs() < 0.3, "{low:?}");
-        assert!(low.2.abs() < 0.2, "bas z obu stron ma zostać: {low:?}");
-        assert!(high.0 - high.1 > 20.0, "{high:?}");
+        for (strength, apart) in (1..).zip(FEED_DB) {
+            let (low, high) = (hear(60.0, strength), hear(8000.0, strength));
+            assert!((low.0 - low.1 - apart).abs() < 0.3, "{low:?}");
+            assert!(low.2.abs() < 0.2, "bas z obu stron ma zostać: {low:?}");
+            assert!(high.0 - high.1 > 20.0, "{high:?}");
+        }
     }
 
     #[test]
@@ -1620,6 +1680,20 @@ mod tests {
             l.process(c);
         }
         println!("LIMITER 60 s audio in {:?}", t.elapsed());
+    }
+
+    #[test]
+    fn both_filter_loops_give_the_same_sound() {
+        let v = |n: usize, k: f32| (0..n).map(|i| (i as f32 * k).sin()).collect::<Vec<f32>>();
+        let (x, a, b) = (v(192, 0.31), v(96, 0.07), v(96, 0.11));
+        let (x, a, b) = (x.as_chunks().0, a.as_chunks().0, b.as_chunks().0);
+        for t in [0.0, 0.37, 1.0] {
+            let (p, q) = (weigh_plain(x, a, b, t), weigh(x, a, b, t));
+            assert!(
+                (p[0] - q[0]).abs() < 1e-4 && (p[1] - q[1]).abs() < 1e-4,
+                "{p:?} {q:?}"
+            );
+        }
     }
 
     #[test]
@@ -1843,7 +1917,7 @@ mod tests {
     #[test]
     fn night_mode_narrows_the_gap_between_quiet_and_loud_places() {
         let mut night = Night::new(48000);
-        let mut settle = |amp: f32, on: bool| {
+        let mut settle = |amp: f32, on: u8| {
             let mut v: Vec<f32> = (0..96_000)
                 .flat_map(|i| [(i as f32 * 0.05).sin() * amp; 2])
                 .collect();
@@ -1852,13 +1926,20 @@ mod tests {
             let p = tail.iter().map(|s| s * s).sum::<f32>() / tail.len() as f32;
             10.0 * p.log10()
         };
-        let (loud, quiet) = (settle(0.7, true), settle(0.014, true));
+        let (loud, quiet) = (settle(0.7, 2), settle(0.014, 2));
         assert!((-14.0..-8.0).contains(&loud), "{loud}");
         assert!((-33.0..-29.0).contains(&quiet), "{quiet}");
-        assert!((settle(0.22, true) + 16.2).abs() < 1.0);
-        settle(0.5, false);
+        assert!((settle(0.22, 2) + 16.2).abs() < 1.0);
+        let gap = |loud: f32, quiet: f32| loud - quiet;
+        let soft = gap(settle(0.7, 1), settle(0.014, 1));
+        let hard = gap(settle(0.7, 3), settle(0.014, 3));
+        assert!(
+            hard < gap(loud, quiet) - 3.0 && soft > gap(loud, quiet) + 3.0,
+            "{soft} {hard}"
+        );
+        settle(0.5, 0);
         let mut v = [0.3f32, -0.2];
-        night.process(&mut v, false);
+        night.process(&mut v, 0);
         assert_eq!(v, [0.3, -0.2]);
     }
 

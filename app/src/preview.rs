@@ -12,7 +12,6 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use zenith_player_lib as zp;
 
 pub const KEY: &str = "zenith_chorus_preview";
-const HOLD: Duration = Duration::from_millis(350);
 
 static RUN: AtomicU64 = AtomicU64::new(0);
 static USED: AtomicBool = AtomicBool::new(false);
@@ -61,8 +60,9 @@ pub fn event(w: &AppWindow, ev: &WindowEvent) {
 
 fn later(w: &AppWindow) {
     let weak = w.as_weak();
+    let hold = Duration::from_millis(crate::plugin_opts::level("chorus-preview:hold") as u64);
     WAIT.with(|t| {
-        t.start(TimerMode::SingleShot, HOLD, move || {
+        t.start(TimerMode::SingleShot, hold, move || {
             if let Some(w) = weak.upgrade().filter(|_| HELD.get()) {
                 look(&w);
             }
@@ -108,8 +108,9 @@ fn look(w: &AppWindow) {
             });
         }
     };
+    let span = crate::plugin_opts::level("chorus-preview:span");
     zp::rt::spawn(async move {
-        if let Err(e) = zp::native_audio::chorus_preview(id, live, ready).await {
+        if let Err(e) = zp::native_audio::chorus_preview(id, span, live, ready).await {
             zp::diag::warn(format!("[app] chorus preview: {e}"));
         }
         let _ = weak.upgrade_in_event_loop(move |w| {
