@@ -204,7 +204,7 @@ pub fn install(w: &AppWindow) {
     let weak = w.as_weak();
     f.on_now(move |i| {
         let Some(w) = weak.upgrade() else { return SharedString::new() };
-        let at = clock(na::zaudio_snapshot().t);
+        let at = clock(headless::shown_position(&headless::shown_snapshot()));
         ST.with(|s| {
             if let Some(f) = s.borrow_mut().as_mut().and_then(|s| s.fields.get_mut(i as usize)) {
                 f.clone_from(&at);
@@ -336,10 +336,11 @@ fn number(text: &str, max: u32) -> String {
     }
 }
 
-/// Podgląd grającego utworu, własny tekst i trzy wyjścia; obraz rysuje sharecard.rs.
-pub fn share(w: &AppWindow) {
+/// Podgląd grającego utworu, własny tekst i trzy wyjścia; `quote` to wiersz piosenki albo nic. Rysuje sharecard.rs.
+pub fn share(w: &AppWindow, quote: &str) {
     let t = headless::current_track();
-    show(w, Kind::Share, &t, tr("shareCard"), vec![field("shareCardQuote", String::new(), String::new(), false)]);
+    let quote = edited(Some(Kind::Share), 0, quote);
+    show(w, Kind::Share, &t, tr("shareCard"), vec![field("shareCardQuote", quote.clone(), String::new(), false)]);
     let f = w.global::<Form>();
     f.set_width(480.0);
     f.set_card(true);
@@ -348,6 +349,7 @@ pub fn share(w: &AppWindow) {
     f.set_mid(tr("shareCardPng").into());
     f.set_ok(tr("shareCardCopy").into());
     crate::sharecard::open(w);
+    crate::sharecard::quote(w, &quote);
     f.set_open(true);
 }
 

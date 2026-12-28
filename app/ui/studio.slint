@@ -1,5 +1,7 @@
 // Edytor tekstu utworu: poprawianie słów i wystukiwanie czasów wierszy albo słów w trakcie grania.
 import { Theme } from "theme.slint";
+import { SkinField } from "skin.slint";
+import { Frost } from "skins.slint";
 import { Press } from "press.slint";
 import { Tr } from "shell.slint";
 import { PmScroll, PmButton } from "playlists.slint";
@@ -147,8 +149,12 @@ component Rows inherits Rectangle {
 component Words inherits Rectangle {
     border-radius: 10px * Theme.round;
     border-width: 1px;
-    border-color: Theme.ink-a(area.has-focus ? 0.4 : 0.12);
-    background: Theme.ink-a(0.05);
+    border-color: Theme.rich ? transparent : Theme.ink-a(area.has-focus ? 0.4 : 0.12);
+    background: Theme.rich ? transparent : Theme.ink-a(0.05);
+    if Theme.rich: SkinField {
+        focused: area.has-focus;
+        radius: parent.border-radius;
+    }
     view := Flickable {
         x: 14px;
         y: 12px;
@@ -214,6 +220,7 @@ export component StudioLayer inherits Rectangle {
         animate opacity { duration: Theme.fade-in(320ms); easing: Theme.ease-pop; }
         border-radius: 18px * Theme.round;
         background: @linear-gradient(160deg, Theme.raised 0%, Theme.bar 100%);
+        Frost { r: parent.border-radius; }
         border-width: 1px;
         border-color: Theme.ink-a(0.14);
         clip: true;
