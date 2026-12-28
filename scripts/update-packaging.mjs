@@ -10,6 +10,8 @@ const FILES = {
   cask: 'packaging/homebrew/zenith-player.rb',
   flatpak: 'packaging/flatpak/io.github.tonieninja.zenith-player.json',
   nix: 'packaging/nix/package.nix',
+  nuspec: 'packaging/chocolatey/zenith-player.nuspec',
+  choco: 'packaging/chocolatey/tools/chocolateyinstall.ps1',
 };
 
 export const sha256 = (data) => createHash('sha256').update(data).digest('hex');
@@ -20,9 +22,11 @@ export const assetUrls = (version) => ({
   deb: `${RELEASES}/v${version}/Zenith_${version}_amd64.deb`,
   debArm: `${RELEASES}/v${version}/Zenith_${version}_arm64.deb`,
   dmg: `${RELEASES}/v${version}/Zenith_${version}_universal.dmg`,
+  exe: `${RELEASES}/v${version}/Zenith_${version}_x64-setup.exe`,
+  exe86: `${RELEASES}/v${version}/Zenith_${version}_x86-setup.exe`,
 });
 
-export function fillPackaging(files, { version, deb, debArm, dmg }) {
+export function fillPackaging(files, { version, deb, debArm, dmg, exe, exe86 }) {
   const urls = assetUrls(version);
   const rules = {
     pkgbuild: [
@@ -55,6 +59,15 @@ export function fillPackaging(files, { version, deb, debArm, dmg }) {
       [/(_amd64\.deb";\s*hash = ")[^"]*"/, (_, head) => `${head}${sri(deb)}"`],
       [/(_arm64\.deb";\s*hash = ")[^"]*"/, (_, head) => `${head}${sri(debArm)}"`],
     ],
+    nuspec: [
+      [/<version>.*<\/version>/, () => `<version>${version}</version>`],
+      [/\/releases\/tag\/v[^<]*</, () => `/releases/tag/v${version}<`],
+    ],
+    choco: [
+      [/^\$base = .*$/m, () => `$base = '${RELEASES}/v${version}/Zenith_${version}'`],
+      [/^( {2}checksum {7}= ').*'$/m, (_, head) => `${head}${exe86}'`],
+      [/^( {2}checksum64 {5}= ').*'$/m, (_, head) => `${head}${exe}'`],
+    ],
   };
   const out = {};
   for (const [name, list] of Object.entries(rules)) {
@@ -82,14 +95,14 @@ async function main() {
   }
   const root = new URL('../', import.meta.url);
   const urls = assetUrls(version);
-  const [deb, debArm, dmg] = await Promise.all(
-    [urls.deb, urls.debArm, urls.dmg].map(async (u) => sha256(await download(u)))
+  const sums = Object.fromEntries(
+    await Promise.all(Object.entries(urls).map(async ([k, u]) => [k, sha256(await download(u))]))
   );
   const read = (p) => readFileSync(new URL(p, root), 'utf8');
   const files = Object.fromEntries(Object.entries(FILES).map(([k, p]) => [k, read(p)]));
-  const filled = fillPackaging(files, { version, deb, debArm, dmg });
+  const filled = fillPackaging(files, { version, ...sums });
   for (const [k, p] of Object.entries(FILES)) writeFileSync(new URL(p, root), filled[k]);
-  process.stdout.write(`deb ${deb}\ndeb arm64 ${debArm}\ndmg ${dmg}\n`);
+  for (const [k, sum] of Object.entries(sums)) process.stdout.write(`${k} ${sum}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

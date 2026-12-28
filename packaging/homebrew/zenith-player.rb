@@ -4,7 +4,7 @@ cask "zenith-player" do
 
   url "https://github.com/tonieninja/zenith-player/releases/download/v#{version}/Zenith_#{version}_universal.dmg"
   name "Zenith Player"
-  desc "Music player with synced lyrics, crossfade and plugins"
+  desc "Player for YouTube Music with synced lyrics, crossfade and plugins"
   homepage "https://github.com/tonieninja/zenith-player"
 
   livecheck do
