@@ -1,5 +1,6 @@
 // Ustawienia słuchania z bazy do silnika: przy starcie i po każdej zmianie w ustawieniach.
 use serde_json::Value;
+use crate::plugin_opts::{is_on, level, pick};
 use zenith_player_lib::native_audio::{self as na, headless, Cmd, NormLevel};
 use zenith_player_lib::{self as zp, prefs};
 
@@ -60,20 +61,23 @@ pub fn balance() -> i32 {
 
 pub fn apply() {
     na::zaudio_cmd(Cmd::Listening {
-        night: flag("zenith_night_mode", false),
+        night: if flag("zenith_night_mode", false) { strength("night-mode:strength") } else { 0 },
         mono: flag("zenith_mono_audio", false),
         balance: f64::from(balance()) / 100.0,
     });
-    let pause = prefs::value("zenith_fade_pause_ms").and_then(|v| v.parse().ok()).unwrap_or(280);
+    let ms = |plugin: &str, id: &str| match crate::settings::plugin_on(plugin) {
+        true => level(id) as u32,
+        false => 0,
+    };
     na::zaudio_cmd(Cmd::Ramps {
-        pause: if crate::settings::plugin_on("fade-on-pause") { pause } else { 0 },
-        volume: crate::settings::plugin_on("smooth-volume"),
+        pause: ms("fade-on-pause", "fade-on-pause:ms"),
+        resume: ms("fade-on-pause", "fade-on-pause:resume"),
+        volume: ms("smooth-volume", "smooth-volume:ms"),
     });
-    na::zaudio_cmd(Cmd::SkipSilence {
-        on: flag("zenith_skip_silence", false) || crate::effects::trims_episode(),
-    });
+    skip_silence();
     na::zaudio_cmd(Cmd::TrimTails {
         on: flag("zenith_trim_tails", false),
+        db: level("trim-tails:db"),
     });
     let level = match prefs::value("zenith_norm_level").as_deref() {
         Some("quiet") => NormLevel::Quiet,
@@ -88,6 +92,19 @@ pub fn apply() {
     plan();
     devices();
     lights();
+}
+
+/// Siła efektu od 1 do 3.
+pub fn strength(id: &str) -> u8 {
+    level(id) as u8
+}
+
+pub fn skip_silence() {
+    na::zaudio_cmd(Cmd::SkipSilence {
+        on: flag("zenith_skip_silence", false) || crate::effects::trims_episode(),
+        keep: level("skip-silence:keep"),
+        peak: level("skip-silence:db"),
+    });
 }
 
 fn led() -> [u8; 3] {
@@ -106,8 +123,9 @@ pub fn pad_led() {
 fn lights() {
     let snap = headless::shown_snapshot();
     let playing = !snap.paused && snap.has_source && zp::cast_live().is_none();
-    let color = crate::appearance::led_color(true);
-    zp::lights(crate::settings::plugin_on("openrgb"), playing, color);
+    let dim = level("openrgb:bright");
+    let color = crate::appearance::led_color(true).map(|c| (f64::from(c) * dim).round() as u8);
+    zp::lights(crate::settings::plugin_on("openrgb"), playing, color, is_on("openrgb:pulse"));
 }
 
 /// Mikrofon ściszania i pad: oba czekają na sprzęt, więc wątek obok, i tylko po zmianie ustawień.
@@ -148,14 +166,21 @@ fn devices() {
 fn plan() {
     let on = crate::settings::plugin_on;
     let crossfade = if on("crossfade") {
-        crate::plugin_opts::crossfade_secs()
+        level("crossfade:secs")
     } else {
         0.0
     };
     headless::set_plan_value("crossfade", Value::from(crossfade));
+    headless::set_plan_value("crossfadeShape", Value::from(pick("crossfade:shape")));
+    headless::set_plan_value("crossfadeSkip", Value::from(level("crossfade:skip")));
     headless::set_plan_value("automix", Value::from(flag("zenith_automix", false)));
-    // album sprawdza silnik (other_album), więc wystarczy sama zgoda na przejścia bez przerwy
+    // album sprawdza silnik (stitched), więc wystarczy sama zgoda na przejścia bez przerwy
     headless::set_plan_value("gapless", Value::from(flag("zenith_gapless_albums", true)));
+    let segments: Vec<&str> = na::SEGMENTS
+        .iter()
+        .filter(|s| is_on(&format!("sponsorblock:{}", s.0)))
+        .map(|s| s.0)
+        .collect();
     let mut plugins = headless::plan_value("plugins");
     if !plugins.is_object() {
         plugins = Value::Object(Default::default());
@@ -169,6 +194,7 @@ fn plan() {
         ("webhook", webhook.map_or(Value::Null, Value::from)),
         ("history", Value::from(on("play-history"))),
         ("sponsorblock", Value::from(on("sponsorblock"))),
+        ("segments", Value::from(segments)),
     ] {
         plugins[k] = v;
     }

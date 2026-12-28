@@ -64,6 +64,7 @@ fn wanted(w: &AppWindow) -> bool {
 pub fn refresh(w: &AppWindow) {
     ON.set(crate::settings::plugin_on("visualizer"));
     let v = w.global::<Vis>();
+    v.set_size(crate::plugin_opts::level("visualizer:height") as f32 / 100.0);
     let on = wanted(w);
     if v.get_on() != on {
         v.set_on(on);
