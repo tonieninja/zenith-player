@@ -81,6 +81,11 @@ fn set(w: &AppWindow, on: bool) {
         return;
     }
     SEEN.set(false);
+    // mini znika przed przejściem, a wraca po nim, bo otwarcie okna zabrałoby mu klatki
+    match on {
+        true => crate::mini::sync(),
+        false => Timer::single_shot(Duration::from_millis(700), crate::mini::sync),
+    }
     #[cfg(windows)]
     let from = morph::begin(w, on);
     crate::queue::cinema(w, on);
@@ -200,6 +205,23 @@ pub fn tick(w: &AppWindow) {
     // schowane do zasobnika okno w trybie kinowym nie ma czego pokazywać na ekranie
     let want = crate::plugin_opts::flag("zenith_keep_awake", false) || (on() && crate::engine::visible());
     awake(want && w.global::<Now>().get_playing());
+}
+
+/// „Następny utwór” przez ostatnie 20 s, dopóki nie zacznie się przejście do niego.
+const NEXT_SECS: f64 = 20.0;
+
+pub fn announce(w: &AppWindow, t: f64, d: f64) {
+    let (now, p) = (w.global::<Now>(), w.global::<Playing>());
+    let due = on() && !now.get_episode() && now.get_loop_mode() != "one" && d > 60.0 && (0.5..NEXT_SECS).contains(&(d - t));
+    if due && !p.get_next_on() {
+        let next = zenith_player_lib::native_audio::headless::upcoming(1).1;
+        let of = |k: &str| next.first().and_then(|t| t[k].as_str()).unwrap_or("").into();
+        p.set_next_title(of("title"));
+        p.set_next_artist(of("artist"));
+    }
+    if p.get_next_on() != due {
+        p.set_next_on(due);
+    }
 }
 
 /// keepAwake: ekran nie gaśnie, gdy gra muzyka, a użytkownik o to prosi albo ogląda w trybie kinowym.
@@ -498,8 +520,8 @@ mod strip {
         let top = w.global::<Playing>().get_strip_top();
         let room = crate::queue::layers::edge().map_or(pw, |x| (x * k) as usize);
         let bar = [0, ((top * k) as usize).min(ph), room, ph];
-        // prawa krawędź 5vw, góra 2,4vh, czcionka do 34 px; szerokość z zapasem na „12:45 PM” i cień po bokach
-        let fs = (vh * 0.026).clamp(18.0, 34.0);
+        // prawa krawędź 5vw, góra 2,4vh, czcionka do 52 px; szerokość z zapasem na „12:45 PM” i cień po bokach
+        let fs = (vh * 0.026).clamp(18.0, 52.0);
         let right = ((vw * 0.95 + fs * 2.0) * k) as usize;
         let clock = [right.saturating_sub((fs * 8.0 * k) as usize), 2, right.min(pw), ((vh * 0.024 + fs * 2.0) * k) as usize];
         // zegar leży pod kolejką; jego warstwa omija górną kreskę ramki okna
@@ -565,10 +587,14 @@ mod strip {
     }
 
     /// Alfa piksela nad czarnym tłem: co najmniej gradient, a jasna treść kryje tyle, ile świeci.
-    pub(super) fn lift(p: u32, floor: f32) -> u32 {
-        let m = (p >> 16 & 0xff).max(p >> 8 & 0xff).max(p & 0xff);
-        let a = m.max((floor * 255.0).round() as u32).min(255);
+    pub(super) fn lift(p: u32, floor: u32) -> u32 {
+        let a = (p >> 16 & 0xff).max(p >> 8 & 0xff).max(p & 0xff).max(floor);
         a << 24 | (p & 0x00ff_ffff)
+    }
+
+    /// Krycie 0–1 w skali piksela.
+    fn alpha(v: f32) -> u32 {
+        (v * 255.0).round() as u32
     }
 
     pub(super) fn gradient(y: f32, (y0, y1): (f32, f32)) -> f32 {
@@ -592,12 +618,15 @@ mod strip {
                 let y0 = x.rects[i][1];
                 // `lift` daje ten sam wynik drugi raz, więc wiersze bez zmian mogą zostać w buforze lustra
                 changed |= i_slint_backend_winit::mirror_with(*id, |px, rw, rh| {
-                    for (n, p) in px.iter_mut().enumerate() {
-                        let floor = match i {
-                            0 => gradient((y0 + n / rw) as f32, x.grad),
-                            _ => 0.6 * shadow(n % rw, rw) * shadow(n / rw, rh),
-                        };
-                        *p = lift(*p, floor);
+                    // gradient raz na wiersz: liczony dla każdego piksela zabierał klatce 9 ms
+                    for (y, line) in px.chunks_mut(rw.max(1)).enumerate() {
+                        if i == 0 {
+                            let floor = alpha(gradient((y0 + y) as f32, x.grad));
+                            line.iter_mut().for_each(|p| *p = lift(*p, floor));
+                            continue;
+                        }
+                        let down = 0.6 * shadow(y, rh);
+                        line.iter_mut().enumerate().for_each(|(n, p)| *p = lift(*p, alpha(down * shadow(n, rw))));
                     }
                     let res = match &x.nodes[i] {
                         Some((node, w, h)) if (*w, *h) == (rw, rh) => node
@@ -632,12 +661,12 @@ mod tests {
         assert!((gradient(40.0, (0.0, 100.0)) - 0.6).abs() < 1e-6);
         assert!((gradient(250.0, (0.0, 100.0)) - 0.85).abs() < 1e-6);
         // czarne tło bierze alfę gradientu, biały tekst kryje w pełni
-        assert_eq!(lift(0xff00_0000, 0.6) >> 24, 153);
-        assert_eq!(lift(0xffff_ffff, 0.0), 0xffff_ffff);
+        assert_eq!(lift(0xff00_0000, 153) >> 24, 153);
+        assert_eq!(lift(0xffff_ffff, 0), 0xffff_ffff);
         // cień zegara gaśnie na brzegach, więc nie widać prostokąta
         assert!(shadow(0, 200) < 0.001 && shadow(199, 200) < 0.001 && shadow(100, 200) > 0.99);
         // kolor nigdy nie przekracza alfy (premultiplied)
-        let p = lift(0xff20_4080, 0.1);
+        let p = lift(0xff20_4080, 26);
         assert!(p >> 24 >= 0x80);
     }
 }
