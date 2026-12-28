@@ -1,6 +1,6 @@
 # Packaging
 
-Templates for Flathub, the AUR, a Homebrew tap and Nix, the winget update, the `tar.gz` with `install.sh` and the
+Templates for Flathub, the AUR, a Homebrew tap, Nix and Chocolatey, the winget update, the `tar.xz` with `install.sh` and the
 APT and RPM repository.
 
 ## After every release
@@ -11,8 +11,8 @@ Once the GitHub release is published (draft assets can't be downloaded without a
 node scripts/update-packaging.mjs 4.10.0
 ```
 
-It downloads both `.deb` files (amd64 and arm64) and the universal `.dmg`, then writes
-the version and hashes into the AUR, Homebrew, Flatpak and Nix files. The hashes in git stay zeros until the
+It downloads both `.deb` files (amd64 and arm64), the universal `.dmg` and the x64 and x86 `-setup.exe`, then writes
+the version and hashes into the AUR, Homebrew, Flatpak, Nix and Chocolatey files. The hashes in git stay zeros until the
 first run.
 
 ### From CI
@@ -26,6 +26,7 @@ only when its secret is set in Settings → Secrets and variables → Actions:
 | `WINGET_TOKEN`       | `wingetcreate update ZenithPlayer.Zenith` with the three `-setup.exe` files | A classic PAT with `public_repo`, from the account that has the `winget-pkgs` fork. Until `ZenithPlayer.Zenith` is in winget-pkgs ([PR #493457](https://github.com/microsoft/winget-pkgs/pull/493457)) the step only warns; the first version goes in by hand. |
 | `AUR_SSH_KEY`        | pushes `PKGBUILD` and `.SRCINFO` to `zenith-player-bin` on the AUR          | The private half of an SSH key whose public half is in your AUR account (My Account → SSH Public Key). The first push creates the package.                                                                                                                     |
 | `HOMEBREW_TAP_TOKEN` | puts `zenith-player.rb` into `Casks/` of `<owner>/homebrew-tap`             | The `homebrew-tap` repo must exist. A fine-grained PAT for that repo only, with Contents: read and write.                                                                                                                                                      |
+| `CHOCO_API_KEY`      | packs `chocolatey/` and pushes `zenith-player` to community.chocolatey.org  | An account there and the API key from its account page. The first push creates the package, and people review every version.                                                                                                                                   |
 
 Commits in the AUR and the tap are made as the repo owner with the GitHub noreply address. Flathub and
 nixpkgs stay manual: take the files from the artifact.
@@ -79,7 +80,7 @@ If the PKGBUILD changes beyond version and hash, regenerate `.SRCINFO` with `mak
 CI builds the same package from the fresh `.deb` files for every release (`scripts/arch-packages.sh` in an Arch
 container) and attaches it: `sudo pacman -U zenith-player-bin-<version>-1-x86_64.pkg.tar.zst`.
 
-## tar.gz
+## tar.xz
 
 `scripts/linux-tarball.sh` unpacks a `.deb` next to `tarball/install.sh`. The script copies the files to `~/.local`,
 or to `/usr/local` as root, and prints the libraries to install with apt, dnf or pacman. Only the root install brings
@@ -100,7 +101,7 @@ Keep a copy of the key outside GitHub: with a new one everybody has to add the r
 
 A manual run of `build` makes the repositories too, without publishing them. After every such run and every tag
 `linux-packages-smoke` installs the packages from them in Ubuntu, Debian, Fedora and Arch containers
-(`scripts/linux-packages-smoke.sh`), together with the `tar.gz`. A red one means: don't publish the draft.
+(`scripts/linux-packages-smoke.sh`), together with the `tar.xz`. A red one means: don't publish the draft.
 
 The addresses below work once a release with the key is out. Try both, then put them in the main README.
 
@@ -134,8 +135,25 @@ nix-build -E 'with import <nixpkgs> {}; callPackage ./packaging/nix/package.nix 
 
 It hasn't been built on NixOS yet. For nixpkgs it would go to `pkgs/by-name/ze/zenith-player/package.nix`.
 
+## Chocolatey
+
+`chocolatey/` downloads the x64 or x86 `-setup.exe` from the release and runs it with `/S`; ARM64 gets the x64 one. The
+installer is per user, so the player lands on the account that runs `choco`. The package has its own uninstall script,
+because Chocolatey doesn't recognize the uninstaller and would stop to ask.
+
+Try it before the first push, in Windows Sandbox with Chocolatey installed:
+
+```
+node scripts/update-packaging.mjs 5.1.0
+choco pack packaging/chocolatey/zenith-player.nuspec
+choco install zenith-player --source . -y
+choco uninstall zenith-player -y
+```
+
+While a version waits for review, fixes go in under the same version number.
+
 ## In-app updater
 
 The in-app updater stays out of these installs. It spots the Flatpak by `FLATPAK_ID`, the Arch package and the
-`tar.gz` by `managed-by-pacman` or `installed-by-script` in `lib/Zenith` and Nix by a binary under `/nix/store`, and
+`tar.xz` by `managed-by-pacman` or `installed-by-script` in `lib/Zenith` and Nix by a binary under `/nix/store`, and
 shows a link to the release instead; updates come from `flatpak update`, the AUR helper, a new archive or Nix.

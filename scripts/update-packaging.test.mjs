@@ -10,12 +10,23 @@ const files = {
   cask: read('homebrew/zenith-player.rb'),
   flatpak: read('flatpak/io.github.tonieninja.zenith-player.json'),
   nix: read('nix/package.nix'),
+  nuspec: read('chocolatey/zenith-player.nuspec'),
+  choco: read('chocolatey/tools/chocolateyinstall.ps1'),
 };
 const DEB = 'a'.repeat(64);
 const DMG = 'b'.repeat(64);
 const DEB_ARM = 'd'.repeat(64);
+const EXE = 'e'.repeat(64);
+const EXE86 = 'f'.repeat(64);
 const fill = (f = files) =>
-  fillPackaging(f, { version: '9.8.7', deb: DEB, debArm: DEB_ARM, dmg: DMG });
+  fillPackaging(f, {
+    version: '9.8.7',
+    deb: DEB,
+    debArm: DEB_ARM,
+    dmg: DMG,
+    exe: EXE,
+    exe86: EXE86,
+  });
 
 describe('update-packaging', () => {
   it('hashes with sha256', () => {
@@ -59,6 +70,15 @@ describe('update-packaging', () => {
     expect(nix).toMatch(/_amd64\.deb";\s*hash = "sha256-qqqq[^"]*";/);
     expect(nix).toMatch(/_arm64\.deb";\s*hash = "sha256-3d3d[^"]*";/);
     expect(nix).toContain(`"sha256-${Buffer.from(DEB_ARM, 'hex').toString('base64')}"`);
+  });
+
+  it('fills the Chocolatey package without mixing up the architectures', () => {
+    const { nuspec, choco } = fill();
+    expect(nuspec).toContain('<version>9.8.7</version>');
+    expect(nuspec).toContain('/releases/tag/v9.8.7</releaseNotes>');
+    expect(choco).toContain("/releases/download/v9.8.7/Zenith_9.8.7'\n");
+    expect(choco).toContain(`  checksum       = '${EXE86}'\n`);
+    expect(choco).toContain(`  checksum64     = '${EXE}'\n`);
   });
 
   it('is idempotent and leaves other lines alone', () => {

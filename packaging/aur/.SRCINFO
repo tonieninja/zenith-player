@@ -1,5 +1,5 @@
 pkgbase = zenith-player-bin
-	pkgdesc = Desktop music player with synced lyrics, crossfade and plugins (not affiliated with Google or YouTube)
+	pkgdesc = Desktop player for YouTube Music with synced lyrics, crossfade and plugins (not affiliated with Google or YouTube)
 	pkgver = 4.7.0
 	pkgrel = 1
 	url = https://github.com/tonieninja/zenith-player

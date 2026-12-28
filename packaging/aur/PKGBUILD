@@ -2,7 +2,7 @@
 pkgname=zenith-player-bin
 pkgver=4.7.0
 pkgrel=1
-pkgdesc='Desktop music player with synced lyrics, crossfade and plugins (not affiliated with Google or YouTube)'
+pkgdesc='Desktop player for YouTube Music with synced lyrics, crossfade and plugins (not affiliated with Google or YouTube)'
 arch=('x86_64' 'aarch64')
 url='https://github.com/tonieninja/zenith-player'
 license=('AGPL-3.0-only')

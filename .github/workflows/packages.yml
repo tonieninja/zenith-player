@@ -44,6 +44,29 @@ jobs:
             --urls "$base/Zenith_${v}_x64-setup.exe|x64" "$base/Zenith_${v}_x86-setup.exe|x86" `
             "$base/Zenith_${v}_arm64-setup.exe|arm64"
 
+  chocolatey:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      HAS_CHOCO: ${{ secrets.CHOCO_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_CHOCO == 'true'
+        with: { persist-credentials: false }
+      - name: version and sha256 from the release
+        if: env.HAS_CHOCO == 'true'
+        shell: bash
+        run: |
+          node scripts/update-packaging.mjs "$TAG"
+          choco pack packaging/chocolatey/zenith-player.nuspec
+      - name: push zenith-player to Chocolatey
+        if: env.HAS_CHOCO == 'true'
+        shell: bash
+        env:
+          CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
+        run: choco push "zenith-player.${TAG#v}.nupkg" --source https://push.chocolatey.org/ --api-key "$CHOCO_API_KEY"
+
   aur-and-homebrew:
     if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
