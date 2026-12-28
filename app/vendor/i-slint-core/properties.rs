@@ -22,6 +22,51 @@ mod single_linked_list_pin {
     use core::ptr::NonNull;
 
     type NodePtr<T> = Option<NonNull<SingleLinkedListPinNode<T>>>;
+
+    /// Zenith: węzeł zależności właściwości; inne listy zostają przy stercie.
+    #[cfg(feature = "std")]
+    const NODE: core::alloc::Layout = core::alloc::Layout::new::<[usize; 4]>();
+
+    /// Zenith: tyle zwolnionych węzłów po 32 B czeka na następne.
+    #[cfg(feature = "std")]
+    const SPARE: usize = 1024;
+
+    #[cfg(feature = "std")]
+    std::thread_local! {
+        /// Zenith: stos zwolnionych węzłów i ich liczba. Klatka zapisuje zależności od nowa, a sterta brała na to
+        /// do 20% pracy wątku okna.
+        static FREE: core::cell::Cell<(*mut u8, usize)> =
+            const { core::cell::Cell::new((core::ptr::null_mut(), 0)) };
+    }
+
+    fn take(layout: core::alloc::Layout) -> *mut u8 {
+        #[cfg(feature = "std")]
+        if layout == NODE {
+            let (top, count) = FREE.get();
+            if !top.is_null() {
+                // Safety: `give` zapisał na początku wolnego węzła wskaźnik następnego
+                FREE.set((unsafe { top.cast::<*mut u8>().read() }, count - 1));
+                return top;
+            }
+        }
+        // Safety: węzeł ma niezerowy rozmiar
+        unsafe { alloc::alloc::alloc(layout) }
+    }
+
+    /// Safety: `mem` pochodzi z `take` z tym samym `layout` i nie ma już w nim wartości
+    unsafe fn give(mem: *mut u8, layout: core::alloc::Layout) {
+        #[cfg(feature = "std")]
+        if layout == NODE {
+            let (top, count) = FREE.get();
+            if count < SPARE {
+                unsafe { mem.cast::<*mut u8>().write(top) };
+                FREE.set((mem, count + 1));
+                return;
+            }
+        }
+        unsafe { alloc::alloc::dealloc(mem, layout) };
+    }
+
     struct SingleLinkedListPinNode<T> {
         next: NodePtr<T>,
         value: T,
@@ -44,7 +89,7 @@ mod single_linked_list_pin {
                 unsafe {
                     cur = (*node.as_ptr()).next;
                     core::ptr::drop_in_place(&raw mut (*node.as_ptr()).value);
-                    alloc::alloc::dealloc(
+                    give(
                         node.as_ptr().cast(),
                         core::alloc::Layout::new::<SingleLinkedListPinNode<T>>(),
                     );
@@ -59,7 +104,7 @@ mod single_linked_list_pin {
             // Safety: raw allocation, written once and never moved
             let ptr = unsafe {
                 let layout = core::alloc::Layout::new::<SingleLinkedListPinNode<T>>();
-                let mem = alloc::alloc::alloc(layout) as *mut SingleLinkedListPinNode<T>;
+                let mem = take(layout) as *mut SingleLinkedListPinNode<T>;
                 assert!(!mem.is_null(), "allocation failed");
                 core::ptr::write(mem, node);
                 NonNull::new_unchecked(mem)
@@ -105,6 +150,23 @@ mod single_linked_list_pin {
             head.iter().map(|x: Pin<&i32>| *x.get_ref()).collect::<std::vec::Vec<i32>>(),
             std::vec![3, 2, 1]
         );
+    }
+    #[test]
+    fn a_dropped_node_is_used_again() {
+        let node = |values: &[usize]| {
+            let mut head = SingleLinkedListPinHead::default();
+            values.iter().for_each(|v| _ = head.push_front([*v; 3]));
+            head
+        };
+        let at = |head: &SingleLinkedListPinHead<[usize; 3]>| {
+            head.iter().map(|v| v.get_ref() as *const _ as usize).collect::<std::vec::Vec<_>>()
+        };
+        let old = node(&[1, 2]);
+        let was = at(&old);
+        drop(old);
+        let new = node(&[3, 4, 5]);
+        assert_eq!(at(&new)[1..], was);
+        assert_eq!(new.iter().map(|v| v[0]).collect::<std::vec::Vec<_>>(), [5, 4, 3]);
     }
     #[test]
     fn big_list() {
