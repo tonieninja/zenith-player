@@ -450,7 +450,10 @@ pub fn import_native(path: &Path) -> Result<usize, String> {
         crate::prefs::clear(k);
     }
     for (k, v) in &r.prefs {
-        crate::prefs::put(k, v);
+        // folder z innego komputera albo odłączonego dysku zatrzymałby każde pobieranie
+        if k != crate::downloads::FOLDER || Path::new(v).is_dir() {
+            crate::prefs::put(k, v);
+        }
     }
     // kolejkę mają w sobie tylko kopie z 4.x
     if crate::from4::queue(0).is_some() {
@@ -472,7 +475,9 @@ fn back_to_default<'a>(
     current
         .keys()
         .filter(|k| k.starts_with("zenith") && !backup.contains_key(*k))
-        .filter(|k| !is_secret(k) && *k != "zenith_onboarding_done")
+        .filter(|k| {
+            !is_secret(k) && *k != "zenith_onboarding_done" && *k != crate::downloads::FOLDER
+        })
         .collect()
 }
 
