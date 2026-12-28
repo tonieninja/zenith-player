@@ -1,5 +1,6 @@
 // Tempo, tonacja, pogłos i pętla A-B.
 use crate::ui::{AppWindow, Fx};
+use serde_json::{json, Map, Value};
 use slint::{ComponentHandle, Model};
 use std::cell::{Cell, RefCell};
 use zenith_player_lib::native_audio::{self as na, Cmd};
@@ -13,6 +14,8 @@ const KEYS: [&str; 3] = [
     "zenith_playback_pitch",
     "zenith_playback_reverb",
 ];
+/// Własne efekty utworów: id, a pod nim prędkość, wysokość, pogłos i numer sceny.
+const SONGS: &str = "zenith_song_effects";
 /// Prędkość odcinków osobno: podcast na 1,5× nie może przyspieszać następnej piosenki.
 pub const EPISODE_SPEED: &str = "zenith_episode_speed";
 // dawny gramofon: tempo i wysokość razem
@@ -35,6 +38,10 @@ thread_local! {
     static NOW: Cell<[f64; 3]> = const { Cell::new([1.0, 0.0, 0.0]) };
     static SCENE: Cell<&'static str> = const { Cell::new("") };
     static EPISODE: Cell<bool> = const { Cell::new(false) };
+    static ID: RefCell<String> = const { RefCell::new(String::new()) };
+    static OWN: Cell<bool> = const { Cell::new(false) };
+    // wspólne efekty z początku utworu: do nich wracają pozostałe, gdy ten dostaje własne
+    static BASE: Cell<([f64; 3], &'static str)> = const { Cell::new(([1.0, 0.0, 0.0], "")) };
     static AB: Cell<(Option<f64>, Option<f64>)> = const { Cell::new((None, None)) };
     static ANCHOR: Cell<[f32; 4]> = const { Cell::new([0.0; 4]) };
 }
@@ -61,14 +68,80 @@ pub fn preset_of(v: [f64; 3]) -> &'static str {
 
 /// read: zapisana wartość tylko z listy dozwolonych stopni, inaczej domyślna.
 fn read() -> [f64; 3] {
+    allowed(keys().map(|key| prefs::value(key).and_then(|s| s.parse().ok())))
+}
+
+fn allowed(v: [Option<f64>; 3]) -> [f64; 3] {
     let mut out = PRESETS[0].1;
-    for (i, key) in keys().iter().enumerate() {
-        let v = prefs::value(key).and_then(|s| s.parse::<f64>().ok());
+    for (i, v) in v.into_iter().enumerate() {
         if let Some(v) = v.filter(|v| steps(i).iter().any(|x| (x - v).abs() < 1e-9)) {
             out[i] = v;
         }
     }
     out
+}
+
+fn songs() -> Map<String, Value> {
+    prefs::value(SONGS).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+}
+
+fn own_of(songs: &Map<String, Value>, id: &str) -> Option<([f64; 3], &'static str)> {
+    let v = songs.get(id)?.as_array()?;
+    let at = |i: usize| v.get(i).and_then(Value::as_f64);
+    let scene = SCENES.get(at(3).unwrap_or(0.0) as usize).copied().unwrap_or("");
+    Some((allowed([at(0), at(1), at(2)]), scene))
+}
+
+fn shared() -> ([f64; 3], &'static str) {
+    let name = prefs::value(SCENE_KEY).unwrap_or_default();
+    (read(), SCENES.into_iter().find(|s| *s == name).unwrap_or(""))
+}
+
+/// Zmienione efekty zapisuje utworowi, który ma własne, a bez nich wszystkim.
+fn keep() {
+    let (v, scene) = (NOW.get(), SCENE.get());
+    if !OWN.get() {
+        return keep_shared(v, scene);
+    }
+    let mut all = songs();
+    let n = SCENES.iter().position(|s| *s == scene).unwrap_or(0);
+    all.insert(ID.with_borrow(String::clone), json!([v[0], v[1], v[2], n]));
+    prefs::put_later(SONGS, Value::Object(all).to_string());
+}
+
+fn keep_shared(v: [f64; 3], scene: &str) {
+    for (k, x) in keys().into_iter().zip(v) {
+        prefs::put_later(k, x.to_string());
+    }
+    prefs::put_later(SCENE_KEY, scene);
+}
+
+/// „Tylko dla tego utworu”: włączone zabiera utworowi to, co słychać, wyłączone oddaje mu wspólne efekty.
+fn toggle_own(w: &AppWindow) {
+    if EPISODE.get() || ID.with_borrow(String::is_empty) {
+        return;
+    }
+    if OWN.replace(!OWN.get()) {
+        let mut all = songs();
+        all.remove(&ID.with_borrow(String::clone));
+        prefs::put_later(SONGS, Value::Object(all).to_string());
+        switch(shared());
+    } else {
+        let (v, scene) = BASE.get();
+        keep_shared(v, scene);
+        keep();
+    }
+    show(w);
+    crate::player::poke();
+}
+
+fn switch((v, scene): ([f64; 3], &'static str)) {
+    if NOW.replace(v) != v {
+        apply(v);
+    }
+    if SCENE.get() != scene {
+        apply_scene(scene);
+    }
 }
 
 fn keys() -> [&'static str; 3] {
@@ -85,18 +158,19 @@ pub fn trims_episode() -> bool {
     EPISODE.get() && crate::sound::flag("zenith_episode_silence", false)
 }
 
-/// Nowy utwór: odcinek i piosenka mają osobną prędkość i osobne przycinanie ciszy.
-pub fn episode(w: &AppWindow, on: bool) {
-    if EPISODE.replace(on) == on {
-        return;
+/// Nowy utwór wraca do swoich efektów; odcinek ma osobną prędkość i osobne przycinanie ciszy.
+pub fn song(w: &AppWindow, id: &str, episode: bool) {
+    let flipped = EPISODE.replace(episode) != episode;
+    ID.set(id.to_string());
+    let own = own_of(&songs(), id).filter(|_| !episode);
+    let had = OWN.replace(own.is_some());
+    if flipped || had || own.is_some() {
+        switch(own.unwrap_or_else(shared));
     }
-    let mut v = NOW.get();
-    v[0] = read()[0];
-    if v[0] != NOW.get()[0] {
-        NOW.set(v);
-        na::zaudio_cmd(Cmd::Rate { r: v[0] });
+    BASE.set(shared());
+    if flipped {
+        episode_options(w);
     }
-    episode_options(w);
     show(w);
 }
 
@@ -109,9 +183,7 @@ pub fn episode_options(w: &AppWindow) {
     now.set_jump_forward(forward);
     now.set_jump_back_label(t.get("seekBackBy").replace("{n}", &back.to_string()).into());
     now.set_jump_forward_label(t.get("seekForwardBy").replace("{n}", &forward.to_string()).into());
-    na::zaudio_cmd(Cmd::SkipSilence {
-        on: trims_episode() || crate::sound::flag("zenith_skip_silence", false),
-    });
+    crate::sound::skip_silence();
 }
 
 fn apply(v: [f64; 3]) {
@@ -146,6 +218,8 @@ fn show(w: &AppWindow) {
     let preset = preset_of(v);
     fx.set_preset(if preset == "normal" && !scene.is_empty() { "custom" } else { preset }.into());
     fx.set_scene(scene.into());
+    fx.set_own(OWN.get());
+    fx.set_own_can(!EPISODE.get() && ID.with_borrow(|id| !id.is_empty()));
     show_loop(w);
     crate::practice::show(w);
 }
@@ -182,7 +256,7 @@ fn apply_scene(name: &str) {
 /// Ta sama scena drugi raz ją wyłącza.
 fn set_scene(w: &AppWindow, name: &str) {
     apply_scene(if name == SCENE.get() { "" } else { name });
-    prefs::put_later(SCENE_KEY, SCENE.get());
+    keep();
     show(w);
     crate::player::poke();
 }
@@ -190,9 +264,7 @@ fn set_scene(w: &AppWindow, name: &str) {
 fn set(w: &AppWindow, v: [f64; 3]) {
     NOW.set(v);
     apply(v);
-    for (k, x) in keys().into_iter().zip(v) {
-        prefs::put_later(k, x.to_string());
-    }
+    keep();
     show(w);
     crate::player::poke();
 }
@@ -308,6 +380,12 @@ pub fn install(w: &AppWindow, measuring: bool) {
         set(&w, v);
     });
     let weak = w.as_weak();
+    fx.on_own_toggle(move || {
+        if let Some(w) = weak.upgrade() {
+            toggle_own(&w);
+        }
+    });
+    let weak = w.as_weak();
     fx.on_ab(move || {
         let Some(w) = weak.upgrade() else { return };
         AB.set(cycle(AB.get(), na::zaudio_snapshot().t));
@@ -326,6 +404,15 @@ pub fn install(w: &AppWindow, measuring: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_song_reads_back_only_effects_the_panel_can_show() {
+        let saved = json!({ "a": [1.25, 4.0, 0.12, 1], "b": [9, -3, null, 77], "c": "x" });
+        let all = saved.as_object().unwrap();
+        assert_eq!(own_of(all, "a"), Some(([1.25, 4.0, 0.12], "8d")));
+        assert_eq!(own_of(all, "b"), Some(([1.0, -3.0, 0.0], "")));
+        assert_eq!((own_of(all, "c"), own_of(all, "d")), (None, None));
+    }
 
     #[test]
     fn presets_and_loop_cycle_like_the_web() {
