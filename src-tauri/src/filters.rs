@@ -8,6 +8,7 @@ use unicode_normalization::UnicodeNormalization;
 
 pub const BLOCKED_KEY: &str = "zenith_blocked_artists";
 pub const HIDDEN_KEY: &str = "zenith_hidden_tracks";
+pub const PODCASTS_KEY: &str = "zenith_hide_podcasts";
 
 pub fn blocked() -> Vec<String> {
     crate::prefs::value(BLOCKED_KEY)
@@ -42,12 +43,17 @@ pub fn hide_explicit() -> bool {
     crate::prefs::plugin_on("hide-explicit") || crate::prefs::plugin_on("restricted-mode")
 }
 
+pub fn hide_podcasts() -> bool {
+    crate::prefs::value(PODCASTS_KEY).as_deref() == Some("1")
+}
+
 /// Ustawienia czytane raz na całą listę, nie dla każdego utworu.
 pub struct Keep {
     hidden: Vec<(String, Option<String>)>,
     blocked: Vec<String>,
     explicit: bool,
     ai: bool,
+    pub podcasts: bool,
 }
 
 impl Keep {
@@ -71,6 +77,7 @@ impl Keep {
             blocked,
             explicit: hide_explicit(),
             ai: crate::prefs::plugin_on("skip-ai-music"),
+            podcasts: hide_podcasts(),
         }
     }
 
@@ -110,13 +117,18 @@ impl Keep {
         )
     }
 
+    /// `track` pyta też silnik, a ukryty odcinek otwarty z linku ma grać, więc podcasty odpadają dopiero tutaj.
+    pub fn shows(&self, t: &Value, from: Option<&str>) -> bool {
+        !(self.podcasts && (t["type"] == "podcast" || t["show"].is_string())) && self.track(t, from)
+    }
+
     /// Półka bez pozycji znika.
     pub fn sections(&self, sections: Vec<Value>) -> Vec<Value> {
         sections
             .into_iter()
             .filter_map(|mut s| {
                 if let Some(items) = s["items"].as_array_mut() {
-                    items.retain(|t| self.track(t, None));
+                    items.retain(|t| self.shows(t, None));
                     if items.is_empty() {
                         return None;
                     }
@@ -314,6 +326,30 @@ pub async fn ai_refresh(force: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_podcasts_leave_the_lists_but_still_play() {
+        let keep = Keep {
+            hidden: Vec::new(),
+            blocked: Vec::new(),
+            explicit: false,
+            ai: false,
+            podcasts: true,
+        };
+        let show = serde_json::json!({ "id": "MPSPx", "type": "podcast" });
+        let episode = serde_json::json!({ "id": "a", "type": "track", "show": "MPSPx" });
+        let song = serde_json::json!({ "id": "b", "type": "track", "show": null });
+        assert!(!keep.shows(&show, None) && !keep.shows(&episode, None) && keep.shows(&song, None));
+        assert!(keep.track(&episode, None));
+        let shelves = vec![
+            serde_json::json!({ "items": [show] }),
+            serde_json::json!({ "items": [episode, song] }),
+        ];
+        assert_eq!(
+            keep.sections(shelves),
+            [serde_json::json!({ "items": [song] })]
+        );
+    }
 
     #[test]
     fn blocks_whole_words_only() {

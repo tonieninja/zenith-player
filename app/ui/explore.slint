@@ -6,6 +6,7 @@ import { Tr } from "shell.slint";
 import { Card, Shelf, Icon, Appear, Thumb, Badge, Arrow, ShelfView, CardView, Ease, PageScroll, Shimmer, Bar, RowSkeleton, Swipe, EmptyState, FeedHero, MoodChipRow } from "feed.slint";
 import { ResultItem, ResultRow } from "results.slint";
 import { SkinButton } from "skin.slint";
+import { RichFace } from "skins.slint";
 import { TrackCtx } from "menu.slint";
 
 export struct GridRow {
@@ -166,8 +167,9 @@ component NavPill inherits Rectangle {
 component TitleLink inherits Text {
     in property <bool> link;
     callback clicked();
-    font-weight: Theme.fw-black;
-    letter-spacing: -0.4px;
+    font-family: Theme.head-font;
+    font-weight: Theme.fw-head;
+    letter-spacing: -0.4px * Theme.head-s;
     color: Theme.text-primary;
     overflow: elide;
     Rectangle {
@@ -213,7 +215,7 @@ component RackHead inherits Rectangle {
         }
         TitleLink {
             text: root.shelf.title;
-            font-size: root.title-size;
+            font-size: root.title-size * Theme.head-k;
             link: root.shelf.more;
             clicked => { root.more(); }
         }
@@ -287,8 +289,9 @@ component TrendRow inherits Rectangle {
             width: 26px;
             height: parent.height;
             text: root.num;
-            font-size: 18px;
-            font-weight: Theme.fw-black;
+            font-size: 18px * Theme.head-k;
+            font-family: Theme.head-font;
+            font-weight: Theme.fw-head;
             color: Theme.text-primary.with-alpha(Theme.text-primary.to-hsv().alpha * 0.9);
             horizontal-alignment: right;
             vertical-alignment: center;
@@ -387,9 +390,10 @@ component TrendingShelf inherits Rectangle {
         width: min(self.preferred-width, root.width - 2 * root.gutter - (root.has-arrows ? 32px * 2 + 6px + 10px : 0));
         height: self.preferred-height;
         text: root.rack.shelf.title;
-        font-size: root.title-size;
-        font-weight: Theme.fw-black;
-        letter-spacing: -0.4px;
+        font-size: root.title-size * Theme.head-k;
+        font-family: Theme.head-font;
+        font-weight: Theme.fw-head;
+        letter-spacing: -0.4px * Theme.head-s;
         color: Theme.text-primary;
         overflow: elide;
     }
@@ -852,9 +856,10 @@ export component FeedSkeleton inherits VerticalLayout {
 
 // 32 px, odstęp liter -1 px
 component PageTitle inherits Text {
-    font-size: 32px;
-    font-weight: Theme.fw-black;
-    letter-spacing: -1px;
+    font-size: 32px * Theme.head-k;
+    font-family: Theme.head-font;
+    font-weight: Theme.fw-head;
+    letter-spacing: -1px * Theme.head-s;
     color: Theme.text-primary;
     overflow: elide;
 }
@@ -904,22 +909,31 @@ component MoodCard inherits Rectangle {
     in property <MoodTile> tile;
     callback clicked();
     property <bool> hover: ta.has-hover;
+    // styl z własnym materiałem rysuje kafel sam; kolor kategorii ma tylko tam, gdzie jest lampką albo kulką
+    property <bool> own: Theme.rich;
+    property <bool> dot: Theme.hifi || Theme.mochi;
     height: 48px;
     face := Rectangle {
         y: root.hover && !ta.pressed ? -3px : 0;
         animate y { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         border-radius: 10px * Theme.round;
-        background: root.hover ? @linear-gradient(135deg, Theme.ink-a(0.12) 0%, Theme.ink-a(0.05) 100%)
+        background: root.own ? transparent : root.hover ? @linear-gradient(135deg, Theme.ink-a(0.12) 0%, Theme.ink-a(0.05) 100%)
             : @linear-gradient(135deg, #ffffff.with-alpha(0.06 * Theme.lift) 0%, #ffffff.with-alpha(0.02 * Theme.lift) 100%);
-        border-width: 1px;
+        border-width: root.own ? 0 : 1px;
         border-color: root.hover ? Theme.ink-a(0.14) : Theme.ink-a(0.07);
         animate background, border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         drop-shadow-offset-y: root.hover ? 8px : 0;
         drop-shadow-blur: root.hover ? 20px : 0;
         drop-shadow-color: #000000.with-alpha(root.hover ? 0.4 * Theme.shade : 0);
-        clip: true;
+        // cień klawisza i poduszki wychodzi poza kafel
+        clip: !root.own;
+        if root.own: RichFace {
+            hover: root.hover;
+            pressed: ta.pressed;
+            radius: 14px * Theme.round;
+        }
         // inset 0 1px 0 rgba(255,255,255,.06)
-        Rectangle {
+        if !root.own: Rectangle {
             x: parent.border-radius;
             y: 1px;
             width: parent.width - 2 * parent.border-radius;
@@ -927,7 +941,7 @@ component MoodCard inherits Rectangle {
             background: #ffffff0f;
         }
         // ::before: pasek 4 px w kolorze kategorii, zaokrąglony z prawej
-        Rectangle {
+        if !root.own: Rectangle {
             x: 1px - 4px * Theme.round;
             y: 1px;
             width: 4px + 4px * Theme.round;
@@ -935,9 +949,16 @@ component MoodCard inherits Rectangle {
             border-radius: 3px * Theme.round;
             background: root.tile.color;
         }
+        if root.dot: Rectangle {
+            x: 15px;
+            width: Theme.hifi ? 7px : 15px;
+            height: Theme.hifi ? 7px : 14px;
+            border-radius: self.height / 2;
+            background: root.tile.color;
+        }
         Text {
-            x: 17px;
-            width: parent.width - 34px;
+            x: root.dot ? (Theme.hifi ? 32px : 40px) : 17px;
+            width: parent.width - self.x - 17px;
             height: parent.height;
             text: root.tile.title;
             font-size: 14px;
@@ -970,8 +991,9 @@ component MoodGrid inherits VerticalLayout {
         x: root.gutter;
         y: 0;
         text: root.group.title;
-        font-size: 20px;
-        font-weight: Theme.fw-heavy;
+        font-size: 20px * Theme.head-k;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-on ? Theme.fw-head : Theme.fw-heavy;
         color: Theme.text-primary;
         }
     }
@@ -1117,9 +1139,10 @@ export component ExploreView inherits Rectangle {
                 y: 8px;
                 width: parent.width - 2 * scroll.gutter - 8px;
                 text: Explore.heading;
-                font-size: 17px;
-                font-weight: Theme.fw-black;
-                letter-spacing: -0.3px;
+                font-size: 17px * Theme.head-k;
+                font-family: Theme.head-font;
+                font-weight: Theme.fw-head;
+                letter-spacing: -0.3px * Theme.head-s;
                 color: Theme.text-primary;
                 overflow: elide;
             }

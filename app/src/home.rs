@@ -9,7 +9,7 @@ use std::rc::Rc;
 use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
 
 // YTM zmienia nazwę tej półki; samo „składanki” złapałoby też „Składanki dla Ciebie”
-const QUICK_PICK_TITLES: [&str; 26] = [
+const QUICK_PICK_TITLES: [&str; 33] = [
     "quick picks",
     "song mixes",
     "szybki wybór",
@@ -36,10 +36,18 @@ const QUICK_PICK_TITLES: [&str; 26] = [
     "şarkı mix'leri",
     "mixen voor nummer",
     "ميكسات الأغاني",
+    "mixy skladeb",
+    "egyvelegek",
+    "mixaje de melodii",
+    "låtmixar",
+    "sang-mix",
+    "sangmikser",
+    "mixit",
 ];
 const QUICK_PICKS_SHELF: &str = "quick-picks";
 pub const MIXES_SHELF: &str = "own-mixes";
 const HIDDEN_KEY: &str = "zenith_home_hidden";
+const PINS_KEY: &str = "zenith_home_pins";
 const SNAPSHOT_KEY: &str = "zenith_home_cache_v1";
 const SHELF_IDS: usize = 6;
 
@@ -57,6 +65,7 @@ struct ShelfData {
     reach: bool,
     epoch: i32,
     dir: i32,
+    pinned: bool,
     page: Rc<VecModel<Card>>,
 }
 
@@ -79,6 +88,10 @@ struct State {
     pending: HashSet<CoverKey>,
     loaded: bool,
     more_busy: bool,
+    // przypięte półki z dalszych stron w wersji z poprzedniego razu, dopóki ta strona nie przyjdzie
+    stale: HashSet<String>,
+    // półki spoza YouTube, które dopiero się liczą (`late`); koniec kanału ich nie zdejmuje
+    awaited: HashSet<String>,
     gen: u64,
 }
 
@@ -188,6 +201,26 @@ pub fn shelf_key(s: &Value) -> String {
         },
         None => s["title"].as_str().unwrap_or("").trim().to_lowercase(),
     }
+}
+
+/// Klucze półek przypiętych na górze, ostatnio przypięta pierwsza.
+fn pins() -> Vec<String> {
+    prefs::value(PINS_KEY).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+/// Przypięte idą na początek w swojej kolejności, reszta zostaje tak, jak przyszła.
+fn pinned_first<T>(list: &mut [T], pins: &[String], key: impl Fn(&T) -> String) {
+    list.sort_by_cached_key(|s| {
+        let key = key(s);
+        pins.iter().position(|p| *p == key).unwrap_or(pins.len())
+    });
+}
+
+/// Przypięte półki, których nie ma na pierwszej stronie, w wersji z ostatniego razu.
+fn missing_pins(was: &[Value], now: &[Value], pins: &[String]) -> Vec<Value> {
+    let have: HashSet<String> = now.iter().map(shelf_key).collect();
+    let lost = |s: &&Value| Some(shelf_key(s)).is_some_and(|k| pins.contains(&k) && !have.contains(&k));
+    was.iter().filter(lost).cloned().collect()
 }
 
 /// Półkę z kluczem z tytułu poznaje też po większości zapamiętanych utworów.
@@ -341,13 +374,11 @@ pub fn load() {
         }
     }
     zp::rt::spawn(async move {
-        let page = innertube::browse_native(Some("FEmusic_home".into()), None, None, None).await;
+        let page = innertube::home_native().await;
         let _ = slint::invoke_from_event_loop(move || {
             if STATE.with(|s| s.borrow().gen) != gen {
                 return;
             }
-            // pusta odpowiedź to potknięcie YouTube, a nie pusta Główna
-            let page = page.and_then(|p| if items_of(&p).is_empty() { Err("empty page".into()) } else { Ok(p) });
             match page {
                 Ok(p) => {
                     let (mut sections, quick) = split_quick_picks(dedupe(items_of(&p)));
@@ -357,29 +388,48 @@ pub fn load() {
                         .as_str()
                         .map(|t| (t.to_string(), p["visitor"].as_str().map(str::to_string)));
                     let chips = chips_of(p["chips"].as_array().map_or(&[][..], Vec::as_slice));
-                    save_snapshot(&sections, &quick, &chips);
                     let wanted = crate::settings::plugin_on("discover");
                     let ready = zp::discover_ready();
+                    let friends = zp::friends_ready();
+                    // te dwie nie przychodzą z YouTube, więc ich brak na stronie nic nie znaczy
+                    let fresh = [&ready, &friends].map(|r| r.iter().flatten().map(shelf_key).next());
+                    let mut old = STATE.with(|s| missing_pins(&s.borrow().raw.0, &sections, &pins()));
+                    old.retain(|s| !fresh.contains(&Some(shelf_key(s))));
+                    let discover = wanted && ready.is_none();
+                    // bez połączonego Last.fm i ListenBrainz odpowiada pusto i nie rusza sieci
+                    let listened = friends.is_none() && !row_hidden(&tr("friendsRow"));
+                    let rows = [(discover, "discoverRow"), (listened, "friendsRow")];
+                    let awaited: HashSet<String> = rows.iter().filter(|r| r.0).map(|r| late_key(r.1)).collect();
+                    let stale: HashSet<String> = old.iter().map(shelf_key).collect();
+                    let behind = !stale.is_subset(&awaited);
+                    STATE.with(|s| {
+                        let mut s = s.borrow_mut();
+                        (s.stale, s.awaited) = (stale, awaited);
+                    });
+                    sections.extend(old);
+                    save_snapshot(&sections, &quick, &chips);
                     if let (true, Some(Some(row))) = (wanted, &ready) {
                         sections.insert(sections.len().min(2), row.clone());
                     }
-                    let friends = zp::friends_ready();
                     if let Some(Some(row)) = &friends {
                         sections.insert(sections.len().min(1), row.clone());
                     }
                     show(sections, quick, chips, next);
-                    if wanted && ready.is_none() {
-                        late(gen, zp::discover_section());
+                    if behind {
+                        load_more();
                     }
-                    // bez połączonego Last.fm i ListenBrainz odpowiada pusto i nie rusza sieci
-                    if friends.is_none() && !row_hidden(&tr("friendsRow")) {
-                        late(gen, zp::friends_section());
+                    if discover {
+                        late(gen, "discoverRow", zp::discover_section());
+                    }
+                    if listened {
+                        late(gen, "friendsRow", zp::friends_section());
                     }
                 }
                 Err(e) => {
                     zp::diag::warn(format!("[app] home: {e}"));
                     if !STATE.with(|s| s.borrow().loaded) {
-                        with_window(|w| w.global::<Home>().set_state(2));
+                        let state = if e == innertube::EMPTY_PAGE { 3 } else { 2 };
+                        with_window(|w| w.global::<Home>().set_state(state));
                         // router bez internetu: system nie zgłosi powrotu, więc strona próbuje razem z okładkami
                         crate::covers::later(online);
                     }
@@ -390,22 +440,37 @@ pub fn load() {
 }
 
 // na końcu, żeby wiersz policzony po kilku sekundach nie przesunął tego, na co ktoś patrzy
-fn late(gen: u64, row: impl std::future::Future<Output = Option<Value>> + Send + 'static) {
+fn late(gen: u64, name: &'static str, row: impl std::future::Future<Output = Option<Value>> + Send + 'static) {
     zp::rt::spawn(async move {
-        let Some(row) = row.await else {
-            return;
-        };
+        let row = row.await;
         let _ = slint::invoke_from_event_loop(move || {
-            if STATE.with(|s| s.borrow().gen) == gen {
-                let next = STATE.with(|s| s.borrow().next.clone());
-                append(vec![row], Vec::new(), next);
+            if STATE.with(|s| s.borrow().gen) != gen {
+                return;
+            }
+            let (next, pinned) = STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                let key = late_key(name);
+                s.awaited.remove(&key);
+                (s.next.clone(), s.stale.contains(&key))
+            });
+            // pusta odpowiedź: przypięta wersja z ostatniego razu schodzi na końcu kanału
+            if row.is_some() || pinned {
+                append(row.into_iter().collect(), Vec::new(), next);
             }
         });
     });
 }
 
+/// Klucz (`shelf_key`) półki, która ma sam tytuł.
+fn late_key(name: &str) -> String {
+    tr(name).trim().to_lowercase()
+}
+
 fn chips_of(list: &[Value]) -> Vec<(String, String)> {
+    let off = zp::filters::hide_podcasts();
     list.iter()
+        // params chipu „Podcasty” we wszystkich językach: nastrój 12 w stanie 3 (włączony)
+        .filter(|c| !(off && c["params"].as_str().is_some_and(|p| p.contains("SgQIDBAD"))))
         .filter_map(|c| {
             Some((
                 c["title"].as_str()?.to_string(),
@@ -417,8 +482,10 @@ fn chips_of(list: &[Value]) -> Vec<(String, String)> {
 
 fn save_snapshot(sections: &[Value], quick: &[Value], chips: &[(String, String)]) {
     // 8 półek po 12 pozycji wystarcza na pierwszy ekran
+    let mut sections: Vec<&Value> = sections.iter().collect();
+    pinned_first(&mut sections, &pins(), |s| shelf_key(s));
     let sections: Vec<Value> = sections
-        .iter()
+        .into_iter()
         .take(8)
         .map(|s| {
             let mut s = s.clone();
@@ -440,9 +507,10 @@ fn save_snapshot(sections: &[Value], quick: &[Value], chips: &[(String, String)]
 fn shelf_from(s: &Value, key: String) -> ShelfData {
     let list = items(s).to_vec();
     ShelfData {
+        pinned: pins().contains(&key),
         key,
         title: s["title"].as_str().unwrap_or("").to_string(),
-        strap: s["strapline"].as_str().unwrap_or("").to_uppercase(),
+        strap: zp::i18n::upper(s["strapline"].as_str().unwrap_or("")),
         more: s["more"].clone(),
         video: is_video(&list),
         items: list,
@@ -482,7 +550,7 @@ fn show(
     let keep = zp::filters::Keep::now();
     STATE.with(|st| st.borrow_mut().raw = (sections.clone(), quick.clone()));
     let sections = keep.sections(sections);
-    let quick: Vec<Value> = quick.into_iter().filter(|t| keep.track(t, None)).collect();
+    let quick: Vec<Value> = quick.into_iter().filter(|t| keep.shows(t, None)).collect();
     let hidden = load_hidden();
     let mut shelves = Vec::new();
     if !quick.is_empty() && hidden.get(QUICK_PICKS_SHELF).is_none() {
@@ -499,6 +567,7 @@ fn show(
     if let Some(m) = mixes_shown(&keep, &hidden) {
         shelves.insert(mix_at.min(shelves.len()), m);
     }
+    pinned_first(&mut shelves, &pins(), |s| s.key.clone());
     let hero = quick
         .first()
         .or_else(|| sections.iter().find(|s| !is_hidden(&hidden, s) && !items(s).is_empty()).and_then(|s| items(s).first()))
@@ -527,7 +596,7 @@ fn show(
                 .collect()
         });
         home.set_chips(ModelRc::new(VecModel::from(chips)));
-        home.set_hero_eyebrow(tr("featured").to_uppercase().into());
+        home.set_hero_eyebrow(zp::i18n::upper(&tr("featured")).into());
         show_hero(w);
         MODEL.with(|m| {
             let rows: Vec<Shelf> = STATE.with(|s| s.borrow().shelves.iter().map(row_of).collect());
@@ -577,9 +646,21 @@ fn put_mixes(w: &AppWindow, mixes: Option<Value>) {
         MODEL.with(|m| m.remove(i));
     }
     if let Some(new) = new {
-        let quick = STATE.with(|s| s.borrow().shelves.first().is_some_and(|x| x.key == QUICK_PICKS_SHELF));
-        insert(w, 1 + usize::from(quick), new);
+        let keys: Vec<String> = STATE.with(|s| s.borrow().shelves.iter().map(|x| x.key.clone()).collect());
+        insert(w, mixes_at(&keys, &pins()), new);
     }
+}
+
+/// Miksy stoją za pierwszą półką z sieci, a przypięte tam, gdzie ich miejsce wśród przypiętych.
+fn mixes_at(shelves: &[String], pins: &[String]) -> usize {
+    let rank = |k: &str| pins.iter().position(|p| p == k).unwrap_or(pins.len());
+    let before = |r: usize| shelves.iter().take_while(|k| rank(k) < r).count();
+    let mine = rank(MIXES_SHELF);
+    if mine < pins.len() {
+        return before(mine);
+    }
+    let top = before(pins.len());
+    top + 1 + usize::from(shelves.get(top).is_some_and(|k| k == QUICK_PICKS_SHELF))
 }
 
 fn insert(w: &AppWindow, at: usize, s: ShelfData) {
@@ -607,6 +688,7 @@ fn row_of(s: &ShelfData) -> Shelf {
         can_next: s.cols > 0 && s.start + s.cols < total,
         epoch: s.epoch,
         dir: s.dir,
+        pinned: s.pinned,
     }
 }
 
@@ -781,16 +863,20 @@ fn on_reach(i: usize, on: bool) {
 fn on_layout(i: usize, cols: usize, thumb: f32) {
     let changed = STATE.with(|st| {
         let mut st = st.borrow_mut();
-        let Some(s) = st.shelves.get_mut(i) else {
-            return false;
-        };
-        let changed = s.cols != cols || (s.thumb - thumb).abs() > 0.01;
+        let s = st.shelves.get_mut(i)?;
+        // te same karty w innej szerokości mają już okładki, które Slint do tej pory skaluje
+        let same = s.cols == cols && s.thumb > 0.0;
+        let changed = !same || (s.thumb - thumb).abs() > 0.01;
         s.cols = cols;
         s.thumb = thumb;
-        changed
+        changed.then_some(same)
     });
-    if changed {
-        with_window(|w| refresh_page(w, i));
+    let Some(same) = changed else { return };
+    let fit = move || with_window(|w| refresh_page(w, i));
+    if same {
+        crate::stretch::settle(("home", i), fit);
+    } else {
+        fit();
     }
 }
 
@@ -859,6 +945,56 @@ fn on_hide(i: usize) {
         }
     };
     crate::toast::push_action(&text, crate::toast::Tone::Info, 5000, &tr("undo"), undo);
+}
+
+/// Przypięcie na górze strony albo odpięcie; po przypięciu strona wraca na górę, bo tam jest teraz półka.
+fn on_pin(i: usize) {
+    let Some(key) = STATE.with(|st| st.borrow().shelves.get(i).map(|s| s.key.clone())) else {
+        return;
+    };
+    let mut pins = pins();
+    let on = !pins.contains(&key);
+    pins.retain(|p| *p != key);
+    if on {
+        pins.insert(0, key);
+    }
+    prefs::put(PINS_KEY, &json!(pins).to_string());
+    STATE.with(|st| {
+        let st = st.borrow();
+        save_snapshot(&st.raw.0, &st.raw.1, &st.chips);
+    });
+    with_window(|w| {
+        crate::veil::view(w);
+        refilter();
+        if on {
+            let pages = w.global::<crate::ui::Pages>();
+            pages.set_top_rev(pages.get_top_rev() + 1);
+        }
+    });
+}
+
+/// Świeża wersja przypiętej półki z dalszej strony zajmuje miejsce starej; true, gdy trzeba szukać dalej.
+fn renew(sections: &[Value], keep: &zp::filters::Keep) -> bool {
+    for s in sections {
+        let key = shelf_key(s);
+        let at = STATE.with(|st| {
+            let mut st = st.borrow_mut();
+            if !st.stale.remove(&key) {
+                return None;
+            }
+            if let Some(old) = st.raw.0.iter_mut().find(|o| shelf_key(o) == key) {
+                *old = s.clone();
+            }
+            let new = keep.sections(vec![s.clone()]).pop()?;
+            let at = st.shelves.iter().position(|x| x.key == key)?;
+            st.shelves[at].items = items(&new).to_vec();
+            Some(at)
+        });
+        if let Some(at) = at {
+            with_window(|w| refresh_page(w, at));
+        }
+    }
+    STATE.with(|st| !st.borrow().stale.is_subset(&st.borrow().awaited))
 }
 
 /// Karta półki dla menu pod prawym przyciskiem.
@@ -943,6 +1079,7 @@ fn append(mut sections: Vec<Value>, quick: Vec<Value>, next: Option<(String, Opt
     with_window(whole);
     let keep = zp::filters::Keep::now();
     let hidden = load_hidden();
+    let behind = renew(&sections, &keep);
     let late = STATE.with(|st| {
         let mut st = st.borrow_mut();
         let have: HashSet<String> = st.raw.0.iter().map(title_key).collect();
@@ -956,7 +1093,7 @@ fn append(mut sections: Vec<Value>, quick: Vec<Value>, next: Option<(String, Opt
         late
     });
     // na końcu, bo półka wstawiona na górę przesunęłaby to, na co ktoś patrzy
-    let picks: Vec<Value> = quick.into_iter().filter(|t| late && keep.track(t, None)).collect();
+    let picks: Vec<Value> = quick.into_iter().filter(|t| late && keep.shows(t, None)).collect();
     let picks = (!picks.is_empty() && hidden.get(QUICK_PICKS_SHELF).is_none()).then(|| {
         shelf_from(&json!({ "title": tr("quickPicks"), "items": picks }), QUICK_PICKS_SHELF.into())
     });
@@ -990,6 +1127,28 @@ fn append(mut sections: Vec<Value>, quick: Vec<Value>, next: Option<(String, Opt
         });
     });
     with_window(|w| w.global::<Home>().set_more(if more { 1 } else { 0 }));
+    match (behind, more) {
+        (true, true) => load_more(),
+        (true, false) => with_window(drop_stale),
+        _ => {}
+    }
+}
+
+/// Kanał się skończył, a przypiętej półki w nim nie było: YouTube jej już nie daje.
+fn drop_stale(w: &AppWindow) {
+    let gone = STATE.with(|st| {
+        let mut st = st.borrow_mut();
+        let gone: HashSet<String> = st.stale.difference(&st.awaited).cloned().collect();
+        st.stale.retain(|k| !gone.contains(k));
+        st.raw.0.retain(|s| !gone.contains(&shelf_key(s)));
+        save_snapshot(&st.raw.0, &st.raw.1, &st.chips);
+        gone
+    });
+    whole(w);
+    while let Some(i) = STATE.with(|st| st.borrow().shelves.iter().position(|s| gone.contains(&s.key))) {
+        STATE.with(|st| st.borrow_mut().shelves.remove(i));
+        MODEL.with(|m| drop(m.remove(i)));
+    }
 }
 
 fn show_hero(w: &AppWindow) {
@@ -1046,26 +1205,48 @@ fn show_hero(w: &AppWindow) {
     });
 }
 
+/// Długi tytuł mierzy się przy każdej zmianie szerokości strony ok. 50 razy, a to 2 ms pierwszej klatki po kliknięciu.
+/// Szerokość całego tytułu pilnuje zapasu, bo zmienia się razem z krojem, rozmiarem i skalą.
+fn remembered(title: &str, measure: impl Fn(&str) -> f32) -> impl Fn(&str) -> f32 {
+    thread_local!(static SEEN: RefCell<(String, f32, HashMap<String, f32>)> = RefCell::default());
+    let whole = measure(title);
+    SEEN.with_borrow_mut(|s| {
+        if s.0 != title || s.1 != whole {
+            *s = (title.to_string(), whole, HashMap::new());
+        }
+    });
+    move |t| SEEN.with_borrow_mut(|s| *s.2.entry(t.to_string()).or_insert_with(|| measure(t)))
+}
+
+/// Pomiar tytułu krojem nagłówków stylu; po nim `set_probe_head(false)`, bo resztę napisów mierzy krój okna.
+pub fn head_probe(w: &AppWindow, size: f32, weight: i32, spacing: f32) {
+    let g = w.global::<crate::ui::Theme>();
+    w.set_probe_head(true);
+    w.set_probe_size(size * g.get_head_k());
+    w.set_probe_weight(if g.get_head_on() { g.get_fw_head() } else { weight });
+    w.set_probe_spacing(spacing * g.get_head_s());
+}
+
 /// Tytuł karty łamany jak h1 z max-width 16ch, a dłuższy na szerokość do okładki, bo karta ma miejsce na dwa wiersze.
 pub fn title_lines(w: &AppWindow, title: &str, bw: f32, size: f32) -> ModelRc<slint::SharedString> {
     let vw = w.window().size().to_logical(w.window().scale_factor()).width;
     let pad = (vw * 0.04).clamp(28.0, 48.0);
-    w.set_probe_size(size);
-    w.set_probe_weight(900);
-    w.set_probe_spacing(0.0);
+    head_probe(w, size, 900, 0.0);
     w.set_probe_text("0".into());
     let ch = w.get_probe_w();
-    w.set_probe_spacing(-1.5);
-    let measure = |t: &str| {
+    head_probe(w, size, 900, -1.5);
+    let measure = remembered(title, |t: &str| {
         w.set_probe_text(t.into());
         w.get_probe_w()
-    };
+    });
+    let measure = &measure;
     // okładka 240 px z odstępem stoi po prawej od 1100 px okna
-    let room = bw - 2.0 * pad - if vw > 1100.0 { 272.0 } else { 0.0 };
+    let room = bw - 2.0 * pad - if vw > 1100.0 { 272.0 + w.global::<crate::ui::Theme>().get_disc_room() } else { 0.0 };
     let mut lines = wrap(title, (16.0 * ch).min(room), measure);
     if lines.len() > 2 {
         lines = even(wrap(title, room, measure), measure);
     }
+    w.set_probe_head(false);
     let lines: Vec<_> = crate::playerview::clamp_lines(lines, 2).into_iter().map(Into::into).collect();
     ModelRc::new(VecModel::from(lines))
 }
@@ -1279,6 +1460,7 @@ pub fn install(w: &AppWindow) {
     home.on_reach(|i, on| on_reach(i as usize, on));
     home.on_page(|i, d| on_page(i as usize, d));
     home.on_hide(|i| on_hide(i as usize));
+    home.on_pin(|i| on_pin(i as usize));
     home.on_slid(|x, y, wide, gone| with_window(|w| crate::veil::below(w, [x, y, wide], gone)));
     home.on_open(|i, j, play| on_open(i as usize, j as usize, play));
     home.on_play_hero(play_hero);
@@ -1294,10 +1476,10 @@ pub fn install(w: &AppWindow) {
             if (old.0 - bw).abs() > 0.5 || (old.2 - size).abs() > 0.01 {
                 hero_lines(w);
             }
-            if (old.0 - bw).abs() > 0.5 || (old.1 - bh).abs() > 0.5 {
-                hero_backdrop(w);
-            }
         });
+        if (old.0 - bw).abs() > 0.5 || (old.1 - bh).abs() > 0.5 {
+            crate::stretch::settle(("home hero", 0), || with_window(hero_backdrop));
+        }
     });
     home.on_chip(|i| {
         let chip = STATE.with(|s| s.borrow().chips.get(i as usize).cloned());
@@ -1371,6 +1553,22 @@ mod tests {
     }
 
     #[test]
+    fn a_title_is_measured_once_until_its_font_changes() {
+        let calls = std::cell::Cell::new(0);
+        let run = |wide: f32| {
+            calls.set(0);
+            let m = super::remembered("one two", |t| {
+                calls.set(calls.get() + 1);
+                t.len() as f32 * wide
+            });
+            (m("one") + m("one"), calls.get())
+        };
+        assert_eq!(run(1.0), (6.0, 2));
+        assert_eq!(run(1.0), (6.0, 1), "z poprzedniego razu zostaje tylko pomiar całości");
+        assert_eq!(run(2.0), (12.0, 2), "inny krój mierzy się od nowa");
+    }
+
+    #[test]
     fn backdrop_keeps_cover_centre_under_scrim() {
         let src = image::RgbImage::from_fn(40, 40, |x, _| {
             if x < 20 {
@@ -1386,6 +1584,20 @@ mod tests {
         let right = s[50 * 400 + 380];
         assert!(left.r > left.b && right.b > right.r);
         assert!(right.b as u32 > left.r as u32);
+    }
+
+    #[test]
+    fn pinned_shelves_go_first_and_the_rest_keep_their_order() {
+        let pins = ["charts", "mixy"].map(String::from);
+        let mut keys = ["quick-picks", "mixy", "nowe", "charts"].map(String::from);
+        pinned_first(&mut keys, &pins, String::clone);
+        assert_eq!(keys, ["charts", "mixy", "quick-picks", "nowe"]);
+        assert_eq!(mixes_at(&keys, &pins), 4, "za szybkim wyborem i pierwszą półką z sieci");
+        assert_eq!(mixes_at(&keys[2..], &[]), 2);
+        assert_eq!(mixes_at(&keys, &["charts".into(), MIXES_SHELF.into(), "mixy".into()]), 1);
+        let shelf = |t: &str| json!({ "title": t });
+        let lost = missing_pins(&[shelf("Charts"), shelf("Mixy")], &[shelf("Mixy"), shelf("Nowe")], &pins);
+        assert_eq!(lost, [shelf("Charts")]);
     }
 
     #[test]
