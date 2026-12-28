@@ -3,6 +3,7 @@ import { KeyArea } from "press.slint";
 import { Tr, Nav } from "shell.slint";
 import { PageScroll, Icon, EmptyState, Thumb } from "feed.slint";
 import { SkinButton, SkinCard } from "skin.slint";
+import { RichPanel } from "skins.slint";
 import { WithTip } from "tip.slint";
 import { RecapHour, Rhythm, DayGrid, WeekChart } from "rhythm.slint";
 
@@ -113,8 +114,9 @@ component Panel inherits Rectangle {
 }
 
 component PanelTitle inherits Text {
-    font-size: 16px;
-    font-weight: 700;
+    font-size: 16px * Theme.head-k;
+    font-family: Theme.head-font;
+    font-weight: Theme.head-on ? Theme.fw-head : 700;
     color: Theme.text-primary;
     overflow: elide;
 }
@@ -230,7 +232,7 @@ component HourChart inherits Rectangle {
         height: 140px * h.part;
         border-top-left-radius: 4px * Theme.round;
         border-top-right-radius: 4px * Theme.round;
-        background: root.at == i ? Theme.accent-1 : Theme.accent-fill;
+        background: root.at == i ? (Theme.rich ? Theme.text-primary : Theme.accent-1) : Theme.chart;
     }
     Rectangle {
         y: 140px;
@@ -283,8 +285,9 @@ export component RecapView inherits Rectangle {
                     width: min(self.preferred-width, scroll.w);
                     height: self.preferred-height;
                     text: Recap.heading;
-                    font-size: 28px;
-                    font-weight: 700;
+                    font-size: 28px * Theme.head-k;
+                    font-family: Theme.head-font;
+                    font-weight: Theme.head-on ? Theme.fw-head : 700;
                     color: Theme.text-primary;
                     overflow: elide;
                 }
@@ -365,8 +368,9 @@ export component RecapView inherits Rectangle {
                                     width: parent.width - 34px;
                                     height: min(self.preferred-height, 3 * Theme.lh(self.font-size));
                                     text: t.value;
-                                    font-size: i == 0 ? 44px : t.small ? 20px : 30px;
-                                    font-weight: Theme.fw-bold;
+                                    font-size: (i == 0 ? 44px : t.small ? 20px : 30px) * Theme.head-k;
+                                    font-family: Theme.head-font;
+                                    font-weight: Theme.head-on ? Theme.fw-head : Theme.fw-bold;
                                     color: Theme.text-primary;
                                     wrap: word-wrap;
                                     overflow: elide;
@@ -441,8 +445,10 @@ export component RecapView inherits Rectangle {
 export component RecapBanner inherits Rectangle {
     height: 14px + max(30px, main.preferred-height) + 14px + 2px;
     border-radius: 16px * Theme.round;
-    background: @linear-gradient(110deg, Theme.fade(Theme.accent-1, 0.26) 0%, Theme.ink-a(0.04) 70%);
-    border-width: Theme.line-w;
+    if Theme.rich: RichPanel { small: true; }
+    background: Theme.rich ? transparent
+        : @linear-gradient(110deg, Theme.fade(Theme.accent-1, 0.26) 0%, Theme.ink-a(0.04) 70%);
+    border-width: Theme.rich ? 0 : Theme.line-w;
     border-color: Theme.skin == "contrast" ? Theme.line : Theme.ink-a(0.08);
     main-ta := KeyArea {
         radius: parent.border-radius;
@@ -469,8 +475,9 @@ export component RecapBanner inherits Rectangle {
         spacing: 2px;
         Text {
             text: Recap.banner-title;
-            font-size: 18px;
-            font-weight: 700;
+            font-size: 18px * Theme.head-k;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-on ? Theme.fw-head : 700;
             color: Theme.text-primary;
             overflow: elide;
         }
@@ -488,13 +495,20 @@ export component RecapBanner inherits Rectangle {
         height: Theme.lh(13.33px) + 16px;
         border-radius: min(Theme.pill, self.height / 2);
         property <color> fill: Theme.skin == "contrast" ? Theme.primary : Theme.accent-fill;
-        background: main-ta.has-hover || open-ta.has-hover ? self.fill.brighter(12%) : self.fill;
+        property <bool> hover: main-ta.has-hover || open-ta.has-hover;
+        background: Theme.rich ? transparent : self.hover ? self.fill.brighter(12%) : self.fill;
         animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        if Theme.rich: SkinButton {
+            hover: open.hover;
+            pressed: open-ta.pressed;
+            cta: true;
+            radius: open.border-radius;
+        }
         open-label := Text {
             text: Tr.get("recapBannerOpen", Tr.rev);
             font-size: 13.33px;
             font-weight: Theme.fw-semi;
-            color: Theme.btn-ink(#ffffff, Theme.skin == "contrast");
+            color: Theme.rich ? Theme.cta-ink(#ffffff) : Theme.skin == "contrast" ? Theme.on-primary : #ffffff;
         }
         open-ta := KeyArea {
             radius: parent.border-radius;

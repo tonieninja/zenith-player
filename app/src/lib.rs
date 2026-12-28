@@ -88,6 +88,7 @@ pub mod video;
 mod video_soft;
 pub mod own;
 pub mod paint;
+pub mod pane;
 pub mod place;
 pub mod pick;
 pub mod pickmenu;

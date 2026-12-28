@@ -4,6 +4,7 @@ import { KeyArea, Press } from "press.slint";
 import { TourRect } from "onboarding.slint";
 import { Tr, Nav } from "shell.slint";
 import { Wall } from "skin.slint";
+import { RichNav, RichSide, Bun } from "skins.slint";
 import { Thumb, ScrollBar } from "feed.slint";
 import { Rows } from "rows.slint";
 
@@ -56,8 +57,11 @@ component NavItem inherits Rectangle {
     in property <string> name: root.label;
     in property <bool> active;
     in property <bool> framed: true;
+    in property <bool> main;
+    in property <color> tile;
     in property <bool> muted;
     in property <bool> enabled: true;
+    in property <string> page;
     in property <length> icon-size: 22px;
     in property <length> font-size: 14px;
     in property <length> pad-left: 20px;
@@ -67,17 +71,17 @@ component NavItem inherits Rectangle {
     property <bool> hover: ta.has-hover || on-dots;
     property <string> skin: Theme.skin;
     property <bool> bare: skin == "coral" || skin == "fjord";
-    property <length> pad-y: skin == "coral" ? 7px : skin == "fjord" ? 8px : skin == "pixel" ? 5px : 10px;
+    property <length> pad-y: skin == "coral" ? 7px : skin == "fjord" ? 8px : skin == "pixel" ? 5px : main && Theme.mochi ? 13px : 10px;
     property <length> pl: skin == "coral" ? 12px : skin == "pixel" ? 8px : pad-left;
     property <length> pr: skin == "coral" ? 12px : skin == "pixel" ? 8px : pad-right;
     property <length> fs: skin == "coral" || skin == "pixel" ? 13px : skin == "fjord" ? 14px : font-size;
     property <length> b: framed && !bare ? 1px : 0;
     height: (Nav.icons ? icon-size + 24px : max(icon-size, fs * 1.33) + 2 * pad-y) + 2 * b;
     min-width: Nav.icons ? icon-size + 24px + 2 * b : 0;
-    border-radius: skin == "coral" ? 6px : 12px * Theme.round;
+    border-radius: skin == "coral" ? 6px : Theme.mochi ? self.height / 2 : 12px * Theme.round;
     border-width: b;
-    border-color: !active || skin == "pixel" ? transparent : skin == "contrast" ? Theme.text-primary : Theme.ink-a(0.1);
-    background: active && skin == "" ? @linear-gradient(135deg, Theme.ink-a(0.12) 0%, Theme.ink-a(0.04) 100%)
+    border-color: !active || Theme.rich || skin == "pixel" ? transparent : skin == "contrast" ? Theme.text-primary : Theme.ink-a(0.1);
+    background: Theme.rich ? transparent : active && skin == "" ? @linear-gradient(135deg, Theme.ink-a(0.12) 0%, Theme.ink-a(0.04) 100%)
         : !active ? (ta.pressed ? Theme.ink-a(0.11) : hover ? Theme.ink-a(0.06) : transparent)
         : skin == "coral" ? Theme.fill : skin == "fjord" ? Theme.fill-hover : skin == "pixel" ? Theme.mark : transparent;
     animate background, border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
@@ -86,6 +90,13 @@ component NavItem inherits Rectangle {
     drop-shadow-offset-y: lit > 0 && skin == "" ? 2px : 0;
     drop-shadow-blur: lit > 0 && skin == "" ? 12px : 0;
     drop-shadow-color: #000000.with-alpha(skin == "" ? 0.3 * Theme.shade * lit : 0);
+    if Theme.rich: RichNav {
+        lit: root.lit;
+        hover: root.hover;
+        pressed: ta.pressed;
+        main: root.main;
+        icons: Nav.icons;
+    }
     if lit > 0 && skin == "fjord": Rectangle {
         x: 0;
         width: 3px;
@@ -102,7 +113,7 @@ component NavItem inherits Rectangle {
         border-width: 1px;
         border-color: Theme.ink-a(0.06 * root.lit);
     }
-    if lit > 0 && !Nav.icons && (skin == "" || skin == "contrast"): Rectangle {
+    if lit > 0 && !Nav.icons && (skin == "" || (skin == "contrast" && !Theme.rich)): Rectangle {
         x: b + 10px;
         width: 3px;
         height: (parent.height - 2 * b) * 60% * root.lit;
@@ -129,15 +140,22 @@ component NavItem inherits Rectangle {
             source: root.cover;
         }
     }
+    property <bool> candy: Theme.mochi && root.main;
+    if root.candy: Bun {
+        x: icon-x + icon-size / 2 - 17px;
+        width: 34px;
+        height: 32px;
+        tint: root.tile;
+    }
     if !root.has-cover: Image {
         source: root.icon;
-        property <length> s: hover && (skin == "" || skin == "contrast") ? icon-size * 1.15 : icon-size;
+        property <length> s: (root.candy ? 0.86 : 1) * (hover && (skin == "" || skin == "contrast") ? icon-size * 1.15 : icon-size);
         animate s { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         width: s;
         height: s;
         x: icon-x + (icon-size - s) / 2;
         y: (parent.height - s) / 2;
-        colorize: skin == "coral" ? Theme.accent-1 : ink;
+        colorize: root.candy ? (root.tile.to-hsv().saturation > 0.55 ? #ffffff : #3b181d) : skin == "coral" ? Theme.accent-1 : ink;
         animate colorize { duration: Theme.dur(200ms); }
     }
     if !Nav.icons: Text {
@@ -146,7 +164,7 @@ component NavItem inherits Rectangle {
         width: max(0, parent.width - self.x - b - pr - (root.menu && root.hover ? 28px : 0));
         text: root.label;
         font-size: fs;
-        font-weight: Theme.fw-semi;
+        font-weight: Theme.mochi || (Theme.rich && root.active) ? Theme.fw-bold : Theme.fw-semi;
         color: ink;
         animate color { duration: Theme.dur(200ms); }
         vertical-alignment: center;
@@ -158,7 +176,11 @@ component NavItem inherits Rectangle {
         label: root.name;
         radius: parent.border-radius;
         enabled: root.enabled;
+        changed has-hover => { Rows.near(self.has-hover, "", 0, root.page); }
         pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                Rows.pressed("", 0, root.page);
+            }
             if root.menu && e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
                 root.menu-clicked(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, 0, 0);
             }
@@ -211,10 +233,11 @@ component SideBody inherits Rectangle {
     out property <TourRect> lib-rect: { x: lib.absolute-position.x, y: lib.absolute-position.y, w: lib.width, h: lib.height };
     out property <TourRect> plug-rect: { x: plug.absolute-position.x, y: plug.absolute-position.y, w: plug.width, h: gear.absolute-position.y + gear.height - plug.absolute-position.y };
     property <string> skin: Theme.skin;
-    property <length> pad-x: skin == "pixel" ? 8px : 16px;
-    property <length> pad-top: skin == "coral" ? 8px : skin == "pixel" ? 14px : 28px;
+    property <length> pad-x: skin == "pixel" ? 8px : Theme.rich && Nav.icons ? 6px : 16px;
+    property <length> pad-top: skin == "coral" ? 8px : skin == "pixel" ? 14px : Theme.mochi || Theme.clear ? 18px : Theme.rich ? 26px : 28px;
+    property <bool> drawn: skin == "";
     property <length> inner: self.width - 2 * pad-x;
-    property <length> brand-h: skin == "" ? Brand.h : label.preferred-height;
+    property <length> brand-h: drawn ? Brand.h : label.preferred-height;
     property <length> foot-fs: clamp(floor(14 * (inner - 61px) / max(1px, longest.preferred-width)) * 1px, 12px, 14px);
     longest := Text {
         visible: false;
@@ -224,27 +247,28 @@ component SideBody inherits Rectangle {
     }
 
     Image {
-        visible: skin == "";
+        visible: drawn;
         source: Brand.img;
         x: Nav.icons ? (parent.width - self.width) / 2 : pad-x + 12px - Brand.dx;
-        y: 28px - Brand.dy;
+        y: (skin == "" ? 28px : pad-top) - Brand.dy;
         width: Brand.w;
         height: Brand.img-h;
     }
     label := Text {
-        visible: skin != "";
+        visible: !drawn;
         x: Nav.icons ? (parent.width - self.width) / 2 : pad-x + 12px;
         y: pad-top;
         width: self.preferred-width;
-        text: Theme.look == "mono" ? "> zenith" : "ZENITH";
+        text: Theme.rich && Nav.icons ? (Theme.mochi ? "z" : "Z") : Theme.look == "mono" ? "> zenith" : Theme.mochi ? "zenith" : Theme.clear ? "Zenith" : "ZENITH";
+        font-family: Theme.rich ? Theme.head-font : Theme.font;
         color: Theme.text-primary;
-        font-weight: Theme.fw-heavy;
-        font-size: skin == "coral" ? 17px : skin == "fjord" ? 14px : skin == "pixel" ? 13px : Nav.icons ? 10px : 20px;
-        letter-spacing: skin == "fjord" ? 4.2px : skin == "coral" || skin == "pixel" || Theme.look == "mono" ? 0 : Nav.icons ? 1.5px : 6px;
+        font-weight: Theme.rich ? Theme.fw-head : Theme.fw-heavy;
+        font-size: skin == "coral" ? 17px : skin == "fjord" ? 14px : skin == "pixel" ? 13px : Theme.mochi ? 33px : Theme.clear || (Theme.hifi && Nav.icons) ? 24px : Theme.hifi ? 19px : Theme.paper ? 28px : Nav.icons ? 10px : 20px;
+        letter-spacing: skin == "fjord" ? 4.2px : skin == "coral" || skin == "pixel" || Theme.look == "mono" ? 0 : Theme.mochi ? -1.4px : Theme.clear ? -0.3px : Nav.icons ? (Theme.rich ? 0 : 1.5px) : Theme.rich ? 5px : 6px;
     }
 
     top := VerticalLayout {
-        property <length> gap: skin == "coral" ? 2px : skin == "pixel" ? 0 : 6px;
+        property <length> gap: skin == "coral" ? 2px : skin == "pixel" ? 0 : Theme.hifi ? 9px : Theme.mochi ? 4px : 6px;
         x: pad-x;
         y: pad-top + brand-h + 14px;
         width: inner;
@@ -307,12 +331,16 @@ component SideBody inherits Rectangle {
             }
         }
         home := NavItem {
+            main: true;
+            tile: Theme.petal;
             icon: @image-url("icons/house.svg");
             label: Tr.get("home", Tr.rev);
             active: Nav.tab == "home";
             clicked => { Nav.go("home"); }
         }
         disc := NavItem {
+            main: true;
+            tile: Theme.leaf;
             icon: @image-url("icons/compass.svg");
             label: Tr.get("explore", Tr.rev);
             active: Nav.tab == "explore" || Nav.tab == "charts" || Nav.tab == "new-releases" || Nav.tab == "moods-genres" || Nav.tab == "mood"
@@ -320,18 +348,24 @@ component SideBody inherits Rectangle {
             clicked => { Nav.go("explore"); }
         }
         if Nav.authed || Nav.has-taste: NavItem {
+            main: true;
+            tile: Theme.dark ? #e9bb6a : #eab95f;
             icon: @image-url("icons/sparkles.svg");
             label: Tr.get("forYou", Tr.rev);
             active: Nav.tab == "for-you";
             clicked => { Nav.go("for-you"); }
         }
         if Nav.has-taste: NavItem {
+            main: true;
+            tile: Theme.dark ? #fff6e6 : #ecd9b8;
             icon: @image-url("icons/chart-column.svg");
             label: Tr.get("recapTitle", Tr.rev);
             active: Nav.tab == "recap";
             clicked => { Nav.go("recap"); }
         }
         lib := NavItem {
+            main: true;
+            tile: #b3485a;
             icon: @image-url("icons/library.svg");
             label: Tr.get("library", Tr.rev);
             active: Nav.tab == "library" && !Nav.in-favorites;
@@ -344,10 +378,10 @@ component SideBody inherits Rectangle {
           Text {
             horizontal-stretch: 1;
             height: 15px;
-            text: skin == "coral" || skin == "pixel" ? Tr.get("playlistsTitle", Tr.rev) : Tr.get("playlistsTitle", Tr.rev).to-uppercase();
-            font-size: 11px;
+            text: skin == "coral" || skin == "pixel" || Theme.mochi ? Tr.get("playlistsTitle", Tr.rev) : Tr.upper(Tr.get("playlistsTitle", Tr.rev), Tr.rev);
+            font-size: Theme.mochi ? 13px : 11px;
             font-weight: skin == "coral" ? 600 : Theme.fw-heavy;
-            letter-spacing: skin == "coral" || skin == "pixel" ? 0 : 1.5px;
+            letter-spacing: skin == "coral" || skin == "pixel" || Theme.mochi ? 0 : 1.5px;
             color: Theme.text-muted;
             vertical-alignment: center;
           }
@@ -435,6 +469,7 @@ component SideBody inherits Rectangle {
                 has-cover: r.has-cover;
                 round-cover: r.round;
                 label: r.title;
+                page: r.id;
                 icon-size: 18px;
                 font-size: 13px;
                 strong: r.kind == "folder";
@@ -506,12 +541,12 @@ component SideBody inherits Rectangle {
         }
     }
 
-    if skin == "" || skin == "contrast": Rectangle {
+    if skin == "": Rectangle {
         x: parent.width - 2px;
         width: 1px;
-        background: Theme.glass > 0 || skin != "" ? transparent : Theme.ink-a(0.03);
+        background: Theme.glass > 0 ? transparent : Theme.ink-a(0.03);
     }
-    if skin != "fjord" && skin != "pixel": Rectangle {
+    if skin != "fjord" && skin != "pixel" && !Theme.scenic: Rectangle {
         x: parent.width - self.width;
         width: Theme.line-w;
         background: skin == "" ? Theme.ink-a(0.07) : Theme.line;
@@ -525,12 +560,13 @@ export component Sidebar inherits Rectangle {
     out property <TourRect> plug-rect: body.plug-rect;
     property <string> skin: Theme.skin;
     property <bool> plain: skin == "" && Theme.glass == 0;
-    background: Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : skin == "pixel" ? Theme.bg
+    background: Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : Theme.rich ? transparent : skin == "pixel" ? Theme.bg
         : skin != "" ? Theme.bar : @linear-gradient(180deg, Theme.bar.with-alpha(0.97) 0%, Theme.bg.with-alpha(0.99) 100%);
     drop-shadow-offset-x: plain ? 4px : 0;
     drop-shadow-blur: plain ? 24px : 0;
     drop-shadow-color: #000000.with-alpha(plain ? 0.3 * Theme.shade : 0);
 
+    if Theme.scenic: RichSide { }
     Flickable {
         mouse-drag-pan-enabled: false;
         viewport-height: body.height;

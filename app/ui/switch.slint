@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { KeyArea } from "press.slint";
 import { Bevel } from "skin.slint";
+import { RichSwitch } from "skins.slint";
 
 export component Switch inherits Rectangle {
     in property <bool> on;
@@ -16,7 +17,7 @@ export component Switch inherits Rectangle {
     height: 24px;
     border-radius: 12px;
     property <string> skin: Theme.skin;
-    property <bool> plain: skin == "" || skin == "contrast";
+    property <bool> plain: skin == "" || (skin == "contrast" && !Theme.rich);
     border-width: plain ? 1px : 0;
     border-color: root.on ? Theme.ink-a(0.5) : Theme.ink-a(ka.has-hover ? 0.32 : 0.16);
     animate border-color { duration: Theme.dur(150ms); }
@@ -30,6 +31,10 @@ export component Switch inherits Rectangle {
         background: @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%);
         opacity: root.on ? 1 : 0;
         animate opacity { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    }
+    if Theme.rich: RichSwitch {
+        on: root.on;
+        push: root.push;
     }
     if skin == "pixel": Rectangle {
         x: parent.width - 19px;

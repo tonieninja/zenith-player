@@ -69,8 +69,8 @@ export component DayGrid inherits Rectangle {
         y: 18px + mod(i, 7) * root.step;
         width: root.cell;
         height: root.cell;
-        border-radius: Theme.skin == "pixel" ? 0 : min(3px, root.cell / 4);
-        background: d.level == 0 ? Theme.ink-a(0.08) : Theme.fade(Theme.accent-fill, d.level * 0.25);
+        border-radius: Theme.skin == "pixel" || Theme.paper ? 0 : min(3px, root.cell / 4);
+        background: d.level == 0 ? Theme.ink-a(0.08) : Theme.fade(Theme.chart, d.level * 0.25);
         opacity: d.outside && !self.chosen ? 0.4 : 1;
         border-width: self.chosen ? 1px : 0;
         border-color: Theme.text-primary;
@@ -116,7 +116,7 @@ export component WeekChart inherits VerticalLayout {
             width: max(parent.border-radius * 2, parent.width * d.part);
             visible: d.part > 0;
             border-radius: parent.border-radius;
-            background: Theme.fade(Theme.accent-fill, 0.55);
+            background: Theme.fade(Theme.chart, 0.55);
         }
         Text {
             x: 10px;
