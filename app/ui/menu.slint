@@ -1,5 +1,6 @@
 // Rozwijane menu: jedno naraz, położenie liczy Rust
 import { Theme } from "theme.slint";
+import { Frost } from "skins.slint";
 import { Bevel } from "skin.slint";
 import { Spinner } from "spinner.slint";
 
@@ -17,6 +18,8 @@ export struct MenuItem {
 // prawy przycisk na utworze: strona, pozycja (na półkach numer półki i karty) i punkt w px okna
 export global TrackCtx {
     callback open(string, int, int, length, length);
+    // klik w wykonawcę („artist”), album („album”) albo serce („like”) wiersza
+    callback go(string, int, string);
 }
 
 export global Menu {
@@ -167,13 +170,17 @@ export component MenuLayer inherits Rectangle {
     out property <length> panel-h: min(list.preferred-height + 14px, Menu.max-h);
     property <int> turn: Menu.turn;
     property <int> count: Menu.items.length;
+    // świeżo otwarte menu niczego nie podświetla, więc pierwsza strzałka w dół wskazuje pierwszą pozycję
+    property <bool> fresh;
     changed turn => {
+        fresh = true;
         if Menu.open {
             fl.content-y = -Menu.start * 1px;
             fs.focus();
         }
     }
     function move(next: int) {
+        fresh = false;
         Menu.cur = next;
         Menu.keys = true;
     }
@@ -186,13 +193,14 @@ export component MenuLayer inherits Rectangle {
         // skórki: coral --line 10 px, fjord --edge 8 px, oba na --raised; pixel płytka 3D, contrast na tle
         property <string> skin: Theme.skin;
         border-radius: skin == "coral" ? 10px : skin == "fjord" ? 8px : 12px * Theme.round;
-        background: skin == "coral" || skin == "fjord" ? Theme.raised : skin == "pixel" ? Theme.bar : skin == "contrast" ? Theme.bg
+        background: skin == "coral" || skin == "fjord" || Theme.rich ? Theme.raised : skin == "pixel" ? Theme.bar : skin == "contrast" ? Theme.bg
             : Theme.raised-2;
         border-width: skin == "pixel" ? 0 : 1px;
-        border-color: skin == "coral" || skin == "contrast" ? Theme.line : skin == "fjord" ? Theme.edge : Theme.ink-a(0.14);
+        border-color: Theme.rich ? Theme.sheet-line : skin == "coral" || skin == "contrast" ? Theme.line : skin == "fjord" ? Theme.edge : Theme.ink-a(0.14);
+        Frost { r: parent.border-radius; }
         drop-shadow-offset-y: Menu.layered ? 0 : skin == "coral" ? 12px : skin == "fjord" ? 8px : 18px;
         drop-shadow-blur: Menu.layered ? 0 : skin == "coral" ? 36px : skin == "fjord" ? 16px : 40px;
-        drop-shadow-color: Menu.layered || skin == "pixel" || skin == "contrast" ? transparent
+        drop-shadow-color: Menu.layered || skin == "pixel" || (skin == "contrast" && !Theme.rich) ? transparent
             : #000000.with-alpha(skin == "coral" ? 0.4 * Theme.shade + 0.08 : skin == "fjord" ? 0.3 * Theme.shade : 0.55 * Theme.shade);
         if skin == "pixel": Bevel { }
         opacity: 0;
@@ -216,7 +224,7 @@ export component MenuLayer inherits Rectangle {
                 }
                 // strzałki zawijają się na końcach listy
                 if e.text == Key.DownArrow {
-                    root.move(Math.mod(Menu.cur + 1, root.count));
+                    root.move(root.fresh && !Menu.keys && !Menu.items[Menu.cur].mark ? Menu.cur : Math.mod(Menu.cur + 1, root.count));
                     return accept;
                 }
                 if e.text == Key.UpArrow {
@@ -286,6 +294,7 @@ export component MenuLayer inherits Rectangle {
                     avail: list.width;
                     clicked => { Menu.select(item.key); }
                     hovered => {
+                        root.fresh = false;
                         Menu.keys = false;
                         Menu.cur = i;
                     }

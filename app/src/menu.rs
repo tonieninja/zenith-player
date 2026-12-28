@@ -28,14 +28,14 @@ thread_local! {
     static CURSOR: Cell<(f64, f64)> = const { Cell::new((-1.0, -1.0)) };
 }
 
-/// Lista ma najwyżej 320×300 px (minutnik ma osiem pozycji), chyba że jej pole jest szersze.
+/// Lista ma najwyżej 320×300 px, chyba że jej pole jest szersze.
 const MAX_W: f32 = 320.0;
 const MAX_H: f32 = 300.0;
 
-/// Menu przycisku ma 300 px, a menu utworu do 720 px nad paskiem odtwarzacza.
+/// Menu przycisku ma 300 px, wyłącznik mieści swoje 11 pozycji, a menu utworu sięga 720 px nad paskiem odtwarzacza.
 fn max_h(w: &AppWindow, id: &str) -> f32 {
     if id != "track" {
-        return MAX_H;
+        return if id == "sleep" { 380.0 } else { MAX_H };
     }
     let view = w.window().size().to_logical(w.window().scale_factor());
     720f32.min(view.height - w.get_player_h() - 16.0).max(MAX_H)
@@ -78,6 +78,8 @@ pub fn install(w: &AppWindow) {
         crate::preview::event(&w, ev);
         #[cfg(not(windows))]
         frame(&w, ev);
+        #[cfg(target_os = "macos")]
+        win.with_winit_window(|win| crate::mac::lights(&w, win));
         match ev {
             WindowEvent::CursorMoved { position, .. } => {
                 let x = crate::layers::flip_x(w.window(), position.x as f32, 1.0);
@@ -126,9 +128,16 @@ pub fn install(w: &AppWindow) {
             // zmiana rozmiaru zamyka menu zamiast przesuwać je za przyciskiem; przesuwać, gdy będzie potrzeba
             WindowEvent::Resized(_) => {
                 close(&w);
+                crate::stretch::moved();
                 crate::cinema::resized(&w);
             }
             WindowEvent::Focused(false) => crate::notices::focus_lost(),
+            WindowEvent::Focused(true) => {
+                crate::notices::focus_back();
+                crate::update::back();
+                // tapetę zmienia się w innym oknie, więc po powrocie mogła być już inna
+                crate::pane::refresh(&w);
+            }
             WindowEvent::DroppedFile(path) => crate::dropped::file(path),
             WindowEvent::ThemeChanged(t) => {
                 crate::appearance::system_theme(*t == winit::window::Theme::Light)

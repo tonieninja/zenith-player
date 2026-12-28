@@ -34,6 +34,7 @@ pub fn filters_changed() {
     browse::refilter();
     library::refilter();
 }
+pub mod after;
 pub mod effects;
 pub mod engine;
 pub mod episode;
@@ -90,6 +91,7 @@ pub mod video;
 mod video_soft;
 pub mod own;
 pub mod paint;
+pub mod pane;
 pub mod place;
 pub mod pick;
 pub mod pickmenu;
@@ -119,12 +121,15 @@ pub mod sharecard;
 pub mod shell;
 pub mod shot;
 pub mod sidebar;
+pub mod signin;
 pub mod skin;
 pub mod smart;
+pub mod resume;
 pub mod sorts;
 pub mod sound;
 pub mod spotify;
 pub mod spotify_play;
+pub mod stretch;
 pub mod studio;
 pub mod suggest;
 #[cfg(windows)]
@@ -149,6 +154,7 @@ pub fn rescale(w: &ui::AppWindow) {
     player::set_glows(w);
     home::rescale(w);
     explore::rescale(w);
+    pane::refresh(w);
 }
 
 pub use zenith_ui as ui;

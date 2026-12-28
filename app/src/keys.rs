@@ -50,6 +50,7 @@ const ACTIONS: &[Action] = &[
     a("bell", &["B"], false, false),
     a("fullscreen", &["F11"], false, true),
     a("mini-player", &[], false, false),
+    a("sleep", &[], false, false),
     a("settings", &["Ctrl+,"], false, true),
     a("zoom-in", &["Ctrl+Plus", "Ctrl+="], true, true),
     a("zoom-out", &["Ctrl+-"], true, true),
@@ -221,6 +222,7 @@ fn label(id: &str) -> &'static str {
         "bell" => "bellTitle",
         "fullscreen" => "fullScreen",
         "mini-player" => "pluginName_mini-player",
+        "sleep" => "sleepTimer",
         "settings" => "settings",
         "zoom-in" => "zoomIn",
         "zoom-out" => "zoomOut",
@@ -683,12 +685,13 @@ pub fn modal(w: &AppWindow) -> bool {
         || w.global::<crate::ui::Lic>().get_open()
         || w.global::<crate::ui::Pick>().get_open()
         || w.global::<crate::ui::Studio>().get_open()
+        || w.global::<crate::ui::Upd>().get_open()
         || w.global::<crate::ui::Form>().get_open()
 }
 
 /// Zamyka okno leżące najwyżej, kolejność jak warstwy w app.slint.
 fn close_top(w: &AppWindow) -> bool {
-    use crate::ui::{Form, Lic, LibDlg, Mv, Onb, Pick, Pm, RadioMany, Studio};
+    use crate::ui::{Form, Lic, LibDlg, Mv, Onb, Pick, Pm, RadioMany, Studio, Upd};
     if w.global::<Form>().get_open() {
         w.global::<Form>().invoke_close();
     } else if w.global::<Pick>().get_open() {
@@ -699,6 +702,8 @@ fn close_top(w: &AppWindow) -> bool {
         w.global::<LibDlg>().invoke_close();
     } else if w.global::<Studio>().get_open() {
         w.global::<Studio>().invoke_act("close".into());
+    } else if w.global::<Upd>().get_open() {
+        w.global::<Upd>().invoke_answer(0);
     } else if w.global::<Lic>().get_open() {
         w.global::<Lic>().invoke_close();
     } else if w.global::<Mv>().get_open() {
@@ -740,8 +745,8 @@ pub fn run(w: &AppWindow, id: &str) {
         "bell" => crate::bell::open_home(w),
         "seek-forward" | "seek-back" => zp::tray_action(id),
         "next-chapter" | "prev-chapter" => crate::marks::jump(id == "next-chapter"),
-        "volume-up" => crate::player::step_volume(0.05),
-        "volume-down" => crate::player::step_volume(-0.05),
+        "volume-up" => crate::player::step_volume(1.0),
+        "volume-down" => crate::player::step_volume(-1.0),
         "like" => crate::favorites::toggle(),
         "dislike" => crate::favorites::toggle_dislike(),
         "recognize" | "swap-output" => zp::tray_action(id),
@@ -762,6 +767,10 @@ pub fn run(w: &AppWindow, id: &str) {
         "fullscreen" => crate::cinema::toggle(w),
         "nerd-stats" => crate::nerd::toggle(w),
         "mini-player" => crate::settings::toggle_entry("mini-player"),
+        "sleep" => {
+            let now = w.global::<Now>();
+            now.set_sleep_ask(now.get_sleep_ask() + 1);
+        }
         // edycja skrótów w ustawieniach zamiast osobnego okna
         "shortcuts" => w.global::<Nav>().invoke_go("settings:shortcuts:keyboard-shortcuts".into()),
         _ => {}

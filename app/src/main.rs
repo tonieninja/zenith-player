@@ -126,7 +126,7 @@ fn lyrics_demo(window: &AppWindow, t: &zenith::theme::Tokens) {
                 idx.set((idx.get() + 1) % 30);
                 let mut rail = rail.borrow_mut();
                 let _ = rail.set_clock(idx.get() as f64 * 4.0, 1.0);
-                let _ = rail.set_active(Some(idx.get()));
+                let _ = rail.set_active(Some(idx.get())).and_then(|_| rail.finish());
             },
         );
         std::mem::forget(timer);
@@ -250,13 +250,12 @@ fn close(window: &AppWindow, tray: bool) {
             return;
         }
     }
-    let _ = window.hide();
-    engine::set_visible(false);
+    zenith::tray::put_away(window);
 }
 
 fn main() -> Result<(), slint::PlatformError> {
     zenith::harden::start();
-    if zenith_player_lib::run_child() || zenith::potoken::run_child() {
+    if zenith_player_lib::run_child() || zenith::potoken::run_child() || zenith::signin::run_child() {
         return Ok(());
     }
     #[cfg(windows)]
@@ -297,14 +296,17 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::account::boot();
     zenith::update::boot();
     // ustawienia leżą w bazie, którą otwiera dopiero start silnika; okno winit powstaje przy show()
+    zenith::settings::from_system();
     i_slint_backend_winit::set_zoom(zenith::settings::saved_zoom());
     zenith::settings::apply_side();
+    zenith::skin::warm_fonts();
     let tokens = zenith::appearance::install(&window);
     zenith::app_icon::install(&window);
     zenith::shell::install(&window);
     zenith::flight::install(&window);
     zenith::keys::install(&window);
     zenith::settings::apply_panel_gap(&window);
+    zenith::settings::keep_on_top(&window);
     zenith::home::install(&window);
     zenith::recent::install(&window);
     zenith::bell::install(&window);
@@ -319,6 +321,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::results::install(&window);
     zenith::browse::install(&window);
     zenith::collection::install(&window);
+    zenith::after::install(&window);
     zenith::episode::install(&window);
     zenith::play::install(&window);
     zenith::suggest::install(&window);
@@ -331,6 +334,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::notices::database(zenith_player_lib::db_notice());
     zenith::settings::install(&window);
     zenith::licenses::install(&window);
+    zenith::update::install(&window);
     zenith::topbar::install(&window);
     zenith::onboarding::install(&window);
     zenith::playlists::install(&window);
@@ -359,6 +363,7 @@ fn main() -> Result<(), slint::PlatformError> {
             Some(id) => zenith::playlists::open_at(id.trim_start_matches(':')),
             None if view == "move" => zenith::transfer::open_move(None),
             None if view == "onboarding" => zenith::onboarding::replay(),
+            None if view == "update" => zenith::update::preview(),
             // miejsce bierze z ekranów okna głównego, a to powstaje dopiero w pętli zdarzeń
             None if view.starts_with("quick") => {
                 let search = view == "quick-search";
@@ -380,6 +385,9 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith_player_lib::first_launch(&args);
     shot_on_start(&window);
     let tray = zenith::tray::install(&window, zenith::shell::quit);
+    // AppKit ustala miejsce programu dopiero przy starcie pętli zdarzeń
+    #[cfg(target_os = "macos")]
+    slint::Timer::single_shot(std::time::Duration::ZERO, zenith::mac::places);
     zenith::hotkeys::install(engine::ID);
     zenith::player::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
     zenith::effects::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
@@ -392,6 +400,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::place::restore(&window);
     // logo zależy od szerokości okna; składane wcześniej powstawało na starcie cztery razy po 2,5 ms
     zenith::brand::install(&window, &tokens);
+    zenith::pane::install(&window);
     if !(tray && zenith_player_lib::launched_minimized(&args) && zenith::tray::reachable()) {
         window.show()?;
         zenith::tray::first_shown(&window);
