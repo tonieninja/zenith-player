@@ -2,7 +2,7 @@
 pub(crate) use crate::ago::tracks_label;
 use crate::covers::{self, Size};
 use crate::toast::{self, Tone};
-use crate::ui::{AppWindow, Lib, LibChip, LibDlg, LibGroup, LibRow, LibTile, MenuItem, Nav};
+use crate::ui::{AppWindow, Lib, LibChip, LibDlg, LibGroup, LibRow, LibTile, MenuItem, Nav, Now};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
@@ -10,7 +10,6 @@ use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
-use std::sync::mpsc::SendError;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use unicode_normalization::UnicodeNormalization;
@@ -36,9 +35,11 @@ pub(crate) const CATS: [(&str, &str, bool); 15] = [
     ("spotify", "libSpotify", false),
 ];
 
-/// Zakładka pokazuje się z kontem YouTube, gdy go wymaga, a Spotify dopiero po połączeniu.
+/// Zakładka pokazuje się z kontem YouTube, gdy go wymaga, Spotify po połączeniu, a podcasty, póki nie są ukryte.
 pub(crate) fn has_cat(w: &AppWindow, id: &str, account: bool, authed: bool) -> bool {
-    (authed || !account) && (id != "spotify" || crate::spotify::ready(w))
+    (authed || !account)
+        && (id != "spotify" || crate::spotify::ready(w))
+        && (id != "podcasts" || !zp::filters::hide_podcasts())
 }
 
 /// Konto Spotify doszło albo znikło: zakładka razem z nim.
@@ -91,6 +92,7 @@ fn local_view(cat: &str) -> Option<&'static str> {
     match cat {
         "localAlbums" => Some("albums"),
         "localArtists" => Some("artists"),
+        "localFolders" => Some("folders"),
         _ => None,
     }
 }
@@ -116,7 +118,7 @@ fn empty_key(cat: &str) -> &'static str {
         "uploads" | "uploadAlbums" => "libEmptyUploads",
         "collections" => "libLocalEmpty",
         "downloads" => "settingDownloadsDesc",
-        "local" | "localAlbums" | "localArtists" => "libEmptyLocal",
+        "local" | "localAlbums" | "localArtists" | "localFolders" => "libEmptyLocal",
         "server" | "serverArtists" | "serverPlaylists" | "serverStarred" => "libEmptyServer",
         "history" | "heard" => "libEmptyHistory",
         _ => "libraryNoItems",
@@ -161,8 +163,9 @@ impl ListView {
 fn has_grid(cat: &str) -> bool {
     matches!(
         cat,
-        "playlists" | "albums" | "artists" | "subscriptions" | "uploadAlbums" | "spotify" | "localAlbums" | "localArtists"
-    ) || (server_view(cat).is_some() && cat != "serverStarred")
+        "playlists" | "albums" | "artists" | "subscriptions" | "uploadAlbums" | "spotify"
+    ) || local_view(cat).is_some()
+        || (server_view(cat).is_some() && cat != "serverStarred")
 }
 
 /// Utwór listy jako tekst JSON: `Value` zajmuje ok. 2,3 KB, tekst ok. 0,4 KB, a lista miewa 10 000 pozycji.
@@ -249,6 +252,8 @@ struct St {
     list: String,
     // przeliczone przez render
     page: Option<(String, String)>,
+    // wiersz dla „Od utworu N”
+    resume: Option<usize>,
     // wszystkie utwory strony w kolejności źródła, tylko przy wyszukiwaniu; bez niego to te same co `rows`
     all: Vec<Packed>,
     rows: Vec<Packed>,
@@ -263,6 +268,8 @@ struct St {
     thumbs: HashMap<String, Image>,
     asked: HashSet<String>,
     window: (usize, usize),
+    /// adresy okładek wierszy w oknie: każda gotowa rozpakowywała je wszystkie w trakcie przewijania
+    urls: Vec<String>,
     vis: (f32, f32),
     width: f32,
     // siatka okładek: kolumny (0 to lista) i szerokość karty
@@ -282,6 +289,7 @@ thread_local! {
     static SPARE: crate::rows::Spare = crate::rows::Spare::default();
     /// z czego powstały chipy, które stoją na stronie
     static CHIPS: RefCell<String> = RefCell::default();
+    static AHEAD: RefCell<Option<Ahead>> = const { RefCell::new(None) };
 }
 
 fn with_window(f: impl FnOnce(&AppWindow)) {
@@ -489,6 +497,10 @@ pub fn toggle_pin(sh: &Value, item: &Value) -> Option<Value> {
         for k in ["id", "type", "title", "artist", "cover"] {
             p.insert(k.into(), item.get(k).cloned().unwrap_or(json!("")));
         }
+        // kafelek z „Ostatnio słuchane” niesie okładkę utworu, nie zdjęcie wykonawcy
+        if item["type"] == "artist" {
+            p.insert("cover".into(), covers::url(item, Size::Medium).into());
+        }
         pins.push(Value::Object(p));
     }
     next["pins"] = Value::Array(pins);
@@ -686,7 +698,7 @@ fn type_label(t: &Value) -> String {
         (_, "podcast") => "typePodcast",
         _ => "typeTrack",
     };
-    tr(key).to_uppercase()
+    zp::i18n::upper(&tr(key))
 }
 
 fn collection_of(view: &str) -> Option<i64> {
@@ -748,10 +760,14 @@ fn library_page(st: &St) -> Option<(String, String, String)> {
 
 /// Utwory we „Wszystko” to Ulubione, więc znikają z nich te same co na ich własnej stronie; pusta sekcja też.
 fn kept_sections(mut all: Vec<Value>, keep: &zp::filters::Keep) -> Vec<Value> {
-    if keep.any() {
+    if keep.any() || keep.podcasts {
         all.retain_mut(|sec| {
             let Some(items) = sec["items"].as_array_mut() else { return true };
-            items.retain(|t| t["type"] != "track" || keep.track(t, Some("__favorites")));
+            items.retain(|t| match t["type"].as_str() {
+                Some("track") => keep.track(t, Some("__favorites")),
+                Some("podcast") => !keep.podcasts,
+                _ => true,
+            });
             !items.is_empty()
         });
     }
@@ -893,8 +909,13 @@ fn chips(w: &AppWindow) {
                 cat == "uploadAlbums",
             ),
         ],
-        _ if on_disk => [("local", "libSongs"), ("localAlbums", "libAlbums"), ("localArtists", "libArtists")]
-            .map(|(id, key)| (id.to_string(), tr(key), cat == id))
+        _ if on_disk => [
+            ("local", "libSongs"),
+            ("localAlbums", "libAlbums"),
+            ("localArtists", "libArtists"),
+            ("localFolders", "libFolders"),
+        ]
+        .map(|(id, key)| (id.to_string(), tr(key), cat == id))
             .to_vec(),
         _ if on_server => ["server", "serverArtists", "serverPlaylists", "serverStarred"]
             .into_iter()
@@ -1289,8 +1310,15 @@ fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
         _ => String::new(),
     };
     lib.set_remove_label(remove.into());
+    let find = |track: &str| {
+        let id = format!("\"id\":\"{track}\"");
+        rows.iter().position(|r| r.text.contains(&id))
+    };
+    let at = all.is_empty().then(|| crate::resume::place(&page.1, rows.len(), find)).flatten();
+    lib.set_resume(crate::resume::label(at));
     let fresh = ST.with(|s| {
         let mut s = s.borrow_mut();
+        s.resume = at;
         s.all = all;
         s.tops = (0..rows.len()).map(|i| i as f32 * TRACK_ROW).collect();
         s.heads.clear();
@@ -1469,6 +1497,23 @@ fn window(w: &AppWindow) {
     lay(w, false);
 }
 
+/// Wiersz granego utworu na stronie listy, do którego przewija przycisk paska narzędzi.
+fn playing(w: &AppWindow) {
+    let (lib, now) = (w.global::<Lib>(), w.global::<Now>());
+    // szukanie w tekście, bo rozpakowanie 10 000 wierszy trwałoby kilka klatek
+    let ids: Vec<String> = [now.get_track_id(), now.get_from_id()]
+        .iter()
+        .filter(|id| !id.is_empty() && lib.get_mode() == 2)
+        .map(|id| format!("\"id\":{}", json!(id.as_str())))
+        .collect();
+    let y = ST.with(|s| {
+        let s = s.borrow();
+        let i = s.rows.iter().position(|r| ids.iter().any(|id| r.text.contains(id)))?;
+        s.tops.get(i).copied()
+    });
+    lib.set_playing_y(y.unwrap_or(-1.0));
+}
+
 /// `moved`: lista tylko się przewinęła, więc wiersze, które już są w oknie, zostają bez rozpakowywania.
 fn lay(w: &AppWindow, moved: bool) {
     let mode = w.global::<Lib>().get_mode();
@@ -1495,6 +1540,7 @@ fn lay(w: &AppWindow, moved: bool) {
             st.asked.clear();
         }
         let old = st.window;
+        let was = std::mem::take(&mut st.urls);
         if crate::rows::apart(old, st.range()) {
             crate::rows::spread(&SPARE, w, |w| lay(w, true));
         }
@@ -1512,11 +1558,13 @@ fn lay(w: &AppWindow, moved: bool) {
             st.asked.retain(|u| kept.contains(u));
         }
         let mut want = Vec::new();
+        let mut urls = Vec::new();
         let mut unknown = Vec::new();
         let rows: Vec<LibRow> = (from..to)
             .map(|i| {
-                let same = i.checked_sub(old.0).and_then(|k| had.get(k));
-                if let Some(r) = same.filter(|r| r.index == i as i32) {
+                let same = i.checked_sub(old.0).and_then(|k| had.get(k).zip(was.get(k)));
+                if let Some((r, url)) = same.filter(|(r, _)| r.index == i as i32) {
+                    urls.push(url.clone());
                     return r.clone();
                 }
                 let t = &st.rows[i].value();
@@ -1525,6 +1573,7 @@ fn lay(w: &AppWindow, moved: bool) {
                 }
                 let url = st.cover_url(t);
                 let cover = st.thumbs.get(&url).cloned();
+                urls.push(url.clone());
                 if !st.asked.contains(&url) {
                     want.push(url);
                 }
@@ -1578,6 +1627,7 @@ fn lay(w: &AppWindow, moved: bool) {
             })
             .collect();
         st.asked.extend(want.iter().cloned());
+        st.urls = urls;
         own_plays(unknown);
         (rows, want, st.px)
     });
@@ -1586,6 +1636,9 @@ fn lay(w: &AppWindow, moved: bool) {
     let old: Vec<_> = ROWS.with(|m| m.iter().map(|r| line(&r)).collect());
     crate::veil::rows(w, top, &old, &rows.iter().map(line).collect::<Vec<_>>());
     ROWS.with(|m| crate::rows::sync(m, rows));
+    if !moved {
+        playing(w);
+    }
     w.global::<Lib>().set_own_col(on && mode == 2);
     w.global::<Lib>().set_count(ST.with(|s| s.borrow().rows.len()) as i32);
     for url in want {
@@ -1602,11 +1655,7 @@ fn fetch(url: String, px: u32) {
                 return Vec::new();
             }
             s.thumbs.insert(url.clone(), img.clone());
-            let (from, to) = s.window;
-            (from..to.min(s.rows.len()))
-                .filter(|&i| s.cover_url(&s.rows[i].value()) == url)
-                .map(|i| i - from)
-                .collect()
+            s.urls.iter().enumerate().filter(|(_, u)| **u == url).map(|(i, _)| i).collect()
         });
         ROWS.with(|m| {
             for i in at {
@@ -1646,6 +1695,8 @@ pub fn open(w: &AppWindow, entry: &str) {
             Some(c) => (c.to_string(), view.to_string()),
             None => (s.cat.clone(), s.view.clone()),
         };
+        // ukryta zakładka zostaje w historii i jako strona startowa
+        let c = if c == "podcasts" && zp::filters::hide_podcasts() { "landing".to_string() } else { c };
         // wiersze poprzedniej zakładki znikają, bo nowe dopiero się wczytają
         if s.cat != c || s.view != v {
             s.cat = c;
@@ -1703,15 +1754,22 @@ pub fn forget_likes() {
         s.likes.clear();
         s.likes_at = None;
     });
+    crate::favorites::forget();
+}
+
+/// Serca w wierszach po zmianie listy ulubionych albo polubionych konta.
+pub fn mark_hearts() {
+    ST.with(|s| crate::favorites::marked(&s.borrow().likes));
 }
 
 /// Zdjęte serce znika też z polubionych konta, bo ich świeża lista przychodzi dopiero po minutach.
 pub fn drop_likes(ids: &[String]) {
     ST.with(|s| s.borrow_mut().likes.retain(|t| !ids.iter().any(|id| t["id"] == id.as_str())));
+    crate::favorites::dropped(ids);
 }
 
 pub fn liked_on_account(id: &str) -> bool {
-    ST.with(|s| s.borrow().likes.iter().any(|t| t["id"] == id))
+    crate::favorites::seen_liked(id) || ST.with(|s| s.borrow().likes.iter().any(|t| t["id"] == id))
 }
 
 /// Własny serwer podłączony albo odłączony: zakładka pojawia się i znika.
@@ -1939,6 +1997,34 @@ fn load_heard(req: u64) {
     });
 }
 
+fn query(view: &str, limit: Option<u32>) -> zp::LibQuery {
+    zp::LibQuery { collection: collection_of(view), tag: tag_of(view).map(str::to_string), limit }
+}
+
+/// Lista, chwila zapytania i pierwsze wiersze, gdy już przyjdą.
+type Ahead = (String, Instant, std::sync::mpsc::Receiver<Vec<Packed>>);
+
+/// Pierwsze wiersze własnej listy, czytane od wciśnięcia przycisku, żeby otwarcie na nie nie czekało.
+pub fn ahead(view: &str) {
+    // odczyt sprzed sekundy mógłby nie znać dodanego od tamtej pory utworu
+    if AHEAD.with_borrow(|a| a.as_ref().is_some_and(|a| a.0 == view && a.1.elapsed() < Duration::from_secs(1))) {
+        return;
+    }
+    // listę z regułą baza liczy dłużej, niż okno może czekać
+    let rule = |id: i64| ST.with(|s| s.borrow().collections.iter().any(|c| c["id"] == id && !c["rule"].is_null()));
+    if collection_of(view).is_some_and(rule) {
+        return;
+    }
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let q = query(view, Some(FIRST_ROWS));
+    AHEAD.set(Some((view.into(), Instant::now(), rx)));
+    zp::rt::spawn_blocking(move || {
+        let rows = zp::lib_query(q).ok()?;
+        let one = |r| Packed::of(&lib_track(&serde_json::to_value(r).unwrap_or_default()));
+        tx.send(rows.into_iter().map(one).collect()).ok()
+    });
+}
+
 fn load_own(cat: &str, view: &str, req: u64) {
     match cat {
         "spotify" => {
@@ -2029,8 +2115,10 @@ fn load_own(cat: &str, view: &str, req: u64) {
                     return failed(req);
                 };
                 after(req, move || {
-                    for a in items.iter_mut().filter(|a| a["type"] == "artist") {
-                        a["artist"] = tracks_label(a["count"].as_u64().unwrap_or(0) as usize).into();
+                    for a in items.iter_mut() {
+                        let Some(n) = a["count"].as_u64() else { continue };
+                        let above = a["artist"].as_str().filter(|s| !s.is_empty()).map(|s| format!("{s} • "));
+                        a["artist"] = (above.unwrap_or_default() + &tracks_label(n as usize)).into();
                     }
                     let sec = json!({ "id": format!("local-{what}"), "title": "", "items": items });
                     let has = sec["items"].as_array().is_some_and(|i| !i.is_empty());
@@ -2066,16 +2154,31 @@ fn load_own(cat: &str, view: &str, req: u64) {
             });
         }
         "collections" if !view.is_empty() => {
-            let view = view.to_string();
             let rule = ST.with(|s| own_collection(&s.borrow())).map(|c| c["rule"].clone()).unwrap_or_default();
-            let (tx, rx) = std::sync::mpsc::sync_channel(0);
+            ahead(view);
+            let ready = AHEAD.take().filter(|a| a.0 == view);
+            let view = view.to_string();
+            let section = {
+                let view = view.clone();
+                move |items: &[Packed]| {
+                    let none = if items.is_empty() { json!([]) } else { Value::Null };
+                    json!({ "id": view, "title": "", "items": none })
+                }
+            };
+            // baza oddaje je w 2 ms, a szkielet na jedną klatkę zamieniałby się w wiersze w trakcie przejścia
+            let first = ready.and_then(|(_, _, rx)| rx.recv_timeout(Duration::from_millis(4)).ok());
+            let mut limits = vec![Some(FIRST_ROWS), None];
+            if let Some(items) = first {
+                let done = items.len() as u32 != FIRST_ROWS;
+                put(req, vec![section(&items)], items, done);
+                if done {
+                    return;
+                }
+                limits.remove(0);
+            }
             let read = async move {
-                for limit in [Some(FIRST_ROWS), None] {
-                    let q = zp::LibQuery {
-                        collection: collection_of(&view),
-                        tag: tag_of(&view).map(str::to_string),
-                        limit,
-                    };
+                for limit in limits {
+                    let q = query(&view, limit);
                     let read = move || zp::lib_query(q).map(|r| pack_each(r, req, lib_track));
                     let Ok(Ok(rows)) = zp::rt::spawn_blocking(read).await else {
                         failed(req);
@@ -2083,12 +2186,10 @@ fn load_own(cat: &str, view: &str, req: u64) {
                     };
                     let Some(items) = rows else { return };
                     let done = limit.is_none_or(|l| items.len() as u32 != l);
-                    let sec = json!({ "id": view, "title": "", "items": if items.is_empty() { json!([]) } else { Value::Null } });
-                    if let Err(SendError((sec, items))) = tx.send((sec, items)) {
-                        after(req, move || {
-                            put(req, vec![sec], items, done);
-                        });
-                    }
+                    let sec = section(&items);
+                    after(req, move || {
+                        put(req, vec![sec], items, done);
+                    });
                     if done {
                         return;
                     }
@@ -2096,12 +2197,6 @@ fn load_own(cat: &str, view: &str, req: u64) {
             };
             if rule["liked"] != true {
                 zp::rt::spawn(read);
-                // baza oddaje je w 2 ms, a szkielet na jedną klatkę zamieniałby się w wiersze w trakcie przejścia
-                let first = rule.is_null().then(|| rx.recv_timeout(Duration::from_millis(4)));
-                if let Some(Ok((sec, items))) = first {
-                    let done = items.len() as u32 != FIRST_ROWS;
-                    put(req, vec![sec], items, done);
-                }
                 return;
             }
             let _ = slint::spawn_local(async move {
@@ -2177,6 +2272,7 @@ fn load_likes(req: u64) {
                     s.likes_at = Some(Instant::now());
                     s.likes = likes;
                 });
+                mark_hearts();
             }
             let items = merge_favorites(
                 &crate::favorites::list(),
@@ -2415,6 +2511,7 @@ pub fn shelf_changed() {
 
 /// Lista ulubionych się zmieniła (serce w odtwarzaczu, usunięcie z listy).
 pub fn favorites_changed() {
+    mark_hearts();
     let (open, cat, authed) = ST.with(|s| {
         let s = s.borrow();
         (s.open, s.cat.clone(), s.authed)
@@ -2554,19 +2651,21 @@ fn play_row(i: usize, play: bool) {
 
 /// „Odtwórz wszystko” z widocznych wierszy; losowo bez dwóch utworów wykonawcy z rzędu.
 fn play_page(mode: &str) {
-    let (rows, title) = ST.with(|s| {
+    let (rows, title, at) = ST.with(|s| {
         let s = s.borrow();
         (
             queued(&s.rows),
             s.page.as_ref().map(|p| p.1.clone()).unwrap_or_default(),
+            s.resume.filter(|_| mode == "resume").unwrap_or(0),
         )
     });
-    let Some(first) = rows.first().cloned() else { return };
+    let Some(first) = rows.get(at).cloned() else { return };
     if mode == "shuffle" {
         crate::play::shuffled(rows, &title, None);
     } else {
-        crate::play::tracks(&first, rows, Some(&title));
+        crate::play::tracks_of(&first, rows, Some(&title), None, at);
     }
+    with_window(|w| w.global::<Lib>().set_resume(SharedString::new()));
 }
 
 /// `next` zaraz za bieżącym, inaczej za dołożonymi; pusta kolejka od razu gra.
@@ -2825,10 +2924,10 @@ pub(crate) fn add_menu(w: &AppWindow, anchor: [f32; 4], tracks: Vec<Value>, done
 pub(crate) fn add_items(tracks: &[Value]) -> Vec<MenuItem> {
     let sh = shelf();
     let cols = ST.with(|s| s.borrow().collections.clone());
-    let section: SharedString = tr("ctxCollections").to_uppercase().into();
+    let section: SharedString = zp::i18n::upper(&tr("ctxCollections")).into();
     let last = zp::prefs::value("zenith_last_playlist").unwrap_or_default();
     let online = tracks.iter().all(|t| crate::playerview::video_id(&s(t, "id")) || crate::spotify::is_track(t));
-    let yt: SharedString = tr("ctxAddToPlaylist").to_uppercase().into();
+    let yt: SharedString = zp::i18n::upper(&tr("ctxAddToPlaylist")).into();
     let mut lists: Vec<MenuItem> = crate::sidebar::user_lists()
         .iter()
         .filter(|p| online && crate::playlists::editable_id(&s(p, "id")))
@@ -3114,6 +3213,27 @@ pub(crate) fn add_to_collection(id: i64, name: String, tracks: Vec<Value>, remem
     });
 }
 
+/// Liczba utworów otwartej własnej kolekcji, gdy stoją w jej kolejności; posortowanych nie ma jak ułożyć.
+pub(crate) fn movable() -> Option<usize> {
+    ST.with(|st| {
+        let st = st.borrow();
+        own_collection(&st).filter(|c| c["rule"].is_null())?;
+        let v = st.views.get(&st.list).cloned().unwrap_or_else(|| ListView::saved(&st.list));
+        (v.by == "order" && !v.desc && v.query.trim().is_empty()).then_some(st.rows.len())
+    })
+}
+
+pub(crate) fn move_to(video: String, before: Option<String>) {
+    let Some(id) = ST.with(|st| collection_of(&st.borrow().view)) else { return };
+    let task = zp::rt::spawn_blocking(move || zp::lib_collection_move(id, &video, before.as_deref()));
+    let _ = slint::spawn_local(async move {
+        if let Err(e) = task.await.map_err(|e| e.to_string()).and_then(|r| r) {
+            toast::push(&toast::error_text(&e), Tone::Error);
+        }
+        with_window(load);
+    });
+}
+
 fn restore_to_collection(id: i64, back: Vec<(zp::LibTrackIn, Option<i64>)>) {
     let task = zp::rt::spawn_blocking(move || {
         back.into_iter()
@@ -3259,7 +3379,6 @@ type Answer = Box<dyn FnOnce(&AppWindow, i32)>;
 pub struct Ask {
     pub title: String,
     pub text: String,
-    pub notes: Vec<String>,
     pub ok: String,
     pub danger: bool,
     pub cancel: String,
@@ -3270,11 +3389,9 @@ pub struct Ask {
 pub fn ask(w: &AppWindow, a: Ask, answer: impl FnOnce(&AppWindow, i32) + 'static) {
     let dlg = w.global::<LibDlg>();
     DIALOG.with(|x| *x.borrow_mut() = Some(Dialog::Ask(Box::new(answer))));
-    let notes: Vec<SharedString> = a.notes.iter().map(Into::into).collect();
     dlg.set_title(a.title.into());
     dlg.set_label(SharedString::new());
     dlg.set_text(a.text.into());
-    dlg.set_notes(ModelRc::new(VecModel::from(notes)));
     dlg.set_ok(a.ok.into());
     dlg.set_danger(a.danger);
     dlg.set_cancel(a.cancel.into());
@@ -3454,7 +3571,6 @@ fn dialog_close(w: &AppWindow) {
     dlg.set_open(false);
     dlg.set_cancel(SharedString::new());
     dlg.set_other(SharedString::new());
-    dlg.set_notes(ModelRc::default());
 }
 
 /// Zatwierdzenie okna: zapis w bazie poza wątkiem okna, potem kolekcje i pasek od nowa.
@@ -3473,18 +3589,24 @@ fn dialog_submit(w: &AppWindow) {
             dialog_close(w);
             return f(w, 1);
         }
+        Dialog::List(p, true) => {
+            dialog_close(w);
+            return crate::playlists::delete_later(s(&p, "id"));
+        }
+        Dialog::Delete(c) => {
+            dialog_close(w);
+            return delete_collection(w, c["id"].as_i64().unwrap_or(0));
+        }
         d => d,
     };
-    if dlg.get_busy() || (!matches!(d, Dialog::Delete(_) | Dialog::List(_, true)) && name.is_empty()) {
+    if dlg.get_busy() || name.is_empty() {
         DIALOG.with(|x| *x.borrow_mut() = Some(d));
         return;
     }
     dlg.set_busy(true);
     dlg.set_ok(tr("working").into());
-    if let Dialog::List(p, delete) = &d {
-        let (id, delete) = (s(p, "id"), *delete);
-        let gone = id.clone();
-        let task = zp::rt::spawn(crate::playlists::rename_or_delete(id, (!delete).then(|| name.clone())));
+    if let Dialog::List(p, _) = &d {
+        let task = zp::rt::spawn(crate::playlists::rename(s(p, "id"), name.clone()));
         DIALOG.with(|x| *x.borrow_mut() = Some(d));
         let _ = slint::spawn_local(async move {
             let res = task.await.map_err(|e| e.to_string()).and_then(|r| r);
@@ -3492,8 +3614,8 @@ fn dialog_submit(w: &AppWindow) {
             with_window(|w| match res {
                 Ok(_) => {
                     dialog_close(w);
-                    toast::push(&tr(if delete { "playlistDeleted" } else { "playlistRenamed" }), Tone::Success);
-                    crate::playlists::changed(delete.then_some(gone.as_str()));
+                    toast::push(&tr("playlistRenamed"), Tone::Success);
+                    crate::playlists::changed(None);
                 }
                 Err(e) => {
                     zp::diag::warn(format!("[app] playlist: {e}"));
@@ -3519,11 +3641,7 @@ fn dialog_submit(w: &AppWindow) {
             let n = name.clone();
             Box::new(move || zp::lib_collection_save(Some(id), n, rule))
         }
-        Dialog::Delete(c) => {
-            let id = c["id"].as_i64().unwrap_or(0);
-            Box::new(move || zp::lib_collection_delete(id).map(|_| id))
-        }
-        Dialog::List(..) | Dialog::Uploads(_) | Dialog::Ask(_) => return,
+        Dialog::Delete(_) | Dialog::List(..) | Dialog::Uploads(_) | Dialog::Ask(_) => return,
     };
     DIALOG.with(|x| *x.borrow_mut() = Some(d));
     zp::rt::spawn(async move {
@@ -3556,20 +3674,60 @@ fn dialog_submit(w: &AppWindow) {
                     }
                     Dialog::New(_) => open_library(w, "collections", Some(&format!("lib:{id}"))),
                     Dialog::Rename(_) => toast::push(&tr("collectionRenamed"), Tone::Success),
-                    Dialog::Delete(_) => {
-                        let (at, open) = ST.with(|s| (s.borrow().view.clone(), s.borrow().open));
-                        toast::push(&tr("collectionDeleted"), Tone::Success);
-                        if at == format!("lib:{id}") {
-                            if open {
-                                open_library(w, "collections", None);
-                            } else {
-                                ST.with(|s| s.borrow_mut().view.clear());
-                            }
-                        }
-                    }
-                    Dialog::List(..) | Dialog::Uploads(_) | Dialog::Ask(_) => {}
+                    Dialog::Delete(_) | Dialog::List(..) | Dialog::Uploads(_) | Dialog::Ask(_) => {}
                 }
             });
+        });
+    });
+}
+
+/// Pozycja wraca na swój folder, przypięcie i miejsce na pasku, z których zdjęło ją zniknięcie z listy.
+fn shelf_back(now: &Value, before: &Value, id: &str) -> Value {
+    let mut next = now.clone();
+    if let Some(folder) = before["assign"].get(id) {
+        next["assign"][id] = folder.clone();
+    }
+    for k in ["pins", "order", "hidden"] {
+        let own = |x: &Value| x == id || x["id"] == id;
+        let was = before[k].as_array().and_then(|l| l.iter().position(own).map(|i| (i, l[i].clone())));
+        if let (Some((i, x)), Some(l)) = (was, next[k].as_array_mut()) {
+            if !l.iter().any(own) {
+                l.insert(i.min(l.len()), x);
+            }
+        }
+    }
+    next
+}
+
+/// Kolekcja znika z list od razu, a z bazy dopiero po czasie na „Cofnij”.
+fn delete_collection(w: &AppWindow, id: i64) {
+    let before = shelf();
+    let back = move || {
+        zp::lib_collection_hide(id, false);
+        refresh_shelf();
+    };
+    zp::lib_collection_hide(id, true);
+    refresh_shelf();
+    let (at, open) = ST.with(|s| (s.borrow().view.clone(), s.borrow().open));
+    if at == format!("lib:{id}") {
+        if open {
+            open_library(w, "collections", None);
+        } else {
+            ST.with(|s| s.borrow_mut().view.clear());
+        }
+    }
+    let undo = move || {
+        shelf_save(&shelf_back(&shelf(), &before, &format!("lib:{id}")));
+        back();
+    };
+    toast::undoable(&tr("collectionDeleted"), undo, move || {
+        let task = zp::rt::spawn_blocking(move || zp::lib_collection_delete(id));
+        let _ = slint::spawn_local(async move {
+            if let Err(e) = task.await.map_err(|e| e.to_string()).and_then(|r| r) {
+                zp::diag::warn(format!("[app] collection: {e}"));
+                toast::push(&tr("playlistEditFailed"), Tone::Error);
+            }
+            back();
         });
     });
 }
@@ -3579,8 +3737,6 @@ fn dialog_open_again(w: &AppWindow, d: Dialog) {
     let dlg = w.global::<LibDlg>();
     let ok = match &d {
         Dialog::New(_) => tr("libSave"),
-        Dialog::Delete(_) => tr("libDeleteCollection"),
-        Dialog::List(_, true) => tr("deletePlaylist"),
         _ => tr("saveChanges"),
     };
     dlg.set_ok(ok.into());
@@ -3749,6 +3905,12 @@ pub fn install(w: &AppWindow) {
     lib.on_layout(move |width| {
         if let Some(w) = weak.upgrade() {
             layout(&w, width);
+        }
+    });
+    let weak = w.as_weak();
+    lib.on_track_turned(move || {
+        if let Some(w) = weak.upgrade() {
+            playing(&w);
         }
     });
     let weak = w.as_weak();
@@ -3980,6 +4142,21 @@ mod tests {
             .map(|t| s(t, "id"))
             .collect();
         assert_eq!(ids, ["a", "b", "d"]);
+    }
+
+    #[test]
+    fn an_undone_deletion_returns_the_folder_pin_and_place() {
+        let before = json!({ "assign": { "lib:7": "f1", "PLa": "f2" }, "pins": [{ "id": "lib:7" }, { "id": "PLa" }],
+            "order": ["PLa", "lib:7", "PLb"], "hidden": [] });
+        // tak pasek wygląda po zniknięciu kolekcji, a w międzyczasie ktoś przypiął inną listę
+        let now = json!({ "assign": { "PLa": "f2" }, "pins": [{ "id": "PLa" }, { "id": "PLc" }],
+            "order": ["PLa", "PLb"], "hidden": [] });
+        let back = shelf_back(&now, &before, "lib:7");
+        assert_eq!(back["assign"], before["assign"]);
+        assert_eq!(back["pins"], json!([{ "id": "lib:7" }, { "id": "PLa" }, { "id": "PLc" }]));
+        assert_eq!(back["order"], before["order"]);
+        assert_eq!(back["hidden"], json!([]));
+        assert_eq!(shelf_back(&back, &before, "lib:7"), back);
     }
 
     #[test]
