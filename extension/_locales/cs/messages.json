@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Otevřít v Zenithu"
+  },
+  "extDescription": {
+    "message": "Pošle skladbu z YouTube nebo YouTube Music do přehrávače Zenith. V Zenithu zapněte: Odkazy zenith://"
+  },
+  "openIn": {
+    "message": "Otevřít v Zenithu"
+  },
+  "openHint": {
+    "message": "Zahraje v Zenithu jako další. V Zenithu zapněte: Nastavení → Systém a aktualizace → Odkazy zenith://"
+  }
+}

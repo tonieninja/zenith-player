@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Avaa Zenithissä"
+  },
+  "extDescription": {
+    "message": "Lähettää kappaleen YouTubesta tai YouTube Musicista Zenith-soittimeen. Ota käyttöön Zenithissä: zenith://-linkit"
+  },
+  "openIn": {
+    "message": "Avaa Zenithissä"
+  },
+  "openHint": {
+    "message": "Soi Zenithissä seuraavana. Ota käyttöön Zenithissä: Asetukset → Järjestelmä ja päivitykset → zenith://-linkit"
+  }
+}

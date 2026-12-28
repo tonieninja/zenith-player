@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Άνοιγμα στο Zenith"
+  },
+  "extDescription": {
+    "message": "Στέλνει το τραγούδι από το YouTube ή το YouTube Music στο Zenith. Ενεργοποιήστε στο Zenith: Σύνδεσμοι zenith://"
+  },
+  "openIn": {
+    "message": "Άνοιγμα στο Zenith"
+  },
+  "openHint": {
+    "message": "Παίζει ως επόμενο στο Zenith. Ενεργοποιήστε στο Zenith: Ρυθμίσεις → Σύστημα και ενημερώσεις → Σύνδεσμοι zenith://"
+  }
+}
