@@ -23,6 +23,8 @@ pub struct FileList {
     /// Polubione utwory, a nie zwykła playlista.
     liked: bool,
     tracks: Vec<FileTrack>,
+    /// Same id filmów (Google Takeout); tytuły dociąga okno.
+    ids: Vec<String>,
 }
 
 fn track(title: &Value, artist: &Value) -> Option<FileTrack> {
@@ -43,6 +45,7 @@ fn from_json(v: &Value) -> Vec<FileList> {
         name: String::new(),
         liked: true,
         tracks: liked,
+        ids: Vec::new(),
     }];
     // odcinki podcastów i pliki z dysku mają w tym miejscu null
     lists.extend(rows(&v["playlists"]).iter().map(|p| {
@@ -53,6 +56,7 @@ fn from_json(v: &Value) -> Vec<FileList> {
                 .iter()
                 .filter_map(|i| track(&i["track"]["trackName"], &i["track"]["artistName"]))
                 .collect(),
+            ids: Vec::new(),
         }
     }));
     lists
@@ -105,7 +109,7 @@ fn from_csv(name: &str, text: &str) -> Vec<FileList> {
         col(&["trackname", "title", "songname", "track", "song", "name"]),
         col(&["artistnames", "artistname", "artists", "artist"]),
     ) else {
-        return Vec::new();
+        return from_takeout(name, rows);
     };
     let ms = col(&["durationms", "trackdurationms"]);
     let secs = col(&["duration", "durations", "durationsec", "durationseconds"]);
@@ -130,6 +134,7 @@ fn from_csv(name: &str, text: &str) -> Vec<FileList> {
                     liked: name.to_lowercase().starts_with("liked"),
                     name,
                     tracks: Vec::new(),
+                    ids: Vec::new(),
                 });
                 lists.len() - 1
             });
@@ -144,6 +149,25 @@ fn from_csv(name: &str, text: &str) -> Vec<FileList> {
         });
     }
     lists
+}
+
+/// Playlista z Google Takeout: nagłówki są w języku konta, więc poznaje się ją po id w pierwszej kolumnie.
+fn from_takeout(name: &str, rows: impl Iterator<Item = Vec<String>>) -> Vec<FileList> {
+    let first = rows.filter_map(|r| r.into_iter().next());
+    let ids: Vec<String> = first.filter(|c| !c.trim().is_empty()).collect();
+    if ids.is_empty() || !ids.iter().all(|id| crate::innertube::is_video_id(id)) {
+        return Vec::new();
+    }
+    let stem = Path::new(name).file_stem().unwrap_or_default();
+    let stem = stem.to_string_lossy();
+    let name = stem.strip_suffix("-videos").unwrap_or(&stem).to_string();
+    vec![FileList {
+        liked: ["liked videos", "liked music", "liked songs"]
+            .contains(&name.to_lowercase().as_str()),
+        name,
+        tracks: Vec::new(),
+        ids,
+    }]
 }
 
 fn one(name: &str, r: impl Read) -> Vec<FileList> {
@@ -185,7 +209,7 @@ fn read(path: &Path) -> Result<Vec<FileList>, String> {
     } else {
         lists = one(&name, file);
     }
-    lists.retain(|l| !l.tracks.is_empty());
+    lists.retain(|l| !l.tracks.is_empty() || !l.ids.is_empty());
     lists.sort_by_key(|l| !l.liked);
     Ok(lists)
 }
@@ -278,6 +302,14 @@ mod tests {
         assert_eq!(l.tracks[0].duration_sec, Some(215.0));
         assert_eq!(l.tracks[1].duration_sec, None);
         assert!(from_csv("a.csv", "a,b\n1,2").is_empty());
+        // Takeout: polskie nagłówki, pusty wiersz na końcu; spis playlist obok nie jest listą utworów
+        let text = "Identyfikator filmu,Sygnatura\ndQw4w9WgXcQ,2024\n-_a1b2c3d4E,2025\n\n";
+        let l = &from_csv("Takeout/YT/playlisty/Do biegania-videos.csv", text)[0];
+        assert_eq!((l.name.as_str(), l.liked), ("Do biegania", false));
+        let liked = |name: &str| from_csv(name, text)[0].liked;
+        assert!(liked("Liked videos.csv") && !liked("Liked by Ola-videos.csv"));
+        assert_eq!(l.ids, ["dQw4w9WgXcQ", "-_a1b2c3d4E"]);
+        assert!(from_csv("playlists.csv", "Playlist ID,Opis\nPL0123456789abcdef,x").is_empty());
         let row = serde_json::json!({ "title": "One", "artist": "Ann", "durationSec": 61 });
         let own = crate::export_file::playlist_csv("My \"best\"", &[row]);
         let l = &from_csv("My best.csv", &own)[0];
