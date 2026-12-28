@@ -6,11 +6,12 @@ use crate::ui::{
     Theme,
 };
 use serde_json::{json, Value};
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
-use std::cell::RefCell;
+use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::rc::Rc;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
 
@@ -48,6 +49,8 @@ struct RackData {
     dir: i32,
     near: bool,
     range: (usize, usize),
+    // długa lista wchodzi na nową stronę na dwa razy, bo w jednej klatce trwa dłużej niż 5 ms
+    half: bool,
     page: Rc<VecModel<Card>>,
     grid: Rc<VecModel<GridRow>>,
     grid_rows: Vec<Rc<VecModel<Card>>>,
@@ -61,7 +64,7 @@ impl RackData {
         Self {
             kind,
             title: s["title"].as_str().unwrap_or("").into(),
-            strap: s["strapline"].as_str().unwrap_or("").to_uppercase(),
+            strap: zp::i18n::upper(s["strapline"].as_str().unwrap_or("")),
             more: s["more"].clone(),
             items,
             video,
@@ -72,6 +75,7 @@ impl RackData {
             dir: 0,
             near: true,
             range: (0, 0),
+            half: false,
             page: Rc::new(VecModel::default()),
             grid: Rc::new(VecModel::default()),
             grid_rows: Vec::new(),
@@ -114,6 +118,7 @@ impl RackData {
             GRID => (0, per),
             _ => (self.start, per),
         };
+        let n = if self.half { n.div_ceil(2) } else { n };
         let a = a.min(self.items.len());
         &self.items[a..(a + n).min(self.items.len())]
     }
@@ -186,10 +191,12 @@ struct State {
     follow: &'static str,
     own: Vec<Value>,
     pages: Vec<(String, Rc<Value>)>,
-    // „Dla ciebie”: miksy, półki z historii i z konta, ile z nich jeszcze się liczy oraz kiedy, w jakim języku i czy z kontem
+    // „Dla ciebie”: miksy, półki z historii i z konta, to, co przyszło ze źródeł jeszcze liczących,
+    // oraz kiedy, w jakim języku i czy z kontem
     mine: [Vec<Value>; 3],
-    mine_left: usize,
+    mine_next: [Option<Vec<Value>>; 3],
     mine_at: Option<(Instant, String, bool)>,
+    mine_place: Option<zp::kept::Place>,
     mine_job: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -201,7 +208,14 @@ thread_local! {
     static RACKS: RefCell<Rc<VecModel<Rack>>> = RefCell::new(Rc::new(VecModel::default()));
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
     static FILL: slint::Timer = slint::Timer::default();
+    // okno, którego klatka z nową półką jeszcze się nie złożyła, i czy na swoją klatkę czekają obrazy karty
+    static BUSY: Cell<Option<isize>> = const { Cell::new(None) };
+    static HERO_NEXT: Cell<bool> = const { Cell::new(false) };
 }
+
+/// Rozmiar karty i kolor, od których zależy jej tło; czyta je też wątek, który to tło liczy.
+type Look = ((f32, f32, f32), slint::Color);
+static LOOK: Mutex<Option<Look>> = Mutex::new(None);
 
 fn with_window(f: impl FnOnce(&AppWindow)) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
@@ -287,6 +301,7 @@ fn row_of(r: &RackData) -> Rack {
             can_next: r.kind != GRID && per > 0 && r.start + per < total,
             epoch: r.epoch,
             dir: r.dir,
+            pinned: false,
         },
         grid: ModelRc::from(r.grid.clone()),
         rows: ModelRc::from(r.rows.clone()),
@@ -483,6 +498,15 @@ fn place(w: &AppWindow, keys: &[CoverKey]) {
     });
     for i in hit {
         sync(w, i);
+    }
+    catch_up(w);
+}
+
+/// Okładki, które nie zdążyły na zdjęcie strony, wchodzą na jadącą warstwę od razu, a nie dopiero po wjeździe.
+fn catch_up(w: &AppWindow) {
+    let all = ST.with(|st| st.borrow().pending.is_empty());
+    if all && !filling() && w.global::<Theme>().get_entering() && crate::veil::running() {
+        crate::veil::view(w);
     }
 }
 
@@ -847,7 +871,51 @@ fn show_shelves(w: &AppWindow, tab: &str, raw: &Value) {
     fill(w, 0, list);
 }
 
-/// Półki nowej strony od `at`, po jednej na klatkę: klik nie czeka na całą, a zasłona pokazuje wszystkie widoczne naraz.
+/// Następna półka wchodzi co 4 ms, a na szybkim ekranie po każdej złożonej klatce, bo dwie w jednej trwają ponad 5 ms.
+fn beat(w: &AppWindow, quick: bool) {
+    // okno bez klatek nie zatrzymuje półek
+    FILL.with(|t| t.set_interval(Duration::from_millis(if quick { 8 } else { 4 })));
+    #[cfg(windows)]
+    if let Some(h) = crate::chrome::hwnd_of(w).filter(|_| quick) {
+        i_slint_backend_winit::after_build(h.0 as isize, || {
+            BUSY.set(None);
+            FILL.with(|t| t.set_interval(Duration::ZERO));
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = w;
+}
+
+/// Krój pisma spoza alfabetu łacińskiego system szuka za pierwszym razem 3 ms, więc dzieje się to w klatce przed półką.
+/// Tytuł i wykonawca mają inną grubość, a każda to osobny plik i osobna klatka.
+fn new_script(w: &AppWindow, shelf: &Value) -> bool {
+    thread_local!(static KNOWN: RefCell<HashSet<(u32, i32)>> = RefCell::default());
+    let th = w.global::<crate::ui::Theme>();
+    [("title", th.get_fw_bold()), ("artist", th.get_fw_medium())].into_iter().any(|(key, weight)| {
+        let texts = shelf["items"].as_array().into_iter().flatten().filter_map(|t| t[key].as_str());
+        let text: String = KNOWN.with_borrow_mut(|known| {
+            texts.flat_map(str::chars).filter(|&c| c > '\u{24f}' && known.insert((script(c), weight))).collect()
+        });
+        if text.is_empty() {
+            return false;
+        }
+        w.set_probe_weight(weight);
+        w.set_probe_text(text.into());
+        w.get_probe_w();
+        true
+    })
+}
+
+/// Znaki chińskie i sylaby koreańskie zajmują wiele bloków po 256 znaków, a mają po jednym kroju.
+fn script(c: char) -> u32 {
+    match u32::from(c) {
+        0x3400..=0x9fff => 0x34,
+        0xac00..=0xd7af => 0xac,
+        c => c >> 8,
+    }
+}
+
+/// Półki nowej strony od `at`, po jednej na klatkę: klik nie czeka na całą, a zasłona pokazuje widoczne naraz.
 fn fill(w: &AppWindow, at: usize, mut list: Vec<(i32, Value)>) {
     if ST.with(|st| st.borrow().racks.len()) > at {
         let hidden = filling();
@@ -862,8 +930,9 @@ fn fill(w: &AppWindow, at: usize, mut list: Vec<(i32, Value)>) {
     let end = crate::veil::page_area(w)[3] + want;
     let seen = above(end, tall, w.global::<Explore>().get_has_hero());
     let seen = seen.saturating_sub(at).clamp(1, list.len().max(1));
+    let quick = crate::veil::quick(w);
     // bez zasłony puste miejsce byłoby widać, a przy „Wstecz” w głąb strony miejsce ma się zgadzać od razu
-    let first = if want == 0.0 && crate::veil::running() { 1 } else { seen };
+    let first = if want == 0.0 && crate::veil::running() { usize::from(!quick) } else { seen };
     let mut late = list.split_off(first.min(list.len())).into_iter();
     patch(w, at, &list);
     if late.len() == 0 {
@@ -873,33 +942,60 @@ fn fill(w: &AppWindow, at: usize, mut list: Vec<(i32, Value)>) {
         let mut st = st.borrow_mut();
         (st.unseen, st.veiled) = (seen - first, seen > first);
     });
-    let gen = gen();
+    HERO_NEXT.set(false);
+    let (mut shot, mut half) = (None, false);
     let next = move || {
-        if let Some((kind, s)) = late.next() {
-            with_window(|w| {
-                push_rack(w, RackData::new(kind, &s));
+        let mut open = false;
+        with_window(|w| {
+            open = true;
+            beat(w, quick);
+            if i_slint_backend_winit::holds_events() {
+                return;
+            }
+            if quick && HERO_NEXT.take() {
+                return w.window().request_redraw();
+            }
+            if shot.is_none() {
+                if std::mem::take(&mut half) {
+                    rest_of_last(w);
+                } else {
+                    if quick && late.as_slice().first().is_some_and(|(_, s)| new_script(w, s)) {
+                        // samo szukanie kroju nic nie rysuje, a następna tura rusza po klatce
+                        w.window().request_redraw();
+                        return;
+                    }
+                    let Some((kind, s)) = late.next() else { return };
+                    half = quick && matches!(kind, LIST | TRENDING);
+                    push_rack(w, RackData { half, ..RackData::new(kind, &s) });
+                }
+                #[cfg(windows)]
+                BUSY.set(crate::chrome::hwnd_of(w).filter(|_| quick).map(|h| h.0 as isize));
+                if half {
+                    return;
+                }
                 let last = ST.with(|st| {
                     let left = &mut st.borrow_mut().unseen;
                     std::mem::replace(left, left.saturating_sub(1)) == 1
                 });
-                let ex = w.global::<Explore>();
-                if last && ex.get_has_hero() && !ex.get_has_hero_cover() {
-                    // okładka karty czyta się z dysku kilka ms; dłużej tekst na nią nie czeka
-                    slint::Timer::single_shot(Duration::from_millis(8), move || {
-                        if gen == self::gen() {
-                            with_window(reveal);
-                        }
-                    });
-                } else if last {
-                    reveal(w);
+                shot = last.then(|| Instant::now() + Duration::from_millis(8));
+                // na szybkim ekranie ostatnia półka maluje się obok, a zdjęcie bierze lekka klatka po niej
+                if quick {
+                    return;
                 }
-            });
-        }
-        if late.len() == 0 {
+            }
+            let ex = w.global::<Explore>();
+            // okładka karty czyta się z dysku kilka ms; dłużej tekst na nią nie czeka
+            if shot.is_some_and(|t| ex.get_has_hero_cover() || !ex.get_has_hero() || Instant::now() >= t) {
+                shot = None;
+                reveal(w);
+            }
+        });
+        if !open || late.len() == 0 && shot.is_none() && !half {
             FILL.with(slint::Timer::stop);
         }
     };
     FILL.with(|t| t.start(slint::TimerMode::Repeated, Duration::from_millis(4), next));
+    beat(w, quick);
 }
 
 /// Tyle najniższych półek sięga do `end` px strony; nad nimi bywa karta z przyciskami, a `tall` to wysokość okna.
@@ -913,8 +1009,8 @@ pub fn filling() -> bool {
     ST.with(|st| st.borrow().veiled)
 }
 
-/// Wszystkie widoczne półki są w oknie, więc zasłona bierze ich zdjęcie.
-fn reveal(w: &AppWindow) {
+/// Wszystkie widoczne półki są w oknie, więc zasłona bierze ich zdjęcie; false, gdy już je ma.
+fn reveal(w: &AppWindow) -> bool {
     let ready = ST.with(|st| {
         let st = &mut *st.borrow_mut();
         st.unseen == 0 && std::mem::take(&mut st.veiled)
@@ -922,14 +1018,41 @@ fn reveal(w: &AppWindow) {
     if ready {
         crate::veil::view(w);
     }
+    ready
+}
+
+/// Druga połowa listy, która weszła jako ostatnia.
+fn rest_of_last(w: &AppWindow) {
+    let last = ST.with(|st| {
+        let racks = &mut st.borrow_mut().racks;
+        if let Some(r) = racks.last_mut() {
+            r.half = false;
+        }
+        racks.len()
+    });
+    if last > 0 {
+        sync(w, last - 1);
+    }
 }
 
 fn stop_filling() {
     FILL.with(slint::Timer::stop);
+    BUSY.set(None);
     ST.with(|st| {
         let mut st = st.borrow_mut();
         (st.unseen, st.veiled) = (0, false);
+        st.racks.iter_mut().for_each(|r| r.half = false);
     });
+}
+
+/// Obrazy karty w klatce bez nowej półki: razem trwały 9 ms, a na ekranie 200 Hz klatka ma 5 ms.
+fn apart(f: impl FnOnce() + 'static) {
+    HERO_NEXT.set(true);
+    #[cfg(windows)]
+    if let Some(h) = BUSY.get() {
+        return i_slint_backend_winit::after_build(h, || slint::Timer::single_shot(Duration::ZERO, f));
+    }
+    f();
 }
 
 // strona „more” z tym adresem to stacje radiowe, a po dwukropku stoi szukana nazwa
@@ -986,7 +1109,7 @@ fn load_mine(w: &AppWindow) {
     let fresh = ST.with(|s| {
         let s = s.borrow();
         let same = |(at, l, a): &(Instant, String, bool)| at.elapsed() < MINE_FRESH && *l == lang && *a == authed;
-        s.mine_left == 0 && s.mine_at.as_ref().is_some_and(same)
+        s.mine_next.iter().all(Option::is_none) && s.mine_at.as_ref().is_some_and(same)
     });
     if fresh {
         return show_mine(w);
@@ -1011,10 +1134,41 @@ fn load_mine(w: &AppWindow) {
     ST.with(|s| {
         let mut s = s.borrow_mut();
         s.mine = Default::default();
-        s.mine_left = 3;
+        s.mine_next = [const { Some(Vec::new()) }; 3];
         s.mine_at = Some((Instant::now(), lang, authed));
+        s.mine_place = Some(zp::kept::place(&copy_name("for-you")));
         s.mine_job = Some(job);
     });
+    let copy = zp::rt::spawn(async { zp::kept::load(&copy_name("for-you")).await });
+    let _ = slint::spawn_local(async move {
+        let Some(copy) = copy.await.ok().flatten().filter(|_| gen == self::gen()) else { return };
+        let copy: [Vec<Value>; 3] = serde_json::from_value(copy).unwrap_or_default();
+        ST.with(|s| {
+            let s = &mut *s.borrow_mut();
+            for (k, old) in copy.into_iter().enumerate() {
+                // szybsze źródło ma już nowszą półkę
+                if s.mine_next[k].as_ref().is_some_and(Vec::is_empty) {
+                    s.mine[k] = old;
+                }
+            }
+        });
+        with_window(show_mine);
+    });
+}
+
+/// Półki z poprzedniego razu stoją, aż źródło policzy wszystko, a bez sieci zostają; bez nich strona rośnie.
+fn mine_put(shown: &mut Vec<Value>, next: &mut Option<Vec<Value>>, data: Option<Vec<Value>>, offline: bool) {
+    let so_far = next.take().unwrap_or_default();
+    match data {
+        Some(d) => {
+            if *shown == so_far {
+                shown.clone_from(&d);
+            }
+            *next = Some(d);
+        }
+        None if so_far.is_empty() && offline => {}
+        None => *shown = so_far,
+    }
 }
 
 // `None` to koniec źródła; pusta strona to dopiero trzy puste źródła
@@ -1022,26 +1176,32 @@ fn mine_arrived(gen: u64, k: usize, data: Option<Vec<Value>>) {
     if gen != self::gen() {
         return;
     }
+    let offline = crate::net::offline();
     ST.with(|s| {
-        let mut s = s.borrow_mut();
-        match data {
-            Some(d) => s.mine[k] = d,
-            None => s.mine_left -= 1,
+        let s = &mut *s.borrow_mut();
+        mine_put(&mut s.mine[k], &mut s.mine_next[k], data, offline);
+        let done = s.mine_next.iter().all(Option::is_none) && s.mine.iter().any(|m| !m.is_empty());
+        if let Some(place) = s.mine_place.take_if(|_| done && !offline) {
+            zp::kept::save(&place, &json!(s.mine));
         }
     });
     with_window(show_mine);
 }
 
 fn show_mine(w: &AppWindow) {
-    ST.with(|s| {
+    let offline = crate::net::offline();
+    let ready = ST.with(|s| {
         let mut s = s.borrow_mut();
-        // pusta strona nie zostaje w pamięci: bez sieci pusta jest zawsze, a po jej powrocie ma się wczytać
-        if s.mine_left == 0 && s.mine.iter().all(Vec::is_empty) {
+        let done = s.mine_next.iter().all(Option::is_none);
+        let empty = s.mine.iter().all(Vec::is_empty);
+        // bez sieci strona jest pusta albo z poprzedniego razu, a po jej powrocie ma się wczytać
+        if done && (empty || offline) {
             s.mine_at = None;
         }
+        done || !empty
     });
-    w.global::<Explore>().set_offline(crate::net::offline());
-    if ST.with(|s| s.borrow().mine_left == 0 || s.borrow().mine.iter().any(|m| !m.is_empty())) {
+    w.global::<Explore>().set_offline(offline);
+    if ready {
         show_shelves(w, "for-you", &mine());
     }
 }
@@ -1069,7 +1229,7 @@ fn show_hero(w: &AppWindow) {
     };
     ex.set_has_hero(true);
     let eyebrow = if ex.get_page() == "for-you" { title } else { tr("featured") };
-    ex.set_hero_eyebrow(eyebrow.to_uppercase().into());
+    ex.set_hero_eyebrow(zp::i18n::upper(&eyebrow).into());
     ex.set_hero_id(hero["id"].as_str().unwrap_or("").into());
     ex.set_hero_artist(hero["artist"].as_str().unwrap_or("").into());
     ex.set_hero_play(crate::play::hero_label(&hero).into());
@@ -1087,6 +1247,7 @@ fn show_hero(w: &AppWindow) {
         return hero_backdrop(w);
     }
     let gen = gen();
+    hero_look(w);
     zp::rt::spawn(async move {
         let cover = match cover_cache::get(covers::cache_px(side), big).await {
             Ok(b) => zp::rt::heavy(move || covers::fit(&b, side, side, 1.0))
@@ -1095,26 +1256,54 @@ fn show_hero(w: &AppWindow) {
                 .flatten(),
             Err(_) => None,
         };
-        let backdrop = cover_cache::get(cover_cache::BACKDROP_PX, small).await.ok();
+        let backdrop = match cover_cache::get(cover_cache::BACKDROP_PX, small).await {
+            Ok(b) => zp::rt::heavy(move || {
+                let src = image::load_from_memory(&b).ok()?.into_rgb8();
+                Some(beside(src))
+            })
+            .await
+            .ok()
+            .flatten(),
+            Err(_) => None,
+        };
         let _ = slint::invoke_from_event_loop(move || {
-            // na „Dla ciebie” kolejne źródło potrafi zmienić kartę, zanim dojdzie okładka poprzedniej
-            if gen != self::gen() || ST.with(|s| s.borrow().hero.as_ref().is_none_or(|h| h.0["id"] != id)) {
-                return;
-            }
-            with_window(|w| {
-                let ex = w.global::<Explore>();
-                ex.set_has_hero_cover(cover.is_some());
-                if let Some(c) = cover {
-                    ex.set_hero_cover(Image::from_rgb8(c));
+            apart(move || {
+                // na „Dla ciebie” kolejne źródło potrafi zmienić kartę, zanim dojdzie okładka poprzedniej
+                if gen == self::gen() && ST.with(|s| s.borrow().hero.as_ref().is_some_and(|h| h.0["id"] == id)) {
+                    with_window(|w| hero_art(w, cover, backdrop));
                 }
-                if let Some(b) = backdrop.and_then(|b| image::load_from_memory(&b).ok()) {
-                    ST.with(|s| s.borrow_mut().hero_src = Some(b.into_rgb8()));
-                }
-                hero_backdrop(w);
-                reveal(w);
             });
         });
     });
+}
+
+/// Tło karty policzone poza wątkiem okna, z rozmiarem i kolorem z tej chwili.
+type Backdrop = (image::RgbImage, Option<Look>, Option<SharedPixelBuffer<Rgb8Pixel>>);
+
+fn beside(src: image::RgbImage) -> Backdrop {
+    let look = *LOOK.lock().unwrap_or_else(|p| p.into_inner());
+    let px = look.and_then(|(size, bg)| crate::home::hero_pixels(Some(&src), size, bg));
+    (src, look, px)
+}
+
+fn hero_art(w: &AppWindow, cover: Option<SharedPixelBuffer<Rgb8Pixel>>, backdrop: Option<Backdrop>) {
+    let ex = w.global::<Explore>();
+    ex.set_has_hero_cover(cover.is_some());
+    if let Some(c) = cover {
+        ex.set_hero_cover(Image::from_rgb8(c));
+    }
+    let done = backdrop.and_then(|(src, look, px)| {
+        ST.with(|s| s.borrow_mut().hero_src = Some(src));
+        // okno mogło w tym czasie zmienić szerokość albo motyw
+        px.filter(|_| look == Some(hero_look(w)))
+    });
+    match done {
+        Some(px) => set_backdrop(w, Some(px)),
+        None => hero_backdrop(w),
+    }
+    if !reveal(w) && ex.get_has_hero_cover() {
+        catch_up(w);
+    }
 }
 
 fn hero_lines(w: &AppWindow) {
@@ -1133,12 +1322,18 @@ fn hero_lines(w: &AppWindow) {
     w.global::<Explore>().set_hero_lines(crate::home::title_lines(w, &title, bw, size));
 }
 
+fn hero_look(w: &AppWindow) -> Look {
+    let look = (ST.with(|s| s.borrow().hero_box), w.global::<Theme>().get_night().bg);
+    *LOOK.lock().unwrap_or_else(|p| p.into_inner()) = Some(look);
+    look
+}
+
 fn hero_backdrop(w: &AppWindow) {
-    let bg = w.global::<Theme>().get_night().bg;
-    let px = ST.with(|s| {
-        let s = s.borrow();
-        crate::home::hero_pixels(s.hero_src.as_ref(), s.hero_box, bg)
-    });
+    let (size, bg) = hero_look(w);
+    set_backdrop(w, ST.with(|s| crate::home::hero_pixels(s.borrow().hero_src.as_ref(), size, bg)));
+}
+
+fn set_backdrop(w: &AppWindow, px: Option<SharedPixelBuffer<Rgb8Pixel>>) {
     let ex = w.global::<Explore>();
     ex.set_has_hero_bg(px.is_some());
     if let Some(px) = px {
@@ -1595,19 +1790,23 @@ fn on_more(i: usize) {
 fn on_layout(i: usize, fit: usize, thumb: f32) {
     let changed = ST.with(|st| {
         let mut st = st.borrow_mut();
-        let Some(r) = st.racks.get_mut(i) else {
-            return false;
-        };
-        let changed = r.fit != fit || (r.thumb - thumb).abs() > 0.01;
+        let r = st.racks.get_mut(i)?;
+        // zob. home::on_layout
+        let same = r.fit == fit && r.thumb > 0.0;
+        let changed = !same || (r.thumb - thumb).abs() > 0.01;
         r.fit = fit;
         r.thumb = thumb;
         // początek strony nie wychodzi poza ostatnią pełną stronę
         let (total, per) = r.steps();
         r.start = r.start.min(total.saturating_sub(per));
-        changed
+        changed.then_some(same)
     });
-    if changed {
-        with_window(|w| sync(w, i));
+    let Some(same) = changed else { return };
+    let fit = move || with_window(|w| sync(w, i));
+    if same {
+        crate::stretch::settle(("explore", i), fit);
+    } else {
+        fit();
     }
 }
 
@@ -1721,16 +1920,33 @@ pub fn install(w: &AppWindow) {
             if (old.0 - bw).abs() > 0.5 || (old.2 - size).abs() > 0.01 {
                 hero_lines(w);
             }
-            if (old.0 - bw).abs() > 0.5 || (old.1 - bh).abs() > 0.5 {
-                hero_backdrop(w);
-            }
         });
+        if (old.0 - bw).abs() > 0.5 || (old.1 - bh).abs() > 0.5 {
+            crate::stretch::settle(("explore hero", 0), || with_window(hero_backdrop));
+        }
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn last_times_shelves_stay_until_their_source_is_done() {
+        let l = |s: &str| s.chars().map(|c| json!(c.to_string())).collect::<Vec<_>>();
+        let run = |copy: &str, offline: bool| {
+            let (mut shown, mut next) = (l(copy), Some(Vec::new()));
+            let mut seen = Vec::new();
+            for data in [Some(l("a")), Some(l("ab")), None] {
+                mine_put(&mut shown, &mut next, data.filter(|_| !offline), offline);
+                seen.push(shown.clone());
+            }
+            seen
+        };
+        assert_eq!(run("", false), [l("a"), l("ab"), l("ab")]);
+        assert_eq!(run("xy", false), [l("xy"), l("xy"), l("ab")]);
+        assert_eq!(run("xy", true), [l("xy"), l("xy"), l("xy")]);
+    }
 
     fn shelf(n: usize, layout: Option<&str>) -> RackData {
         let items: Vec<Value> = (0..n).map(|i| json!({ "id": i.to_string() })).collect();
@@ -1747,6 +1963,14 @@ mod tests {
         assert_eq!(above(935.0, 1080.0, false), 4);
         assert_eq!(above(935.0 + 1200.0, 1080.0, true), 7, "powrót w głąb strony");
         assert_eq!(above(420.0, 560.0, true), 2, "w niskim oknie karty nie ma");
+    }
+
+    #[test]
+    fn one_font_covers_every_block_of_its_script() {
+        assert_eq!(script('東'), script('京'));
+        assert_eq!(script('가'), script('힣'));
+        assert_ne!(script('東'), script('ア'));
+        assert_ne!(script('Ж'), script('ع'));
     }
 
     #[test]

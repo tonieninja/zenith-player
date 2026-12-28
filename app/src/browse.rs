@@ -129,6 +129,7 @@ fn load(w: &AppWindow, id: String) {
         } else {
             card.clone()
         };
+        let avatar = if artist { with_photo(avatar, &id) } else { avatar };
         *st = St {
             id: id.clone(),
             seq: st.seq + 1,
@@ -141,6 +142,7 @@ fn load(w: &AppWindow, id: String) {
     b.set_state(0);
     b.set_artist(artist);
     b.set_title("".into());
+    b.set_yours("".into());
     b.set_has_banner(false);
     b.set_banner(Image::default());
     b.set_avatar_loaded(false);
@@ -155,7 +157,8 @@ fn load(w: &AppWindow, id: String) {
     b.set_name(name.into());
     if artist && has_cover(&avatar) {
         let px = (clamp_av(w) * w.window().scale_factor()).round() as u32;
-        if let Some(img) = crate::flight::preview().and_then(|i| covers::square(&i, px)) {
+        let clicked = crate::flight::preview().filter(|_| has_cover(&card));
+        if let Some(img) = clicked.and_then(|i| covers::square(&i, px)) {
             b.set_avatar(img);
             b.set_avatar_loaded(true);
         }
@@ -241,6 +244,7 @@ pub fn refilter() {
 
 /// Wiersze „Najpopularniejsze”; utwór, który już był na liście, zachowuje okładkę.
 fn set_top(top: Vec<Value>) {
+    crate::favorites::seen(&top);
     let old: Vec<Song> = TOP.with(|m| m.iter().collect());
     let rows: Vec<Song> = top
         .iter()
@@ -300,6 +304,10 @@ fn show_artist(w: &AppWindow, page: Value) {
         let mut st = st.borrow_mut();
         st.raw = sections;
         st.top_title = top_title.clone();
+        // baner to to samo zdjęcie, więc bez niego YouTube nie ma żadnego
+        if s(&header, "banner").is_empty() && s(&st.avatar, "cover").starts_with(cover_cache::ARTIST) {
+            st.avatar["cover"] = "".into();
+        }
         st.avatar.clone()
     });
     let (top, sections) = kept();
@@ -318,6 +326,15 @@ fn show_artist(w: &AppWindow, page: Value) {
     let channel = header["channelId"].as_str().unwrap_or("").to_string();
     b.set_name(name.as_str().into());
     b.set_meta(meta.join(" • ").into());
+    let seq = ST.with(|st| st.borrow().seq);
+    zp::rt::spawn_blocking(move || {
+        let yours = crate::own::of_artist(&name);
+        let _ = slint::invoke_from_event_loop(move || {
+            if ST.with(|st| st.borrow().seq) == seq {
+                with_window(|w| w.global::<Browse>().set_yours(yours.into()));
+            }
+        });
+    });
     let about = s(&header, "description");
     let lead: Vec<&str> = about.lines().filter(|l| !l.trim().is_empty()).collect();
     b.set_about_lead(lead.join("\n").into());
@@ -346,7 +363,6 @@ fn show_artist(w: &AppWindow, page: Value) {
         }
     }
     let scale = w.window().scale_factor();
-    let seq = ST.with(|st| st.borrow().seq);
     fetch_top_covers((44.0 * scale).round() as u32, seq);
     if !banner.is_empty() && banner != old_banner {
         fetch_banner(banner, seq);
@@ -356,6 +372,16 @@ fn show_artist(w: &AppWindow, page: Value) {
 // kafelek wykonawcy z „Ostatnio słuchane” (`video`) niesie okładkę utworu, nie jego zdjęcie
 fn has_cover(card: &Value) -> bool {
     card["video"].is_null() && ["cover", "coverLarge", "coverSmall"].iter().any(|k| !s(card, k).is_empty())
+}
+
+/// Karta strony wykonawcy; z odnośnika przychodzi bez zdjęcia, więc dostaje to z jego kanału.
+fn with_photo(card: Value, id: &str) -> Value {
+    if has_cover(&card) || !id.starts_with("UC") {
+        return card;
+    }
+    let mut own = json!({ "id": id, "type": "artist", "title": s(&card, "title") });
+    own["cover"] = covers::url(&own, Size::Big).into();
+    own
 }
 
 // clamp(72px, 9vw, 120px)
@@ -517,7 +543,7 @@ fn set_shelves(sections: Vec<Value>) {
             let items = x["items"].as_array().cloned().unwrap_or_default();
             ShelfData {
                 title: s(x, "title"),
-                strap: s(x, "strapline").to_uppercase(),
+                strap: zp::i18n::upper(&s(x, "strapline")),
                 more: x["more"].clone(),
                 video: x["layout"] != "list" && crate::home::is_video(&items),
                 grid: x["layout"] == "grid",
@@ -568,6 +594,7 @@ fn section_of(s: &ShelfData) -> Section {
             can_next: per > 0 && s.start + per < total,
             epoch: s.epoch,
             dir: s.dir,
+            pinned: false,
         },
         rows: ModelRc::from(s.rows.clone()),
         songs: ModelRc::from(s.songs.clone()),
@@ -575,7 +602,7 @@ fn section_of(s: &ShelfData) -> Section {
     }
 }
 
-fn card_of(t: &Value, cover: Option<Image>, video: bool) -> Card {
+pub(crate) fn card_of(t: &Value, cover: Option<Image>, video: bool) -> Card {
     let kind = t["type"].as_str().unwrap_or("");
     Card {
         id: t["id"].as_str().unwrap_or("").into(),
@@ -791,16 +818,20 @@ fn on_reach(i: usize, on: bool) {
 fn on_layout(i: usize, cols: usize, thumb: f32) {
     let changed = ST.with(|st| {
         let mut st = st.borrow_mut();
-        let Some(s) = st.shelves.get_mut(i) else {
-            return false;
-        };
-        let changed = s.cols != cols || (s.thumb - thumb).abs() > 0.01;
+        let s = st.shelves.get_mut(i)?;
+        // zob. home::on_layout
+        let same = s.cols == cols && s.thumb > 0.0;
+        let changed = !same || (s.thumb - thumb).abs() > 0.01;
         s.cols = cols;
         s.thumb = thumb;
-        changed
+        changed.then_some(same)
     });
-    if changed {
-        with_window(|w| refresh(w, i));
+    let Some(same) = changed else { return };
+    let fit = move || with_window(|w| refresh(w, i));
+    if same {
+        crate::stretch::settle(("browse", i), fit);
+    } else {
+        fit();
     }
 }
 

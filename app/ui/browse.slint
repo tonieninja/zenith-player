@@ -33,6 +33,8 @@ export global Browse {
     in property <string> title;
     in property <string> name;
     in property <string> meta;
+    // własne odtworzenia dochodzą z bazy chwilę po reszcie
+    in property <string> yours;
     in property <string> about;
     // ten sam opis bez pustych wierszy między akapitami, na trzy wiersze przed „Więcej”
     in property <string> about-lead;
@@ -211,17 +213,18 @@ component ArtistHero inherits Rectangle {
                         // zapas na ogonki „p” i „y”, których linia 1,05 nie mieści, a pole przycina
                         height: self.preferred-height + 0.2 * root.name-size;
                         text: Browse.name;
-                        font-size: root.name-size;
-                        font-weight: Theme.fw-black;
-                        letter-spacing: -1.5px;
-                        line-height-factor: Theme.lhf(1.05);
+                        font-size: root.name-size * Theme.head-k;
+                        font-family: Theme.head-font;
+                        font-weight: Theme.fw-head;
+                        letter-spacing: -1.5px * Theme.head-s;
+                        line-height-factor: Theme.head-lhf(1.05);
                         color: Theme.night.text;
                         wrap: word-wrap;
                     }
                 }
-                if Browse.meta != "": Text {
+                if Browse.meta != "" || Browse.yours != "": Text {
                     opacity: root.late;
-                    text: Browse.meta;
+                    text: Browse.meta + (Browse.meta != "" && Browse.yours != "" ? " • " : "") + Browse.yours;
                     font-size: 14px;
                     font-weight: Theme.fw-semi;
                     color: Theme.night.soft;
@@ -401,9 +404,10 @@ component SectionHead inherits Rectangle {
         }
         Text {
             text: root.title;
-            font-size: root.title-size;
-            font-weight: Theme.fw-black;
-            letter-spacing: -0.4px;
+            font-size: root.title-size * Theme.head-k;
+            font-family: Theme.head-font;
+            font-weight: Theme.fw-head;
+            letter-spacing: -0.4px * Theme.head-s;
             color: Theme.text-primary;
             overflow: elide;
         }
@@ -581,10 +585,11 @@ component ArtistSkeleton inherits Rectangle {
                                 width: parent.width;
                                 height: self.preferred-height + 0.2 * root.name-size;
                                 text: Browse.name;
-                                font-size: root.name-size;
-                                font-weight: Theme.fw-black;
-                                letter-spacing: -1.5px;
-                                line-height-factor: Theme.lhf(1.05);
+                                font-size: root.name-size * Theme.head-k;
+                                font-family: Theme.head-font;
+                                font-weight: Theme.fw-head;
+                                letter-spacing: -1.5px * Theme.head-s;
+                                line-height-factor: Theme.head-lhf(1.05);
                                 color: Theme.night.text;
                                 wrap: word-wrap;
                             }
@@ -715,6 +720,8 @@ export component BrowseView inherits Rectangle {
                         narrow: root.vw <= 1100px;
                         own-w: !Browse.top-own ? 0 : root.vw > 1100px ? 124px : 34px;
                         clicked(toggle) => { Browse.open-top(i, toggle); }
+                        links: true;
+                        link(what) => { TrackCtx.go("browse-top", i, what); }
                         menu(x, y) => { TrackCtx.open("browse-top", i, 0, x, y); }
                     }
                 }
@@ -729,9 +736,10 @@ export component BrowseView inherits Rectangle {
             padding-right: 4px;
             Text {
                 text: Browse.title;
-                font-size: 17px;
-                font-weight: Theme.fw-black;
-                letter-spacing: -0.3px;
+                font-size: 17px * Theme.head-k;
+                font-family: Theme.head-font;
+                font-weight: Theme.fw-head;
+                letter-spacing: -0.3px * Theme.head-s;
                 color: Theme.text-primary;
                 overflow: elide;
             }
