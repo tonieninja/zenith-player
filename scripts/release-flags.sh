@@ -17,6 +17,9 @@ case "$(uname -s)" in
     flags+=("-Clink-arg=$(xcrun clang -print-resource-dir)/lib/darwin/libclang_rt.osx.a")
     ;;
 esac
+mkdir -p src-tauri/target
+rustc -O -o "$here/src-tauri/target/rustc-ui.exe" scripts/rustc-ui.rs
+export RUSTC_WRAPPER="$here/src-tauri/target/rustc-ui.exe"
 flags+=("--remap-path-prefix=$home=cargo" "--remap-path-prefix=$here=zenith")
 # separator 0x1f zamiast spacji, bo ścieżka może mieć spację
 CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${flags[*]}")"

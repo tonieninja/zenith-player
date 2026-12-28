@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# usage: linux-packages-smoke.sh <bundle>  (Docker; instaluje deb, rpm, paczkę Archa i tar.gz na czystych systemach)
+# usage: linux-packages-smoke.sh <bundle>  (Docker; instaluje deb, rpm, paczkę Archa i tar.xz na czystych systemach)
 set -euo pipefail
 
 bundle="$(cd "$1" && pwd)"
@@ -56,9 +56,11 @@ box archlinux:base-devel '
 
 archive='
   export DEBIAN_FRONTEND=noninteractive
-  tar -xzf /bundle/tarball/zenith-*-linux-x86_64.tar.gz -C /tmp
-  cd /tmp/zenith-*
   apt-get update -qq
+  # obrazy kontenerów nie mają xz, a zwykłe systemy tak
+  apt-get install -y -qq --no-install-recommends xz-utils > /dev/null
+  tar -xJf /bundle/tarball/zenith-*-linux-x86_64.tar.xz -C /tmp
+  cd /tmp/zenith-*
   ./install.sh > /tmp/said
   # skrypt wypisuje gotowe polecenie dla tego systemu, więc sprawdza się ono samo
   grep "sudo apt install" /tmp/said

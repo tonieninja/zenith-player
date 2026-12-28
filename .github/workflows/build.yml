@@ -294,6 +294,10 @@ jobs:
           else
             pnpm tauri bundle --target universal-apple-darwin --bundles app,dmg
           fi
+          # Tauri pakuje obraz zlibem; LZMA czyta każdy macOS od 10.15, a nasze minimum to 11.0
+          for f in src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg; do
+            if hdiutil convert "$f" -format ULMO -o "$RUNNER_TEMP/small.dmg"; then mv "$RUNNER_TEMP/small.dmg" "$f"; fi
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundle-macos
@@ -542,7 +546,7 @@ jobs:
             esac
           done
           find bundle -type f | sort
-      - name: tar.gz and Arch Linux packages
+      - name: tar.xz and Arch Linux packages
         run: |
           for deb in bundle/deb/*.deb; do bash scripts/linux-tarball.sh "$deb" bundle/tarball; done
           docker run --rm -v "$PWD:/src:ro" -v "$PWD/bundle:/bundle" archlinux:base-devel \
@@ -636,6 +640,6 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: zenith-release, path: bundle }
       # wersja próbna i kopia repo bez klucza nie mają repozytoriów
-      - name: install the deb, rpm, Arch package and tar.gz
+      - name: install the deb, rpm, Arch package and tar.xz
         if: hashFiles('bundle/repo/InRelease') != ''
         run: bash scripts/linux-packages-smoke.sh bundle

@@ -3678,7 +3678,10 @@ dependencies = [
  "muda",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation 0.3.2",
+ "objc2-io-surface",
  "objc2-quartz-core 0.3.2",
  "objc2-ui-kit 0.3.2",
  "pin-weak",
@@ -5762,6 +5765,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
 dependencies = [
  "bitflags 2.13.2",
+ "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
 ]
@@ -11347,8 +11351,6 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d"
 dependencies = [
  "ahash",
  "android-activity",
@@ -11732,12 +11734,14 @@ name = "zenith"
 version = "5.0.2"
 dependencies = [
  "arboard",
+ "flate2",
  "global-hotkey",
  "gtk",
  "i-slint-backend-winit",
  "i-slint-core",
  "image",
  "libc",
+ "log",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -11752,6 +11756,7 @@ dependencies = [
  "symphonia-format-isomp4",
  "tauri-winres",
  "tokio",
+ "tracing",
  "unicode-normalization",
  "windows 0.62.2",
  "windows-core 0.62.2",

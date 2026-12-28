@@ -37,6 +37,9 @@ i-slint-core = { version = "=1.19.1", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["time"] }
+# dzienników bibliotek nikt w programie nie czyta, więc ich teksty i kod nie wchodzą do wydania
+log = { version = "0.4", features = ["release_max_level_off"] }
+tracing = { version = "0.1", default-features = false, features = ["release_max_level_off"] }
 # schowek i przeglądarka
 arboard = { version = "=3.7.0", default-features = false, features = ["image-data"] }
 open = "=5.4.5"
@@ -53,6 +56,8 @@ symphonia-core = "0.5.5"
 symphonia-format-isomp4 = "0.5.5"
 
 [build-dependencies]
+# spis licencji ma ponad 1 MB, a po spakowaniu 0,14
+flate2 = "1"
 # ikona i numer wersji w exe
 tauri-winres = "0.3"
 
@@ -65,10 +70,10 @@ gtk = "0.19"
 libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# pliki z Findera i klik w Docku, których winit nie przekazuje; te same wersje co w Slincie
+# pliki z Findera, klik w Docku i miejsce przycisków okna, których winit nie obsługuje; te same wersje co w Slincie
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDateFormatter", "NSEnumerator", "NSFormatter", "NSLocale", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSResponder", "NSRunningApplication", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDateFormatter", "NSEnumerator", "NSFormatter", "NSGeometry", "NSLocale", "NSString", "NSURL", "objc2-core-foundation"] }
 
 [target.'cfg(not(windows))'.dependencies]
 # teledysk poza Windows: dekoder H.264 (kompilowany ze źródeł) i czytnik MP4, który silnik i tak ma
@@ -90,6 +95,8 @@ i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }
 i-slint-core = { path = "vendor/i-slint-core" }
 # line-height-factor w StyledText, vendor/PATCHES.md
 i-slint-compiler = { path = "vendor/i-slint-compiler" }
+# tablica klawiszy liczona poza wątkiem okna, vendor/PATCHES.md
+winit = { path = "vendor/winit" }
 # logowanie do Google, src-tauri/vendor/PATCHES.md
 wry = { path = "../src-tauri/vendor/wry" }
 
@@ -104,6 +111,27 @@ debug = false
 [profile.release]
 lto = "thin"
 strip = true
+
+# kod, który nie rysuje okna, stoi na rozmiar; granie z efektami bierze przy tym tyle samo procesora
+[profile.release.package]
+zenith-player = { opt-level = "s" }
+songbird = { opt-level = "s" }
+davey = { opt-level = "s" }
+openmls = { opt-level = "s" }
+librespot-core = { opt-level = "s" }
+librespot-protocol = { opt-level = "s" }
+reqwest = { opt-level = "s" }
+rustls = { opt-level = "s" }
+hyper = { opt-level = "s" }
+h2 = { opt-level = "s" }
+tokio = { opt-level = "s" }
+axum = { opt-level = "s" }
+tungstenite = { opt-level = "s" }
+mdns-sd = { opt-level = "s" }
+lofty = { opt-level = "s" }
+usvg = { opt-level = "s" }
+regex-syntax = { opt-level = "s" }
+accesskit_windows = { opt-level = "s" }
 
 [profile.dev.package.rquickjs-sys]
 opt-level = 3

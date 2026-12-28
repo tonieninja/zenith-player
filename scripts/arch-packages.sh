@@ -20,6 +20,8 @@ for deb in "$debs"/Zenith_*.deb; do
   mkdir "$dir"
   sed "s/^pkgver=.*/pkgver=$version/" "$recipe" > "$dir/PKGBUILD"
   sed "s/^CARCH=.*/CARCH='$arch'/" /etc/makepkg.conf > "$dir/makepkg.conf"
+  # domyślny poziom jest szybki, a paczka powstaje raz i pobiera się wiele razy
+  echo 'COMPRESSZST=(zstd -c -T0 --ultra -22 -)' >> "$dir/makepkg.conf"
   # plik o tej nazwie obok PKGBUILD zastępuje pobieranie z wydania, którego jeszcze nie ma
   cp "$deb" "$dir/$source"
   chown -R builder "$dir"

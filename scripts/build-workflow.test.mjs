@@ -25,6 +25,13 @@ it('releases carry the native window with the real profile', () => {
   expect(read('app/Cargo.toml')).toMatch(/\[\[bin\]\]\nname = "zenith-player"/);
 });
 
+// po zmianie nazwy skrzynki owijka nic by nie robiła, a program po cichu urósłby o kilkanaście MB
+it('the rustc wrapper still knows the crate with the generated window code', () => {
+  const crate = /^name = "(.+)"/m.exec(read('app/ui/Cargo.toml'))[1].replaceAll('-', '_');
+  expect(read('scripts/rustc-ui.rs')).toContain(`name == "${crate}"`);
+  expect(read('scripts/release-flags.sh')).toContain('export RUSTC_WRAPPER=');
+});
+
 // numer w exe idzie z app/, w aktualizatorze z src-tauri, a w instalatorze z tauri.conf.json
 it('every manifest carries the same version', () => {
   const json = ['package.json', 'src-tauri/tauri.conf.json'].map(

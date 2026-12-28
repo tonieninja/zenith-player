@@ -34,10 +34,12 @@ it.runIf(wix)('the MSI template differs from the one in Tauri only where we say 
     .replace(/^\s*<!-- zenith: [\s\S]*?<!-- \/zenith -->\n/gm, '')
     .replace(/^ *<!-- bez folderu z instalatora EXE.*\n/m, '')
     .trim();
-  // MSI nie przejmuje folderu po instalatorze EXE
-  const theirs = wix.replace(
-    / *<!-- NOTE: The order of RegistrySearch[\s\S]*?(?= *<RegistrySearch Id="PrevInstallDirWithName")/,
-    '        <Property Id="INSTALLDIR">\n'
-  );
+  // MSI nie przejmuje folderu po instalatorze EXE, a LZX zamiast MSZIP zmniejsza go o jedną trzecią
+  const theirs = wix
+    .replace(
+      / *<!-- NOTE: The order of RegistrySearch[\s\S]*?(?= *<RegistrySearch Id="PrevInstallDirWithName")/,
+      '        <Property Id="INSTALLDIR">\n'
+    )
+    .replace('EmbedCab="yes"', 'EmbedCab="yes" CompressionLevel="high"');
   expect(ours).toBe(theirs.trim());
 });
