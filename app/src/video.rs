@@ -6,7 +6,6 @@ use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use zenith_player_lib::native_audio as na;
 use zenith_player_lib::native_audio::headless;
@@ -163,9 +162,10 @@ pub fn choose(video: bool) {
 /// Teledysk ma zwykle własny wstęp, więc miejsce przenosi się tylko przy tej samej długości.
 fn swap_version(to: Value) {
     let snap = headless::shown_snapshot();
-    let d = snap.d.unwrap_or(0.0);
+    // na pauzie nie ma wczytanego źródła, więc długość i miejsce zna tylko kolejka
+    let d = snap.d.or_else(|| track()["durationSec"].as_f64()).unwrap_or(0.0);
     let same = to["durationSec"].as_f64().is_some_and(|x| (x - d).abs() <= 3.0);
-    headless::swap_current(to, if same { snap.t } else { 0.0 });
+    headless::swap_current(to, if same { headless::shown_position(&snap) } else { 0.0 });
 }
 
 fn find_twin(song: Value) {
@@ -368,6 +368,7 @@ pub fn sync() {
         paint();
         return;
     }
+    imp::place();
     paint();
 }
 
@@ -401,6 +402,8 @@ const LATE: f64 = 0.1;
 const SEEK_GAP: f64 = 2.0;
 // obraz przed dźwiękiem o tyle znaczy, że dźwięk przewinięto wstecz
 const AHEAD: f64 = 0.5;
+// skok zegara dźwięku: po śnie wyliczonym do klatki zegar bywa o tyle z tyłu i trzeba by go dopytywać
+const STEP: f64 = 0.01;
 
 // bit trybu kinowego w `Live::size`: cały obraz (contain) zamiast środka o proporcjach okładki (cover)
 pub(crate) const CONTAIN: u64 = 1 << 63;
@@ -440,8 +443,8 @@ pub(crate) trait Film {
     fn secs(&mut self) -> Result<f64, String>;
     /// Widoczna część klatki.
     fn shown(&self) -> Part;
-    /// `out` to bufor poprzedniej klatki; pusty po wyjściu znaczy, że klatki nie da się odczytać.
-    fn pixels(&self, pic: &Self::Pic, part: Part, out: &mut Vec<u32>) -> Result<(), String>;
+    /// Wypełnia `out` częścią `part`; false znaczy, że klatki nie da się odczytać.
+    fn pixels(&self, pic: &Self::Pic, part: Part, out: &mut [u32]) -> Result<bool, String>;
 }
 
 /// Zegar pętli: stoi razem z muzyką, a po LOOP_S wraca na początek.
@@ -463,14 +466,15 @@ impl Cycle {
     }
 }
 
-/// Dekoduje po kolei i oddaje klatkę do `show`, gdy dojdzie do niej zegar dźwięku.
+/// Dekoduje po kolei i oddaje klatkę do `draw`, gdy dojdzie do niej zegar dźwięku. Póki okno nie narysuje klatki
+/// czekającej w jego kolejce (`queued`), kolejne przepadają zamiast się piętrzyć.
 pub(crate) fn play<F: Film>(
     film: &mut F,
-    gen: u64,
     heat: Option<Vec<(f64, f64)>>,
     stop: &AtomicBool,
     size: &AtomicU64,
-    show: fn(u64, &mut [u32], i32, i32),
+    queued: &AtomicBool,
+    mut draw: impl FnMut(&F, &F::Pic, Part) -> Result<(), String>,
 ) -> Result<(), String> {
     let mut cycle = None;
     if let Some(heat) = heat {
@@ -483,25 +487,6 @@ pub(crate) fn play<F: Film>(
     // cel ostatniego przewinięcia, póki dekoder do niego nie dojdzie: klatka kluczowa bywa 5 s wcześniej,
     // a ponowne przewijanie do niej kręciłoby się w kółko
     let mut aimed: Option<f64> = None;
-    // klatka czekająca w kolejce okna: póki jej nie narysuje, kolejne przepadają zamiast się piętrzyć
-    let queued = Arc::new(AtomicBool::new(false));
-    // jeden bufor na wszystkie klatki: nowy za każdym razem system musiałby najpierw wyzerować
-    let spare = Arc::new(Mutex::new(Vec::new()));
-    let draw = |film: &F, pic: &F::Pic, part: Part| -> Result<(), String> {
-        let take = |m: &Mutex<Vec<u32>>| std::mem::take(&mut *m.lock().unwrap_or_else(|p| p.into_inner()));
-        let mut px = take(&spare);
-        film.pixels(pic, part, &mut px)?;
-        if !px.is_empty() {
-            queued.store(true, Ordering::Release);
-            let (done, back) = (queued.clone(), spare.clone());
-            let _ = slint::invoke_from_event_loop(move || {
-                show(gen, &mut px, part.2 as i32, part.3 as i32);
-                *back.lock().unwrap_or_else(|p| p.into_inner()) = px;
-                done.store(false, Ordering::Release);
-            });
-        }
-        Ok(())
-    };
     // ostatnia narysowana klatka: na pauzie nowej nie będzie, a miejsce na obraz może zmienić proporcje
     let mut held: Option<(F::Pic, Part)> = None;
     while !stop.load(Ordering::Relaxed) {
@@ -537,7 +522,7 @@ pub(crate) fn play<F: Film>(
             pending = None;
             continue;
         }
-        if t > a {
+        if t > a + STEP {
             if let Some((pic, part)) = held.as_mut().filter(|_| snap.paused && !queued.load(Ordering::Acquire)) {
                 let now = fit(film.shown(), size.load(Ordering::Relaxed));
                 if now != *part {
@@ -547,8 +532,7 @@ pub(crate) fn play<F: Film>(
             }
             // klatka z przyszłości: w pauzie zegar stoi, więc wystarczy zaglądać rzadko
             let rate = na::playback_rate().max(0.25);
-            // zegar dźwięku skacze co 10 ms, a sen poniżej mikrosekundy wraca od razu i pętla zajmowałaby rdzeń
-            let wait = if snap.paused { 0.1 } else { ((t - a) / rate).clamp(0.002, 0.03) };
+            let wait = if snap.paused { 0.1 } else { ((t - a) / rate).min(0.05) };
             std::thread::sleep(Duration::from_secs_f64(wait));
             continue;
         }
@@ -662,7 +646,7 @@ mod imp {
     use std::cell::RefCell;
     use std::rc::Rc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use windows::core::{w, Interface, Result, GUID, HSTRING};
     use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
     use windows::Win32::Graphics::Gdi::{
@@ -682,7 +666,8 @@ mod imp {
         size: Arc<AtomicU64>,
         comp: Rc<Compositor>,
         node: Option<Node>,
-        canvas: Option<Canvas>,
+        // okno warstwy, na którym wątek dekodera maluje sam, bez budzenia okna programu
+        to: Arc<Mutex<Option<isize>>>,
         // ostatnia klatka gorszej wersji filmu stoi pod nową, aż ta się pojawi; inaczej pełny ekran czerniał na 0,15 s
         last: Option<Node>,
         // klatka w px obrazu; do celu skaluje ją kompozytor
@@ -696,6 +681,8 @@ mod imp {
     impl Drop for Live {
         fn drop(&mut self) {
             self.stop.store(true, Ordering::Relaxed);
+            // okno warstwy wraca do zapasu i zaraz dostanie cudze piksele
+            *self.to.lock().unwrap_or_else(|p| p.into_inner()) = None;
             (self.node, self.last) = (None, None);
             let _ = self.comp.commit();
         }
@@ -719,14 +706,15 @@ mod imp {
         LOOPS.set(heat.is_some());
         let packed = frame_size().map_or(0, |(w, h, _)| pack(w, h));
         let (stop, size) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(packed)));
-        let (s, z, path) = (stop.clone(), size.clone(), path.to_string());
+        let to = Arc::new(Mutex::new(None));
+        let (s, z, t, path) = (stop.clone(), size.clone(), to.clone(), path.to_string());
         let spawned = std::thread::Builder::new()
             .name("zenith-video".into())
-            .spawn(move || decode(gen, &path, heat, &s, &z));
+            .spawn(move || decode(gen, &path, heat, &s, &z, &t));
         if spawned.is_err() {
             return on_event(gen, Ev::Failed);
         }
-        V.with(|v| *v.borrow_mut() = Some(Live { gen, stop, size, comp, node: None, canvas: None, last, frame: (0, 0), on: false, placed: None }));
+        V.with(|v| *v.borrow_mut() = Some(Live { gen, stop, size, comp, node: None, to, last, frame: (0, 0), on: false, placed: None }));
     }
 
     /// Bitmapa trzymana między klatkami: strony nowej system zeruje przy każdym zapisie.
@@ -761,6 +749,24 @@ mod imp {
                 Ok(Canvas { dc, bmp, old: SelectObject(dc, bmp.into()), bits: bits.cast(), size: (w, h) })
             }
         }
+
+        fn pixels(&mut self) -> &mut [u32] {
+            // SAFETY: bufor DIB ma w·h pikseli 32-bitowych i żyje razem z bitmapą
+            unsafe { std::slice::from_raw_parts_mut(self.bits, (self.size.0 * self.size.1) as usize) }
+        }
+
+        /// Na okno tego samego rozmiaru; bez podania go DWM na pełnym ekranie nie pokazywał nowej klatki.
+        fn show(&self, to: HWND) -> Result<()> {
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+                BlendFlags: 0,
+            };
+            let (at, size) = (POINT::default(), SIZE { cx: self.size.0, cy: self.size.1 });
+            // SAFETY: DC z `new` żyje razem z `self`, a okno nie znika, póki `Live::to` jest zajęte
+            unsafe { UpdateLayeredWindow(to, None, None, Some(&size), Some(self.dc), Some(&at), COLORREF(0), Some(&blend), ULW_ALPHA) }
+        }
     }
 
     impl Drop for Canvas {
@@ -774,26 +780,34 @@ mod imp {
         }
     }
 
-    fn paint(kept: &mut Option<Canvas>, to: HWND, px: &[u32], w: i32, h: i32) -> Result<()> {
-        assert_eq!(px.len(), (w * h) as usize);
-        let c = match kept.take().filter(|c| c.size == (w, h)) {
-            Some(c) => c,
-            None => Canvas::new((w, h))?,
-        };
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            SourceConstantAlpha: 255,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-            BlendFlags: 0,
-        };
-        // SAFETY: bufor DIB ma w·h pikseli 32-bitowych i żyje razem z `c`
-        unsafe {
-            std::slice::from_raw_parts_mut(c.bits, px.len()).copy_from_slice(px);
-            let size = SIZE { cx: w, cy: h };
-            let at = POINT::default();
-            UpdateLayeredWindow(to, None, None, Some(&size), Some(c.dc), Some(&at), COLORREF(0), Some(&blend), ULW_ALPHA)?;
+    /// Klatka prosto z dekodera do bitmapy i na okno warstwy; wątek okna zakłada ją tylko i zmienia jej rozmiar.
+    fn paint(
+        canvas: &mut Option<Canvas>,
+        to: &Mutex<Option<isize>>,
+        part: Part,
+        fill: impl FnOnce(&mut [u32]) -> std::result::Result<bool, String>,
+        by_window: impl FnOnce(Vec<u32>, i32, i32),
+    ) -> std::result::Result<(), String> {
+        let size = (part.2 as i32, part.3 as i32);
+        let same = canvas.as_ref().is_some_and(|c| c.size == size);
+        if !same {
+            // stara bitmapa znika, zanim powstanie nowa
+            *canvas = None;
         }
-        *kept = Some(c);
+        let c = match canvas {
+            Some(c) => c,
+            None => canvas.insert(Canvas::new(size).map_err(|e| e.to_string())?),
+        };
+        if !fill(c.pixels())? {
+            return Ok(());
+        }
+        let to = to.lock().unwrap_or_else(|p| p.into_inner());
+        match to.filter(|_| same) {
+            Some(hwnd) => {
+                let _ = c.show(HWND(hwnd as *mut _));
+            }
+            None => by_window(c.pixels().to_vec(), size.0, size.1),
+        }
         Ok(())
     }
 
@@ -802,19 +816,22 @@ mod imp {
         drop(old);
     }
 
-    /// Klatka z wątku dekodera; pierwsza tworzy warstwę nad okładką.
-    fn show(gen: u64, px: &mut [u32], w: i32, h: i32) {
+    /// Pierwsza klatka tworzy warstwę nad okładką, a klatka o nowym rozmiarze zmienia ją razem ze skalą.
+    fn show(gen: u64, px: &[u32], w: i32, h: i32) {
         let first = V.with(|v| {
             let mut v = v.borrow_mut();
             let Some(l) = v.as_mut().filter(|l| l.gen == gen) else { return false };
             l.frame = (w, h);
             if let Some(node) = l.node.as_ref() {
-                let _ = node.hwnd().map_or(Ok(()), |to| paint(&mut l.canvas, to, px, w, h));
+                let _ = node.update(px, w, h);
                 return false;
             }
             let owner = window().and_then(|win| crate::chrome::hwnd_of(&win));
             match owner.map(|o| l.comp.layer(o, None, px, w, h)) {
-                Some(Ok(n)) => l.node = Some(n),
+                Some(Ok(n)) => {
+                    *l.to.lock().unwrap_or_else(|p| p.into_inner()) = n.hwnd().map(|h| h.0 as isize);
+                    l.node = Some(n);
+                }
                 Some(Err(e)) => zenith_player_lib::diag::warn(format!("[app] video: {e}")),
                 None => {}
             }
@@ -869,7 +886,14 @@ mod imp {
         });
     }
 
-    fn decode(gen: u64, path: &str, heat: Option<Vec<(f64, f64)>>, stop: &AtomicBool, size: &AtomicU64) {
+    fn decode(
+        gen: u64,
+        path: &str,
+        heat: Option<Vec<(f64, f64)>>,
+        stop: &AtomicBool,
+        size: &AtomicU64,
+        to: &Mutex<Option<isize>>,
+    ) {
         // SAFETY: COM i Media Foundation tylko na tym wątku; czytnik znika w `run`, zanim padnie MFShutdown
         unsafe {
             let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
@@ -877,7 +901,7 @@ mod imp {
             let media = LoadLibraryW(w!("mfplat.dll")).is_ok();
             let result = match com && media && MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok() {
                 true => {
-                    let r = run(gen, path, heat, stop, size);
+                    let r = run(gen, path, heat, stop, size, to);
                     let _ = MFShutdown();
                     r
                 }
@@ -937,10 +961,22 @@ mod imp {
         heat: Option<Vec<(f64, f64)>>,
         stop: &AtomicBool,
         size: &AtomicU64,
+        to: &Mutex<Option<isize>>,
     ) -> std::result::Result<(), String> {
         // SAFETY: czytnik żyje do końca tej funkcji, na wątku, który włączył MF
         let mut film = unsafe { Mf::open(path) }.map_err(|e| e.to_string())?;
-        play(&mut film, gen, heat, stop, size, show)
+        let queued = Arc::new(AtomicBool::new(false));
+        let mut canvas = None;
+        play(&mut film, heat, stop, size, &queued, |film: &Mf, pic: &IMFSample, part| {
+            paint(&mut canvas, to, part, |px| film.pixels(pic, part, px), |px, w, h| {
+                queued.store(true, Ordering::Release);
+                let done = queued.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    show(gen, &px, w, h);
+                    done.store(false, Ordering::Release);
+                });
+            })
+        })
     }
 
     struct Mf {
@@ -1006,7 +1042,7 @@ mod imp {
         fn shown(&self) -> Part {
             self.fmt.shown
         }
-        fn pixels(&self, pic: &IMFSample, part: Part, out: &mut Vec<u32>) -> std::result::Result<(), String> {
+        fn pixels(&self, pic: &IMFSample, part: Part, out: &mut [u32]) -> std::result::Result<bool, String> {
             // SAFETY: próbka i czytnik są z tego wątku
             unsafe { frame(pic, &self.fmt, part, out) }.map_err(|e| e.to_string())
         }
@@ -1045,7 +1081,7 @@ mod imp {
     }
 
     /// Piksele prostokąta (x, y, szerokość, wysokość) klatki NV12 w jej rozdzielczości, jako BGRA.
-    unsafe fn frame(sample: &IMFSample, f: &Format, (cx, cy, cw, ch): Part, out: &mut Vec<u32>) -> Result<()> {
+    unsafe fn frame(sample: &IMFSample, f: &Format, (cx, cy, cw, ch): Part, out: &mut [u32]) -> Result<bool> {
         // SAFETY: bufor zablokowany na czas czytania; płaszczyzna Y ma vh wierszy, za nią UV o połowie wierszy
         unsafe {
             let buf = match sample.GetBufferCount()? {
@@ -1069,10 +1105,9 @@ mod imp {
                 && cy + ch <= f.vh
                 && len.is_none_or(|n| n >= pitch as usize * f.vh * 3 / 2);
             let pitch = pitch as usize;
-            out.resize(if fits { cw * ch } else { 0 }, 0);
             let row = nv12();
             let (left, pair) = (cx % 2, cx - cx % 2);
-            for (i, to) in out.chunks_exact_mut(cw.max(1)).enumerate() {
+            for (i, to) in out.chunks_exact_mut(cw.max(1)).take(if fits { ch } else { 0 }).enumerate() {
                 let y = cy + i;
                 let luma = std::slice::from_raw_parts(scan0.add(y * pitch + cx), cw);
                 let chroma = std::slice::from_raw_parts(scan0.add(pitch * (f.vh + y / 2) + pair), pitch - pair);
@@ -1082,7 +1117,7 @@ mod imp {
                 Some(b) => b.Unlock2D()?,
                 None => buf.Unlock()?,
             }
-            Ok(())
+            Ok(fits)
         }
     }
 
