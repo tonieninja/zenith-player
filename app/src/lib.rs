@@ -24,7 +24,6 @@ pub mod form;
 #[cfg(windows)]
 pub mod frames;
 pub mod flight;
-pub mod after;
 
 /// Otwarte listy od razu bez ukrytych i zablokowanych.
 pub fn filters_changed() {
@@ -35,6 +34,7 @@ pub fn filters_changed() {
     browse::refilter();
     library::refilter();
 }
+pub mod after;
 pub mod effects;
 pub mod engine;
 pub mod episode;
@@ -154,6 +154,7 @@ pub fn rescale(w: &ui::AppWindow) {
     player::set_glows(w);
     home::rescale(w);
     explore::rescale(w);
+    pane::refresh(w);
 }
 
 pub use zenith_ui as ui;
