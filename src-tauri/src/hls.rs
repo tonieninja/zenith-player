@@ -11,6 +11,7 @@ use axum::http::{header, StatusCode};
 use axum::response::Response;
 use futures_util::{Stream, StreamExt};
 
+use crate::player::DirectAudio;
 use crate::stream_proxy::{allowed_upstream, other_host, parse_range, send_upstream};
 
 pub fn is(url: &str) -> bool {
@@ -182,6 +183,95 @@ impl Aac {
     }
 }
 
+fn tag_len(seg: &[u8]) -> Option<usize> {
+    if !seg.starts_with(b"ID3") {
+        return Some(0);
+    }
+    let n = seg.get(6..10)?.iter().fold(0, |a, b| a << 7 | *b as usize);
+    (10 + n < seg.len()).then_some(10 + n)
+}
+
+struct Live {
+    list: DirectAudio,
+    id: String,
+    next: Option<(String, String, u64, tokio::time::Instant)>,
+    every: Duration,
+    misses: u32,
+}
+
+const BEHIND: u64 = 3;
+
+fn numbered(url: &str) -> Option<(&str, u64, &str)> {
+    let at = url.find("/sq/")? + 4;
+    let end = at + url[at..].find('/')?;
+    Some((&url[..at], url[at..end].parse().ok()?, &url[end..]))
+}
+
+impl Live {
+    async fn start(&mut self) -> Option<()> {
+        let text = match text(&self.list.url, &self.list.user_agent).await {
+            Err(true) => {
+                self.list = crate::player::live_list(&self.id, true).await?;
+                text(&self.list.url, &self.list.user_agent).await.ok()?
+            }
+            t => t.ok()?,
+        };
+        let last = text.lines().rfind(|l| l.starts_with("https://"));
+        let last = last.filter(|_| !text.contains("#EXT-X-ENDLIST"))?;
+        let (head, n, tail) = numbered(last)?;
+        let secs = param(last, "dur").and_then(|d| d.parse::<f64>().ok());
+        self.every = Duration::from_secs_f64(secs.unwrap_or(5.0).clamp(1.0, 10.0));
+        let first = (n + 1).saturating_sub(BEHIND);
+        let behind = self.every * n.saturating_sub(first) as u32;
+        let ready = tokio::time::Instant::now().checked_sub(behind);
+        let ready = ready.unwrap_or_else(tokio::time::Instant::now);
+        self.next = Some((head.into(), tail.into(), first, ready));
+        Some(())
+    }
+
+    async fn piece(&mut self) -> Option<Bytes> {
+        loop {
+            if self.next.is_none() {
+                self.start().await?;
+            }
+            let (head, tail, n, ready) = self.next.as_mut()?;
+            if ready.elapsed() > Duration::from_secs(60) {
+                self.next = None;
+                continue;
+            }
+            tokio::time::sleep_until(*ready).await;
+            let got = get(&format!("{head}{n}{tail}"), &self.list.user_agent).await;
+            *n += 1;
+            *ready += self.every;
+            if let Some((seg, at)) = got.ok().and_then(|s| tag_len(&s).map(|at| (s, at))) {
+                self.misses = 0;
+                return Some(seg.slice(at..));
+            }
+            self.misses += 1;
+            if self.misses > 6 {
+                return None;
+            }
+            if self.misses > 1 {
+                self.next = None;
+            }
+        }
+    }
+}
+
+pub async fn live(id: &str) -> Option<impl Stream<Item = io::Result<Bytes>>> {
+    let mut l = Live {
+        list: crate::player::live_list(id, false).await?,
+        id: id.to_string(),
+        next: None,
+        every: Duration::ZERO,
+        misses: 0,
+    };
+    let first = l.piece().await?;
+    let rest = futures_util::stream::unfold(l, |mut l| async move { Some((l.piece().await?, l)) });
+    let all = futures_util::stream::once(async move { first }).chain(rest);
+    Some(all.map(Ok))
+}
+
 struct Piece<'a> {
     aac: Aac,
     start: Option<f64>,
@@ -189,10 +279,9 @@ struct Piece<'a> {
 }
 
 fn piece(seg: &[u8]) -> Option<Piece<'_>> {
-    let (mut p, mut start) = (0, None);
-    if seg.starts_with(b"ID3") {
-        let n = seg.get(6..10)?.iter().fold(0, |a, b| a << 7 | *b as usize);
-        let tag = seg.get(10..10 + n)?;
+    let (mut p, mut start) = (tag_len(seg)?, None);
+    if p > 0 {
+        let tag = &seg[10..p];
         const OWNER: &[u8] = b"com.apple.streaming.transportStreamTimestamp\0";
         start = tag
             .windows(OWNER.len())
@@ -203,7 +292,6 @@ fn piece(seg: &[u8]) -> Option<Piece<'_>> {
                     .ok()
             })
             .map(|b| u64::from_be_bytes(b) as f64 / 90.0);
-        p = 10 + n;
     }
     let (mut aac, mut frames) = (None, Vec::new());
     while p < seg.len() {
@@ -630,6 +718,18 @@ https://manifest.googlevideo.com/v/232
         assert_eq!(video(480).as_deref(), Some("v/230"));
         assert_eq!(video(1080).as_deref(), Some("v/232"));
         assert_eq!(video(144), None);
+    }
+
+    #[test]
+    fn a_live_piece_is_found_by_its_number_and_loses_only_its_tag() {
+        let url = "https://a.googlevideo.com/videoplayback/itag/234/playlist/index.m3u8/sq/937960/goap/x/file/seg.ts";
+        let (head, n, tail) = numbered(url).unwrap();
+        assert_eq!((format!("{head}{n}{tail}").as_str(), n), (url, 937960));
+        assert_eq!(numbered("https://a/sq/x/1"), None);
+        assert_eq!(numbered("https://a/1"), None);
+        let tag = [b"ID3\x03\0\0\0\0\x01\x02".to_vec(), vec![7; 130]].concat();
+        assert_eq!(tag_len(&[tag.clone(), vec![0xff]].concat()), Some(140));
+        assert_eq!((tag_len(&tag), tag_len(&[0xff, 0xf1])), (None, Some(0)));
     }
 
     #[test]

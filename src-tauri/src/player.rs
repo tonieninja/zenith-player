@@ -369,6 +369,16 @@ pub(crate) async fn fresh_hls(video_id: &str, small: bool) -> Option<DirectAudio
     hls_list(video_id, small).await
 }
 
+pub(crate) async fn live_list(video_id: &str, fresh: bool) -> Option<DirectAudio> {
+    let small = crate::quality::tier() == crate::quality::Tier::Low;
+    if !fresh {
+        if let Some(got) = hls_list(video_id, small).await {
+            return Some(got);
+        }
+    }
+    fresh_hls(video_id, small).await
+}
+
 fn mark_bot_blocked() {
     crate::pace::count_bot();
     crate::diag::warn("[Zenith] guest cooldown: youtube asked to confirm not a bot".into());
@@ -1231,6 +1241,10 @@ pub async fn client_once(
     if auth.is_none() && !spec.needs_js {
         note_manifest(video_id, &data, spec.user_agent);
     }
+    if data.pointer("/videoDetails/isLive") == Some(&Value::Bool(true)) {
+        crate::live::adopt(video_id, &data);
+        return None;
+    }
     let mut data = data;
     crate::sabr::fill(&mut data, spec.client_id, auth.is_some());
     let mut list = candidates(&data);
@@ -1501,6 +1515,9 @@ pub async fn fetch_direct_audio(video_id: &str) -> Option<DirectAudio> {
     let (got, was_cut) = ask(video_id, first).await;
     if got.is_some() || bot_blocked() {
         return got;
+    }
+    if crate::live::of_video(video_id).is_some() {
+        return None;
     }
     if !was_cut {
         return hls_audio(video_id).await;

@@ -447,7 +447,7 @@ async fn slice_response(
         .get(header::RANGE)
         .and_then(|v| v.to_str().ok())
         .map(|v| v.to_string());
-    let slice = tokio::task::spawn_blocking(move || read(range.as_deref()))
+    let slice = crate::rt::spawn_blocking(move || read(range.as_deref()))
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
@@ -483,6 +483,16 @@ pub fn live_url(id: &str) -> Option<String> {
 
 async fn serve_live(Path((token, id)): Path<(String, String)>) -> Result<Response, StatusCode> {
     check_path(&token, &id)?;
+    if let Some(video) = crate::live::video(&id) {
+        let body = crate::hls::live(&video).await.ok_or_else(|| {
+            crate::diag::warn(format!("[live] {video} not played"));
+            StatusCode::BAD_GATEWAY
+        })?;
+        return Response::builder()
+            .header(header::CONTENT_TYPE, "audio/aac")
+            .body(Body::from_stream(body))
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
+    }
     let (r, mut strip) = crate::live::open(&id).await.map_err(|e| {
         crate::diag::warn(format!("[live] {id} not played: {e}"));
         StatusCode::BAD_GATEWAY

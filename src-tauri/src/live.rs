@@ -170,6 +170,29 @@ pub async fn page(query: String, titles: [String; 3]) -> Result<Value, String> {
     Ok(full.map(|(t, list)| shelf(&t, list)).collect())
 }
 
+const WATCH: &str = "https://www.youtube.com/watch?v=";
+
+pub fn adopt(video_id: &str, data: &Value) {
+    let s = |k: &str| data["videoDetails"][k].as_str().unwrap_or("");
+    note(&[json!({
+        "id": of(video_id), "type": "track", "title": s("title"), "artist": s("author"),
+        "cover": format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"), "url": format!("{WATCH}{video_id}"),
+    })]);
+}
+
+fn of(video_id: &str) -> String {
+    crate::local_files::hash_id(video_id, 'R')
+}
+
+pub fn of_video(video_id: &str) -> Option<Value> {
+    station(&of(video_id))
+}
+
+pub fn video(id: &str) -> Option<String> {
+    let t = station(id)?;
+    t["url"].as_str()?.strip_prefix(WATCH).map(str::to_string)
+}
+
 pub async fn stream_url(id: &str) -> Option<String> {
     station(id)?;
     crate::stream_proxy::ensure_ready().await.ok()?;
@@ -181,7 +204,9 @@ pub fn address(id: &str) -> Option<(String, &'static str)> {
 }
 
 fn for_tv(t: &Value) -> Option<(String, &'static str)> {
-    let url = t["url"].as_str().filter(|u| outside(u))?;
+    let url = t["url"]
+        .as_str()
+        .filter(|u| outside(u) && !u.starts_with(WATCH))?;
     let about = t["artist"].as_str().unwrap_or("");
     let mp3 = about.rsplit(" • ").next()?.starts_with("MP3");
     Some((url.into(), if mp3 { "audio/mpeg" } else { "audio/aac" }))
@@ -317,6 +342,20 @@ mod tests {
     }
 
     #[test]
+    fn a_youtube_broadcast_becomes_a_station_under_its_own_id() {
+        assert_eq!(of_video("4t4AQ15yj1M"), None);
+        let data = json!({ "videoDetails": { "title": "lofi", "author": "Girl", "isLive": true } });
+        adopt("4t4AQ15yj1M", &data);
+        let t = of_video("4t4AQ15yj1M").unwrap();
+        let id = t["id"].as_str().unwrap();
+        assert!(is_id(id));
+        assert_eq!(
+            (video(id).as_deref(), &t["title"]),
+            (Some("4t4AQ15yj1M"), &json!("lofi"))
+        );
+    }
+
+    #[test]
     fn a_played_station_moves_to_the_top_once() {
         let t = |id: &str| json!({ "id": id });
         let all = moved_up(vec![t("a"), t("b")], t("b")).unwrap();
@@ -336,6 +375,7 @@ mod tests {
         );
         assert_eq!(of(at, "AAC+"), Some((at.into(), "audio/aac")));
         assert_eq!(of("http://192.168.1.1/x", "MP3"), None);
+        assert_eq!(of(&format!("{WATCH}4t4AQ15yj1M"), "MP3"), None);
     }
 
     #[test]
