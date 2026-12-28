@@ -102,18 +102,20 @@ const SETTINGS: &[Entry] = &[
     flag("autoplay", "playback", "queueAutoplay", "queueAutoplayDesc", "zenith_autoplay_similar", true),
     flag("songs-first", "playback", "songsFirst", "songsFirstDesc", "zenith_songs_first", false),
     own_o("audio-quality", "playback", "audioQuality", "audioQualityDesc", &["audioQualityMetered", "audioQualityMeteredDesc", "audioQualityFile", "audioQualityFileDesc"]),
-    plug("crossfade", "playback", &["crossfadeDuration", "automix", "automixDesc"]),
+    plug("crossfade", "playback", &["crossfadeDuration", "crossfadeShape", "crossfadeSkip", "automix", "automixDesc"]),
     flag("double-click", "playback", "doubleClick", "doubleClickDesc", "zenith_double_click", false),
+    flag("open-player", "playback", "openPlayer", "openPlayerDesc", "zenith_open_player", true),
     flag("chorus-preview", "playback", "chorusPreview", "chorusPreviewDesc", crate::preview::KEY, false),
     flag("gapless", "playback", "gaplessAlbums", "gaplessAlbumsDesc", "zenith_gapless_albums", true),
     flag("skip-silence", "playback", "skipSilence", "skipSilenceDesc", "zenith_skip_silence", false),
     flag("trim-tails", "playback", "trimTails", "trimTailsDesc", "zenith_trim_tails", false),
     own_o("podcasts", "playback", "podcastsTitle", "podcastsDesc", &["episodeBack", "episodeForward", "episodeSilence", "episodeSilenceDesc"]),
-    plug("fade-on-pause", "playback", &["fadePauseMs"]),
-    plug("smooth-volume", "playback", &[]),
-    plug("auto-pause-blur", "playback", &[]),
+    plug("fade-on-pause", "playback", &["fadePauseMs", "fadeResumeMs"]),
+    plug("smooth-volume", "playback", &["volumeRampMs"]),
+    own_o("volume-step", "playback", "volumeStep", "volumeStepDesc", &["volumeStepWheel", "volumeStepKeys"]),
+    plug("auto-pause-blur", "playback", &["blurResume", "blurDelay"]),
     flag("keep-awake", "playback", "keepAwake", "keepAwakeDesc", "zenith_keep_awake", false),
-    own_o("audio-output", "sound", "audioOutput", "audioOutputDesc", &["audioPauseOnLoss", "audioPauseOnLossDesc", "audioExclusive", "audioExclusiveDesc", "outputPinA", "outputPinB", "outputPinsDesc"]),
+    own_o("audio-output", "sound", "audioOutput", "audioOutputDesc", &["audioPauseOnLoss", "audioPauseOnLossDesc", "audioExclusive", "audioExclusiveDesc", "bitPerfectTitle", "bitPerfectNote", "outputPinA", "outputPinB", "outputPinsDesc"]),
     plug("loudness-normalization", "sound", &["normLevel", "normQuiet", "normNormal", "normLoud"]),
     flag("night-mode", "sound", "nightMode", "nightModeDesc", "zenith_night_mode", false),
     flag("mono-audio", "sound", "monoAudio", "monoAudioDesc", "zenith_mono_audio", false),
@@ -125,9 +127,10 @@ const SETTINGS: &[Entry] = &[
     plug("skip-disliked", "filters", &[]),
     plug("hide-explicit", "filters", &[]),
     plug("restricted-mode", "filters", &[]),
+    flag("hide-podcasts", "filters", "hidePodcasts", "hidePodcastsDesc", zp::filters::PODCASTS_KEY, false),
     plug("block-artists", "filters", &[]),
     plug("skip-ai-music", "filters", &["aiListNote"]),
-    plug("sponsorblock", "filters", &[]),
+    plug("sponsorblock", "filters", &["sbNonMusic", "sbSponsor", "sbSelf", "sbInteraction", "sbIntro", "sbOutro", "sbPreview"]),
     flag("age-bypass", "filters", "ageBypass", "ageBypassDesc", "zenith_age_bypass", true),
     own("hidden-tracks", "filters", "hiddenTracks", ""),
     own("hidden-shelves", "filters", "hiddenShelves", ""),
@@ -149,7 +152,7 @@ const SETTINGS: &[Entry] = &[
     own("theme", "look", "theme", "themeDesc"),
     own_o("skin", "look", "skin", "skinDesc", &["skinContrast"]),
     own("player-layout", "look", "playerLayout", "playerLayoutDesc"),
-    own_o("colors", "look", "colors", "colorsDesc", &["colorSource", "colorSourceDesc", "colorSourceOwn", "colorSourceCover", "colorSourceSystem", "colorPrimary", "colorPrimaryDesc", "colorSecondary", "colorSecondaryDesc"]),
+    own_o("colors", "look", "colors", "colorsDesc", &["colorSource", "colorSourceDesc", "colorSourceOwn", "colorSourceCover", "colorSourceSystem", "colorPrimary", "colorPrimaryDesc", "colorSecondary", "colorSecondaryDesc", "colorFromSong", "colorFromSongDesc"]),
     own_o("starred", "look", "starredTitle", "starredDesc", &["starredGive", "starredTake"]),
     own("window-glass", "look", "glass", "glassDesc"),
     own("font", "look", "font", "fontDesc"),
@@ -159,16 +162,17 @@ const SETTINGS: &[Entry] = &[
     plug("ambient-glow", "look", &[]),
     plug("animated-cover", "look", &[]),
     plug("music-video", "look", &[]),
-    plug("visualizer", "look", &[]),
+    plug("visualizer", "look", &["visHeight"]),
     plug("dislike-count", "look", &[]),
     flag("wave-seek", "look", "waveSeek", "waveSeekDesc", "zenith_wave_seekbar", false),
     flag("reduce-motion", "look", "reduceMotion", "reduceMotionDesc", "zenith_reduce_motion", false),
     plug("mini-player", "look", &["miniCard", "miniLyrics", "miniShowPlay", "miniShowSeek", "miniShowLike", "miniShowVolume"]),
     own("panel-gap", "look", "panelGap", "panelGapDesc"),
+    flag("on-top", "look", "onTop", "onTopDesc", ON_TOP, false),
     flag("queue-pin", "look", "queuePinned", "queuePinnedDesc", crate::queue::PINNED, false),
     own_o("local-files", "library", "localTitle", "localDesc", &["localAdd"]),
     own_o("own-server", "library", "ownServer", "ownServerDesc", &["ownServerAddress", "losslessSwap", "losslessSwapDesc"]),
-    own_o("downloads", "library", "settingDownloads", "settingDownloadsDesc", &["dlTags", "dlTagsDesc", "dlLyrics", "dlLiked", "dlMix", "dlMixDesc", "dlOnly", "dlOnlyDesc", "dlLimit", "heardTitle", "heardDesc", "dlExportFormat", "dlOpenFolder"]),
+    own_o("downloads", "library", "settingDownloads", "settingDownloadsDesc", &["dlFolder", "dlTags", "dlTagsDesc", "dlLyrics", "dlLiked", "dlMix", "dlMixDesc", "dlOnly", "dlOnlyDesc", "dlLimit", "heardTitle", "heardDesc", "dlExportFormat", "dlOpenFolder"]),
     plug("play-history", "library", &["historyImport", "historyImportDesc", "historyClear"]),
     own("playlist-manager", "library", "pmOpen", "settingPlaylistsDesc"),
     own("move-music", "library", "moveTitle", "moveSettingDesc"),
@@ -185,9 +189,10 @@ const SETTINGS: &[Entry] = &[
     own_o("autostart", "system", "autostartTitle", "autostartDesc", &["autostartMinimized", "autostartMinimizedDesc"]),
     plug("system-tray", "system", &[]),
     flag("tray-panel", "system", "trayPanel", "trayPanelDesc", crate::quick::PANEL, true),
-    plug("track-notify", "system", &[]),
+    plug("track-notify", "system", &["notifyFront", "notifyCover"]),
     flag("release-notify", "system", "releaseNotify", "releaseNotifyDesc", "zenith_release_notify", false),
-    plug("window-title", "system", &[]),
+    flag("dock-icon", "system", "dockIcon", "dockIconDesc", "zenith_dock_icon", true),
+    plug("window-title", "system", &["titlePattern", "titlePatternDesc"]),
     plug("zenith-links", "system", &[]),
     own_o("updates", "system", "checkUpdates", "", &["appVersion"]),
     own("auto-update", "system", "autoUpdateTitle", "autoUpdateDesc"),
@@ -203,12 +208,13 @@ const SETTINGS: &[Entry] = &[
     own("report", "about", "reportTitle", "reportDesc"),
     flag("crash-reports", "about", "crashReports", "crashReportsDesc", "zenith_crash_reports", true),
     own("replay-onboarding", "about", "replayOnboarding", "replayOnboardingDesc"),
+    own("reset-all", "about", "resetAll", "resetAllDesc"),
     own_o("license", "about", "licenseTitle", "licenseDesc", &["licenseView", "licenseRead"]),
     own("community", "about", "communityTitle", "communityDesc"),
     own("support", "about", "supportApp", "supportAppDesc"),
     plug("duck-on-voice", "plugins", &["duckLevel", "duckSensitivity"]),
     plug("dualsense-pad", "plugins", &["dualSenseHint"]),
-    plug("openrgb", "plugins", &["openRgbHint"]),
+    plug("openrgb", "plugins", &["openRgbHint", "rgbPulse", "rgbBright"]),
     plug("listening-room", "plugins", &["roomCreate", "roomJoin"]),
     own_o("user-plugins", "plugins", "userPlugins", "userPluginsDesc", &["userPluginInstall"]),
 ];
@@ -407,6 +413,7 @@ fn unavailable(e: &Entry) -> String {
         "app-icon" if cfg!(target_os = "macos") => only("Windows, Linux"),
         "release-notify" if cfg!(target_os = "macos") => only("Windows, Linux"),
         "tray-panel" | "vst" if !cfg!(windows) => only("Windows"),
+        "on-top" if zp::native_wayland() => only("Windows, macOS, Linux (X11)"),
         _ => String::new(),
     }
 }
@@ -537,7 +544,6 @@ pub fn backup_dropped(path: std::path::PathBuf) {
     let ask = crate::library::Ask {
         title: tr("backupTitle"),
         text: format!("{}\n\n{}", path.file_name().unwrap_or_default().to_string_lossy(), tr("backupRestoreAsk")),
-        notes: Vec::new(),
         ok: tr("backupImport"),
         danger: false,
         cancel: tr("npCancel"),
@@ -653,7 +659,7 @@ fn library_row() -> SetRow {
     let on = zp::sync::on();
     let (at, error) = zp::sync::state();
     let last = (on && at > 0).then(|| tr("syncLast").replace("{when}", &crate::ago::ago(at)));
-    let failed = error.filter(|_| on).map(|e| format!("{} {e}", tr("syncFailed")));
+    let failed = error.filter(|_| on).map(|e| format!("{} {}", tr("syncFailed"), crate::toast::error_text(&e)));
     let tone = if failed.is_some() { 2 } else { 0 };
     let note: Vec<String> = last.into_iter().chain(failed).collect();
     SetRow {
@@ -912,6 +918,7 @@ pub(crate) fn item(id: &str, i: usize) {
 fn hidden(e: &Entry, signed_in: bool) -> bool {
     match e.id {
         "browser-session" => signed_in,
+        "dock-icon" => !cfg!(target_os = "macos"),
         "playlist-manager" | "music-taste" => !signed_in,
         "hidden-tracks" => !json_has("zenith_hidden_tracks"),
         "hidden-shelves" => !json_has("zenith_home_hidden"),
@@ -1060,7 +1067,7 @@ const THEMES: [(&str, &str); 3] = [
     ("light", "themeLight"),
     ("system", "themeSystem"),
 ];
-pub(crate) const SKINS: [(&str, &str); 8] = [
+pub(crate) const SKINS: [(&str, &str); 12] = [
     ("zenith", "Zenith"),
     ("coral", "Coral"),
     ("fjord", "Fjord"),
@@ -1069,6 +1076,10 @@ pub(crate) const SKINS: [(&str, &str); 8] = [
     ("mono", "Mono"),
     ("gazette", "Gazette"),
     ("brut", "Brut"),
+    ("glass", "Clear Glass"),
+    ("hifi", "Hi-Fi"),
+    ("mochi", "Mochi"),
+    ("blueprint", "Blueprint"),
 ];
 const GLASS: [(&str, &str); 3] = [
     ("off", "glassOff"),
@@ -1101,6 +1112,40 @@ pub fn saved_zoom() -> f32 {
         .and_then(|v| v.parse::<f32>().ok())
         .filter(|z| ZOOMS.contains(z))
         .unwrap_or(1.0)
+}
+
+#[cfg(any(windows, test))]
+fn zoom_for(text: u32) -> f32 {
+    let gap = |z: f32| (z * 100.0 - text as f32).abs();
+    ZOOMS.into_iter().filter(|z| *z >= 1.0).min_by(|a, b| gap(*a).total_cmp(&gap(*b))).unwrap_or(1.0)
+}
+
+const ON_TOP: &str = "zenith_on_top";
+
+pub fn keep_on_top(w: &AppWindow) {
+    w.set_on_top(crate::plugin_opts::flag(ON_TOP, false) && !crate::account::signing());
+}
+
+pub fn signing_changed() {
+    with_window(keep_on_top);
+}
+
+pub fn from_system() {
+    const DONE: &str = "zenith_sight";
+    if prefs::value(DONE).is_some() {
+        return;
+    }
+    prefs::put(DONE, "1");
+    #[cfg(windows)]
+    {
+        let (text, contrast) = zp::sight();
+        if zoom_for(text) > 1.0 && prefs::value("zenith_zoom").is_none() {
+            prefs::put("zenith_zoom", &zoom_for(text).to_string());
+        }
+        if contrast && prefs::value("zenith_skin").is_none() {
+            prefs::put("zenith_skin", "contrast");
+        }
+    }
 }
 
 pub fn set_zoom(w: &AppWindow, zoom: f32) {
@@ -1229,12 +1274,7 @@ pub(crate) fn select_of(id: &str) -> Option<(Vec<(String, String)>, String)> {
                 .unwrap_or("off".into()),
         ),
         "region" => {
-            let lang = zp::innertube::native_lang();
-            let mut names: Vec<(String, String)> = zp::content_regions()
-                .into_iter()
-                .map(|c| (c.to_string(), crate::icu::country(c, &lang)))
-                .collect();
-            crate::icu::sort(&lang, &mut names);
+            let mut names = regions(&zp::innertube::native_lang());
             names.insert(0, (String::new(), tr("regionAuto")));
             (names, prefs::value("zenith_region").unwrap_or_default())
         }
@@ -1304,7 +1344,25 @@ pub(crate) fn select_of(id: &str) -> Option<(Vec<(String, String)>, String)> {
     })
 }
 
+fn regions(lang: &str) -> Vec<(String, String)> {
+    static LAST: std::sync::Mutex<(String, Vec<(String, String)>)> = std::sync::Mutex::new((String::new(), Vec::new()));
+    let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+    if last.0 != lang {
+        let named = zp::content_regions().into_iter().map(|c| (c.to_string(), crate::icu::country(c, lang)));
+        *last = (lang.to_string(), named.collect());
+        crate::icu::sort(lang, &mut last.1);
+    }
+    last.1.clone()
+}
+
 fn chosen(id: &str) -> Option<String> {
+    if id == "region" {
+        let (lang, cur) = (zp::innertube::native_lang(), prefs::value("zenith_region").unwrap_or_default());
+        let known = zp::content_regions().into_iter().find(|c| *c == cur);
+        let name = known.map_or_else(|| tr("regionAuto"), |c| crate::icu::country(c, &lang));
+        zp::rt::spawn_blocking(move || regions(&lang));
+        return Some(name);
+    }
     let (opts, cur) = select_of(id)?;
     opts.into_iter()
         .find(|o| o.0 == cur)
@@ -1329,12 +1387,18 @@ thread_local! {
 }
 
 fn font_note(name: &str) -> SharedString {
-    let missing = !name.is_empty()
-        && FONTS.with(|f| {
-            let mut f = f.borrow_mut();
-            let have = f.get_or_insert_with(zp::system_fonts);
-            !have.is_empty() && !have.iter().any(|h| h.to_lowercase() == name.to_lowercase())
+    if !name.is_empty() && FONTS.with(|f| f.borrow().is_none()) {
+        FONTS.set(Some(Vec::new()));
+        crate::pick::with_fonts(|all| {
+            FONTS.set(Some(all));
+            refresh();
         });
+    }
+    let missing = FONTS.with(|f| {
+        let f = f.borrow();
+        let have = f.as_deref().unwrap_or_default();
+        !name.is_empty() && !have.is_empty() && !have.iter().any(|h| h.to_lowercase() == name.to_lowercase())
+    });
     if missing {
         tr("fontMissing").into()
     } else {
@@ -1608,6 +1672,11 @@ fn own_row(e: &Entry, r: &mut SetRow) {
         }
         "report" => (r.kind, r.button) = (3, tr("reportButton").into()),
         "replay-onboarding" => (r.kind, r.button) = (3, tr("onbTourCta").into()),
+        "reset-all" => {
+            r.kind = 3;
+            r.armed = RESETS.get();
+            r.button = tr(if r.armed { "confirmClick" } else { "settingsRestore" }).into();
+        }
         "license" => {
             r.kind = 3;
             r.button = tr("licenseRead").into();
@@ -1760,6 +1829,14 @@ fn rows(e: &'static Entry, open_options: bool, target: &str) -> Vec<SetRow> {
                 "audioExclusive",
                 crate::sound::EXCLUSIVE,
             ));
+            if crate::sound::flag(crate::sound::EXCLUSIVE, false) {
+                all.push(SetRow {
+                    id: "audio-output:note".into(),
+                    name: tr("bitPerfectTitle").into(),
+                    note: tr("bitPerfectNote").into(),
+                    ..SetRow::default()
+                });
+            }
         }
         for (id, name, desc) in [
             ("audio-output:pin-a", "outputPinA", ""),
@@ -2173,6 +2250,8 @@ pub(crate) fn applied(id: &str) {
         | "discord-rpc" => crate::sound::apply(),
         "podcasts" => with_window(crate::effects::episode_options),
         "zenith-links" => crate::notices::register_links(),
+        #[cfg(target_os = "macos")]
+        "dock-icon" | "system-tray" => crate::mac::places(),
         "discover" => crate::home::load(),
         "window-title" => crate::player::poke(),
         "dislike-count" => with_window(crate::playerview::votes),
@@ -2183,6 +2262,7 @@ pub(crate) fn applied(id: &str) {
             crate::queue::set_autoplay(crate::sound::flag("zenith_autoplay_similar", true))
         }
         "queue-pin" => crate::queue::set_pinned(crate::sound::flag(crate::queue::PINNED, false)),
+        "on-top" => with_window(keep_on_top),
         "global-hotkeys" => crate::hotkeys::reinstall(),
         "mini-player" => crate::mini::sync(),
         "lyrics-overlay" | "second-screen-lyrics" => crate::overlay::sync(),
@@ -2198,6 +2278,10 @@ pub(crate) fn applied(id: &str) {
             });
         }
         "hide-explicit" | "block-artists" | "skip-ai-music" => crate::filters_changed(),
+        "hide-podcasts" => {
+            crate::home::reload();
+            crate::filters_changed();
+        }
         "restricted-mode" => {
             if zp::innertube::set_restricted_native(plugin_on(id)) {
                 crate::home::reload();
@@ -2212,6 +2296,7 @@ pub(crate) fn applied(id: &str) {
         "lyrics-translate" | "lyrics-romanize" | "lyrics-furigana" => crate::lyricsview::extras_changed(),
         "youtube-rules" => zp::rules::switched(),
         "visualizer" => with_window(crate::visualizer::refresh),
+        "wave-seek" => crate::wave::restyle(),
         "release-notify" => crate::explore::watch_releases(),
         "cast" => with_window(crate::cast::switched),
         _ => {}
@@ -2628,6 +2713,7 @@ fn press(id: &str, which: i32) {
             }
         }
         ("replay-onboarding", _) => crate::onboarding::replay(),
+        ("reset-all", _) => reset_all(),
         ("releases", _) => open_url(&crate::update::release_url()),
         ("community", _) => open_url(DISCORD_URL),
         ("starred", _) => {
@@ -2694,12 +2780,36 @@ fn restore(w: &AppWindow) {
     }
     ST.with(|st| disarm(&mut st.borrow_mut()));
     s.set_armed(false);
-    let entries = look::entries();
+    restore_entries(w, &look::entries());
+}
+
+thread_local! {
+    static RESETS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static RESETS_TIMER: slint::Timer = slint::Timer::default();
+}
+
+fn reset_all() {
+    if RESETS.replace(false) {
+        RESETS_TIMER.with(slint::Timer::stop);
+        return with_window(|w| restore_entries(w, &SETTINGS.iter().collect::<Vec<_>>()));
+    }
+    RESETS.set(true);
+    RESETS_TIMER.with(|t| {
+        t.start(slint::TimerMode::SingleShot, std::time::Duration::from_secs(4), || {
+            RESETS.set(false);
+            rerender();
+        })
+    });
+    rerender();
+}
+
+fn restore_entries(w: &AppWindow, entries: &[&'static Entry]) {
+    let all = entries.len() == SETTINGS.len();
     let reset = |key: &str| match zp::from4::default_pref(key) {
         Some(v) => prefs::put(key, v),
         None => prefs::clear(key),
     };
-    for e in &entries {
+    for e in entries {
         match e.kind {
             Kind::Flag(key, _) => reset(key),
             Kind::Plugin => {
@@ -2709,12 +2819,11 @@ fn restore(w: &AppWindow) {
             }
             Kind::Own => {}
         }
-        crate::plugin_opts::keys(e.id).for_each(reset);
-        for (_, keys) in RESET.iter().filter(|r| r.0 == e.id) {
-            keys.iter().for_each(|k| reset(k));
-        }
+        let own = RESET.iter().filter(|r| r.0 == e.id).flat_map(|r| r.1.iter().copied());
+        let keys = crate::plugin_opts::keys(e.id).chain(own);
+        keys.filter(|k| !all || !["zenith_heard_mb", crate::vocals::LIMIT_KEY].contains(k)).for_each(reset);
     }
-    for e in &entries {
+    for e in entries {
         match e.id {
             "lyrics-sources" => _ = crate::lyricsrc::press("lyrics-sources:reset", 1),
             "keyboard-shortcuts" => _ = crate::keys::settings_press(w, "keyboard-shortcuts:reset"),
@@ -2738,6 +2847,7 @@ fn restore(w: &AppWindow) {
             "discord-voice" => zp::discord_voice::stop(),
             "downloads" => {
                 zp::heard::limit_changed();
+                crate::autodl::change(|m| m.retain(|_, v| v != "mix"));
                 crate::autodl::soon();
                 crate::topbar::refresh();
             }
@@ -2807,6 +2917,12 @@ pub fn install(w: &AppWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_text_size_of_windows_picks_the_nearest_zoom() {
+        let got = [100, 104, 110, 120, 140, 225].map(zoom_for);
+        assert_eq!(got, [1.0, 1.0, 1.1, 1.25, 1.5, 1.5]);
+    }
 
     #[test]
     fn search_ignores_accents_and_finds_words_inside() {

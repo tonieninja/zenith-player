@@ -30,8 +30,8 @@ const SECTIONS: [Section; 7] = [
         Card { id: "between", name: "settingsCard_between", icon: 3, was: &[],
             daily: &["crossfade", "gapless", "autoplay"], more: &["skip-silence", "trim-tails", "preload-next"] },
         Card { id: "playback", name: "settingsCat_playback", icon: 4, was: &["playback"],
-            daily: &["remember-session", "fade-on-pause", "smooth-volume"],
-            more: &["auto-pause-blur", "double-click", "keep-awake"] },
+            daily: &["remember-session", "fade-on-pause", "smooth-volume", "volume-step"],
+            more: &["auto-pause-blur", "double-click", "open-player", "keep-awake"] },
     ] },
     Section { id: "lyrics", name: "settingsCat_lyrics", cards: &[
         Card { id: "lyrics-look", name: "settingsCard_lyrics", icon: 5, was: &["lyrics"],
@@ -48,7 +48,7 @@ const SECTIONS: [Section; 7] = [
             daily: &["player-layout", "ambient-glow", "animated-cover", "music-video", "visualizer"],
             more: &["wave-seek", "dislike-count"] },
         Card { id: "window", name: "settingsCard_window", icon: 10, was: &[],
-            daily: &["language", "region", "start-page", "discover"], more: &["mini-player", "queue-pin", "panel-gap", "reduce-motion"] },
+            daily: &["language", "region", "start-page", "discover"], more: &["mini-player", "queue-pin", "on-top", "panel-gap", "reduce-motion"] },
     ] },
     Section { id: "library", name: "settingsSec_library", cards: &[
         Card { id: "music", name: "settingsCat_library", icon: 11, was: &["library"],
@@ -67,14 +67,14 @@ const SECTIONS: [Section; 7] = [
     ] },
     Section { id: "system", name: "settingsCat_system", cards: &[
         Card { id: "start", name: "settingsCard_start", icon: 16, was: &["system"],
-            daily: &["autostart", "system-tray", "track-notify", "release-notify"], more: &["window-title", "zenith-links"] },
+            daily: &["autostart", "system-tray", "track-notify", "release-notify"], more: &["dock-icon", "window-title", "zenith-links"] },
         Card { id: "updates", name: "settingsCard_updates", icon: 17, was: &[],
             daily: &["updates", "auto-update", "beta-updates"], more: &[] },
         Card { id: "advanced", name: "settingsCat_advanced", icon: 18, was: &["advanced"],
             daily: &["proxy", "yt-dlp", "youtube-rules", "logs"], more: &[] },
         Card { id: "own-plugins", name: "plugins", icon: 19, was: &["plugins"], daily: &["user-plugins"], more: &[] },
         Card { id: "about", name: "settingsCat_about", icon: 20, was: &["about"],
-            daily: &["report", "crash-reports", "community", "support"], more: &["releases", "replay-onboarding", "license"] },
+            daily: &["report", "crash-reports", "community", "support", "reset-all"], more: &["releases", "replay-onboarding", "license"] },
     ] },
 ];
 

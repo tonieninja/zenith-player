@@ -68,6 +68,22 @@ pub fn user_dword(key: &str, name: &str) -> Option<u32> {
 }
 
 #[cfg(windows)]
+pub fn sight() -> (u32, bool) {
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETHIGHCONTRAST};
+    let text = user_dword(r"Software\Microsoft\Accessibility", "TextScaleFactor").unwrap_or(100);
+    let mut hc = HIGHCONTRASTW {
+        cbSize: size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
+    let (size, at) = (hc.cbSize, (&raw mut hc).cast());
+    // SAFETY: size to rozmiar hc, a hc żyje do końca wywołania
+    let ok =
+        unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, Some(at), Default::default()) };
+    (text, ok.is_ok() && hc.dwFlags.contains(HCF_HIGHCONTRASTON))
+}
+
+#[cfg(windows)]
 fn os_accent() -> Option<String> {
     let [r, g, b, _] = user_dword(r"Software\Microsoft\Windows\DWM", "AccentColor")?.to_le_bytes();
     Some(format!("#{r:02x}{g:02x}{b:02x}"))

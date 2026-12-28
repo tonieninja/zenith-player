@@ -6,6 +6,7 @@ import { Menu } from "menu.slint";
 import { Icon } from "feed.slint";
 import { Switch } from "switch.slint";
 import { StepSlider } from "effects.slint";
+import { RichNav } from "skins.slint";
 import { MonoBox, MonoLine } from "mono.slint";
 import { WithTip } from "tip.slint";
 import { PickSet } from "picks.slint";
@@ -120,6 +121,7 @@ export global Settings {
     callback revealed();
     callback turned(length, length, length, int);
     in property <bool> bare;
+    in property <bool> half;
     callback grown(length, length, length, length);
 }
 
@@ -135,13 +137,17 @@ export component NavItem inherits Rectangle {
     width: inline ? 12px + 18px + 11px + label.preferred-width + 12px + 2px : side-w;
     property <string> skin: Theme.skin;
     property <bool> mark: root.active && skin == "pixel";
-    border-radius: skin == "coral" ? 6px : 11px * Theme.round;
-    border-width: skin == "coral" || skin == "pixel" ? 0 : 1px;
-    border-color: root.active ? (skin == "contrast" ? Theme.text-primary : skin == "fjord" ? transparent : Theme.ink-a(0.1))
+    border-radius: skin == "coral" ? 6px : Theme.mochi ? self.height / 2 : 11px * Theme.round;
+    border-width: skin == "coral" || skin == "pixel" || (Theme.rich && !root.inline) ? 0 : 1px;
+    border-color: root.active ? (Theme.rich ? Theme.line : skin == "contrast" ? Theme.text-primary : skin == "fjord" ? transparent : Theme.ink-a(0.1))
         : root.inline ? Theme.ink-a(0.08) : transparent;
-    background: root.active ? (skin == "coral" ? Theme.fill : skin == "fjord" ? Theme.fill-hover : mark ? Theme.mark
-            : skin == "contrast" ? transparent : Theme.ink-a(0.1)) : root.hover ? Theme.ink-a(0.05) : transparent;
+    background: Theme.rich && !(root.inline && root.active) ? transparent : root.active ? (skin == "coral" ? Theme.fill : skin == "fjord" ? Theme.fill-hover : mark ? Theme.mark
+            : Theme.mochi ? Theme.petal.with-alpha(0.36) : Theme.rich ? Theme.accent-1.with-alpha(0.2) : skin == "contrast" ? transparent : Theme.ink-a(0.1)) : root.hover ? Theme.ink-a(0.05) : transparent;
     animate background { duration: Theme.dur(150ms); }
+    if Theme.rich && !root.inline: RichNav {
+        lit: root.active ? 1 : 0;
+        hover: root.hover;
+    }
     if root.active && skin == "fjord": Rectangle {
         x: 0;
         width: 3px;
@@ -334,7 +340,8 @@ export component RowButton inherits Rectangle {
         if skinned: SkinButton {
             hover: root.hover;
             pressed: ta.pressed && !root.disabled;
-            on: root.primary && Theme.skin != "pixel";
+            on: root.primary && !Theme.rich && Theme.skin != "pixel";
+            cta: root.primary;
             radius: face.border-radius;
         }
         label := Text {
@@ -342,7 +349,7 @@ export component RowButton inherits Rectangle {
             font-size: 12.5px;
             font-weight: root.primary ? Theme.fw-heavy : Theme.fw-bold;
             color: root.armed ? Theme.danger : Theme.skin == "coral" && !root.primary ? Theme.accent-1
-                : Theme.btn-ink(root.primary ? Theme.on-primary : Theme.text-primary, root.primary);
+                : Theme.rich && root.primary ? Theme.cta-ink(Theme.on-primary) : Theme.btn-ink(root.primary ? Theme.on-primary : Theme.text-primary, root.primary);
             horizontal-alignment: center;
             vertical-alignment: center;
         }
