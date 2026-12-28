@@ -17,6 +17,8 @@
   wayland,
   alsa-lib,
   udev,
+  fontconfig,
+  gst_all_1,
 }:
 
 let
@@ -56,6 +58,9 @@ stdenv.mkDerivation {
     glib-networking
     alsa-lib
     udev
+    fontconfig
+    gst_all_1.gstreamer
+    stdenv.cc.cc.lib
   ];
 
   # okno ładuje te biblioteki przez dlopen, więc autoPatchelf ich nie widzi

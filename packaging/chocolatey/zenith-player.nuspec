@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>zenith-player</id>
+    <version>4.7.0</version>
+    <packageSourceUrl>https://github.com/tonieninja/zenith-player/tree/main/packaging/chocolatey</packageSourceUrl>
+    <owners>tonieninja</owners>
+    <title>Zenith Player</title>
+    <authors>Zenith Player</authors>
+    <projectUrl>https://zenithplayer.me/</projectUrl>
+    <iconUrl>https://zenithplayer.me/img/icon.png</iconUrl>
+    <copyright>Copyright (C) 2026 tonieninja and Zenith Player contributors</copyright>
+    <licenseUrl>https://github.com/tonieninja/zenith-player/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/tonieninja/zenith-player</projectSourceUrl>
+    <bugTrackerUrl>https://github.com/tonieninja/zenith-player/issues</bugTrackerUrl>
+    <tags>zenith youtube-music music player lyrics audio foss</tags>
+    <summary>Desktop player for YouTube Music with synced lyrics</summary>
+    <description>Zenith Player is a desktop app for YouTube Music. It is written in Rust and does not use Electron.
+
+- Lyrics that follow the song line by line or word by word
+- Crossfade and a 15-band equalizer
+- Your playlists, library and history after signing in; search and playback also work without an account
+- Media keys, a mini player and Discord Rich Presence
+
+The installer is not code signed. It installs for the current user, so run Chocolatey from the account that will use the player. Zenith also checks for its own updates.
+
+Zenith Player is not affiliated with Google or YouTube.</description>
+    <releaseNotes>https://github.com/tonieninja/zenith-player/releases/tag/v4.7.0</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
