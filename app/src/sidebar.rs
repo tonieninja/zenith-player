@@ -166,7 +166,10 @@ pub fn render(w: &AppWindow) {
     let (mut n, mut px) = (0i32, 0.0f32);
     let mut want = Vec::new();
     let mut item = |kind: &str, t: &Value, indent: bool, dim: bool, n: i32, px: f32| {
-        let url = t["cover"].as_str().unwrap_or("").to_string();
+        let url = match pin_kind(t) {
+            "artist" => covers::url(t, covers::Size::Medium),
+            _ => text(t, "cover"),
+        };
         let cover = ST.with(|s| s.borrow().thumbs.get(&url).cloned());
         if !url.is_empty() && cover.is_none() {
             want.push(url);
@@ -280,9 +283,12 @@ fn fetch(url: String, px: u32) {
     if !fresh {
         return;
     }
-    covers::thumb(url.clone(), px, move |img, lost| {
-        ST.with(|s| s.borrow_mut().thumbs.insert(url.clone(), img));
-        with_window(render);
+    let note = !url.starts_with(zp::cover_cache::ARTIST);
+    covers::thumb_or(url.clone(), px, note, move |img, lost| {
+        if let Some(img) = img {
+            ST.with(|s| s.borrow_mut().thumbs.insert(url.clone(), img));
+            with_window(render);
+        }
         if lost {
             covers::later(move || {
                 ST.with(|s| s.borrow_mut().asked.retain(|u| *u != url));
@@ -361,10 +367,20 @@ fn entry(key: &str, label: String) -> MenuItem {
     }
 }
 
+fn folder(sh: &Value, id: &str) -> (String, Vec<Value>) {
+    let user = ST.with(|s| s.borrow().user.clone());
+    let all = group(sh, &lists(&user, &library::collections())).folders;
+    all.into_iter().find(|(f, _)| f["id"] == id).map(|(f, l)| (text(&f, "name"), l)).unwrap_or_default()
+}
+
 fn menu(w: &AppWindow, kind: &str, id: &str, anchor: [f32; 4]) {
     let sh = shelf();
     let mut items = Vec::new();
     if kind == "folder" {
+        if !folder(&sh, id).1.is_empty() {
+            items.push(entry("play", tr("play")));
+            items.push(entry("shuffle", tr("shuffle")));
+        }
         items.push(entry("rename-folder", tr("renameFolder")));
         items.push(entry("delete-folder", tr("deleteFolder")));
     } else {
@@ -494,17 +510,11 @@ fn act(w: &AppWindow, kind: &str, id: &str, key: &str) {
             return;
         }
         "folder" => return crate::listdlg::folder_move(w, id),
-        "rename-folder" => {
-            let name = sh["folders"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|f| f["id"] == id)
-                .map(|f| text(f, "name"))
-                .unwrap_or_default();
-            crate::listdlg::folder_rename(w, id, name);
-            return;
+        "play" | "shuffle" => {
+            let (name, cards) = folder(&sh, id);
+            return crate::play::folder(cards, name, key == "shuffle");
         }
+        "rename-folder" => return crate::listdlg::folder_rename(w, id, folder(&sh, id).0),
         "delete-folder" => {
             let before = sh.clone();
             let Some(name) = folder_out(&mut sh, id) else { return };
@@ -561,7 +571,8 @@ pub fn install(w: &AppWindow) {
     let weak = w.as_weak();
     pls.on_slid(move |x, y, wide, h, dy| {
         if let Some(w) = weak.upgrade().filter(|_| h > 0.0) {
-            crate::veil::start(&w, [x, y, wide, h], crate::veil::Kind::Slide { from: (0.0, dy.clamp(-h, h)), fade: false });
+            let kind = crate::veil::Kind::Slide { from: (0.0, dy.clamp(-h, h)), fade: false };
+            crate::veil::start(&w, [x, y, wide, h], crate::veil::settled(&w, kind));
         }
     });
     let weak = w.as_weak();

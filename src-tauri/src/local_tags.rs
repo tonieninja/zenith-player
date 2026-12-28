@@ -283,6 +283,20 @@ mod tests {
         assert_eq!(info.title().as_deref(), Some(tags().title.as_str()));
         let seen = crate::local_files::read_tags(&path, &dir.0);
         assert_eq!(seen.title.as_deref(), Some(tags().title.as_str()));
+        write(
+            &path,
+            &Tags {
+                title: "dwa\r\nwiersze".into(),
+                ..tags()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            crate::local_files::read_tags(&path, &dir.0)
+                .title
+                .as_deref(),
+            Some("dwa wiersze")
+        );
     }
 
     #[test]

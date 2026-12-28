@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -38,11 +38,12 @@ CREATE INDEX IF NOT EXISTS local_files_sorted ON local_files(artist_key, album C
 CREATE INDEX IF NOT EXISTS local_files_albums ON local_files(album_key, album COLLATE NOCASE, disc, track_no, path);
 ";
 pub const PAGE: &str = "file:";
+pub const FOLDER: &str = "file:folder:";
 const MAX_COVER: usize = 16 * 1024 * 1024;
 const EXTS: [&str; 11] = [
     "flac", "mp3", "opus", "ogg", "m4a", "wav", "aac", "wv", "ape", "dsf", "dff",
 ];
-const PARSER: i64 = 2;
+const PARSER: i64 = 3;
 
 static SCANNING: AtomicBool = AtomicBool::new(false);
 
@@ -471,6 +472,17 @@ pub(crate) fn read_tags(path: &Path, root: &Path) -> Tags {
             let old = std::mem::replace(&mut t, v);
             t.fill(old);
         }
+    }
+    for v in [
+        &mut t.title,
+        &mut t.artist,
+        &mut t.album,
+        &mut t.album_artist,
+    ] {
+        *v = v
+            .take()
+            .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|s| !s.is_empty());
     }
     t.artist = t.artist.filter(|a| !generic(a));
     if t.artist.is_none() || t.title.is_none() {
@@ -1055,12 +1067,10 @@ fn one(c: &Connection, path: &str) -> rusqlite::Result<LocalTrack> {
 }
 
 pub fn local_browse(what: &str) -> Result<Vec<Value>, String> {
-    with_idle(|c| {
-        if what == "albums" {
-            albums(c)
-        } else {
-            artists(c)
-        }
+    with_idle(|c| match what {
+        "albums" => albums(c),
+        "folders" => folders(c),
+        _ => artists(c),
     })
 }
 
@@ -1109,6 +1119,31 @@ fn artists(c: &Connection) -> rusqlite::Result<Vec<Value>> {
     rows.collect()
 }
 
+fn folders(c: &Connection) -> rusqlite::Result<Vec<Value>> {
+    let mut q = c.prepare("SELECT path FROM local_files ORDER BY path COLLATE NOCASE")?;
+    let mut all: std::collections::BTreeMap<String, (String, u32)> = Default::default();
+    for path in q.query_map([], |r| r.get::<_, String>(0))?.flatten() {
+        let Some((dir, _)) = path.rsplit_once(MAIN_SEPARATOR) else {
+            continue;
+        };
+        match all.get_mut(dir) {
+            Some(d) => d.1 += 1,
+            None => drop(all.insert(dir.to_string(), (path, 1))),
+        }
+    }
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_string());
+    let cards = all.into_iter().map(|(dir, (first, n))| {
+        let p = Path::new(&dir);
+        let title = name(p).unwrap_or_else(|| dir.clone());
+        let above = p.parent().and_then(name).unwrap_or_default();
+        let mut v = card("playlist", &dir, &title, &above, &first);
+        v["id"] = format!("{FOLDER}{dir}").into();
+        v["count"] = n.into();
+        v
+    });
+    Ok(cards.collect())
+}
+
 pub fn local_page(id: &str) -> Result<Vec<LocalTrack>, String> {
     with_idle(|c| page(c, id))
 }
@@ -1118,6 +1153,13 @@ fn page(c: &Connection, id: &str) -> rusqlite::Result<Vec<LocalTrack>> {
     if let Some((key, album)) = part("album:").and_then(|r| r.split_once('\u{1f}')) {
         let tail = "WHERE album_key=?1 AND album=?2 COLLATE NOCASE ORDER BY disc, track_no, path";
         return tracks(c, tail, [key, album]);
+    }
+    if let Some(dir) = id.strip_prefix(FOLDER) {
+        let tail =
+            "WHERE substr(path, 1, length(?1)) = ?1 AND instr(substr(path, length(?1) + 1), ?2) = 0
+             ORDER BY path COLLATE NOCASE";
+        let sep = MAIN_SEPARATOR.to_string();
+        return tracks(c, tail, [format!("{dir}{sep}"), sep]);
     }
     let key = part("artist:").unwrap_or_default();
     tracks(c, &format!("WHERE artist_key=?1 {SORTED}"), [key])
@@ -1772,6 +1814,48 @@ mod tests {
             [(&json!("Air"), &json!(2)), (&json!("Beth"), &json!(1))]
         );
         assert_eq!(titles(&json!("file:artist:air")), ["Second", "Third"]);
+    }
+
+    #[test]
+    fn a_folder_lists_only_its_own_files_by_name() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c);
+        let at = |parts: &[&str]| parts.join(std::path::MAIN_SEPARATOR_STR);
+        for (path, title) in [
+            (at(&["", "m", "Air", "100%_live", "02.mp3"]), "Two"),
+            (at(&["", "m", "Air", "100%_live", "01.mp3"]), "One"),
+            (
+                at(&["", "m", "Air", "100%_live", "extra", "03.mp3"]),
+                "Three",
+            ),
+            (at(&["", "m", "Air", "100%_live 2", "04.mp3"]), "Four"),
+        ] {
+            save(&c, &path, "Air", title, &Tags::default(), 1).unwrap();
+        }
+        let all = folders(&c).unwrap();
+        let seen: Vec<_> = all
+            .iter()
+            .map(|f| {
+                (
+                    f["title"].as_str(),
+                    f["artist"].as_str(),
+                    f["count"].as_u64(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (Some("100%_live"), Some("Air"), Some(2)),
+                (Some("100%_live 2"), Some("Air"), Some(1)),
+                (Some("extra"), Some("100%_live"), Some(1)),
+            ]
+        );
+        let got = page(&c, all[0]["id"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            got.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
+            ["One", "Two"]
+        );
     }
 
     #[test]
