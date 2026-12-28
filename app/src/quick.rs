@@ -462,7 +462,7 @@ fn ask() {
             let mine = own.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 let keep = zp::filters::Keep::now();
-                show_hits(gen, merge(&mine, &[], |t| keep.track(t, None)), "loadingMore");
+                show_hits(gen, merge(&mine, &[], |t| keep.shows(t, None)), "loadingMore");
             });
             let found = innertube::suggestions_native(query).await;
             let failed = found.is_err();
@@ -470,7 +470,7 @@ fn ask() {
             let _ = slint::invoke_from_event_loop(move || {
                 let keep = zp::filters::Keep::now();
                 let note = if failed { "searchFailed" } else { "noResults" };
-                show_hits(gen, merge(&own, &theirs, |t| keep.track(t, None)), note);
+                show_hits(gen, merge(&own, &theirs, |t| keep.shows(t, None)), note);
             });
         });
     });
