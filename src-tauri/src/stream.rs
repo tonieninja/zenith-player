@@ -748,8 +748,11 @@ async fn get_stream_url_locked(
         crate::rules::outcome(got.is_some());
     }
     crate::potoken::warm();
+    let live = got.is_none() && crate::live::of_video(&video_id).is_some();
     let got = match got {
-        None if !light && youtube_changed(&video_id) => crate::ytdlp::find(&video_id).await,
+        None if !light && !live && youtube_changed(&video_id) => {
+            crate::ytdlp::find(&video_id).await
+        }
         got => got,
     };
     match got {
@@ -825,6 +828,9 @@ async fn usual_audio(video_id: &str, light: bool, now: u64) -> Option<DirectAudi
                 GUEST_TOOK.add(began.elapsed());
                 crate::mark(format!("layer innertube {video_id}"));
                 return Some(got);
+            }
+            if crate::live::of_video(video_id).is_some() {
+                return None;
             }
             INNERTUBE_MISS.store(now.max(1), Ordering::SeqCst);
         }
@@ -1089,7 +1095,7 @@ async fn whole_video(
     file.flush().await.map_err(|e| err(&e))?;
     drop(file);
     let path = path.to_path_buf();
-    let fixed = tokio::task::spawn_blocking(move || crate::remux::defragment(&path))
+    let fixed = crate::rt::spawn_blocking(move || crate::remux::defragment(&path))
         .await
         .map_err(|e| err(&e))?;
     fixed.map_err(|e| err(&e))?;
