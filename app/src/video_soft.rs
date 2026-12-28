@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use symphonia_core::codecs::CODEC_TYPE_NULL;
 use symphonia_core::formats::{FormatReader, Packet, SeekMode, SeekTo};
 use symphonia_core::io::{MediaSourceStream, ReadBytes};
@@ -42,7 +42,24 @@ pub(crate) fn start(gen: u64, path: &str, heat: Option<Vec<(f64, f64)>>) {
     let (stop, size) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(packed)));
     let (s, z, path) = (stop.clone(), size.clone(), path.to_string());
     let spawned = std::thread::Builder::new().name("zenith-video".into()).spawn(move || {
-        let done = H264::open(&path).and_then(|mut film| play(&mut film, gen, heat, &s, &z, show));
+        let queued = Arc::new(AtomicBool::new(false));
+        // jeden bufor na wszystkie klatki: nowy za każdym razem system musiałby najpierw wyzerować
+        let spare = Arc::new(Mutex::new(Vec::new()));
+        let draw = |film: &H264, pic: &Yuv, part: Part| -> Result<(), String> {
+            let mut px = std::mem::take(&mut *spare.lock().unwrap_or_else(|p| p.into_inner()));
+            px.resize(part.2 * part.3, 0);
+            if film.pixels(pic, part, &mut px)? {
+                queued.store(true, Ordering::Release);
+                let (done, back) = (queued.clone(), spare.clone());
+                let _ = slint::invoke_from_event_loop(move || {
+                    show(gen, &mut px, part.2 as i32, part.3 as i32);
+                    *back.lock().unwrap_or_else(|p| p.into_inner()) = px;
+                    done.store(false, Ordering::Release);
+                });
+            }
+            Ok(())
+        };
+        let done = H264::open(&path).and_then(|mut film| play(&mut film, heat, &s, &z, &queued, draw));
         if let Err(e) = done {
             zenith_player_lib::diag::warn(format!("[app] video: {e}"));
             let _ = slint::invoke_from_event_loop(move || on_event(gen, Ev::Failed));
@@ -256,25 +273,23 @@ impl Film for H264 {
         (0, 0, self.size.0, self.size.1)
     }
 
-    fn pixels(&self, pic: &Yuv, (x, y, w, h): Part, out: &mut Vec<u32>) -> Result<(), String> {
-        out.clear();
+    fn pixels(&self, pic: &Yuv, (x, y, w, h): Part, out: &mut [u32]) -> Result<bool, String> {
         if x + w > pic.w || y + h > pic.h {
-            return Ok(());
+            return Ok(false);
         }
         // YouTube koduje wszystkie rozmiary w BT.709 z zakresem 16–235
         let m = matrix(true, false);
         let (cw, area) = (pic.w / 2, pic.w * pic.h);
         let v = area + cw * (pic.h / 2);
-        out.reserve(w * h);
-        for r in y..y + h {
-            for c in x..x + w {
+        for (r, row) in (y..).zip(out.chunks_exact_mut(w.max(1))) {
+            for (c, to) in (x..).zip(row) {
                 // nieparzysty rozmiar nie ma własnej próbki koloru w ostatniej kolumnie i wierszu
                 let k = (r / 2).min((pic.h / 2).max(1) - 1) * cw + (c / 2).min(cw.max(1) - 1);
                 let px = |i: usize| pic.data.get(i).copied().unwrap_or(128);
-                out.push(bgra(px(r * pic.w + c), px(area + k), px(v + k), &m));
+                *to = bgra(px(r * pic.w + c), px(area + k), px(v + k), &m);
             }
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -380,16 +395,15 @@ mod tests {
     fn the_first_bar_is_white_and_the_last_blue() {
         let mut f = H264::open(FILE).unwrap();
         let (_, y) = frame(&mut f).unwrap();
-        let mut px = Vec::new();
-        f.pixels(&y, (0, 0, 160, 90), &mut px).unwrap();
+        let mut px = vec![0; 160 * 90];
+        assert!(f.pixels(&y, (0, 0, 160, 90), &mut px).unwrap());
         let near = |p: u32, rgb: [u32; 3]| {
             let got = [p >> 16 & 0xff, p >> 8 & 0xff, p & 0xff];
             assert!(got.iter().zip(rgb).all(|(a, b)| a.abs_diff(b) <= 12), "{got:?} {rgb:?}");
         };
         near(px[20 * 160 + 8], [191, 191, 191]);
         near(px[20 * 160 + 150], [0, 0, 191]);
-        f.pixels(&y, (100, 0, 100, 90), &mut px).unwrap();
-        assert!(px.is_empty());
+        assert!(!f.pixels(&y, (100, 0, 100, 90), &mut px).unwrap());
     }
 
     #[test]
