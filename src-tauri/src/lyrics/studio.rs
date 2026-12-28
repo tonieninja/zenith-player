@@ -186,6 +186,37 @@ fn hex(s: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
+/// Zapis YAML z czasami słów dla LRCLIB; w zwykłym LRC inne odtwarzacze pokazałyby te czasy jako tekst.
+fn lyricsfile(track: &Value, rows: &[Row]) -> Option<String> {
+    let whole = |r: &Row| r.words.len() == r.word_count() && r.words.len() > 1;
+    if !rows.iter().any(whole) {
+        return None;
+    }
+    let quote = |s: &str| format!("'{}'", squash(s).replace('\'', "''"));
+    let field = |k: &str| quote(track[k].as_str().unwrap_or(""));
+    let ms = |t: f64| (t.max(0.0) * 1000.0).round() as u64;
+    let mut out = format!(
+        "version: '1.0'\nmetadata:\n  title: {}\n  artist: {}\n  album: {}\n  duration_ms: {}\n  instrumental: false\nlines:\n",
+        field("title"),
+        field("artist"),
+        field("album"),
+        ms(track["durationSec"].as_f64().unwrap_or(0.0)),
+    );
+    for r in rows {
+        out += &format!("- text: {}\n  start_ms: {}\n", quote(&r.text), ms(r.time?));
+        if !whole(r) {
+            continue;
+        }
+        out += "  words:\n";
+        let last = r.words.len() - 1;
+        for (i, (w, at)) in r.text.split_whitespace().zip(&r.words).enumerate() {
+            let (w, gap) = (w.replace('\'', "''"), if i < last { " " } else { "" });
+            out += &format!("  - text: '{w}{gap}'\n    start_ms: {}\n", ms(*at));
+        }
+    }
+    Some(out)
+}
+
 /// Wysyła tekst do otwartej bazy LRCLIB, z której biorą go inne odtwarzacze.
 pub async fn publish(track: &Value, rows: &[Row]) -> Result<(), String> {
     let synced = to_text(rows);
@@ -218,6 +249,7 @@ pub async fn publish(track: &Value, rows: &[Row]) -> Result<(), String> {
         "duration": track["durationSec"].as_f64().unwrap_or(0.0).round(),
         "plainLyrics": plain.join("\n"),
         "syncedLyrics": if timed { synced.as_str() } else { "" },
+        "lyricsfile": lyricsfile(track, rows),
     });
     let sent = post("publish")
         .header("X-Publish-Token", format!("{prefix}:{nonce}"))
@@ -256,6 +288,29 @@ mod tests {
         let text = to_text(&rows);
         assert!(text.starts_with("[00:01.50]v1: <00:01.50>Raz <00:02.00>dwa <00:02.75>trzy\n"));
         assert_eq!(from_text(&text), rows);
+    }
+
+    #[test]
+    fn lrclib_gets_word_times_only_when_every_line_is_timed() {
+        let track = json!({ "title": "It's", "artist": "A: B", "durationSec": 10.4 });
+        let mut rows = vec![
+            row("Don't stop now", 1.5, &[1.5, 2.0, 2.75]),
+            row("oh", 9.0, &[]),
+        ];
+        let file = lyricsfile(&track, &rows).unwrap();
+        assert!(file
+            .contains("  title: 'It''s'\n  artist: 'A: B'\n  album: ''\n  duration_ms: 10400\n"));
+        let back: Vec<Row> = parse::parse_lyricsfile(&file)
+            .unwrap()
+            .iter()
+            .map(Row::of)
+            .collect();
+        assert_eq!(back, rows);
+        rows[1].time = None;
+        assert_eq!(lyricsfile(&track, &rows), None);
+        rows[1].time = Some(9.0);
+        rows[0].words.clear();
+        assert_eq!(lyricsfile(&track, &rows), None);
     }
 
     #[test]
