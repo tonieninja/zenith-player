@@ -90,9 +90,9 @@ fn one(raw: &str, t: &dyn Fn(&str) -> String) -> String {
     let text = raw.trim();
     if let Some(i) = ANY.matches(text).iter().next() {
         let (re, key) = RULES[i];
-        // zbiór mówi tylko, który wzorzec pasuje; liczbę z tekstu wyciąga już on sam
-        let m = super::rx(&format!("(?i){re}"));
-        let m = m.captures(text);
+        // zbiór mówi tylko, który wzorzec pasuje; liczbę z tekstu, jeśli jakaś jest, wyciąga już on sam
+        let own = re.contains(r"(\d").then(|| super::rx(&format!("(?i){re}")));
+        let m = own.as_ref().and_then(|m| m.captures(text));
         let g = m.as_ref().and_then(|m| m.get(1)).map_or("", |g| g.as_str());
         return match key {
             "api" if g == "404" => t("lyrReasonApi404"),
