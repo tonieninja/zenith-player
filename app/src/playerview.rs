@@ -282,14 +282,18 @@ pub fn install(w: &AppWindow) {
             (art_changed, text_changed)
         });
         with_window(|w| {
-            if changed.0 {
-                render_art(w);
-                sharpen(w);
-            }
             if changed.1 {
                 title_lines(w);
             }
         });
+        if changed.0 {
+            crate::stretch::settle(("player", 0), || {
+                with_window(|w| {
+                    render_art(w);
+                    sharpen(w);
+                });
+            });
+        }
     });
     p.on_spine_room(|len, thick| {
         ST.with(|s| s.borrow_mut().spine = [len, thick]);
@@ -661,14 +665,13 @@ fn title_lines(w: &AppWindow) {
     }
     let track = headless::current_track();
     let title = track["title"].as_str().unwrap_or("");
-    w.set_probe_size(fs);
-    w.set_probe_weight(800);
-    w.set_probe_spacing(-0.03 * fs);
+    crate::home::head_probe(w, fs, 800, -0.03 * fs);
     let measure = |t: &str| {
         w.set_probe_text(t.into());
         w.get_probe_w()
     };
     let lines = crate::home::even(crate::home::wrap(title, meta, measure), measure);
+    w.set_probe_head(false);
     let lines: Vec<slint::SharedString> =
         clamp_lines(lines, 2).into_iter().map(Into::into).collect();
     w.global::<Playing>()
@@ -715,7 +718,15 @@ fn up_next(w: &AppWindow) {
         s.prune_thumbs();
     });
     let rows: Vec<UpRow> = tracks.iter().map(|t| up_row(w, t)).collect();
-    UP.with(|m| m.set_vec(rows));
+    UP.with(|m| renew(m, rows));
+}
+
+/// Kolejka zwykle przesuwa się o jeden utwór, a budowanie wszystkich wierszy od nowa zabierało klatkę.
+fn renew(m: &VecModel<UpRow>, rows: Vec<UpRow>) {
+    let first = rows.first().map(|r| r.id.clone());
+    let gone = (0..m.row_count()).find(|&i| m.row_data(i).map(|r| r.id) == first);
+    (0..gone.unwrap_or(0)).for_each(|_| drop(m.remove(0)));
+    crate::explore::put(m, rows);
 }
 
 /// Wiersz „Następne”; brakującą miniaturę dociąga w tle.

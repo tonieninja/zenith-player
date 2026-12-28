@@ -176,7 +176,7 @@ fn labels() -> ModelRc<SharedString> {
     let upper = ["nothingPlaying", "auxLyricsLoading", "auxLyricsUnsynced", "auxLyricsNone"];
     let v: Vec<SharedString> = keys
         .iter()
-        .map(|k| if upper.contains(k) { tr(k).to_uppercase() } else { tr(k) }.into())
+        .map(|k| if upper.contains(k) { zp::i18n::upper(&tr(k)) } else { tr(k) }.into())
         .collect();
     ModelRc::new(VecModel::from(v))
 }
@@ -184,13 +184,23 @@ fn labels() -> ModelRc<SharedString> {
 /// Wtyczka „Mini odtwarzacz” po zmianie w ustawieniach: otwiera, zamyka albo przelicza układ.
 pub fn sync() {
     let on = crate::settings::plugin_on("mini-player");
-    match (on, shown()) {
+    match (on && !covered(), shown()) {
         (true, false) => open(),
         (false, true) => close(),
         (true, true) => relayout(),
         _ => {}
     }
     with_main(|w| w.global::<Now>().set_mini_on(on));
+}
+
+/// Na pełnym ekranie mini leżałoby na scenie i powtarzało jej pasek; na drugim monitorze zostaje.
+fn covered() -> bool {
+    if !crate::cinema::on() {
+        return false;
+    }
+    let mut first = None;
+    with_main(|w| first = crate::aside::screens(w.window()).into_iter().next());
+    first.is_some_and(|s| saved_pos().is_none_or(|p| peeks(p, s.px(size(layout())), s.whole)))
 }
 
 fn with_main(f: impl FnOnce(&AppWindow)) {
@@ -228,7 +238,7 @@ fn open() {
     m.on_set_volume(|v| crate::player::set_volume(v as f64, true));
     m.on_wheel(|dy| {
         let cur = crate::player::shown_volume().0;
-        let next = crate::player::wheel_volume(cur, dy as f64, false);
+        let next = crate::player::wheel_volume(cur, dy as f64, false, crate::plugin_opts::level("volume-step:wheel"));
         crate::player::set_volume(next, true);
     });
     m.on_clock(|t| crate::player::clock(t as f64).into());
@@ -240,8 +250,8 @@ fn open() {
     m.on_line_moved(unsettled);
     #[cfg(windows)]
     m.on_placed(|y, w, row| {
-        // zdjęcie okna spoza obsługi zmian, które to wywołały
-        Timer::single_shot(Duration::ZERO, move || with_mini(|m| raise(m, y, w, row)));
+        // zdjęcie okna spoza obsługi zmian, które to wywołały, i nie tuż przed klatką, bo z warstwą trwa 4,5 ms
+        crate::lyricsview::between_frames(move || with_mini(|m| raise(m, y, w, row)));
     });
     let weak = m.as_weak();
     m.on_drag(move || {
@@ -453,6 +463,11 @@ fn relayout() {
 pub fn retheme(t: &Tokens) {
     with_mini(|m| crate::appearance::paint_theme(&m.global::<Theme>(), t));
     unsettled();
+}
+
+/// Rozmyta tapeta pod menu stylu Clear Glass.
+pub fn refrost(img: &slint::Image) {
+    with_mini(|m| m.global::<Theme>().set_frost(img.clone()));
 }
 
 /// Język okna się zmienił.

@@ -11,6 +11,7 @@ import { Tr, Nav } from "shell.slint";
 import { Menu, TrackCtx } from "menu.slint";
 import { Episode, EpisodeAbout } from "episode.slint";
 import { SkinButton, Bevel, Checker } from "skin.slint";
+import { RichArt, RichFace, RichField, RichPanel, RichTab } from "skins.slint";
 import { StepSlider } from "effects.slint";
 import { WithTip } from "tip.slint";
 import { Radio, RadioChips } from "radio.slint";
@@ -68,6 +69,10 @@ export global Playing {
     in property <bool> covered;
     // godzina w trybie kinowym, w zapisie systemu
     in property <string> clock;
+    // tytuł i wykonawca następnego utworu, tylko pod koniec bieżącego na pełnym ekranie
+    in property <string> next-title;
+    in property <string> next-artist;
+    in property <bool> next-on;
     // górna krawędź gradientu pod opisem teledysku w trybie kinowym, w px logicznych okna
     in-out property <length> strip-top;
     // to samo dla lotu okładki i przelania barw (src/flight.rs, src/playerview.rs), liczone zawsze
@@ -200,10 +205,16 @@ export global Lyrics {
     in property <length> thumb-h;
     // klik w szynę: y od jej górnej krawędzi
     callback pick(length);
+    // prawy przycisk: y od góry szyny i punkt menu w px okna
+    callback menu(length, length, length);
+    // to samo w tekście bez czasu: numer wiersza, -1 poza wierszami
+    callback menu-row(int, length, length);
     // mysz nad szyną (y od górnej krawędzi, ujemne poza nią) i kółko (delta-y ze zdarzenia)
     callback hover(length);
     callback wheel(length);
     // układ „Sam tekst”: większe litery, liczone z kolumny, a nie z okna
+    // tekst za czarną szybką stylu hifi
+    in-out property <bool> lit;
     in-out property <bool> page;
     // śpiewany wiersz dla czytnika ekranu, bo szyna to same obrazy (src/player.rs)
     in property <string> line;
@@ -242,10 +253,11 @@ component SearchField inherits Rectangle {
         y: 18.85px + 5px;
         height: 36px;
         border-radius: 10px * Theme.round;
-        border-width: 1px;
+        border-width: Theme.rich ? 0 : 1px;
         border-color: input.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12);
-        background: input.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06);
+        background: Theme.rich ? transparent : input.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06);
         animate border-color, background { duration: Theme.dur(200ms); easing: Theme.ease-out; }
+        if Theme.rich: RichField { focused: input.has-focus; }
         TouchArea {
             mouse-cursor: MouseCursor.text;
             clicked => { input.focus(); }
@@ -277,9 +289,16 @@ component FormButton inherits Rectangle {
     height: 34px;
     width: row.preferred-width;
     border-radius: min(Theme.pill, self.height / 2);
-    background: root.primary ? (ta.has-hover ? Theme.primary : Theme.primary-2) : Theme.ink-a(ta.pressed ? 0.21 : ta.has-hover ? 0.16 : 0.1);
+    background: Theme.rich ? transparent : root.primary ? (ta.has-hover ? Theme.primary : Theme.primary-2) : Theme.ink-a(ta.pressed ? 0.21 : ta.has-hover ? 0.16 : 0.1);
     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     opacity: root.enabled ? 1 : 0.45;
+    property <color> ink: !root.primary ? Theme.text-primary : Theme.rich ? Theme.cta-ink(Theme.on-primary) : Theme.on-primary;
+    if Theme.rich: RichFace {
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+        cta: root.primary;
+        radius: root.border-radius;
+    }
     row := HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
@@ -288,7 +307,7 @@ component FormButton inherits Rectangle {
             source: root.icon;
             width: 15px;
             image-fit: contain;
-            colorize: Theme.on-primary;
+            colorize: root.ink;
         }
         Text {
             text: root.label;
@@ -296,7 +315,7 @@ component FormButton inherits Rectangle {
             font-family: Theme.lyrics-font;
             font-size: 13px;
             font-weight: Theme.fw-bold;
-            color: root.primary ? Theme.on-primary : Theme.text-primary;
+            color: root.ink;
         }
     }
     ta := Press {
@@ -324,55 +343,59 @@ component LyricsSearchForm inherits Rectangle {
             Lyrics.search(root.title-text, root.artist-text);
         }
     }
-    form := VerticalLayout {
-        x: (parent.width - root.fw) / 2;
-        y: max(0px, (parent.height - self.preferred-height) / 2);
-        width: root.fw;
-        height: self.preferred-height;
-        spacing: 12px;
-        // interlinia 1,45
-        Text {
-            height: 18px * 1.45;
-            text: root.can-cancel ? Tr.get("lyricsSearch", Tr.rev) : Tr.get("lyricsNotAvailable", Tr.rev);
-            vertical-alignment: center;
-            font-family: Theme.lyrics-font;
-            font-size: 18px;
-            font-weight: Theme.fw-heavy;
-            color: Theme.text-primary;
-        }
-        // line-height 1,45 względem naturalnej wysokości Outfit (1000 + 260 na 1000)
-        Text {
-            text: Lyrics.hint != "" ? Lyrics.hint : Tr.get("lyricsSearchHint", Tr.rev);
-            wrap: word-wrap;
-            line-height-factor: 1.45 / 1.26;
-            font-family: Theme.lyrics-font;
-            font-size: 13px;
-            font-weight: 560;
-            color: Theme.text-secondary;
-        }
-        first := SearchField {
-            label: Tr.get("libSortTitle", Tr.rev);
-            text <=> root.title-text;
-            accepted => { root.submit(); }
-        }
-        SearchField {
-            label: Tr.get("libSortArtist", Tr.rev);
-            text <=> root.artist-text;
-            accepted => { root.submit(); }
-        }
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: start;
-            FormButton {
-                primary: true;
-                icon: @image-url("icons/search.svg");
-                label: Tr.get("searchGo", Tr.rev);
-                enabled: !Lyrics.blank(root.title-text);
-                clicked => { root.submit(); }
+    // w małym oknie pola nie mieszczą się nad paskiem odtwarzacza
+    PmScroll {
+        content-h: form.preferred-height;
+        form := VerticalLayout {
+            x: (root.width - root.fw) / 2;
+            y: max(0px, (root.height - self.preferred-height) / 2);
+            width: root.fw;
+            height: self.preferred-height;
+            spacing: 12px;
+            // interlinia 1,45
+            Text {
+                height: 18px * 1.45;
+                text: root.can-cancel ? Tr.get("lyricsSearch", Tr.rev) : Tr.get("lyricsNotAvailable", Tr.rev);
+                vertical-alignment: center;
+                font-family: Theme.lyrics-font;
+                font-size: 18px;
+                font-weight: Theme.fw-heavy;
+                color: Theme.text-primary;
             }
-            if root.can-cancel: FormButton {
-                label: Tr.get("pmCancel", Tr.rev);
-                clicked => { Lyrics.cancel-search(); }
+            // line-height 1,45 względem naturalnej wysokości Outfit (1000 + 260 na 1000)
+            Text {
+                text: Lyrics.hint != "" ? Lyrics.hint : Tr.get("lyricsSearchHint", Tr.rev);
+                wrap: word-wrap;
+                line-height-factor: 1.45 / 1.26;
+                font-family: Theme.lyrics-font;
+                font-size: 13px;
+                font-weight: 560;
+                color: Theme.text-secondary;
+            }
+            first := SearchField {
+                label: Tr.get("libSortTitle", Tr.rev);
+                text <=> root.title-text;
+                accepted => { root.submit(); }
+            }
+            SearchField {
+                label: Tr.get("libSortArtist", Tr.rev);
+                text <=> root.artist-text;
+                accepted => { root.submit(); }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                FormButton {
+                    primary: true;
+                    icon: @image-url("icons/search.svg");
+                    label: Tr.get("searchGo", Tr.rev);
+                    enabled: !Lyrics.blank(root.title-text);
+                    clicked => { root.submit(); }
+                }
+                if root.can-cancel: FormButton {
+                    label: Tr.get("pmCancel", Tr.rev);
+                    clicked => { Lyrics.cancel-search(); }
+                }
             }
         }
     }
@@ -629,7 +652,7 @@ component ActionButton inherits Rectangle {
     in property <bool> toggle;
     // na okładce i teledysku, więc jasny także w jasnym motywie
     in property <bool> on-dark;
-    property <bool> bright: root.on-dark && (skin == "" || skin == "coral");
+    property <bool> bright: root.on-dark && (skin == "" || skin == "coral" || Theme.paper);
     callback clicked();
     accessible-role: button;
     accessible-label: root.label;
@@ -637,11 +660,12 @@ component ActionButton inherits Rectangle {
     accessible-checked: root.on;
     accessible-action-default => { root.clicked(); }
     property <bool> hover: ta.has-hover;
-    width: 41px;
+    // koło w stylach z okrągłymi przyciskami
+    width: Theme.hifi || Theme.paper ? 37px : 41px;
     height: 37px;
     // fjord i pixel pokazują zapisane jako wybrany przycisk, coral ma ikonę w kolorze akcentu
     property <string> skin: Theme.skin;
-    property <bool> sel: root.on && (skin == "fjord" || skin == "pixel");
+    property <bool> sel: root.on && (skin == "fjord" || skin == "pixel" || (Theme.rich && !root.bright));
     // serce uderza po kliknięciu jak w pasku odtwarzacza
     property <int> taps;
     property <float> beat: taps;
@@ -664,7 +688,7 @@ component ActionButton inherits Rectangle {
             hover: root.hover;
             pressed: ta.pressed;
             on: root.sel;
-            radius: min(parent.border-radius, parent.height / 2);
+            radius: Theme.hifi || Theme.paper ? parent.height / 2 : min(parent.border-radius, parent.height / 2);
         }
         // inset 0 1px 0 rgba(255,255,255,.1)
         if skin == "": Rectangle {
@@ -709,19 +733,26 @@ component Segments inherits Rectangle {
     // pixel: bez obudowy, przyciski z krawędzią 3D, wciśnięty w kratkę
     property <bool> pixel: Theme.skin == "pixel";
     property <color> ink: root.on-dark ? #ffffff : Theme.ink;
-    property <length> pad: root.pixel ? 0 : root.fill ? 4px : 3px;
+    property <length> pad: root.pixel ? 0 : Theme.hifi || root.open ? 1px : root.fill ? 4px : 3px;
     width: lay.preferred-width + 2 * lay.x;
     height: lay.preferred-height + 2 * lay.y;
-    border-radius: root.fill ? min(Theme.pill, 11px * Theme.round) : Theme.pill;
-    border-width: pixel ? 0 : 1px;
-    border-color: root.ink.with-alpha(0.08);
-    background: pixel ? transparent : #000000.with-alpha(root.on-dark ? 0.35 : 0.35 * Theme.shade);
+    // blueprint: zakładki na linii, bez obudowy
+    property <bool> open: Theme.paper && root.fill;
+    border-radius: root.open ? 0 : root.fill && !Theme.mochi && !Theme.clear ? min(Theme.pill, 11px * Theme.round) : Theme.pill;
+    border-width: pixel || (Theme.rich && !Theme.paper) || open ? 0 : 1px;
+    border-color: Theme.rich ? Theme.trace : root.ink.with-alpha(0.08);
+    if root.open: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+    background: pixel || open ? transparent : Theme.hifi ? #000000 : Theme.rich && !root.on-dark ? (Theme.paper ? Theme.bg : Theme.clear && Theme.dark ? #00000038 : Theme.ink-a(0.08)) : #000000.with-alpha(root.on-dark ? 0.35 : 0.35 * Theme.shade);
     lay := HorizontalLayout {
         x: root.pixel ? 0 : 1px;
         y: root.pixel ? 0 : 1px;
         width: root.width - 2 * self.x;
         padding: root.pad;
-        spacing: root.pixel ? 0 : 2px;
+        spacing: root.pixel || root.open ? 0 : Theme.hifi ? 1px : 2px;
         for l[i] in root.labels: Rectangle {
             property <bool> pressed: i == root.at;
             accessible-role: radio-button;
@@ -733,11 +764,16 @@ component Segments inherits Rectangle {
             preferred-width: max(62px, t.preferred-width + (root.fill ? 8px : 20px));
             height: Theme.lh(12px) + (root.fill ? 16px : 12px);
             border-radius: root.fill ? max(0px, root.border-radius - 4px) : Theme.pill;
-            background: pressed ? @linear-gradient(135deg, root.ink.with-alpha(0.16) 0%, root.ink.with-alpha(0.07) 100%)
+            background: Theme.rich ? transparent : pressed ? @linear-gradient(135deg, root.ink.with-alpha(0.16) 0%, root.ink.with-alpha(0.07) 100%)
                 : vta.has-hover ? root.ink.with-alpha(0.06) : transparent;
             animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
-            border-width: pressed ? 1px : 0;
+            border-width: pressed && !Theme.rich ? 1px : 0;
             border-color: root.ink.with-alpha(0.1);
+            if Theme.rich: RichTab {
+                on: parent.pressed;
+                hover: vta.has-hover;
+                last: i == root.labels.length - 1;
+            }
             if root.pixel: SkinButton { on: parent.pressed; }
             t := Text {
                 width: parent.width - 4px;
@@ -745,7 +781,7 @@ component Segments inherits Rectangle {
                 font-size: 12px;
                 font-weight: Theme.fw-bold;
                 color: root.on-dark && !root.pixel ? (parent.pressed || vta.has-hover ? Theme.night.text : Theme.night.soft)
-                    : parent.pressed || vta.has-hover || root.pixel ? Theme.text-primary : Theme.text-muted;
+                    : Theme.tab-ink(parent.pressed || vta.has-hover || root.pixel ? Theme.text-primary : Theme.text-muted, parent.pressed);
                 animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 horizontal-alignment: center;
                 vertical-alignment: center;
@@ -1287,9 +1323,10 @@ component Heading inherits Rectangle {
                 height: self.preferred-height;
                 y: (parent.height - self.height) / 2;
                 text: line;
-                font-size: root.fs;
-                font-weight: Theme.fw-heavy;
-                letter-spacing: -0.03 * root.fs;
+                font-family: Theme.head-font;
+                font-size: root.fs * Theme.head-k;
+                font-weight: Theme.head-on ? Theme.fw-head : Theme.fw-heavy;
+                letter-spacing: -0.03 * root.fs * Theme.head-s;
                 color: root.on-dark ? Theme.night.text : Theme.text-primary;
                 horizontal-alignment: root.centered ? center : left;
                 vertical-alignment: center;
@@ -1335,6 +1372,8 @@ component Heading inherits Rectangle {
 // Słupki widma pod widokiem: 26% wysokości, w trybie kinowym 30%.
 export global Vis {
     in property <bool> on;
+    // część wysokości widoku
+    in property <float> size: 0.13;
     in property <[float]> bars;
     // miejsce słupków w oknie i ich krycie dla warstwy kompozytora
     in-out property <length> x;
@@ -1346,10 +1385,12 @@ export global Vis {
 
 // bez zakładek: karta pod listą i pod tekstem
 component Card inherits Rectangle {
+    // hifi ma pod tekstem okienko skali (lcol), a listę wprost na blasze; szkło ma jedną szybę na całą stronę
+    if Theme.mochi || Theme.paper: RichPanel { }
     border-radius: 18px * Theme.round;
-    border-width: Theme.skin == "pixel" ? 0 : Theme.line-w;
+    border-width: Theme.skin == "pixel" || Theme.rich ? 0 : Theme.line-w;
     border-color: Theme.skin == "contrast" || Theme.skin == "fjord" ? Theme.line : Theme.ink-a(0.08);
-    background: Theme.skin == "pixel" || Theme.skin == "contrast" ? Theme.bg
+    background: Theme.rich ? transparent : Theme.skin == "pixel" ? Theme.bg : Theme.skin == "contrast" ? Theme.card
         : @linear-gradient(160deg, #ffffff.with-alpha(0.045 * Theme.lift) 0%, #ffffff.with-alpha(0.012 * Theme.lift) 100%);
     if Theme.skin == "pixel": Bevel { sunken: true; }
 }
@@ -1401,7 +1442,7 @@ export component PlayerView inherits Rectangle {
     background: cine-vid ? #000000 : transparent;
     // miejsce słupków pod tekstem i listą; w niskim oknie zabrałyby wiersz tekstu
     property <color> vis-ink: big ? Theme.ink : Theme.accent-1;
-    property <length> vis-h: Vis.on && !big && root.height >= 420px ? root.height * 13% : 0;
+    property <length> vis-h: Vis.on && !big && root.height >= 420px ? root.height * Vis.size : 0;
     if Vis.on && !cine-vid: Rectangle {
         property <length> step: self.width / 48;
         property <length> bar: max(2px, step * 0.62);
@@ -1429,7 +1470,7 @@ export component PlayerView inherits Rectangle {
         // na scenie stoją pod okładką, bo tekst zajmuje drugą kolumnę do samego dołu
         x: big ? root.x1 : beside ? root.x2 + (classic ? 14px : 0) : poster && !narrow ? root.col1 : 0;
         width: big ? root.col1 : beside ? root.col2 - (classic ? 28px : 0) : parent.width - self.x;
-        height: big ? max(0px, min(parent.height * 30%, parent.height - floor - cover-col.y - cover-col.height - 16px)) : root.vis-h;
+        height: big ? max(0px, min(parent.height * Vis.size * 2.3, parent.height - floor - cover-col.y - cover-col.height - 16px)) : root.vis-h;
         clip: true;
         for h[i] in Vis.bars: Rectangle {
             x: i * step + (step - bar) / 2;
@@ -1461,11 +1502,13 @@ export component PlayerView inherits Rectangle {
     property <length> shelf-list-w: solo ? 0 : clamp(vw * 23%, 270px, 420px);
     property <length> col1: big ? cine-cover : page ? page-w : poster ? (narrow ? root.width : min(root.height, root.width * 54%))
         : shelf ? clamp(vw * 11%, 140px, 200px) : stacked ? inner-w : classic ? clamp(vw * 26%, 300px, 460px) : wide ? fr : fr * 0.8;
-    property <length> col2: big ? max(0, root.width - x2 - vw * 5%) : page ? page-w - (page-vid ? page-vid-w + 36px : 0)
+    // na bardzo szerokim ekranie okładka i tekst stoją bliżej środka, bo druga połowa była pusta
+    property <length> side-w: cine ? max(vw * 5%, (vw - vh * 175%) / 2) : vw * 5%;
+    property <length> col2: big ? max(0, root.width - x2 - side-w) : page ? page-w - (page-vid ? page-vid-w + 36px : 0)
         : poster ? (narrow ? inner-w : max(0, root.width - x2 - gutter - 8px)) : shelf ? max(0, inner-w - col1 - gap - (solo ? 0 : shelf-list-w + gap))
         : stacked ? inner-w : classic ? max(0, inner-w - col1 - gap) : wide ? fr * 1.35 : fr;
     property <length> col3: shelf && !solo ? shelf-list-w : wide ? inner-w - col1 - col2 - 2 * gap : col2;
-    property <length> x1: cine-alone ? (root.width - col1) / 2 : big ? vw * 5% : page ? gutter + (inner-w - page-w) / 2 : poster ? 0 : gutter;
+    property <length> x1: cine-alone ? (root.width - col1) / 2 : big ? side-w : page ? gutter + (inner-w - page-w) / 2 : poster ? 0 : gutter;
     // w małym oknie przyciski są szersze od okładki i wchodziły na tekst
     property <length> x2: big ? x1 + max(col1 + vw * 6%, acts.preferred-width + 24px) : page ? x1 : stacked || (poster && narrow) ? gutter : x1 + col1 + gap;
     property <length> x3: wide || (shelf && !solo) ? x2 + col2 + gap : x2;
@@ -1476,19 +1519,24 @@ export component PlayerView inherits Rectangle {
     property <length> cover-w: cine-vid ? root.width : big ? cine-cover : page || poster || shelf || stacked || classic ? col1
         : min(col1, max(290px, vid ? cover-h * 16 / 9 : min(cover-h, 640px)));
     property <length> stack-h: clamp(root.height * 24%, 84px, 132px);
+    // w wąskim oknie teledysk ustępuje przyciskom obok; pełny ekran wychodził za krawędź
+    property <length> by-acts: root.width - gutter - 20px - acts.preferred-width;
+    property <length> stack-vid: min(stack-h * 16 / 9, by-acts - gutter);
+    property <length> banner-vid: min(banner-h * 16 / 9, by-acts);
     property <length> art-w: cine-vid ? root.width : big ? cine-cover
         : page ? (page-vid ? page-vid-w : vid ? strip-h * 16 / 9 : strip-h)
-        : poster ? (narrow ? (vid ? banner-h * 16 / 9 : banner-h) : col1)
+        : poster ? (narrow ? (vid ? banner-vid : banner-h) : col1)
         : shelf ? (!vid ? col1 - 20px : solo ? min(inner-w - col1 - gap, root.height * 32% * 16 / 9) : shelf-list-w)
-        : stacked ? (vid ? stack-h * 16 / 9 : stack-h) : min(cover-w, vid ? cover-h * 16 / 9 : cover-h);
+        : stacked ? (vid ? stack-vid : stack-h) : min(cover-w, vid ? cover-h * 16 / 9 : cover-h);
     property <length> art-h: cine-vid ? root.height : poster && !narrow && !vid ? root.height : vid ? art-w * 9 / 16 : art-w;
     property <length> meta-w: cine-vid ? root.width - vw * 10% : page ? max(0, page-w - meta.x - acts.width - 20px)
         : poster ? (narrow ? max(0, root.width - art-w - 20px - gutter) : col1 - 64px) : stacked ? max(0, inner-w - art-w - 20px) : cover-w;
     property <length> title-fs: classic ? clamp(vw * 2.25%, 26px, 40px) : page ? (strip-h < 50px ? 17px : 20px)
-        : poster && !narrow ? clamp(vw * 2.5%, 28px, 48px) : stage ? clamp(vw * 1.5%, 19px, 28px) : clamp(vw * 1.9%, 22px, 36px);
+        : poster && !narrow ? clamp(vw * 2.5%, 28px, 48px) : stage ? clamp(vw * 1.5%, 19px, 28px)
+        : cine ? clamp(min(vw * 2%, vh * 3.5%), 22px, 64px) : clamp(vw * 1.9%, 22px, 36px);
     property <string> layout-key: art-px / 1px + "," + art-h / 1px + "," + meta-w / 1px + "," + title-fs / 1px;
-    property <length> tile-h: cine ? vh : vid ? art-h : (stage ? cine-cover : page ? page-vid-w : poster ? (narrow ? banner-h * 16 / 9 : col1)
-        : shelf ? (solo ? root.height * 32% * 16 / 9 : shelf-list-w) : stacked ? stack-h * 16 / 9 : classic ? min(col1, cover-h * 16 / 9) : min(min(col1, max(290px, cover-h * 16 / 9)), cover-h * 16 / 9)) * 9 / 16;
+    property <length> tile-h: cine ? vh : vid ? art-h : (stage ? cine-cover : page ? page-vid-w : poster ? (narrow ? banner-vid : col1)
+        : shelf ? (solo ? root.height * 32% * 16 / 9 : shelf-list-w) : stacked ? stack-vid : classic ? min(col1, cover-h * 16 / 9) : min(min(col1, max(290px, cover-h * 16 / 9)), cover-h * 16 / 9)) * 9 / 16;
     // teledysk na całym ekranie zasłania okładkę, więc nie ma po co liczyć jej i poświaty w 1920 px
     property <length> art-px: cine-vid ? 0 : art-w;
     init => {
@@ -1613,16 +1661,19 @@ export component PlayerView inherits Rectangle {
             property <length> ah: root.art-h;
             width: a;
             height: ah;
-            x: root.classic ? (parent.width - a) / 2 : root.page-vid ? parent.width - a
+            // płyta hifi wystaje w prawo, więc na środku kolumny stoi razem z okładką
+            x: root.classic ? max(0px, (parent.width - a * (Theme.hifi && dressed && !root.vid ? 1.38 : 1)) / 2) : root.page-vid ? parent.width - a
                 : root.shelf ? (root.vid ? (root.solo ? root.x2 : root.x3) - root.x1 : 10px) : 0;
             y: root.stacked ? (parent.height - 16px - ah) / 2 : root.page-vid ? tabs-row.y - parent.y + tabs-row.height + 18px
                 : root.shelf && !root.vid ? 10px : root.poster && root.vid && !root.narrow ? max(0px, (meta.y - 40px - ah) / 2) : 0;
             // left/top 8%, 84%×86%, translateY(8%); pauza translateY(2%) scale(.92); potem skala całej okładki
             property <bool> flat: root.cine-vid || root.poster || root.page || root.shelf;
+            // oprawa okładki w materiale stylu zastępuje poświatę i zwykły cień
+            property <bool> dressed: Theme.scenic && !flat && !root.big;
             // bez środkowania okładka maleje ku tytułowi: inaczej jej lewa krawędź odjeżdżała od niego o 22 px
             property <float> ax: root.classic || root.shelf || root.page-vid ? 0.5 : 0;
             property <float> ay: self.ax > 0 || root.stacked ? 0.5 : 1;
-            if Playing.has-glow && Theme.skin != "pixel" && !flat && !root.big: Image {
+            if Playing.has-glow && Theme.skin != "pixel" && !flat && !root.big && !dressed: Image {
                 property <float> k: parent.s * (0.92 + 0.08 * parent.g);
                 property <length> cx: parent.a * ((1 - parent.s) * parent.ax + parent.s / 2);
                 property <length> cy: parent.ah * ((1 - parent.s) * parent.ay + parent.s / 2) + parent.s * (parent.ah * 0.01 + (0.02 + 0.06 * parent.g) * parent.ah * 0.86);
@@ -1634,7 +1685,16 @@ export component PlayerView inherits Rectangle {
                 opacity: 0.35 + 0.4 * parent.g;
             }
             // 0 22px 44px -18px: cień rzuca prostokąt mniejszy o spread, schowany pod okładką
-            if !flat: Rectangle {
+            if dressed: RichArt {
+                visible: !Fly.on;
+                x: wrap.x;
+                y: wrap.y;
+                width: wrap.width;
+                height: wrap.height;
+                radius: wrap.border-radius;
+                room: root.classic ? 1000px : root.stacked ? 14px : root.gap * 0.7;
+            }
+            if !flat && !dressed: Rectangle {
                 visible: !Fly.on;
                 property <length> side: parent.a * parent.s - 36px * parent.s;
                 property <length> side-h: parent.ah * parent.s - 36px * parent.s;
@@ -1676,7 +1736,7 @@ export component PlayerView inherits Rectangle {
                 changed vkey => {
                     Playing.video-area(self.absolute-position.x, self.absolute-position.y, self.width, self.height, self.border-radius);
                 }
-                border-radius: root.cine-vid || root.poster ? 0 : clamp(parent.a * 6%, root.shelf && !root.vid ? 6px : 10px, 22px) * Theme.round * parent.s;
+                border-radius: root.cine-vid || root.poster ? 0 : dressed ? min(Theme.art-r, parent.a * 14%) * parent.s : clamp(parent.a * 6%, root.shelf && !root.vid ? 6px : 10px, 22px) * Theme.round * parent.s;
                 // tło pod wczytaną okładką prześwitywało ciemną kreską na wygładzonych rogach
                 // przygaszony kolejką film jest półprzezroczysty i odsłaniał mniejszy prostokąt cienia
                 background: root.cine-vid || Playing.covered ? #000000 : Playing.has-art || Fly.on ? transparent : #161821;
@@ -1884,6 +1944,9 @@ export component PlayerView inherits Rectangle {
     // pasek narzędzi tekstu w rzędzie zakładek, gdy się tam zmieści
     property <bool> bar-up: (page || stage) && plain-tabs.preferred-width + 40px + bar-w <= (page ? page-w : col2);
     property <length> bar-w;
+    // hifi: tekst świeci na bursztynowo za czarną szybką, także w jasnym motywie
+    property <bool> lit: Theme.hifi && !root.big;
+    property <color> line-ink: root.lit ? Theme.lamp-soft : Theme.text-primary;
     // zakładki w drugiej kolumnie, pod nimi linia 1 px
     tabs-row := Rectangle {
         visible: !root.cine;
@@ -1957,7 +2020,14 @@ export component PlayerView inherits Rectangle {
         y: root.cine ? root.vh * 5% : root.side ? 24px + root.inset * 2 / 3 : tabs-row.y + tabs-row.height + (root.low ? 6px : 12px);
         width: root.col2 - 2 * root.inset;
         // szyna leży nad oknem, więc w trybie kinowym kończy się nad paskiem odtwarzacza
-        height: max(0, root.height - (root.cine ? root.vh * 5% + root.player-h : root.lyrics-foot) - self.y);
+        height: max(0, root.height - (root.cine ? root.vh * 5% + root.player-h : root.lyrics-foot) - self.y - (root.lit ? 14px : 0));
+        if root.lit && Lyrics.state != 3 && !Lyrics.asking: RichPanel {
+            screen: true;
+            x: -14px;
+            y: parent.top - 14px;
+            width: parent.width + 28px;
+            height: parent.height - self.y + 14px;
+        }
         // w trybie kinowym bez paska narzędzi tekstu i z większym tekstem
         bar := LyricsBar {
             x: root.bar-up ? (root.page ? root.page-w : parent.width) - self.width : 0;
@@ -1967,7 +2037,7 @@ export component PlayerView inherits Rectangle {
             opacity: root.tools;
             changed natural => { root.bar-w = self.natural; }
         }
-        property <length> top: root.cine || root.bar-up ? 0 : bar.height + 10px;
+        property <length> top: (root.cine || root.bar-up ? 0 : bar.height + 10px) + (root.lit ? 14px : 0);
         // „Sam tekst” ma litery z kolumny i jej wysokości, jak font() w src/lyricsview.rs
         property <length> fs: (root.big ? clamp(root.vw * 2.9%, 24px, 64px)
             : root.page ? clamp(min(self.width * 3.7%, (self.height - self.top) * 9%), 18px, 44px) : clamp(root.vw * 2%, 17px, 24px)) * Lyrics.scale / 100;
@@ -1999,7 +2069,7 @@ export component PlayerView inherits Rectangle {
             font-size: parent.fs;
             font-weight: 560;
             letter-spacing: -0.016 * parent.fs;
-            color: root.big ? root.meta-muted : Theme.text-muted;
+            color: root.big ? root.meta-muted : root.lit ? Theme.lamp.with-alpha(0.72) : Theme.text-muted;
             wrap: word-wrap;
         }
         if Lyrics.state == 2 && !Lyrics.asking: PmScroll {
@@ -2008,58 +2078,74 @@ export component PlayerView inherits Rectangle {
             width: parent.width;
             height: parent.height - parent.top;
             content-h: plain.preferred-height;
+            TouchArea {
+                width: lcol.width;
+                height: max(lcol.height, plain.preferred-height);
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                        Lyrics.menu-row(-1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
+            }
             plain := VerticalLayout {
                 x: 0;
                 y: 0;
                 width: lcol.width - 10px;
                 height: self.preferred-height;
-                for line in Lyrics.plain: VerticalLayout {
-                    padding-bottom: Lyrics.plain-subs ? lcol.fs * 0.35 : 0;
-                    if line.ruby.width > 0: Rectangle {
-                        height: line.ruby.height * 1phx - line.ruby-pad;
-                        Image {
-                            x: 0;
-                            y: -line.ruby-pad;
-                            width: line.ruby.width * 1phx;
-                            height: line.ruby.height * 1phx;
-                            source: line.ruby;
+                for line[i] in Lyrics.plain: TouchArea {
+                    pointer-event(e) => {
+                        if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                            Lyrics.menu-row(i, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                         }
                     }
-                    if line.ruby.width == 0: Text {
-                        text: line.text;
-                        min-height: lcol.fs * 1.45;
-                        vertical-alignment: center;
-                        line-height-factor: 1.45 / 1.26;
-                        font-family: Theme.lyrics-font;
-                        font-size: lcol.fs;
-                        font-weight: 560;
-                        letter-spacing: -0.016 * lcol.fs;
-                        color: Theme.text-primary;
-                        wrap: word-wrap;
-                    }
-                    // 0,72 em, 600; latynizacja kursywą z kryciem .85, tłumaczenie 520 i .58
-                    if line.roman != "": Text {
-                        text: line.roman;
-                        line-height-factor: 1.45 / 1.26;
-                        font-family: Theme.lyrics-font;
-                        font-size: lcol.fs * 0.72;
-                        font-weight: 600;
-                        font-italic: true;
-                        letter-spacing: -0.016 * lcol.fs;
-                        color: Theme.text-primary;
-                        opacity: 0.85;
-                        wrap: word-wrap;
-                    }
-                    if line.trans != "": Text {
-                        text: line.trans;
-                        line-height-factor: 1.45 / 1.26;
-                        font-family: Theme.lyrics-font;
-                        font-size: lcol.fs * 0.72;
-                        font-weight: 520;
-                        letter-spacing: -0.016 * lcol.fs;
-                        color: Theme.text-primary;
-                        opacity: 0.58;
-                        wrap: word-wrap;
+                    VerticalLayout {
+                        padding-bottom: Lyrics.plain-subs ? lcol.fs * 0.35 : 0;
+                        if line.ruby.width > 0: Rectangle {
+                            height: line.ruby.height * 1phx - line.ruby-pad;
+                            Image {
+                                x: 0;
+                                y: -line.ruby-pad;
+                                width: line.ruby.width * 1phx;
+                                height: line.ruby.height * 1phx;
+                                source: line.ruby;
+                            }
+                        }
+                        if line.ruby.width == 0: Text {
+                            text: line.text;
+                            min-height: lcol.fs * 1.45;
+                            vertical-alignment: center;
+                            line-height-factor: 1.45 / 1.26;
+                            font-family: Theme.lyrics-font;
+                            font-size: lcol.fs;
+                            font-weight: 560;
+                            letter-spacing: -0.016 * lcol.fs;
+                            color: root.line-ink;
+                            wrap: word-wrap;
+                        }
+                        // 0,72 em, 600; latynizacja kursywą z kryciem .85, tłumaczenie 520 i .58
+                        if line.roman != "": Text {
+                            text: line.roman;
+                            line-height-factor: 1.45 / 1.26;
+                            font-family: Theme.lyrics-font;
+                            font-size: lcol.fs * 0.72;
+                            font-weight: 600;
+                            font-italic: true;
+                            letter-spacing: -0.016 * lcol.fs;
+                            color: root.line-ink;
+                            opacity: 0.85;
+                            wrap: word-wrap;
+                        }
+                        if line.trans != "": Text {
+                            text: line.trans;
+                            line-height-factor: 1.45 / 1.26;
+                            font-family: Theme.lyrics-font;
+                            font-size: lcol.fs * 0.72;
+                            font-weight: 520;
+                            letter-spacing: -0.016 * lcol.fs;
+                            color: root.line-ink;
+                            opacity: 0.58;
+                            wrap: word-wrap;
+                        }
                     }
                 }
             }
@@ -2097,6 +2183,11 @@ export component PlayerView inherits Rectangle {
             accessible-action-default => { Lyrics.pick(self.mid); }
             focus-lost => { self.rest(); }
             key-pressed(e) => {
+                if e.text == Key.Menu || (e.text == Key.F10 && e.modifiers.shift) {
+                    let y = self.at < 0 ? self.mid : self.at;
+                    Lyrics.menu(y, self.absolute-position.x + 24px, self.absolute-position.y + y);
+                    return accept;
+                }
                 if e.modifiers.control || e.modifiers.alt || e.modifiers.shift || e.modifiers.meta {
                     return reject;
                 }
@@ -2130,6 +2221,11 @@ export component PlayerView inherits Rectangle {
             height: parent.height - parent.top;
             mouse-cursor: pointer;
             clicked => { Lyrics.pick(self.mouse-y); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                    Lyrics.menu(self.mouse-y, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
             scroll-event(e) => {
                 Lyrics.wheel(e.delta-y);
                 accept
@@ -2149,12 +2245,13 @@ export component PlayerView inherits Rectangle {
             width: 6px;
             height: Lyrics.thumb-h;
             border-radius: 3px;
-            background: Theme.ink-a(0.18);
+            background: root.lit ? Theme.lamp.with-alpha(0.4) : Theme.ink-a(0.18);
         }
         // szynę rysuje kompozytor nad oknem; Rust dostaje jej prostokąt przy każdej zmianie układu
-        property <string> key: (root.page ? "p," : "") + (root.x + self.x) / 1px + "," + (root.y + self.y + self.top) / 1px + "," + self.width / 1px + "," + (self.height - self.top) / 1px;
+        property <string> key: (root.page ? "p," : "") + (root.lit ? "l," : "") + (root.x + self.x) / 1px + "," + (root.y + self.y + self.top) / 1px + "," + self.width / 1px + "," + (self.height - self.top) / 1px;
         function report() {
             Lyrics.page = root.page;
+            Lyrics.lit = root.lit;
             Lyrics.area(root.x + self.x, root.y + self.y + self.top, self.width, self.height - self.top);
         }
         init => {
@@ -2178,11 +2275,46 @@ export component PlayerView inherits Rectangle {
         x: root.width - root.vw * 5% - self.width;
         y: root.vh * 2.4%;
         text: Playing.clock;
-        font-size: clamp(root.vh * 2.6%, 18px, 34px);
+        font-size: clamp(root.vh * 2.6%, 18px, 52px);
         font-weight: Theme.fw-semi;
         color: root.cine-vid ? Theme.night.text : Theme.text-muted;
         opacity: root.cine-vid && Theme.idle ? 0 : 1;
         animate opacity { duration: Theme.dur(350ms); easing: Theme.ease-out; }
+    }
+
+    // zapowiedź następnego utworu po drugiej stronie zegara; teledysk leży na warstwie nad oknem i by ją zasłonił
+    if root.cine && !root.cine-vid && Playing.next-title != "": HorizontalLayout {
+        x: root.vw * 5%;
+        y: root.vh * 2.4%;
+        height: Theme.lh(self.fs);
+        width: min(self.preferred-width, root.vw * 60%);
+        spacing: 0.5 * self.fs;
+        opacity: Playing.next-on ? 1 : 0;
+        animate opacity { duration: Theme.dur(600ms); easing: Theme.ease-out; }
+        property <length> fs: clamp(root.vh * 1.9%, 15px, 26px);
+        Text {
+            text: Tr.get("upNext", Tr.rev);
+            font-size: parent.fs;
+            font-weight: Theme.fw-medium;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+        Text {
+            text: Playing.next-title;
+            font-size: parent.fs;
+            font-weight: Theme.fw-bold;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: Playing.next-artist;
+            font-size: parent.fs;
+            font-weight: Theme.fw-medium;
+            color: Theme.text-secondary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
 
     // na całej stronie wiersz z czasem po drugiej stronie okna trudno odczytać
