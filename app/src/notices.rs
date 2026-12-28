@@ -168,15 +168,45 @@ pub fn release(w: &AppWindow, id: &str) {
     }
 }
 
-/// Wtyczka „window-title”: „wykonawca - tytuł | Zenith”.
+/// Wtyczka „window-title”: „wykonawca - tytuł | Zenith” albo wzór z ustawień.
 pub fn title(track: &Value) -> String {
     let (artist, title) = (track["artist"].as_str().unwrap_or(""), track["title"].as_str().unwrap_or(""));
     match (artist, title) {
         _ if !crate::settings::plugin_on("window-title") => "Zenith".into(),
         (_, "") => "Zenith".into(),
+        _ if !crate::plugin_opts::pick("window-title:pattern").is_empty() => {
+            filled(&crate::plugin_opts::pick("window-title:pattern"), track)
+        }
         ("", t) => format!("{t} | Zenith"),
         (a, t) => format!("{a} - {t} | Zenith"),
     }
+}
+
+/// Wzór tytułu z danymi utworu; tytuł z nawiasami klamrowymi w nazwie nie może się podstawić drugi raz.
+fn filled(pattern: &str, track: &Value) -> String {
+    let mut out = String::new();
+    let mut rest = pattern;
+    while let Some((before, after)) = rest.split_once('{') {
+        out.push_str(before);
+        let known = after.split_once('}').filter(|(k, _)| matches!(*k, "title" | "artist" | "album"));
+        rest = match known {
+            Some((k, tail)) => {
+                out.push_str(track[k].as_str().unwrap_or(""));
+                tail
+            }
+            None => {
+                out.push('{');
+                after
+            }
+        };
+    }
+    out + rest
+}
+
+thread_local! {
+    static AWAY: slint::Timer = slint::Timer::default();
+    // utwór zatrzymany przez wyjście z okna; tylko jego wolno samemu wznowić
+    static PAUSED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
 /// auto-pause-blur: przejście do innego programu pauzuje; mini i nakładka to dalej Zenith.
@@ -185,11 +215,24 @@ pub fn focus_lost() {
         return;
     }
     // nowe okno dostaje fokus dopiero po tym, jak stare go straci
-    slint::Timer::single_shot(std::time::Duration::from_millis(100), || {
-        if !ours_in_front() {
-            headless::pause_local();
-        }
+    let wait = 100 + crate::plugin_opts::level("auto-pause-blur:wait") as u64 * 1000;
+    AWAY.with(|t| {
+        t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(wait), || {
+            let now = zp::native_audio::zaudio_snapshot();
+            if !ours_in_front() && !crate::account::signing() && !now.paused {
+                PAUSED.set(crate::plugin_opts::is_on("auto-pause-blur:resume").then_some(now.src));
+                headless::pause_local();
+            }
+        })
     });
+}
+
+pub fn focus_back() {
+    AWAY.with(slint::Timer::stop);
+    let now = zp::native_audio::zaudio_snapshot();
+    if PAUSED.take().is_some_and(|src| src == now.src && now.paused) {
+        crate::player::on_action("toggle-play");
+    }
 }
 
 #[cfg(windows)]

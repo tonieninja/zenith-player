@@ -25,12 +25,14 @@ struct Want {
     on: bool,
     playing: bool,
     color: [u8; 3],
+    pulse: bool,
 }
 
 static WANT: Mutex<Want> = Mutex::new(Want {
     on: false,
     playing: false,
     color: [0; 3],
+    pulse: true,
 });
 static CHANGED: Condvar = Condvar::new();
 static STARTED: std::sync::Once = std::sync::Once::new();
@@ -38,8 +40,13 @@ static STARTED: std::sync::Once = std::sync::Once::new();
 static LIT: AtomicBool = AtomicBool::new(false);
 
 /// Ustawienie z okna; wątek rusza przy pierwszym włączeniu i śpi, gdy nic nie gra.
-pub fn lights(on: bool, playing: bool, color: [u8; 3]) {
-    let new = Want { on, playing, color };
+pub fn lights(on: bool, playing: bool, color: [u8; 3], pulse: bool) {
+    let new = Want {
+        on,
+        playing,
+        color,
+        pulse,
+    };
     let mut w = WANT.lock().unwrap_or_else(|e| e.into_inner());
     if *w == new {
         return;
@@ -68,7 +75,7 @@ pub fn lights(on: bool, playing: bool, color: [u8; 3]) {
 
 /// Przy wyjściu z programu: bez tego światła zostałyby w kolorze ostatniej okładki. Najwyżej pół sekundy.
 pub fn quit() {
-    lights(false, false, [0; 3]);
+    lights(false, false, [0; 3], true);
     let until = Instant::now() + Duration::from_millis(500);
     while LIT.load(Ordering::SeqCst) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
@@ -96,7 +103,10 @@ fn play(port: u16) -> Result<(), String> {
         if !(w.on && w.playing) {
             break;
         }
-        glow = pulse(glow, &crate::native_audio::vis::spectrum());
+        glow = match w.pulse {
+            true => pulse(glow, &crate::native_audio::vis::spectrum()),
+            false => 1.0,
+        };
         let rgb = w.color.map(|c| (f32::from(c) * glow).round() as u8);
         if last != Some(rgb) {
             for l in &lamps {

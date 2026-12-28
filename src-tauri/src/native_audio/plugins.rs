@@ -31,11 +31,12 @@ struct Listen {
     filtered: bool,
 }
 
-#[derive(Default)]
-struct Seg {
+#[derive(Debug, Default, PartialEq)]
+pub struct Seg {
     start: f64,
     end: f64,
     video: f64,
+    kind: &'static str,
 }
 
 #[derive(Default)]
@@ -49,7 +50,7 @@ struct St {
     kept: Vec<(f64, f64)>,
     last_jump: f64,
     sleep_ends: u64,
-    // "track" albo "queue": stop na końcu utworu zamiast odliczania minut
+    // "track", "album" albo "queue": stop na końcu utworu zamiast odliczania minut
     stop_after: Option<String>,
     active: bool,
     skipped_for: String,
@@ -131,26 +132,35 @@ fn set_sleep(s: &mut St, v: &Value) {
         "time" => v["endsAt"].as_f64().map_or(0, |t| t.max(0.0) as u64),
         _ => 0,
     };
-    s.stop_after = matches!(kind, "track" | "queue").then(|| kind.to_string());
+    s.stop_after = matches!(kind, "track" | "album" | "queue").then(|| kind.to_string());
 }
 
-fn holds(s: &St, at_queue_end: bool) -> bool {
+/// Co kończy się razem z bieżącym utworem; koniec kolejki to też koniec albumu.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub enum End {
+    Track,
+    Album,
+    Queue,
+}
+
+fn holds(s: &St, end: End) -> bool {
     match s.stop_after.as_deref() {
         Some("track") => true,
-        Some("queue") => at_queue_end,
+        Some("album") => end >= End::Album,
+        Some("queue") => end == End::Queue,
         _ => false,
     }
 }
 
-/// Zatrzymanie po utworze albo po kolejce: crossfade, gapless ani radio nie mogą zacząć następnego.
-pub fn sleep_holds(at_queue_end: bool) -> bool {
-    st(|s| holds(s, at_queue_end))
+/// Zatrzymanie po utworze, albumie albo kolejce: crossfade, gapless ani radio nie mogą zacząć następnego.
+pub fn sleep_holds(end: End) -> bool {
+    st(|s| holds(s, end))
 }
 
 /// Koniec utworu: true, gdy tu trzeba stanąć; wybór jest jednorazowy, więc wtedy znika.
-pub fn stop_here(at_queue_end: bool) -> bool {
+pub fn stop_here(end: End) -> bool {
     st(|s| {
-        let stop = holds(s, at_queue_end);
+        let stop = holds(s, end);
         if stop {
             s.stop_after = None;
         }
@@ -176,6 +186,18 @@ fn sleep_due(s: &mut St) -> bool {
     due
 }
 
+/// Ostatnie pół minuty wyłącznika gra coraz ciszej, bo nagła cisza potrafi obudzić.
+pub fn sleep_fade() -> f64 {
+    st(|s| fade_left(s.sleep_ends, now_ms()))
+}
+
+fn fade_left(ends: u64, now: u64) -> f64 {
+    match ends {
+        0 => 1.0,
+        _ => (ends.saturating_sub(now) as f64 / 30_000.0).min(1.0),
+    }
+}
+
 /// Zegar silnika stoi, gdy gra telewizor, więc o termin pyta wtedy jego stan.
 pub fn sleep_over() -> bool {
     st(sleep_due)
@@ -188,7 +210,7 @@ fn drop_missed_sleep(s: &mut St) {
     }
 }
 
-/// Dla zasobnika: tryb „po utworze” / „po kolejce” albo sekundy do końca odliczania.
+/// Dla zasobnika: tryb „po utworze”, „po albumie”, „po kolejce” albo sekundy do końca odliczania.
 pub fn sleep_now() -> (Option<String>, u64) {
     let (after, ends) = st(|s| (s.stop_after.clone(), s.sleep_ends));
     (after, ends.saturating_sub(now_ms()).div_ceil(1000))
@@ -535,7 +557,10 @@ fn sponsor_jump(s: &mut St, t: f64, d: f64) -> Option<Act> {
                 if g.video > 0.0 && (g.video - d).abs() > 3.0 {
                     continue;
                 }
-                if g.end - g.start >= 0.9 * d || s.kept.contains(&(g.start, g.end)) {
+                if !skips(&s.cfg, g.kind)
+                    || g.end - g.start >= 0.9 * d
+                    || s.kept.contains(&(g.start, g.end))
+                {
                     continue;
                 }
                 let to = if g.end >= d - 1.0 { d - 0.25 } else { g.end };
@@ -569,30 +594,52 @@ fn sponsor_jump(s: &mut St, t: f64, d: f64) -> Option<Act> {
     }
 }
 
-const SB_CATEGORIES: &str = r#"["music_offtopic","sponsor","selfpromo","interaction"]"#;
+/// Rodzaje fragmentów i czy skakać bez pytania; o wszystkie pyta raz, żeby zmiana w ustawieniach działała od razu.
+pub const SEGMENTS: [(&str, bool); 7] = [
+    ("music_offtopic", true),
+    ("sponsor", true),
+    ("selfpromo", true),
+    ("interaction", true),
+    ("intro", false),
+    ("outro", false),
+    ("preview", false),
+];
 
-pub fn parse_segments(v: &Value, id: &str) -> Vec<(f64, f64, f64)> {
+/// Wybór z ustawień; plan bez niego (stary zapis) skacze tak jak dotąd.
+fn skips(cfg: &Value, kind: &str) -> bool {
+    match cfg["segments"].as_array() {
+        Some(a) => a.iter().any(|k| k == kind),
+        None => SEGMENTS.iter().any(|s| s.0 == kind && s.1),
+    }
+}
+
+pub fn parse_segments(v: &Value, id: &str) -> Vec<Seg> {
     let Some(video) = v
         .as_array()
         .and_then(|a| a.iter().find(|x| x["videoID"].as_str() == Some(id)))
     else {
         return Vec::new();
     };
-    let cats: Vec<&str> = vec!["music_offtopic", "sponsor", "selfpromo", "interaction"];
-    let mut out: Vec<(f64, f64, f64)> = video["segments"]
+    let mut out: Vec<Seg> = video["segments"]
         .as_array()
         .map(|a| a.as_slice())
         .unwrap_or(&[])
         .iter()
         .filter(|g| g["actionType"].as_str().is_none_or(|a| a == "skip"))
-        .filter(|g| g["category"].as_str().is_some_and(|c| cats.contains(&c)))
         .filter_map(|g| {
-            let s = g["segment"][0].as_f64()?;
-            let e = g["segment"][1].as_f64()?;
-            (e - s > 0.5).then(|| (s, e, g["videoDuration"].as_f64().unwrap_or(0.0)))
+            let kind = SEGMENTS.iter().find(|s| g["category"] == s.0)?.0;
+            let start = g["segment"][0].as_f64()?;
+            let end = g["segment"][1].as_f64()?;
+            let video = g["videoDuration"].as_f64().unwrap_or(0.0);
+            (end - start > 0.5).then_some(Seg {
+                start,
+                end,
+                video,
+                kind,
+            })
         })
         .collect();
-    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.sort_by(|a, b| a.start.total_cmp(&b.start));
     out
 }
 
@@ -600,9 +647,10 @@ async fn load_segments(id: String) {
     use sha2::Digest;
     let hash = sha2::Sha256::digest(id.as_bytes());
     let prefix: String = hash.iter().take(2).map(|b| format!("{b:02x}")).collect();
+    let all = serde_json::json!(SEGMENTS.map(|s| s.0)).to_string();
     let url = format!(
         "https://sponsor.ajay.app/api/skipSegments/{prefix}?categories={}&actionType=skip",
-        url::form_urlencoded::byte_serialize(SB_CATEGORIES.as_bytes()).collect::<String>()
+        url::form_urlencoded::byte_serialize(all.as_bytes()).collect::<String>()
     );
     let Some(c) = crate::player::client("", 8, true) else {
         return;
@@ -623,14 +671,7 @@ async fn load_segments(id: String) {
         _ => return,
     };
     st(|s| {
-        s.segs.insert(
-            id,
-            Some(
-                segs.into_iter()
-                    .map(|(start, end, video)| Seg { start, end, video })
-                    .collect(),
-            ),
-        );
+        s.segs.insert(id, Some(segs));
     });
 }
 
@@ -699,6 +740,16 @@ mod tests {
     }
 
     #[test]
+    fn the_sleep_timer_gets_quieter_only_in_its_last_half_minute() {
+        let left = |ms: u64| fade_left(100_000, 100_000 - ms);
+        assert_eq!(
+            [left(90_000), left(30_000), left(15_000), left(0)],
+            [1.0, 1.0, 0.5, 0.0]
+        );
+        assert_eq!((fade_left(100_000, 200_000), fade_left(0, 5)), (0.0, 1.0));
+    }
+
+    #[test]
     fn saved_counters_come_back_in_the_shape_they_were_saved() {
         let s = St {
             cur: Some(Listen {
@@ -717,7 +768,7 @@ mod tests {
         restore_into(&mut back, &ext);
         assert_eq!(back.cfg["handoff"], ext["handoff"]);
         assert_eq!(back.failed, s.failed);
-        assert!(holds(&back, false));
+        assert!(holds(&back, End::Track));
     }
 
     #[test]
@@ -766,13 +817,15 @@ mod tests {
         let mut s = St::default();
         let track = json!({ "sleep": { "kind": "track" } });
         apply_cfg(&mut s, &track);
-        assert!(holds(&s, false));
+        assert!(holds(&s, End::Track));
         s.stop_after = None;
         apply_cfg(&mut s, &track);
-        assert!(!holds(&s, true));
+        assert!(!holds(&s, End::Queue));
 
         set_sleep(&mut s, &json!({ "kind": "queue" }));
-        assert!(!holds(&s, false) && holds(&s, true));
+        assert!(!holds(&s, End::Album) && holds(&s, End::Queue));
+        set_sleep(&mut s, &json!({ "kind": "album" }));
+        assert!(!holds(&s, End::Track) && holds(&s, End::Album) && holds(&s, End::Queue));
         set_sleep(&mut s, &json!({ "kind": "time", "endsAt": 5_000.0 }));
         assert_eq!((s.sleep_ends, s.stop_after.is_none()), (5_000, true));
         assert_eq!(state_json(&s)["sleep"]["endsAt"], 5_000);
@@ -803,21 +856,29 @@ mod tests {
     }
 
     #[test]
-    fn segments_keep_skip_categories_only() {
+    fn segments_keep_known_kinds_and_the_first_plan_skips_as_before() {
         let v = json!([
             { "videoID": "other", "segments": [{ "segment": [1.0, 9.0], "category": "sponsor" }] },
             { "videoID": "abcdefghijk", "segments": [
                 { "segment": [30.0, 40.0], "category": "music_offtopic", "actionType": "skip", "videoDuration": 200.0 },
                 { "segment": [0.0, 5.0], "category": "intro" },
+                { "segment": [40.0, 50.0], "category": "filler" },
                 { "segment": [10.0, 10.2], "category": "sponsor" },
                 { "segment": [2.0, 8.0], "category": "sponsor", "actionType": "mute" },
                 { "segment": [5.0, 8.0], "category": "selfpromo" }
             ]}
         ]);
-        assert_eq!(
-            parse_segments(&v, "abcdefghijk"),
-            vec![(5.0, 8.0, 0.0), (30.0, 40.0, 200.0)]
-        );
+        let got = parse_segments(&v, "abcdefghijk");
+        let kinds: Vec<_> = got.iter().map(|g| (g.start, g.end, g.kind)).collect();
+        let want = [
+            (0.0, 5.0, "intro"),
+            (5.0, 8.0, "selfpromo"),
+            (30.0, 40.0, "music_offtopic"),
+        ];
+        assert_eq!(kinds, want);
+        assert_eq!(got[2].video, 200.0);
+        assert!(skips(&json!({}), "selfpromo") && !skips(&json!({}), "intro"));
+        assert!(skips(&json!({ "segments": ["intro"] }), "intro"));
     }
 
     #[test]
@@ -861,11 +922,13 @@ mod tests {
                     start: 30.0,
                     end: 40.0,
                     video: 200.0,
+                    kind: "sponsor",
                 },
                 Seg {
                     start: 190.0,
                     end: 200.0,
                     video: 0.0,
+                    kind: "music_offtopic",
                 },
             ]),
         );
@@ -874,6 +937,14 @@ mod tests {
         assert!(sponsor_jump(&mut s, 35.0, 260.0).is_none());
         assert!(matches!(sponsor_jump(&mut s, 195.0, 198.5), Some(Act::Seek(t)) if t == 198.25));
         assert!(sponsor_jump(&mut s, 198.25, 198.5).is_none());
+        s.cfg["segments"] = json!(["music_offtopic"]);
+        assert!(
+            sponsor_jump(&mut s, 35.0, 200.0).is_none(),
+            "sponsor is not chosen"
+        );
+        assert!(sponsor_jump(&mut s, 195.0, 200.0).is_some());
+        s.cfg["segments"] = json!(["sponsor"]);
+        assert!(sponsor_jump(&mut s, 35.0, 200.0).is_some());
         s.kept.push((30.0, 40.0));
         assert!(sponsor_jump(&mut s, 35.0, 200.0).is_none());
     }

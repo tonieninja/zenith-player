@@ -12,8 +12,6 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use zenith_player_lib as zp;
 
 pub const KEY: &str = "zenith_chorus_preview";
-// krótsze naciśnięcie to menu okna albo początek skrótu
-const HOLD: Duration = Duration::from_millis(350);
 
 /// Rośnie z każdym nowym albo przerwanym podglądem, więc poprzedni wie, że ma zamilknąć.
 static RUN: AtomicU64 = AtomicU64::new(0);
@@ -67,8 +65,10 @@ pub fn event(w: &AppWindow, ev: &WindowEvent) {
 
 fn later(w: &AppWindow) {
     let weak = w.as_weak();
+    // krótsze naciśnięcie to menu okna albo początek skrótu
+    let hold = Duration::from_millis(crate::plugin_opts::level("chorus-preview:hold") as u64);
     WAIT.with(|t| {
-        t.start(TimerMode::SingleShot, HOLD, move || {
+        t.start(TimerMode::SingleShot, hold, move || {
             if let Some(w) = weak.upgrade().filter(|_| HELD.get()) {
                 look(&w);
             }
@@ -115,8 +115,9 @@ fn look(w: &AppWindow) {
             });
         }
     };
+    let span = crate::plugin_opts::level("chorus-preview:span");
     zp::rt::spawn(async move {
-        if let Err(e) = zp::native_audio::chorus_preview(id, live, ready).await {
+        if let Err(e) = zp::native_audio::chorus_preview(id, span, live, ready).await {
             zp::diag::warn(format!("[app] chorus preview: {e}"));
         }
         // skończony fragment gra od nowa dopiero po zejściu z utworu
