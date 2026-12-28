@@ -74,11 +74,28 @@ pub fn result(t: &Value) -> ResultItem {
     }
 }
 
+fn times(n: i64) -> String {
+    format!("{}×", crate::icu::grouped(n.max(0) as u64, &zp::innertube::native_lang()))
+}
+
+pub fn of_artist(name: &str) -> String {
+    if prefs::plugin_flag("play-history") == Some(false) {
+        return String::new();
+    }
+    match zp::db_artist_plays(name) {
+        Ok((n, Some(first))) => {
+            let line = zp::i18n::current().get("artistYours").replace("{n}", &times(n));
+            line.replace("{ago}", &crate::ago::ago(first))
+        }
+        _ => String::new(),
+    }
+}
+
 fn text(o: &OwnPlays) -> Label {
     if o.plays == 0 {
         return Label::default();
     }
-    let n = format!("{}×", crate::icu::grouped(o.plays.max(0) as u64, &zp::innertube::native_lang()));
+    let n = times(o.plays);
     match o.last {
         Some(at) => (format!("{n} • {}", crate::ago::ago(at)).into(), n.into()),
         None => (n.clone().into(), n.into()),

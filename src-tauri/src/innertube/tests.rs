@@ -1621,6 +1621,53 @@ fn playlist_head_treats_an_edit_header_as_ownership() {
     );
 }
 
+#[test]
+fn a_list_names_its_author_year_and_shelves() {
+    let l = Labels::default();
+    let page = |head: Value, below: Value| {
+        list_info(
+            &json!({ "header": { "musicResponsiveHeaderRenderer": head },
+                "secondaryContents": { "sectionListRenderer": { "contents": below } } }),
+            &l,
+        )
+    };
+    let link = |id: &str| json!({ "browseEndpoint": { "browseId": id } });
+    let card = json!({ "musicTwoRowItemRenderer": { "title": text("Live"), "subtitle": text("Album"),
+        "navigationEndpoint": link("MPREb_live") } });
+    let shelf = json!({ "musicCarouselShelfRenderer": { "contents": [card],
+        "header": { "musicCarouselShelfBasicHeaderRenderer": { "title": text("Other versions") } } } });
+    let songs = json!({ "musicShelfRenderer": { "contents": [entry_row("aaaaaaaaaaa", "s1", "One", "Ado", "3:05")] } });
+    let runs = json!([{ "text": "Album" }, { "text": " • " }, { "text": "2013" }]);
+    let album = page(
+        json!({ "subtitle": { "runs": runs },
+            "straplineTextOne": { "runs": [{ "text": "Band", "navigationEndpoint": link("UCband") }] } }),
+        json!([songs, shelf]),
+    );
+    assert_eq!(
+        (album.by.as_str(), album.by_id.as_deref()),
+        ("Band", Some("UCband"))
+    );
+    assert_eq!(album.year.as_deref(), Some("2013"));
+    let shelves: Vec<_> = album
+        .shelves
+        .iter()
+        .map(|s| (s.title.as_str(), s.items.len()))
+        .collect();
+    assert_eq!(shelves, [("Other versions", 1)]);
+    let face = |tap: Value| {
+        json!({ "subtitle": { "runs": runs }, "facepile": { "avatarStackViewModel": {
+            "text": { "content": "Lofi Girl" },
+            "rendererContext": { "commandContext": { "onTap": { "innertubeCommand": tap } } } } } })
+    };
+    let list = page(face(link("UClofi")), json!([]));
+    assert_eq!(
+        (list.by.as_str(), list.by_id.as_deref()),
+        ("Lofi Girl", Some("UClofi"))
+    );
+    assert_eq!(list.year, None);
+    assert_eq!(page(face(json!(null)), json!([])).by_id, None);
+}
+
 #[tokio::test]
 async fn playlist_details_pages_through_continuations() {
     let first = json!({ "contents": [{ "musicPlaylistShelfRenderer": { "contents": [
@@ -2316,6 +2363,30 @@ fn release_shelves_keep_albums_with_their_year_and_kind() {
             vec![("One Song".to_string(), "Singiel".to_string(), 2025)],
         ]
     );
+}
+
+#[test]
+fn only_an_album_an_artist_or_a_list_has_a_page_to_ask_for_early() {
+    for id in [
+        "MPREb_a1",
+        "UCabc",
+        "VLPL1",
+        "PL12345678901",
+        "RDCLAK5uy",
+        "MPSPPL1",
+    ] {
+        assert!(is_page_id(id), "{id}");
+    }
+    for id in [
+        "dQw4w9WgXcQ",
+        "PLw4w9WgXcQ",
+        "mix:radio:11:UCabc",
+        "spotify:album:1",
+        "lib:5",
+        "",
+    ] {
+        assert!(!is_page_id(id), "{id}");
+    }
 }
 
 #[test]

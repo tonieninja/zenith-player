@@ -3,6 +3,7 @@ use crate::toast::{self, Tone};
 use crate::trackmenu::item;
 use crate::ui::AppWindow;
 use serde_json::{json, Value};
+use slint::ComponentHandle;
 use zenith_player_lib as zp;
 
 fn tr(key: &str) -> String {
@@ -80,6 +81,7 @@ pub fn open(w: &AppWindow, src: &str, card: Value, anchor: [f32; 4]) {
     if list {
         items.push(item("next", "", tr("ctxPlayNext")));
         items.push(item("queue", "", tr("ctxAddToQueue")));
+        items.push(item("add", "", tr("ctxAddToPlaylist")));
     }
     if artist || (!podcast && (list_id(&id).is_some() || id.starts_with("MPREb"))) {
         items.push(item("radio", "", tr("artistRadio")));
@@ -108,9 +110,18 @@ pub fn open(w: &AppWindow, src: &str, card: Value, anchor: [f32; 4]) {
         items.push(item("rename", SEP, tr("libRenameCollection")));
         items.push(item("delete", SEP, tr("libDeleteCollection")));
     }
+    if list && !own {
+        items.push(item("download", SEP, tr("ctxDownload")));
+    }
     let url = link(&id);
     if url.is_some() {
         items.push(item("link", SEP, tr("ctxCopyLink")));
+    }
+    if list {
+        items.push(item("copy-name", SEP, tr("ctxCopyName")));
+    }
+    if !here && !own {
+        items.push(if artist { item("block", SEP, tr("ctxBlockArtist")) } else { item("hide-all", SEP, tr("ctxHideEverywhere")) });
     }
     if items.is_empty() {
         return;
@@ -124,6 +135,31 @@ pub fn open(w: &AppWindow, src: &str, card: Value, anchor: [f32; 4]) {
                 crate::library::enqueue(p["items"].as_array().cloned().unwrap_or_default(), title, next)
             });
         }
+        "add" => {
+            let w = w.as_weak();
+            page(&card, move |p| {
+                let all = p["items"].as_array().cloned().unwrap_or_default();
+                if let Some(w) = w.upgrade() {
+                    crate::library::add_menu(&w, anchor, all, |_| ());
+                }
+            });
+        }
+        "download" => {
+            let (w, id, title) = (w.as_weak(), id.clone(), s(&card, "title").to_string());
+            page(&card, move |p| {
+                let Some(w) = w.upgrade() else { return };
+                let all = p["items"].as_array().cloned().unwrap_or_default();
+                crate::spotify::settled(&w, all, move |_, t| {
+                    toast::push(&tr("dlStarted").replace("{title}", &title), Tone::Info);
+                    crate::downloads::all(id, t);
+                });
+            });
+        }
+        "copy-name" => {
+            crate::settings::copy(&crate::trackmenu::name(&card), "nameCopied");
+        }
+        "hide-all" => crate::trackmenu::hide(std::slice::from_ref(&card), None),
+        "block" => crate::blocklist::block_of(&json!({ "artist": card["title"], "artistId": id })),
         "radio" if artist => crate::play::artist(card.clone(), "radio"),
         "radio" => {
             let (title, cover) = (card["title"].clone(), card["cover"].clone());
@@ -145,7 +181,7 @@ pub fn open(w: &AppWindow, src: &str, card: Value, anchor: [f32; 4]) {
         }
         "pin" => crate::library::pin_and_tell(&card),
         "rename" | "delete" => crate::library::edit_collection(w, &id, key == "delete"),
-        "artist" => crate::trackmenu::go_artist(&card),
+        "artist" => crate::trackmenu::pick_artist(w, &card, Some(anchor)),
         "link" => crate::collection::copy_link(url.as_deref().unwrap_or("")),
         _ => {}
     });

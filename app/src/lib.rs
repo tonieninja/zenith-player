@@ -24,6 +24,7 @@ pub mod form;
 #[cfg(windows)]
 pub mod frames;
 pub mod flight;
+pub mod after;
 
 pub fn filters_changed() {
     collection::refilter();
