@@ -1,3 +1,4 @@
+use crate::collection::Spot;
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, MenuItem, Nav, Pm, PmList, PmTrack};
 use serde_json::{json, Value};
@@ -534,6 +535,16 @@ pub fn open() {
     load_lists(None);
 }
 
+pub fn manage(id: &str) {
+    let id = plain(id).to_string();
+    with_window(show);
+    load_lists(Some(Box::new(move |w, lists| {
+        if let Some(p) = lists.iter().find(|p| plain(&p.id) == id) {
+            open_list(w, p.id.clone());
+        }
+    })));
+}
+
 fn show(w: &AppWindow) {
     GEN.fetch_add(1, Ordering::Relaxed);
     ST.with(|st| *st.borrow_mut() = State::default());
@@ -809,17 +820,35 @@ pub(crate) async fn remove_tracks(id: String, ids: Vec<String>) -> Result<(Vec<S
     Ok((gone.iter().map(|e| s(e, "videoId")).collect(), before))
 }
 
-pub(crate) async fn rename_or_delete(id: String, name: Option<String>) -> Result<(), String> {
+pub(crate) async fn rename(id: String, name: String) -> Result<(), String> {
     if !editable_id(&id) {
         return Err("playlist not editable".into());
     }
-    match name {
-        Some(n) => {
-            let n: String = n.chars().take(150).collect();
-            edit(id, vec![json!({ "action": "ACTION_SET_PLAYLIST_NAME", "playlistName": n })]).await.map(|_| ())
-        }
-        None => innertube::action_native("playlist/delete".into(), json!({ "playlistId": plain(&id) })).await.map(|_| ()),
+    let name: String = name.chars().take(150).collect();
+    edit(id, vec![json!({ "action": "ACTION_SET_PLAYLIST_NAME", "playlistName": name })]).await.map(|_| ())
+}
+
+pub(crate) fn delete_later(id: String) {
+    if !editable_id(&id) {
+        return toast::push(&tr("pmActionFailed"), Tone::Error);
     }
+    let back = |id: &str| {
+        innertube::hide_playlist(id, false);
+        changed(None);
+    };
+    innertube::hide_playlist(&id, true);
+    changed(Some(&id));
+    let kept = id.clone();
+    toast::undoable(&tr("playlistDeleted"), move || back(&kept), move || {
+        let body = json!({ "playlistId": plain(&id) });
+        let task = zp::rt::spawn(innertube::action_native("playlist/delete".into(), body));
+        let _ = slint::spawn_local(async move {
+            if !matches!(task.await, Ok(Ok(_))) {
+                back(&id);
+                toast::push(&tr("pmActionFailed"), Tone::Error);
+            }
+        });
+    });
 }
 
 pub(crate) async fn join(id: String, token: String) -> Result<Option<String>, String> {
@@ -1168,29 +1197,17 @@ fn delete() {
     let Some(id) = ST.with(|st| active_summary(&st.borrow()).map(|a| a.id)) else {
         return;
     };
-    let fut = async move {
-        if !editable_id(&id) {
-            return Err("playlist not editable".into());
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.confirm = false;
+        st.active = None;
+        st.details = None;
+        if let Some(l) = st.lists.as_mut() {
+            l.retain(|p| p.id != id);
         }
-        let body = json!({ "playlistId": plain(&id) });
-        innertube::action_native("playlist/delete".into(), body).await.map(|_| id)
-    };
-    run("pmActionFailed", fut, |w, id| {
-        ST.with(|st| {
-            let mut st = st.borrow_mut();
-            st.confirm = false;
-            if st.active.as_deref() == Some(id.as_str()) {
-                st.active = None;
-                st.details = None;
-            }
-            if let Some(l) = st.lists.as_mut() {
-                l.retain(|p| p.id != id);
-            }
-        });
-        render(w);
-        toast::push(&tr("playlistDeleted"), Tone::Success);
-        changed(Some(&id));
     });
+    with_window(render);
+    delete_later(id);
 }
 
 async fn remove_entries(id: String, chosen: Vec<Value>) -> Result<Vec<Value>, String> {
@@ -1378,6 +1395,23 @@ fn move_action(entries: &[Value], from: usize, to: usize) -> Option<Value> {
     Some(action)
 }
 
+fn move_spot(entries: &[Value], video: &Spot, before: Option<&Spot>) -> Option<(usize, usize)> {
+    let at = |(v, n): &Spot| (0..entries.len()).filter(|&i| entries[i]["videoId"] == **v).nth(*n);
+    let from = at(video)?;
+    let to = match before {
+        Some(b) => at(b)?,
+        None => entries.len(),
+    };
+    Some((from, to - usize::from(to > from)))
+}
+
+pub(crate) async fn move_on(id: String, video: Spot, before: Option<Spot>) -> Result<(), String> {
+    let all = innertube::playlist_details_native(id.clone(), |_| {}).await?;
+    let all = all["entries"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let (from, to) = move_spot(all, &video, before.as_ref()).ok_or("song not in the playlist")?;
+    edit(id, move_action(all, from, to).into_iter().collect()).await.map(drop)
+}
+
 fn move_track(w: &AppWindow, from: usize, to: usize) {
     let job = ST.with(|st| {
         let mut st = st.borrow_mut();
@@ -1446,7 +1480,7 @@ fn export(ext: &'static str) {
 
 pub(crate) fn export_items() -> impl Iterator<Item = MenuItem> {
     [("csv", "pmExportCsv"), ("json", "pmExportJson"), ("m3u", "pmExportM3u")].into_iter().map(|(key, label)| MenuItem {
-        section: tr("pmExport").to_uppercase().into(),
+        section: zp::i18n::upper(&tr("pmExport")).into(),
         ..item(key, tr(label), false, String::new(), false)
     })
 }
@@ -1844,6 +1878,13 @@ mod tests {
         let last = move_action(&list, 0, 2).unwrap();
         assert!(last.get("movedSetVideoIdSuccessor").is_none());
         assert!(move_action(&list, 1, 1).is_none());
+        let v = |id: &str, n| (id.to_string(), n);
+        assert_eq!(move_spot(&list, &v("a", 0), Some(&v("c", 0))), Some((0, 1)));
+        assert_eq!(move_spot(&list, &v("c", 0), Some(&v("a", 0))), Some((2, 0)));
+        assert_eq!(move_spot(&list, &v("a", 0), None), Some((0, 2)));
+        assert_eq!(move_spot(&list, &v("x", 0), None), None);
+        let twice = [list[0].clone(), list[1].clone(), list[0].clone()];
+        assert_eq!(move_spot(&twice, &v("a", 1), Some(&v("b", 0))), Some((2, 1)));
         assert_eq!(hue_for("Mix"), hue_for("Mix"));
     }
 }

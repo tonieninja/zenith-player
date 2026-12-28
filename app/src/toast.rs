@@ -83,6 +83,27 @@ pub fn push_action(
     push_with(text, tone, ms, Some((label.to_string(), Rc::new(act))));
 }
 
+pub fn undoable(text: &str, undo: impl Fn() + 'static, run: impl FnOnce() + 'static) {
+    let left = Rc::new(Cell::new(true));
+    let still = left.clone();
+    let label = zenith_player_lib::i18n::current().get("undo").to_string();
+    let act: Act = Rc::new(move |_| {
+        left.set(false);
+        undo();
+    });
+    after(push_with(text, Tone::Success, 6000, Some((label, act))), still, run);
+}
+
+fn after(id: i32, still: Rc<Cell<bool>>, run: impl FnOnce() + 'static) {
+    Timer::single_shot(Duration::from_secs(1), move || {
+        if ITEMS.with_borrow(|i| i.iter().any(|t| t.id == id)) {
+            after(id, still, run);
+        } else if still.get() {
+            run();
+        }
+    });
+}
+
 pub fn live(text: &str, tone: Tone, action: Option<(String, Act)>, next: impl Fn() -> Option<String> + 'static) {
     dismiss(LIVE.with(|l| l.1.get()));
     let id = push_with(text, tone, 24 * 3_600_000, action);
@@ -497,6 +518,8 @@ pub fn error_text(raw: &str) -> String {
         t("errAlreadyDownloading")
     } else if has(&["downloads limit"]) {
         t("errDownloadsLimit")
+    } else if has(&["downloads folder unavailable"]) {
+        t("errDownloadsFolder")
     } else if has(&["already offline"]) {
         t("errAlreadyOffline")
     } else if has(&["no stream", "empty download"]) {
