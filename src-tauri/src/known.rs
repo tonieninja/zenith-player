@@ -38,8 +38,9 @@ fn fit(asked: &[(&str, Vec<Pair>)], text: &str, buf: &mut Vec<Pair>) -> Option<f
             () if w.starts_with(a) => 0.9,
             () if x.len() > 4 && w.len() > 3 => {
                 pairs(w, buf);
+                let least = if x[0] == buf[0] { 0.5 } else { 0.6 };
                 let close = if buf.len() > 4 { alike(x, buf) } else { 0.0 };
-                Some(close).filter(|s| *s >= 0.5).unwrap_or(0.0) * 0.8
+                Some(close).filter(|s| *s >= least).unwrap_or(0.0) * 0.8
             }
             () => 0.0,
         };
@@ -159,6 +160,7 @@ mod tests {
         assert_eq!(ids("zolte swiatla"), ["a"]);
         assert_eq!(ids("laka zolte"), ["a"]);
         assert_eq!(ids("harber midnigt road"), ["b"]);
+        assert_eq!(ids("nidnight road"), ["b"]);
     }
 
     #[test]
@@ -177,6 +179,9 @@ mod tests {
     fn a_word_that_fits_nothing_rules_the_song_out() {
         assert!(ids("midnight zeppelin").is_empty());
         assert!(ids("m").is_empty());
+        let mut x = Vec::new();
+        pairs("hinkik", &mut x);
+        assert!(fit(&[("hinkik", x)], "pink floyd", &mut Vec::new()).is_none());
         assert!(ids("?!").is_empty());
     }
 }

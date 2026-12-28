@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use regex::Regex;
 
@@ -41,7 +41,9 @@ pub async fn search_page_native(query: String, exact: bool) -> Result<Value, Str
         mixed.map_or_else(|_| Default::default(), |p| (p.sections, p.chips, p.fix));
     let songs = songs.map(|p| p.sections).unwrap_or_default();
     let mut sections = merge(mixed, songs, t.get("searchResults"));
-    if sections.is_empty() {
+    let refused = failed == 2 && ["403", "429"].iter().any(|c| why.contains(c));
+    *no_search() = refused.then(Instant::now);
+    if sections.is_empty() && !refused {
         sections = fallback(
             &q,
             t.get("searchResults"),
@@ -71,6 +73,29 @@ pub async fn search_page_native(query: String, exact: bool) -> Result<Value, Str
         return Err(format!("search failed: {why}"));
     }
     Ok(json!({ "sections": sections, "chips": chips, "fix": fix }))
+}
+
+static NO_SEARCH: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn no_search() -> std::sync::MutexGuard<'static, Option<Instant>> {
+    NO_SEARCH.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+pub fn near_search(query: &str) {
+    let q = query.trim();
+    if no_search().is_some_and(|at| at.elapsed() < Duration::from_secs(300)) {
+        return;
+    }
+    if !super::native_signed_in() {
+        super::ask_early(
+            "search",
+            vec![
+                super::search_fields(q, None),
+                super::search_fields(q, Some(SONGS_PARAMS)),
+            ],
+            false,
+        );
+    }
 }
 
 pub async fn search_filter_native(
