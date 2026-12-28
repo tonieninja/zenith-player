@@ -220,8 +220,10 @@ mod layers {
 
     struct Flight {
         owner: HWND,
+        img: slint::Image,
+        side: usize,
         group: Node,
-        _picture: Node,
+        picture: Node,
     }
 
     thread_local! {
@@ -230,8 +232,8 @@ mod layers {
 
     /// Zdejmuje warstwę lotu; znika z ekranu dopiero z następnym commit.
     fn clear() -> Option<HWND> {
-        let Flight { owner, group, _picture } = F.take()?;
-        drop((_picture, group));
+        let Flight { owner, group, picture, .. } = F.take()?;
+        drop((picture, group));
         Some(owner)
     }
 
@@ -250,29 +252,41 @@ mod layers {
     }
 
     pub fn start(w: &AppWindow, img: &slint::Image, from: Spot, to: Spot, radius: f32) -> Result<()> {
-        let (Some(owner), Some(px)) = (crate::chrome::hwnd_of(w), img.to_rgba8_premultiplied()) else {
-            return Ok(());
-        };
+        let Some(owner) = crate::chrome::hwnd_of(w) else { return Ok(()) };
         let k = slint::ComponentHandle::window(w).scale_factor();
-        let argb = |p: &slint::Rgba8Pixel| u32::from_be_bytes([p.a, p.r, p.g, p.b]);
-        let (square, side) = middle(px.as_slice(), px.width() as usize, px.height() as usize);
-        let pixels: Vec<u32> = square.map(argb).collect();
-        drop(px);
-        let size = side as f32;
         let comp = for_veil(owner)?;
-        let mut group = comp.veil()?;
-        let mut picture = comp.layer(owner, Some(&group), &pixels, side as i32, side as i32)?;
-        // stała skala 1 włącza wygładzanie dwuliniowe, bo grupa zmienia rozmiar w każdej klatce
-        comp.scale_fixed(&mut picture, 1.0)?;
+        let (mut group, picture, side) = match F.take() {
+            // „Kino” podaje tę samą okładkę trzy razy, a każda jej kopia trwała 3–5 ms
+            Some(f) if f.owner == owner && f.img == *img => {
+                comp.raise(&f.group)?;
+                f.group.set_opacity(1.0)?;
+                (f.group, f.picture, f.side)
+            }
+            old => {
+                let Some(px) = img.to_rgba8_premultiplied() else {
+                    F.set(old);
+                    return Ok(());
+                };
+                let argb = |p: &slint::Rgba8Pixel| u32::from_be_bytes([p.a, p.r, p.g, p.b]);
+                let (square, side) = middle(px.as_slice(), px.width() as usize, px.height() as usize);
+                let pixels: Vec<u32> = square.map(argb).collect();
+                drop(px);
+                let group = comp.veil()?;
+                let mut picture = comp.layer(owner, Some(&group), &pixels, side as i32, side as i32)?;
+                // stała skala 1 włącza wygładzanie dwuliniowe, bo grupa zmienia rozmiar w każdej klatce
+                comp.scale_fixed(&mut picture, 1.0)?;
+                (group, picture, side)
+            }
+        };
+        let size = side as f32;
         comp.clip_round(&picture, size, size, radius * size / to[2])?;
         let x = |s: Spot| crate::layers::flip_x(slint::ComponentHandle::window(w), s[0] * k, s[2] * k);
         let ride = |from: f32, to: f32| comp.motion(&[Step { at: 0.0, secs: SECS, from, to, ease: Ease::Spring(0.0) }]);
         group.move_x(&ride(x(from), x(to))?)?;
         group.move_y(&ride(from[1] * k, to[1] * k)?)?;
         comp.scale(&mut group, 0.0, 0.0, &ride(from[2] * k / size, to[2] * k / size)?)?;
-        clear();
         comp.commit()?;
-        F.set(Some(Flight { owner, group, _picture: picture }));
+        F.set(Some(Flight { owner, img: img.clone(), side, group, picture }));
         Ok(())
     }
 
