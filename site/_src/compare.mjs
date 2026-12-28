@@ -18,8 +18,6 @@ export function compare({ t, lang }) {
     lang,
     page: 'compare/',
     heading: p.h1,
-    // ludzie szukają tych programów po nazwach, a nagłówek ich nie wymienia
-    title: 'Zenith vs Pear Desktop, Aeri (ytm-rs), limusic | YouTube Music',
     intro: p.wstep,
     description: p.opis,
     inside: 'porownanie',

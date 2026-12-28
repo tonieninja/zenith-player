@@ -1,13 +1,36 @@
 export const ORIGIN = 'https://zenithplayer.me';
+/** Pełna nazwa: samych „Zenith” jest w wyszukiwarkach kilka, w tym inne programy do YouTube. */
+export const NAME = 'Zenith Player';
 export const REPO = 'https://github.com/tonieninja/zenith-player';
 export const DISCORD = 'https://discord.gg/b5raDnbFQY';
 
 /** Języki aplikacji i początki ich adresów, w kolejności z menu programu. */
 export const LANGS = Object.fromEntries(
-  'en pl de es fr pt-BR it vi ko hi ja zh-CN zh-TW ru uk tr id th ar nl'
+  'en pl de es fr pt-BR it vi ko hi ja zh-CN zh-TW ru uk tr id th ar nl cs hu ro sv el da nb fi'
     .split(' ')
     .map((l) => [l, l === 'en' ? '/' : `/${l.toLowerCase()}/`])
 );
+
+/** Poradniki: adres i nazwa do stopki; treść leży w guides/ADRES.JĘZYK.md. */
+export const GUIDES = {
+  about: { en: 'About Zenith Player' },
+  'youtube-music-desktop-app': {
+    en: 'YouTube Music on a computer',
+    pl: 'YouTube Music na komputerze',
+    de: 'YouTube Music am PC',
+  },
+  'youtube-music-windows': { en: 'YouTube Music on Windows' },
+  'youtube-music-linux': { en: 'YouTube Music on Linux' },
+  'youtube-music-mac': { en: 'YouTube Music on a Mac' },
+  'lightweight-youtube-music-player': { en: 'Memory compared' },
+  'pear-desktop-alternative': { en: 'Pear Desktop alternative' },
+  'ytmdesktop-alternative': { en: 'YTMDesktop alternative' },
+  'ytm-rs-alternative': { en: 'Zenith or Aeri (ytm-rs)' },
+  'limusic-alternative': { en: 'Zenith or limusic' },
+  'spotify-alternative': { en: 'Spotify alternative' },
+  'youtube-music-karaoke': { en: 'Karaoke and lyrics' },
+  'lossless-music-player': { en: 'FLAC and lossless' },
+};
 
 /** Kolejne `<a>` z tekstu dostają kolejne adresy, więc tłumacz nie widzi linków. */
 export function links(text, ...hrefs) {
@@ -21,6 +44,24 @@ export const ld = (data) =>
   `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...data }).replace(/</g, '\\u003c')}</script>\n`;
 
 export const plain = (html) => html.replace(/<[^>]+>/g, '').replaceAll('&nbsp;', ' ');
+
+/** Pytania i odpowiedzi widoczne na stronie, w postaci danych; w JSON encje HTML byłyby zwykłym tekstem. */
+export const faq = (pairs) => {
+  const text = (html) =>
+    plain(html.replace(/<\/(p|li)>/g, ' '))
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&amp;', '&')
+      .trim();
+  return {
+    '@type': 'FAQPage',
+    mainEntity: pairs.map(([q, a]) => ({
+      '@type': 'Question',
+      name: text(q),
+      acceptedAnswer: { '@type': 'Answer', text: text(a) },
+    })),
+  };
+};
 
 // arabski też z cyframi 0-9, tak jak w tekstach strony
 const latin = (lang) => `${lang === 'en' ? 'en-GB' : lang}-u-ca-gregory-nu-latn`;
@@ -87,6 +128,10 @@ export function layout({
         `<li><a href="${r}${langs.includes(l) ? page : ''}" hreflang="${l}" lang="${l}"${l === lang ? ' aria-current="true"' : ''}>${t.names[l]}</a></li>`
     )
     .join('');
+  const guides = Object.entries(GUIDES)
+    .filter(([, names]) => names[lang])
+    .map(([slug, names]) => `<li><a href="${root}${slug}/">${names[lang]}</a></li>`)
+    .join('');
   return `<!doctype html>
 <html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}">
 <head>
@@ -102,7 +147,7 @@ ${langs.map((l) => `<link rel="alternate" hreflang="${l}" href="${url(l)}">`).jo
 <link rel="alternate" hreflang="x-default" href="${url('en')}">
 <link rel="alternate" type="text/markdown" href="/llms.txt">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Zenith">
+<meta property="og:site_name" content="${NAME}">
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">
 <meta property="og:url" content="${url(lang)}">
@@ -127,7 +172,7 @@ ${head}</head>
 ${body}
 <footer class="stopka">
 <ul><li><a href="${REPO}">${stopka.kod}</a></li><li><a href="${REPO}/discussions">${stopka.rozmowy}</a></li><li><a href="${DISCORD}">Discord</a></li><li><a href="/privacy/"${english}>${stopka.prywatnosc}</a></li><li><a href="/help/"${english}>${nawig.pomoc}</a></li><li><a href="https://buymeacoffee.com/tonieninja">${stopka.kawa}</a></li><li><a href="${REPO}/blob/main/LICENSE">${stopka.licencja}</a></li><li><a href="${REPO}/blob/main/CODE_SIGNING.md"${english}>Code signing policy</a></li></ul>
-<p>${stopka.zastrzezenie}</p>
+${guides && `<ul>${guides}</ul>\n`}<p>${stopka.zastrzezenie}</p>
 <p>${stopka.zmyslone} ${stopka.zdjecie}</p>
 </footer>
 ${script}</body>
@@ -136,15 +181,24 @@ ${script}</body>
 }
 
 /** Podstrona: Słońce nad nagłówkiem, a pod nim treść. */
-export const subpage = ({ title, description, heading, intro, content, inside = '', ...rest }) =>
+export const subpage = ({
+  title,
+  description,
+  heading,
+  intro,
+  content,
+  inside = '',
+  head = '',
+  ...rest
+}) =>
   layout({
     ...rest,
-    title: title ?? `${plain(heading)} | Zenith`,
+    title: title ?? `${plain(heading)} | ${heading.includes(NAME) ? 'YouTube Music' : NAME}`,
     description: description ?? plain(intro),
-    head: ld({
+    head: `${ld({
       '@type': 'BreadcrumbList',
       itemListElement: [
-        ['Zenith', LANGS[rest.lang]],
+        [NAME, LANGS[rest.lang]],
         [plain(heading), LANGS[rest.lang] + rest.page],
       ].map(([name, path], i) => ({
         '@type': 'ListItem',
@@ -152,8 +206,8 @@ export const subpage = ({ title, description, heading, intro, content, inside = 
         name,
         item: ORIGIN + path,
       })),
-    }),
+    })}${head}`,
     kind: 'pod',
-    body: `<main id="tresc" class="podstrona ${inside}"><div class="szczyt"><h1>${heading}</h1><p class="wstep">${intro}</p></div>
+    body: `<main id="tresc" class="podstrona ${inside}"><div class="szczyt"><h1>${heading.replace(/\(?ytm-rs\)?/, `<span class="cale">$&</span>`)}</h1><p class="wstep">${intro}</p></div>
 <div class="kartka">${content}</div></main>`,
   });

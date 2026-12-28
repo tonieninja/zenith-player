@@ -237,6 +237,10 @@ const STYLE = {
   mono: barwy('010906', '043d1c', '1a9b4a', '9af0a6', 'f6fff2'),
   gazette: ZLOTO,
   brut: barwy('06030f', '281052', '7a4be0', 'd0b0ff', 'fffaff'),
+  glass: barwy('03080a', '0a303a', '187074', 'ffe2b4', 'fffaf0'),
+  hifi: barwy('080604', '35200c', 'c8751c', 'ffc778', 'fff4e0'),
+  mochi: barwy('14070a', '5a2430', 'e08c9c', 'f8cdd4', 'fffaf0'),
+  blueprint: barwy('020a1a', '0a2450', '1c56ab', 'cfe1ff', 'ffffff'),
 };
 
 /* ruch strony: otwarcie idzie za przewijaniem, a niebo dogania sekcję, która jest na ekranie */
