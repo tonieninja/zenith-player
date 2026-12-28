@@ -99,7 +99,7 @@ pub fn on_cast(s: &crate::cast::Status) {
     if CAST_DONE.swap(true, Ordering::SeqCst) || loading || !is_headless() {
         return;
     }
-    if plugins::sleep_over() || plugins::stop_here(at_queue_end()) {
+    if plugins::sleep_over() || plugins::stop_here(end_here()) {
         save_state();
         return tell_cast(false);
     }
@@ -244,8 +244,8 @@ pub(super) fn cast_action(action: &str) -> bool {
         "prev" if c.time > 3.0 => seek(0.0),
         "seek-forward" => seek(c.time + 10.0),
         "seek-back" => seek((c.time - 10.0).max(0.0)),
-        "volume-up" => cmd("volume", (c.volume + 0.05).min(1.0)),
-        "volume-down" => cmd("volume", (c.volume - 0.05).max(0.0)),
+        "volume-up" => cmd("volume", (c.volume + volume_step()).min(1.0)),
+        "volume-down" => cmd("volume", (c.volume - volume_step()).max(0.0)),
         "mute" => cmd("mute", if c.muted { 0.0 } else { 1.0 }),
         _ => {
             let num = |p: &str| action.strip_prefix(p).and_then(|v| v.parse::<f64>().ok());

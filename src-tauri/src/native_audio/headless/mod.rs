@@ -27,7 +27,7 @@ struct H {
     prefetched_for: Option<usize>,
     busy: bool,
     busy_gen: u64,
-    tail: Option<((usize, bool, bool), Option<f64>)>,
+    tail: Option<Tail>,
     cur_t: f64,
     heard: f64,
     tick_at: Option<std::time::Instant>,
@@ -38,6 +38,13 @@ struct H {
     resume: Option<f64>,
     played: Vec<String>,
     last: Option<String>,
+}
+
+struct Tail {
+    key: (usize, bool, bool),
+    end: Option<f64>,
+    out: Option<Env>,
+    into: Option<(usize, Env)>,
 }
 
 static H_: Mutex<Option<H>> = Mutex::new(None);
@@ -315,6 +322,14 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
         Some(u) => Some(u),
         None => resolve(&id).await,
     };
+    if let Some(t) = crate::live::of_video(&id).filter(|_| url.is_none() && !overtaken()) {
+        h(|h| {
+            spotify::swap(&mut h.plan, &id, &t);
+            h.queue_rev += 1;
+        });
+        id = t["id"].as_str().unwrap_or("").into();
+        url = resolve(&id).await;
+    }
     let final_no = || {
         let kind = crate::stream::stream_last_failure(Some(id.clone()));
         matches!(kind.as_deref(), Some("network" | "blocked"))
@@ -355,17 +370,19 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
     let wanted = || starting().filter(|_| !live);
     let at = wanted().unwrap_or(0.0);
     let started = match url {
-        Some(url) if fade > 0.0 && at == 0.0 => match crossfade(url.clone(), fade).await {
-            Ok(_) => true,
-            Err(_) if overtaken() => {
-                h(|h| h.fade_started_for = None);
-                return;
+        Some(url) if fade > 0.0 && at == 0.0 => {
+            match crossfade(url.clone(), fade, blend(i)).await {
+                Ok(_) => true,
+                Err(_) if overtaken() => {
+                    h(|h| h.fade_started_for = None);
+                    return;
+                }
+                Err(_) => {
+                    run_cmd(Cmd::SetSrc { url });
+                    play().await.is_ok()
+                }
             }
-            Err(_) => {
-                run_cmd(Cmd::SetSrc { url });
-                play().await.is_ok()
-            }
-        },
+        }
         Some(url) => {
             run_cmd(Cmd::SetSrc { url });
             if at > 0.0 {
@@ -470,6 +487,48 @@ fn spawn_now(f: impl std::future::Future<Output = ()> + Send + 'static) {
     });
 }
 
+fn blend(i: usize) -> Blend {
+    h(|h| {
+        let auto = h.fade_started_for == Some(i);
+        let tail = h.tail.as_ref().filter(|_| auto);
+        let shape = match auto || skip_fade(&h.plan) >= h.plan["crossfade"].as_f64().unwrap_or(0.0)
+        {
+            true => Shape::named(h.plan["crossfadeShape"].as_str().unwrap_or("")),
+            false => Shape::Skip,
+        };
+        let into = tail.and_then(|t| t.into.as_ref()).filter(|n| n.0 == i);
+        Blend {
+            shape,
+            out: tail.and_then(|t| t.out.clone()),
+            into: into.map(|n| n.1.clone()),
+        }
+    })
+}
+
+pub const VOLUME_STEP: &str = "zenith_volume_step_keys";
+
+fn volume_step() -> f64 {
+    let own = crate::prefs::value(VOLUME_STEP).and_then(|v| v.parse::<f64>().ok());
+    own.filter(|v| (0.01..=0.2).contains(v)).unwrap_or(0.05)
+}
+
+pub fn skip_fade(p: &Value) -> f64 {
+    let cf = p["crossfade"].as_f64().unwrap_or(0.0);
+    p["crossfadeSkip"]
+        .as_f64()
+        .unwrap_or(1.2)
+        .clamp(0.0, cf.max(0.0))
+}
+
+async fn listen_ahead(url: String, next: usize) {
+    let env = intro(url).await;
+    h(|h| {
+        if let Some(t) = &mut h.tail {
+            t.into = env.map(|e| (next, e));
+        }
+    });
+}
+
 fn preroll_or_retry(url: &str, lead: bool, next: usize) {
     if !preroll(url, lead) {
         h(|h| {
@@ -514,6 +573,10 @@ pub fn warm(ids: Vec<String>) {
 }
 
 pub fn press(id: String) {
+    if crate::innertube::is_page_id(&id) {
+        crate::rt::spawn(async move { crate::innertube::near_page(&id, true) });
+        return;
+    }
     if starting().is_some() {
         return;
     }
@@ -522,10 +585,20 @@ pub fn press(id: String) {
 }
 
 pub fn near(id: String) {
-    static ASKED: Mutex<VecDeque<(String, Instant)>> = Mutex::new(VecDeque::new());
-    let mut asked = ASKED.lock().unwrap_or_else(|p| p.into_inner());
-    if starting().is_none() && may_ask(&mut asked, &id, Instant::now()) {
-        warm(vec![id]);
+    static ASKED: [Mutex<VecDeque<(String, Instant)>>; 2] =
+        [const { Mutex::new(VecDeque::new()) }; 2];
+    let page = crate::innertube::is_page_id(&id);
+    let mut asked = ASKED[usize::from(page)]
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    if starting().is_some() || !may_ask(&mut asked, &id, Instant::now()) {
+        return;
+    }
+    match page {
+        true => drop(crate::rt::spawn(async move {
+            crate::innertube::near_page(&id, false)
+        })),
+        false => warm(vec![id]),
     }
 }
 
@@ -671,11 +744,16 @@ pub fn on_tick(s: &Snapshot) {
     }
     if is_headless() {
         now_playing(false);
+        super::decks::set_sleepy(plugins::sleep_fade());
         match plugins::tick(s) {
             Some(plugins::Act::Seek(t)) => return seek_to(t),
             Some(plugins::Act::Next) => return action("next"),
             Some(plugins::Act::Pause) => {
                 pause();
+                crate::rt::spawn(async {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    super::decks::set_sleepy(plugins::sleep_fade());
+                });
                 return;
             }
             None => {}
@@ -690,11 +768,11 @@ pub fn on_tick(s: &Snapshot) {
     if is_headless() && s.t > 3.0 {
         warm_next();
     }
-    if plugins::sleep_holds(at_queue_end()) {
+    if plugins::sleep_holds(end_here()) {
         return;
     }
     let Some(d) = s.d else { return };
-    let (cf, gapless, loop_one, cur, next, fade_for, pre_for, tail) = h(|h| {
+    let (cf, gapless, loop_one, cur, next, fade_for, pre_for, seen) = h(|h| {
         (
             h.plan["crossfade"].as_f64().unwrap_or(0.0),
             h.plan["gapless"].as_bool().unwrap_or(false),
@@ -703,22 +781,16 @@ pub fn on_tick(s: &Snapshot) {
             next_index(&h.plan),
             h.fade_started_for,
             h.prefetched_for,
-            h.tail,
+            h.tail.as_ref().map(|t| t.key),
         )
     });
-    let (cf, gapless) = if exclusive::active() {
-        (0.0, gapless || cf > 0.0)
-    } else {
-        (cf, gapless)
-    };
     let Some(next) = (if loop_one { Some(cur) } else { next }) else {
         if d - s.t < 40.0 {
             late_radio();
         }
         return;
     };
-    let gapless = gapless
-        && (cf <= 0.0 || !h(|h| other_album(&h.plan["queue"][cur], &h.plan["queue"][next])));
+    let gapless = gapless && (cf <= 0.0 || h(|h| stitched(&h.plan, cur, next)));
     let fading = cf > 0.0 && !gapless;
     let trim = decode::TRIM_TAILS.load(Ordering::Relaxed);
     if loop_one && !fading && !gapless && !trim {
@@ -726,30 +798,52 @@ pub fn on_tick(s: &Snapshot) {
     }
     let rate = with(|st| st.rate).unwrap_or(1.0).max(0.1);
     let key = (cur, fading, trim);
-    let known_end = tail.filter(|t| t.0 == key).and_then(|t| t.1);
-    let end = known_end.filter(|e| *e > 0.0).map_or(d, |e| e.min(d));
+    let next_d = h(|h| h.plan["queue"][next]["durationSec"].as_f64());
+    let cap = fade_cap(cf, d / rate, next_d.map(|n| n / rate));
+    let end = h(|h| {
+        let t = h.tail.as_ref().filter(|t| t.key == key)?;
+        let last = t.end.filter(|e| *e > 0.0).map_or(d, |e| e.min(d));
+        let Some(out) = t.out.as_ref().filter(|_| fading) else {
+            return Some(last);
+        };
+        let into = t.into.as_ref().filter(|n| n.0 == next).map(|n| &n.1);
+        let secs = cap * rate;
+        let e = blend::end(out, into, last, d, secs);
+        let passed = s.t > e - secs + rate && fade_for != Some(next);
+        Some(if passed { last } else { e })
+    })
+    .unwrap_or(d);
     let remaining = (end - s.t) / rate;
     let left = with(|st| st.decks[st.active].out.left()).flatten();
     let remaining = left.map_or(remaining, |l| l.min(remaining));
-    if (fading || trim) && d - s.t < cf + 25.0 && tail.map(|t| t.0) != Some(key) {
-        h(|h| h.tail = Some((key, None)));
+    if (fading || trim) && d - s.t < cf + 35.0 && seen != Some(key) {
+        let new = Tail {
+            key,
+            end: None,
+            out: None,
+            into: None,
+        };
+        h(|h| h.tail = Some(new));
         let src = s.src.clone();
         crate::rt::spawn(async move {
-            let end = tail_end(src, d, fading, trim).await;
+            let (end, out) = tail_end(src, d, fading, trim).await;
             h(|h| {
-                if h.tail.is_some_and(|t| t.0 == key) {
-                    h.tail = Some((key, end));
+                if let Some(t) = h.tail.as_mut().filter(|t| t.key == key) {
+                    (t.end, t.out) = (end, out);
                 }
             });
         });
     }
     let again = Some(s.src.clone()).filter(|u| loop_one && !u.is_empty());
-    let lead = if fading { cf + 20.0 } else { 12.0 };
+    let lead = if fading { cf + 30.0 } else { 12.0 };
     let busy = with(|st| st.fading).unwrap_or(false);
     if remaining < lead && pre_for != Some(next) && !busy {
         h(|h| h.prefetched_for = Some(next));
         if let Some(u) = &again {
             preroll_or_retry(u, fading, next);
+            if fading {
+                crate::rt::spawn(listen_ahead(u.clone(), next));
+            }
         } else if let Some(id) = h(|h| track_id(&h.plan, next)).filter(|id| !crate::live::is_id(id))
         {
             crate::rt::spawn(async move {
@@ -762,12 +856,13 @@ pub fn on_tick(s: &Snapshot) {
                 };
                 if let Some(u) = url {
                     preroll_or_retry(&u, fading, next);
+                    if fading {
+                        listen_ahead(u, next).await;
+                    }
                 }
             });
         }
     }
-    let next_d = h(|h| h.plan["queue"][next]["durationSec"].as_f64());
-    let cap = fade_cap(cf, d / rate, next_d.map(|n| n / rate));
     let automix = fading && h(|h| h.plan["automix"].as_bool().unwrap_or(false));
     let cap = if automix && d - s.t < cf + 25.0 {
         automix_cap(cap, rate, end, d, &s.src, next)
@@ -918,7 +1013,7 @@ pub fn on_ended() {
         log_current(h(|h| h.heard));
     }
     let (loop_one, next) = h(|h| (loop_mode(&h.plan) == "one", next_index(&h.plan)));
-    if plugins::stop_here(at_queue_end()) {
+    if plugins::stop_here(end_here()) {
         save_state();
         announce(false);
         return;
@@ -1020,8 +1115,8 @@ pub fn action(action: &str) {
         }
         "seek-back" => seek_to((shown_position(&snapshot()) - 10.0).max(0.0)),
         "volume-up" | "volume-down" => {
-            let step = if action == "volume-up" { 0.05 } else { -0.05 };
-            set_volume(with(|st| st.master).unwrap_or(0.8) + step);
+            let way = if action == "volume-up" { 1.0 } else { -1.0 };
+            set_volume(with(|st| st.master).unwrap_or(0.8) + way * volume_step());
         }
         "mute" => {
             let (m, v) = with(|st| (st.muted, st.master)).unwrap_or((false, 0.8));
@@ -1226,8 +1321,6 @@ pub fn log_removed() {
     log_current(h(|h| h.heard));
 }
 
-const MANUAL_FADE: f64 = 0.35;
-
 fn play_at(i: usize) {
     crate::mark("play");
     let again = starting().is_some();
@@ -1237,9 +1330,8 @@ fn play_at(i: usize) {
         return;
     }
     let old = super::snapshot();
-    let cf = h(|h| h.plan["crossfade"].as_f64().unwrap_or(0.0));
     let fade = if old.has_source && !old.paused {
-        cf.min(MANUAL_FADE)
+        h(|h| skip_fade(&h.plan))
     } else {
         0.0
     };

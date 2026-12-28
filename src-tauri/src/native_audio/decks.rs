@@ -15,16 +15,18 @@ pub(super) fn apply_volume(st: &State, i: usize) {
     let v = if st.muted {
         0.0
     } else {
-        (volume_gain(st.master) * st.duck * d.gain * d.norm * d.tweak.gain()).clamp(0.0, 8.0)
+        (volume_gain(st.master) * st.duck * st.sleepy * d.gain * d.norm * d.tweak.gain())
+            .clamp(0.0, 8.0)
     };
     d.out.set_gain(v);
+    d.out.set_fade(d.gain * st.sleepy);
     crate::discord_voice::level(volume_gain(st.master));
 }
 
 pub(super) fn glide_volume(st: &State) {
-    if st.smooth_volume {
+    if st.volume_ms > 0 {
         for d in &st.decks {
-            d.out.glide.store(180, Ordering::SeqCst);
+            d.out.glide.store(st.volume_ms, Ordering::SeqCst);
         }
     }
 }
@@ -38,6 +40,17 @@ pub(super) fn set_duck(f: f64, still: impl FnOnce() -> bool) {
     st.duck = f;
     apply_volume(&st, 0);
     apply_volume(&st, 1);
+}
+
+pub(super) fn set_sleepy(left: f64) {
+    let f = volume_gain(left);
+    with(|st| {
+        if st.sleepy != f {
+            st.sleepy = f;
+            apply_volume(st, 0);
+            apply_volume(st, 1);
+        }
+    });
 }
 
 pub(super) fn set_playing(d: &Deck, on: bool) {

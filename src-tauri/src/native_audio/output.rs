@@ -129,6 +129,7 @@ pub struct DeckOut {
     stop: AtomicU64,
     pub playing: AtomicBool,
     gain: AtomicU32,
+    cut: AtomicU32,
     pos: AtomicU64,
     pub starved: AtomicBool,
     pub drained: AtomicBool,
@@ -168,8 +169,15 @@ impl DeckOut {
     pub fn set_key(&self, k: u64) {
         self.key.store(k, Ordering::SeqCst);
     }
-    fn key(&self) -> u64 {
+    pub(super) fn key(&self) -> u64 {
         self.key.load(Ordering::Relaxed)
+    }
+    pub(super) fn set_fade(&self, g: f64) {
+        self.cut
+            .store((1.0 - g as f32).to_bits(), Ordering::Relaxed);
+    }
+    fn fade(&self) -> f32 {
+        1.0 - f32::from_bits(self.cut.load(Ordering::Relaxed))
     }
     pub fn queue(&self) -> std::sync::MutexGuard<'_, Queue> {
         self.q.lock().unwrap_or_else(|p| p.into_inner())
@@ -281,11 +289,11 @@ pub fn set_scene(kind: u8) {
     SCENE.store(kind.min(super::scene::BASS), Ordering::Relaxed);
 }
 
-static NIGHT: AtomicBool = AtomicBool::new(false);
+static NIGHT: AtomicU8 = AtomicU8::new(0);
 static MONO: AtomicBool = AtomicBool::new(false);
 static BALANCE: AtomicU32 = AtomicU32::new(0);
 
-pub fn set_listening(night: bool, mono: bool, balance: f64) {
+pub fn set_listening(night: u8, mono: bool, balance: f64) {
     let balance = if balance.is_finite() {
         balance.clamp(-1.0, 1.0)
     } else {
@@ -296,16 +304,16 @@ pub fn set_listening(night: bool, mono: bool, balance: f64) {
     BALANCE.store((balance as f32).to_bits(), Ordering::Relaxed);
 }
 
-static FEED: AtomicBool = AtomicBool::new(false);
+static FEED: AtomicU8 = AtomicU8::new(0);
 
-pub fn set_feed(on: bool) {
-    FEED.store(on, Ordering::Relaxed);
+pub fn set_feed(strength: u8) {
+    FEED.store(strength, Ordering::Relaxed);
 }
 
 fn shaped() -> bool {
-    NIGHT.load(Ordering::Relaxed)
+    NIGHT.load(Ordering::Relaxed) > 0
         || MONO.load(Ordering::Relaxed)
-        || FEED.load(Ordering::Relaxed)
+        || FEED.load(Ordering::Relaxed) > 0
         || f32::from_bits(BALANCE.load(Ordering::Relaxed)) != 0.0
         || f32::from_bits(REVERB_WET.load(Ordering::Relaxed)) > 0.0
         || SCENE.load(Ordering::Relaxed) != super::scene::OFF
@@ -507,6 +515,11 @@ impl Mixer {
         let mut held = false;
         let mut fades = false;
         let mut ends = [None; 2];
+        let blends = unity
+            && self
+                .decks
+                .iter()
+                .any(|d| d.playing.load(Ordering::Relaxed) && d.fade() < 1.0);
         let guest = GUEST_ON.load(Ordering::SeqCst);
         for (i, d) in self.decks.iter().enumerate() {
             fades |= self.dc[i].run(out);
@@ -621,7 +634,7 @@ impl Mixer {
             for s in out.iter_mut() {
                 *s = s.clamp(-1.0, 1.0);
             }
-        } else if any && self.excl.is_some_and(|k| key_bits(k) == 0) {
+        } else if any && (blends || self.excl.is_some_and(|k| key_bits(k) == 0)) {
             self.lim.process(out);
         } else if any {
             self.lim.delay(out);
@@ -637,7 +650,7 @@ impl Mixer {
 
 fn target(d: &DeckOut, unity: bool) -> f32 {
     match unity {
-        true if d.gain() > 0.0 => 1.0,
+        true if d.gain() > 0.0 => d.fade(),
         true => 0.0,
         false => d.gain(),
     }
@@ -957,7 +970,7 @@ pub fn start() {
                         if dev.is_some() {
                             gone = None;
                         }
-                        NO_DEVICE.store(dev.is_none(), Ordering::SeqCst);
+                        NO_DEVICE.store(dev.is_none() || stall.tries > 1, Ordering::SeqCst);
                         if let (Some(d), Some(o)) = (&dev, OUT.get()) {
                             o.sr.store(d.sr, Ordering::Relaxed);
                             super::outputs::opened(d.name.as_deref());
@@ -985,14 +998,19 @@ pub fn start() {
                 }
                 match stall.check(crate::crash::audio_beats(), tick, watching) {
                     Some((true, d)) => {
-                        crate::crash::audio_hang(d);
+                        if stall.tries == 1 {
+                            crate::crash::audio_hang(d);
+                        }
                         dev = None;
                     }
-                    Some((false, d)) => crate::diag::warn(format!(
-                        "{} audio output is back after {:.1} s",
-                        crate::crash::HANG,
-                        d.as_secs_f64()
-                    )),
+                    Some((false, d)) => {
+                        NO_DEVICE.store(dev.is_none(), Ordering::SeqCst);
+                        crate::diag::warn(format!(
+                            "{} audio output is back after {:.1} s",
+                            crate::crash::HANG,
+                            d.as_secs_f64()
+                        ));
+                    }
                     None => {}
                 }
                 crate::sleep_inhibit::hold(dev.is_some() && !fake);
@@ -1014,7 +1032,7 @@ pub fn start() {
 struct Stall {
     n: u64,
     since: Option<Instant>,
-    told: bool,
+    tries: u32,
 }
 
 impl Stall {
@@ -1023,13 +1041,17 @@ impl Stall {
     fn check(&mut self, n: u64, now: Instant, watching: bool) -> Option<(bool, Duration)> {
         if !watching || n != self.n {
             let since = self.since.unwrap_or(now);
-            let back = std::mem::take(&mut self.told).then(|| (false, now - since));
+            let moved = n != self.n;
+            let back = (moved && self.tries > 0).then(|| (false, now - since));
+            if moved {
+                self.tries = 0;
+            }
             (self.n, self.since) = (n, watching.then_some(now));
             return back;
         }
         let since = *self.since.get_or_insert(now);
-        if !self.told && now - since > Self::LIMIT {
-            self.told = true;
+        if now - since > Self::LIMIT * (self.tries + 1) {
+            self.tries += 1;
             return Some((true, now - since));
         }
         None
@@ -1519,7 +1541,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stalled_output_is_told_once_and_its_return_too() {
+    fn a_stalled_output_is_reopened_until_it_returns() {
         let t0 = Instant::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
         let mut s = Stall::default();
@@ -1529,14 +1551,23 @@ mod tests {
             s.check(1, at(6), true),
             Some((true, Duration::from_secs(6)))
         );
-        assert_eq!(s.check(1, at(20), true), None, "one report per stall");
+        assert_eq!((s.tries, s.check(1, at(9), true)), (1, None));
+        assert!(s.check(1, at(11), true).is_some_and(|(again, _)| again) && s.tries == 2);
         assert_eq!(
             s.check(2, at(21), true),
             Some((false, Duration::from_secs(21)))
         );
+        assert_eq!(s.tries, 0);
         assert_eq!(s.check(2, at(40), false), None);
         assert_eq!(s.check(2, at(45), true), None);
         assert_eq!(s.check(2, at(49), true), None);
+        assert!(s.check(2, at(51), true).is_some_and(|(again, _)| again));
+        assert_eq!((s.check(2, at(52), false), s.tries), (None, 1));
+        assert_eq!(s.check(2, at(60), true), None);
+        assert_eq!(
+            s.check(3, at(61), true),
+            Some((false, Duration::from_secs(1)))
+        );
     }
 
     #[test]
@@ -1917,6 +1948,40 @@ mod tests {
             out.iter().all(|s| s.abs() < 1e-3),
             "zero volume still mutes"
         );
+    }
+
+    #[test]
+    fn exclusive_mode_blends_two_songs_and_is_exact_again_after_the_fade() {
+        let k = key(44100, 16);
+        let (a, b) = (ramp_deck(48000, k), ramp_deck(48000, k));
+        let want = b.queue().chunks[0].data.clone();
+        for c in &mut a.queue().chunks {
+            c.data.fill(0.9);
+        }
+        for (d, fade) in [(&a, 0.8), (&b, 0.6)] {
+            d.set_gain(0.3);
+            d.set_fade(fade);
+            d.playing.store(true, Ordering::Relaxed);
+        }
+        let mut m = Mixer::new([a.clone(), b.clone()], 44100).exclusive(k);
+        let mut out = vec![0f32; 480 * 2];
+        for _ in 0..20 {
+            m.render(&mut out);
+        }
+        let mean = out.iter().sum::<f32>() / out.len() as f32;
+        let (low, high) = out
+            .iter()
+            .fold((1f32, -1f32), |r, s| (r.0.min(*s), r.1.max(*s)));
+        assert!(
+            mean > 0.4 && high - low > 0.5 && high <= 1.0,
+            "{mean} {low} {high}"
+        );
+        a.playing.store(false, Ordering::Relaxed);
+        b.set_fade(1.0);
+        for _ in 0..40 {
+            m.render(&mut out);
+        }
+        assert_eq!(out, want[59 * 960 - LATE..60 * 960 - LATE]);
     }
 
     #[test]

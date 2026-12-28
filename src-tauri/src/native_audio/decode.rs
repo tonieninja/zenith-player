@@ -1,3 +1,4 @@
+use super::blend::{self, Env};
 use super::dsp::{
     downmix, norm_update, to_stereo, vorbis_layout, Loudness, NormLevel, Resampler, Wsola,
 };
@@ -27,13 +28,30 @@ pub static PITCH_CENTS: AtomicI32 = AtomicI32::new(0);
 pub static SKIP_SILENCE: AtomicBool = AtomicBool::new(false);
 pub static TRIM_TAILS: AtomicBool = AtomicBool::new(false);
 const SILENCE_PEAK: f32 = 0.0032;
-const SILENCE_KEEP_SECS: f64 = 0.3;
+static SILENCE: Mutex<(f64, f32)> = Mutex::new((0.3, SILENCE_PEAK));
+static TAIL_DB: Mutex<f64> = Mutex::new(-45.0);
+
+pub fn skip_silence(on: bool, keep: f64, peak: f64) {
+    let peak = 10f64.powf(peak.clamp(-70.0, -30.0) / 20.0) as f32;
+    *SILENCE.lock().unwrap_or_else(|p| p.into_inner()) = (keep.clamp(0.1, 10.0), peak);
+    SKIP_SILENCE.store(on, Ordering::SeqCst);
+}
+
+pub fn tail_db() -> f64 {
+    *TAIL_DB.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+pub fn trim_tails(on: bool, db: f64) {
+    *TAIL_DB.lock().unwrap_or_else(|p| p.into_inner()) = db.clamp(-70.0, -25.0);
+    TRIM_TAILS.store(on, Ordering::SeqCst);
+}
 
 fn pitch_now() -> f64 {
     2f64.powf(PITCH_CENTS.load(Ordering::Relaxed) as f64 / 1200.0)
 }
 const NOTHING: f64 = f64::NEG_INFINITY;
 const AHEAD_SECS: f64 = 3.0;
+const WAITING_SECS: f64 = 1.5;
 const PREROLL_SECS: f64 = 0.1;
 
 pub enum DecCmd {
@@ -393,8 +411,7 @@ fn decoded_rate(d: &dyn Decoder, p: &CodecParameters) -> u32 {
 const TAIL_SPAN: f64 = 25.0;
 const TAIL_BLOCK: f64 = 0.1;
 
-pub fn audible_end(buf: Arc<Buf>, d: f64, fade: bool, trim: bool) -> Result<Option<f64>, String> {
-    let from = (d - TAIL_SPAN).max(0.0);
+pub fn loudness(buf: Arc<Buf>, from: f64, to: f64) -> Result<Vec<(f64, f64)>, String> {
     let mut s = Session::open(buf, 0, 0, 1.0, 48000)?;
     if from > 0.0 {
         s.seek(from, 0, 1.0, 48000)?;
@@ -412,6 +429,9 @@ pub fn audible_end(buf: Arc<Buf>, d: f64, fade: bool, trim: bool) -> Result<Opti
             }
             continue;
         }
+        if pts >= to {
+            break;
+        }
         for (i, fr) in s.stereo.as_chunks::<2>().0.iter().enumerate() {
             let at = pts + i as f64 / sr;
             if at < from {
@@ -428,9 +448,22 @@ pub fn audible_end(buf: Arc<Buf>, d: f64, fade: bool, trim: bool) -> Result<Opti
             }
         }
     }
-    let fade_end = fade.then(|| pick_end(&blocks, d)).flatten();
-    let trim_end = trim.then(|| quiet_end(&blocks, d)).flatten();
-    Ok(fade_end.into_iter().chain(trim_end).reduce(f64::min))
+    Ok(blocks)
+}
+
+pub fn audible_end(
+    buf: Arc<Buf>,
+    d: f64,
+    fade: bool,
+    trim: bool,
+) -> Result<(Option<f64>, Option<Env>), String> {
+    let span = if fade { blend::SPAN } else { TAIL_SPAN };
+    let blocks = loudness(buf, (d - span).max(0.0), f64::INFINITY)?;
+    let near = blocks.partition_point(|b| b.0 < d - TAIL_SPAN);
+    let fade_end = fade.then(|| pick_end(&blocks[near..], d)).flatten();
+    let trim_end = trim.then(|| quiet_end(&blocks[near..], d)).flatten();
+    let env = fade.then(|| Env::new(&blocks)).flatten();
+    Ok((fade_end.into_iter().chain(trim_end).reduce(f64::min), env))
 }
 
 pub fn waveform(buf: Arc<Buf>, d: f64, bins: usize) -> Result<Vec<u8>, String> {
@@ -730,11 +763,11 @@ pub fn pick_end(blocks: &[(f64, f64)], d: f64) -> Option<f64> {
     (d - end >= 1.0).then_some(end)
 }
 
-const QUIET_TAIL_DB: f64 = -45.0;
 const QUIET_TAIL_SECS: f64 = 1.5;
 
 pub fn quiet_end(blocks: &[(f64, f64)], d: f64) -> Option<f64> {
-    let last = blocks.iter().rev().find(|b| b.1 > QUIET_TAIL_DB)?;
+    let floor = tail_db();
+    let last = blocks.iter().rev().find(|b| b.1 > floor)?;
     let end = last.0 + TAIL_BLOCK;
     (d - end >= QUIET_TAIL_SECS).then_some(end)
 }
@@ -1142,11 +1175,12 @@ impl Session {
             self.lead = false;
         }
         if SKIP_SILENCE.load(Ordering::Relaxed) {
+            let (keep, peak) = *SILENCE.lock().unwrap_or_else(|p| p.into_inner());
             let n = src.len() / 2;
             let sides = self.voice.iter().flat_map(|v| &v.side[cut * 2..]);
-            if src.iter().chain(sides).all(|s| s.abs() < SILENCE_PEAK) {
+            if src.iter().chain(sides).all(|s| s.abs() < peak) {
                 self.quiet = self.quiet.saturating_add(n);
-                if self.quiet > (self.src_sr as f64 * SILENCE_KEEP_SECS) as usize {
+                if self.quiet > (self.src_sr as f64 * keep) as usize {
                     self.t_next += n as f64 / self.src_sr as f64;
                     return Ok(true);
                 }
@@ -1251,9 +1285,14 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
     let mut s: Option<Session> = None;
     let mut levels = Vec::new();
     loop {
+        let ahead = if out.playing.load(Ordering::Relaxed) {
+            AHEAD_SECS
+        } else {
+            WAITING_SECS
+        };
         let full = s
             .as_ref()
-            .is_none_or(|s| s.eof || out.queue().frames as f64 >= AHEAD_SECS * s.out_sr as f64);
+            .is_none_or(|s| s.eof || out.queue().frames as f64 >= ahead * s.out_sr as f64);
         let cmd = if !full {
             match rx.try_recv() {
                 Ok(c) => Some(c),
@@ -1888,14 +1927,17 @@ mod tests {
         let mut pcm = tone(5.0, |_| 0.3);
         pcm.extend(tone(2.0, |t| 0.3 * 10f64.powf(-1.5 * t)));
         pcm.extend(hiss(3.0));
-        let trim = audible_end(wav(&pcm), 10.0, false, true).unwrap().unwrap();
+        let trim = audible_end(wav(&pcm), 10.0, false, true)
+            .unwrap()
+            .0
+            .unwrap();
         assert!((trim - 6.05).abs() < 0.15, "{trim}");
-        let both = audible_end(wav(&pcm), 10.0, true, true).unwrap().unwrap();
+        let both = audible_end(wav(&pcm), 10.0, true, true).unwrap().0.unwrap();
         assert!(both <= trim && both > 5.5, "{both}");
-        assert_eq!(audible_end(wav(&pcm), 10.0, false, false).unwrap(), None);
+        assert_eq!(audible_end(wav(&pcm), 10.0, false, false).unwrap().0, None);
         let mut short = tone(8.0, |_| 0.3);
         short.extend(hiss(1.0));
-        assert_eq!(audible_end(wav(&short), 9.0, false, true).unwrap(), None);
+        assert_eq!(audible_end(wav(&short), 9.0, false, true).unwrap().0, None);
     }
 
     #[test]

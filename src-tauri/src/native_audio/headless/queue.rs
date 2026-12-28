@@ -140,8 +140,23 @@ pub(super) fn loop_mode(p: &Value) -> String {
     p["loopMode"].as_str().unwrap_or("off").to_string()
 }
 
-pub(super) fn at_queue_end() -> bool {
-    h(|h| loop_mode(&h.plan) == "one" || index(&h.plan) + 1 >= queue_len(&h.plan))
+fn end_of(p: &Value) -> plugins::End {
+    let i = index(p);
+    if loop_mode(p) == "one" || i + 1 >= queue_len(p) {
+        return plugins::End::Queue;
+    }
+    match next_index(p).and_then(|n| one_album(&p["queue"][i], &p["queue"][n])) {
+        Some(true) => plugins::End::Track,
+        _ => plugins::End::Album,
+    }
+}
+
+pub(super) fn end_here() -> plugins::End {
+    h(|h| end_of(&h.plan))
+}
+
+pub fn album_goes_on() -> bool {
+    end_here() == plugins::End::Track
 }
 
 pub(super) fn next_index(p: &Value) -> Option<usize> {
@@ -227,8 +242,9 @@ fn one_album(a: &Value, b: &Value) -> Option<bool> {
     both("albumId").or_else(|| both("album"))
 }
 
-pub fn other_album(a: &Value, b: &Value) -> bool {
-    one_album(a, b) == Some(false)
+pub fn stitched(p: &Value, a: usize, b: usize) -> bool {
+    let q = &p["queue"];
+    a == b || (p["shuffle"].as_bool() != Some(true) && one_album(&q[a], &q[b]) == Some(true))
 }
 
 pub fn same_album(a: &str, b: &str) -> bool {
@@ -392,6 +408,23 @@ mod tests {
             (&json!(200), &json!(10))
         );
         assert!(!fill_lengths(&mut plan, &known));
+    }
+
+    #[test]
+    fn an_album_ends_before_another_one_and_with_the_queue() {
+        use plugins::End;
+        let t = |album: &str| json!({ "id": "x", "albumId": album });
+        let mut p = json!({ "queue": [t("a"), t("a"), t("b"), t(""), t("b")], "index": 0 });
+        for (i, end) in [End::Track, End::Album, End::Album, End::Album, End::Queue]
+            .into_iter()
+            .enumerate()
+        {
+            p["index"] = i.into();
+            assert_eq!(end_of(&p), end, "{i}");
+        }
+        p["index"] = 0.into();
+        p["loopMode"] = "one".into();
+        assert_eq!(end_of(&p), End::Queue);
     }
 
     #[test]

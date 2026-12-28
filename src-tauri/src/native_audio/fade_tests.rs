@@ -228,7 +228,13 @@ fn fade_never_outlasts_the_outgoing_track() {
 fn trim_tails_switch_comes_from_the_window() {
     let cmd: super::Cmd =
         serde_json::from_value(serde_json::json!({ "op": "trimTails", "on": true })).unwrap();
-    assert!(matches!(cmd, super::Cmd::TrimTails { on: true }));
+    assert!(matches!(
+        cmd,
+        super::Cmd::TrimTails {
+            on: true,
+            db: -45.0
+        }
+    ));
 }
 
 #[test]
@@ -239,21 +245,41 @@ fn gapless_album_stitches_at_the_very_end() {
 }
 
 #[test]
-fn radio_after_an_album_is_another_album() {
-    use super::headless::other_album;
+fn with_crossfade_only_an_album_in_order_plays_without_a_fade() {
+    use super::headless::stitched;
     use serde_json::json;
-    let a = json!({ "album": "You Suffer", "albumId": "MPREb_1" });
-    assert!(!other_album(
-        &a,
-        &json!({ "album": "You Suffer", "albumId": "MPREb_1" })
-    ));
-    assert!(other_album(
-        &a,
-        &json!({ "album": "FUTURE PAST", "albumId": "MPREb_2" })
-    ));
-    assert!(other_album(&a, &json!({ "album": "FUTURE PAST" })));
-    assert!(!other_album(&a, &json!({ "title": "no album data" })));
-    assert!(!other_album(&json!({}), &json!({ "album": "" })));
+    let mut p = json!({ "queue": [
+        { "album": "You Suffer", "albumId": "MPREb_1" },
+        { "album": "You Suffer", "albumId": "MPREb_1" },
+        { "album": "FUTURE PAST", "albumId": "MPREb_2" },
+        { "title": "no album data" },
+        { "album": "" },
+    ] });
+    assert!(stitched(&p, 0, 1));
+    assert!(!stitched(&p, 1, 2));
+    assert!(
+        !stitched(&p, 2, 3) && !stitched(&p, 3, 4),
+        "unknown albums get a crossfade"
+    );
+    assert!(stitched(&p, 3, 3), "a repeat has no gap");
+    p["shuffle"] = json!(true);
+    assert!(!stitched(&p, 0, 1), "a shuffled album is not an album");
+}
+
+#[test]
+fn a_skip_fades_as_long_as_chosen_but_never_longer_than_the_crossfade() {
+    use super::headless::skip_fade;
+    use serde_json::json;
+    assert_eq!(skip_fade(&json!({})), 0.0);
+    assert_eq!(skip_fade(&json!({ "crossfade": 6.0 })), 1.2);
+    assert_eq!(
+        skip_fade(&json!({ "crossfade": 6.0, "crossfadeSkip": 0.0 })),
+        0.0
+    );
+    assert_eq!(
+        skip_fade(&json!({ "crossfade": 3.0, "crossfadeSkip": 99.0 })),
+        3.0
+    );
 }
 
 #[test]

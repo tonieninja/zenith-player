@@ -29,7 +29,7 @@ pub(super) fn extend_radio() {
     let Some(id) = seed["id"].as_str().map(str::to_string) else {
         return;
     };
-    if !wanted || plugins::sleep_holds(true) {
+    if !wanted || plugins::sleep_holds(plugins::End::Queue) {
         hurry(None);
         return;
     }

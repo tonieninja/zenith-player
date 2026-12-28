@@ -1,7 +1,5 @@
 use super::*;
 
-const SPAN: f64 = 15.0;
-
 fn best(points: &[(f64, f64)], d: f64, span: f64) -> f64 {
     let last = (d - span - (d * 0.05).min(8.0)).max(0.0);
     let first = (d * 0.1).min(12.0).min(last);
@@ -23,6 +21,7 @@ fn best(points: &[(f64, f64)], d: f64, span: f64) -> f64 {
 
 pub async fn chorus_preview(
     id: String,
+    span: f64,
     alive: impl Fn() -> bool + Send + Sync + 'static,
     ready: impl FnOnce() + Send + 'static,
 ) -> Result<(), String> {
@@ -51,11 +50,11 @@ pub async fn chorus_preview(
                 .map(|(i, v)| (i as f64 * d / 240.0, f64::from(*v)))
                 .collect(),
         };
-        let from = best(&points, d, SPAN);
+        let from = best(&points, d, span);
         let gain = gain_of(&id);
         for _ in 0..2 {
             let sr = output::sample_rate();
-            let pcm = decode::clip(b.clone(), from, SPAN, sr, &|| !gone())?;
+            let pcm = decode::clip(b.clone(), from, span, sr, &|| !gone())?;
             if !gone() || pcm.is_empty() {
                 return Ok(());
             }

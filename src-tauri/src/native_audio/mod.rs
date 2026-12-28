@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod ab_tests;
 mod analysis;
+pub mod blend;
 mod chorus;
 mod clock;
 mod commands;
@@ -32,6 +33,7 @@ pub mod vis;
 pub mod vst;
 
 pub use analysis::*;
+use blend::{Blend, Env, Shape};
 pub use chorus::chorus_preview;
 pub use clock::*;
 pub use commands::*;
@@ -42,6 +44,7 @@ use decode::{DecCmd, DeckEv};
 pub use dsp::{bass_band, parse_equalizer_apo, peq_gain, NormLevel, PeqBand};
 use output::DeckOut;
 pub use outputs::*;
+pub use plugins::SEGMENTS;
 pub use plugins::{is_private, set_sleep_native, sleep_now};
 pub(crate) use plugins::{missed_listens, scrobble_threshold, set_private};
 use serde::{Deserialize, Serialize};
@@ -145,13 +148,15 @@ struct State {
     active: usize,
     master: f64,
     duck: f64,
+    sleepy: f64,
     muted: bool,
     rate: f64,
     fade_token: u64,
     fading: bool,
     norm_on: bool,
     pause_ms: u32,
-    smooth_volume: bool,
+    resume_ms: u32,
+    volume_ms: u32,
     ab: Option<(f64, f64)>,
     ab_hold_until: Option<Instant>,
 }
@@ -197,13 +202,15 @@ fn start(live: bool) -> Option<&'static Engine> {
         active: 0,
         master: 0.8,
         duck: 1.0,
+        sleepy: 1.0,
         muted: false,
         rate: 1.0,
         fade_token: 0,
         fading: false,
         norm_on: false,
         pause_ms: 0,
-        smooth_volume: false,
+        resume_ms: 0,
+        volume_ms: 0,
         ab: None,
         ab_hold_until: None,
     };
