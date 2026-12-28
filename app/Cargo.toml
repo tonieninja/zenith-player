@@ -95,6 +95,8 @@ i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }
 i-slint-core = { path = "vendor/i-slint-core" }
 # line-height-factor w StyledText, vendor/PATCHES.md
 i-slint-compiler = { path = "vendor/i-slint-compiler" }
+# tablica klawiszy liczona poza wątkiem okna, vendor/PATCHES.md
+winit = { path = "vendor/winit" }
 # logowanie do Google, src-tauri/vendor/PATCHES.md
 wry = { path = "../src-tauri/vendor/wry" }
 
