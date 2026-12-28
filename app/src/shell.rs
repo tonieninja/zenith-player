@@ -189,6 +189,8 @@ fn show(w: &AppWindow, again: bool) {
 pub fn install(w: &AppWindow) {
     WINDOW.with(|x| *x.borrow_mut() = w.as_weak());
     w.set_own_frame(!cfg!(windows));
+    #[cfg(target_os = "macos")]
+    w.set_lights(crate::mac::LIGHTS);
     w.set_edge(if cfg!(target_os = "linux") { 5.0 } else { 0.0 });
     let weak = w.as_weak();
     w.on_minimize({
@@ -207,6 +209,7 @@ pub fn install(w: &AppWindow) {
     });
     w.global::<Tr>()
         .on_get(|key, _rev| zp::i18n::current().get(&key).into());
+    w.global::<Tr>().on_upper(|text, _rev| zp::i18n::upper(&text).into());
     let nav = w.global::<Nav>();
     nav.set_collapsed(prefs::value(COLLAPSED_KEY).as_deref() == Some("1"));
     let weak = w.as_weak();
@@ -242,6 +245,9 @@ pub fn install(w: &AppWindow) {
                 None
             }
         };
+        if let Some(view) = at().strip_prefix("library:collections:") {
+            crate::library::ahead(view);
+        }
         pages.set_want(want.unwrap_or(0.0));
         if at() == from {
             pages.set_top_rev(pages.get_top_rev() + 1);
@@ -301,6 +307,10 @@ pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool
             ) =>
         {
             crate::keys::run(w, payload.as_str().unwrap_or(""));
+            true
+        }
+        "zenith-tray-action" if payload == "show-window" => {
+            crate::tray::toggle(w);
             true
         }
         "zenith-tray-action" if payload.as_str().is_some_and(|a| a.starts_with("rate:")) => {

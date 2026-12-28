@@ -6,12 +6,17 @@ use windows::Win32::Graphics::Dwm::{
     DwmEnableBlurBehindWindow, DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_SYSTEMBACKDROP_TYPE,
     DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND,
 };
-use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, ScreenToClient};
+use windows::Win32::Graphics::Gdi::{
+    CreateRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromRect, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
 };
-use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows::Win32::UI::Shell::{
+    DefSubclassProc, SHAppBarMessage, SetWindowSubclass, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX,
+    APPBARDATA,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Default)]
@@ -163,6 +168,10 @@ fn attach(weak: slint::Weak<AppWindow>, tries: u32) {
         );
         let _ = SetWindowSubclass(h, Some(proc), 1, 0);
         ATTACHED.set(true);
+        if IsZoomed(h).as_bool() {
+            let same = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+            let _ = SetWindowPos(h, None, 0, 0, 0, 0, same);
+        }
     }
     crate::dropped::target::install(h);
     w.set_is_max(w.window().is_maximized());
@@ -236,6 +245,28 @@ fn hit(
     HTCAPTION
 }
 
+fn hidden_bars(r: &RECT) -> [bool; 4] {
+    let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: struktury z wypełnionym rozmiarem żyją do końca wywołań
+    unsafe {
+        let _ = GetMonitorInfoW(MonitorFromRect(r, MONITOR_DEFAULTTONEAREST), &mut m);
+        [ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM].map(|edge| {
+            let mut bar = APPBARDATA {
+                cbSize: size_of::<APPBARDATA>() as u32,
+                uEdge: edge,
+                rc: m.rcMonitor,
+                ..Default::default()
+            };
+            SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut bar) != 0
+        })
+    }
+}
+
+fn make_room(r: &mut RECT, bars: [bool; 4]) {
+    let [left, top, right, bottom] = bars.map(|b| 2 * i32::from(b));
+    *r = RECT { left: r.left + left, top: r.top + top, right: r.right - right, bottom: r.bottom - bottom };
+}
+
 unsafe extern "system" fn proc(
     h: HWND,
     msg: u32,
@@ -245,6 +276,13 @@ unsafe extern "system" fn proc(
     _data: usize,
 ) -> LRESULT {
     match msg {
+        // SAFETY: przy niezerowym wp system podaje tu NCCALCSIZE_PARAMS
+        WM_NCCALCSIZE if wp.0 != 0 && !crate::cinema::on() && unsafe { IsZoomed(h) }.as_bool() => unsafe {
+            let done = DefSubclassProc(h, msg, wp, lp);
+            let r = &mut (*(lp.0 as *mut NCCALCSIZE_PARAMS)).rgrc[0];
+            make_room(r, hidden_bars(r));
+            done
+        },
         WM_NCHITTEST => {
             let mut pt = POINT {
                 x: (lp.0 & 0xffff) as i16 as i32,
@@ -361,6 +399,17 @@ mod tests {
             zoomed,
             A,
         )
+    }
+
+    #[test]
+    fn a_hidden_taskbar_keeps_two_pixels_of_its_edge() {
+        let mut r = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        make_room(&mut r, [false; 4]);
+        assert_eq!((r.right, r.bottom), (1920, 1080));
+        make_room(&mut r, [false, false, false, true]);
+        assert_eq!((r.left, r.top, r.right, r.bottom), (0, 0, 1920, 1078));
+        make_room(&mut r, [true, true, true, false]);
+        assert_eq!((r.left, r.top, r.right, r.bottom), (2, 2, 1918, 1078));
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { Frost } from "skins.slint";
 import { KeyArea } from "press.slint";
 import { Tr } from "shell.slint";
 import { Spinner } from "spinner.slint";
@@ -41,6 +42,7 @@ export component LoginBusyLayer inherits Rectangle {
         height: row.preferred-height;
         border-radius: 16px * Theme.round;
         background: Theme.raised.with-alpha(0.98);
+        Frost { r: parent.border-radius; }
         border-width: 1px;
         border-color: Theme.ink-a(0.1);
         TouchArea { }

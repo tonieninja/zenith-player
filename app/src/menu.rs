@@ -29,7 +29,7 @@ const MAX_H: f32 = 300.0;
 
 fn max_h(w: &AppWindow, id: &str) -> f32 {
     if id != "track" {
-        return MAX_H;
+        return if id == "sleep" { 380.0 } else { MAX_H };
     }
     let view = w.window().size().to_logical(w.window().scale_factor());
     720f32.min(view.height - w.get_player_h() - 16.0).max(MAX_H)
@@ -71,6 +71,8 @@ pub fn install(w: &AppWindow) {
         crate::preview::event(&w, ev);
         #[cfg(not(windows))]
         frame(&w, ev);
+        #[cfg(target_os = "macos")]
+        win.with_winit_window(|win| crate::mac::lights(&w, win));
         match ev {
             WindowEvent::CursorMoved { position, .. } => {
                 let x = crate::layers::flip_x(w.window(), position.x as f32, 1.0);
@@ -115,9 +117,15 @@ pub fn install(w: &AppWindow) {
             }
             WindowEvent::Resized(_) => {
                 close(&w);
+                crate::stretch::moved();
                 crate::cinema::resized(&w);
             }
             WindowEvent::Focused(false) => crate::notices::focus_lost(),
+            WindowEvent::Focused(true) => {
+                crate::notices::focus_back();
+                crate::update::back();
+                crate::pane::refresh(&w);
+            }
             WindowEvent::DroppedFile(path) => crate::dropped::file(path),
             WindowEvent::ThemeChanged(t) => {
                 crate::appearance::system_theme(*t == winit::window::Theme::Light)

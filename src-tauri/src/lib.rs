@@ -73,17 +73,19 @@ pub use browser_cookies::{
     RawCookie,
 };
 pub use db::{
-    artist_key, db_clear_plays, db_disliked, db_notice, db_own_plays, db_rate, db_recent, db_retry,
-    now_ms, played_today, recent_plays, shrink as shrink_db, taste_discover, taste_profile,
-    title_key, Cand, Health as DbHealth, OwnPlays, RecentPlay, CHANGED as DB_CHANGED,
+    artist_key, db_artist_plays, db_clear_plays, db_disliked, db_notice, db_own_plays, db_rate,
+    db_recent, db_retry, now_ms, played_today, recent_plays, shrink as shrink_db, taste_discover,
+    taste_profile, title_key, Cand, Health as DbHealth, OwnPlays, RecentPlay,
+    CHANGED as DB_CHANGED,
 };
 pub use deeplink::deeplink_register;
 pub use diag::Level as LogLevel;
 pub use discord::discord_status;
 pub use discover::{discover_ready, discover_section};
 pub use downloads::{
-    downloads_add, downloads_clear, downloads_delete, downloads_list, downloads_open_native,
-    is_downloaded, only_saved, DownloadMeta, ONLY as ONLY_SAVED,
+    downloads_add, downloads_clear, downloads_delete, downloads_folder, downloads_list,
+    downloads_open_native, folder_path as download_dir, is_downloaded, only_saved, DownloadMeta,
+    FOLDER as DOWNLOAD_DIR, ONLY as ONLY_SAVED,
 };
 pub use dualsense::{dualsense_set_led, dualsense_start, dualsense_stop};
 pub use export_file::{image_file, playlist_file, save_text_as};
@@ -101,19 +103,20 @@ pub use lastfm::{
     lastfm_status, LastfmStatus,
 };
 pub use library::{
-    lib_collection_add, lib_collection_delete, lib_collection_remove, lib_collection_restore,
-    lib_collection_save, lib_collections, lib_collections_with, lib_query, lib_set_tags, lib_tags,
-    lib_track_tags, local_midnight, local_offset, today_local, Query as LibQuery,
-    TrackIn as LibTrackIn,
+    lib_collection_add, lib_collection_delete, lib_collection_hide, lib_collection_move,
+    lib_collection_remove, lib_collection_restore, lib_collection_save, lib_collections,
+    lib_collections_with, lib_query, lib_set_tags, lib_tags, lib_track_tags, local_midnight,
+    local_offset, today_local, Query as LibQuery, TrackIn as LibTrackIn,
 };
-pub use link_import::{playlist_import_link_native, spotify_link_meta_native};
+pub use link_import::{link_meta_native, other_link, playlist_import_link_native};
 pub use listenbrainz::{
     listenbrainz_logout, listenbrainz_set_token, listenbrainz_status, ListenbrainzStatus,
 };
 pub use local_api::{local_api_new_token, local_api_start, local_api_stop, local_api_widget};
 pub use local_files::{
     is_local_id, local_browse, local_list, local_open_dropped, local_page, local_scan,
-    local_status, pick_file_blocking, pick_folder_blocking, PAGE as LOCAL_PAGE,
+    local_status, pick_file_blocking, pick_folder_blocking, FOLDER as LOCAL_FOLDER,
+    PAGE as LOCAL_PAGE,
 };
 pub use local_tags::{local_tags, local_tags_save, Tags as FileTags};
 pub use login_nav::{
@@ -122,7 +125,7 @@ pub use login_nav::{
 };
 pub use lounge::{lounge_start, lounge_status, lounge_stop, LoungeStatus};
 pub use m3u::import as m3u_import;
-pub use notify::song_notify_blocked;
+pub use notify::{song_notify_blocked, COVER as NOTIFY_COVER, FRONT as NOTIFY_FRONT};
 pub use openrgb::lights;
 pub use other_apps::{other_app_plays, other_apps, Found as OtherApp};
 pub use other_players::{
@@ -228,9 +231,9 @@ pub mod together;
 pub mod ytdlp;
 pub use app_icon::{custom as custom_app_icon, from_file as app_icon_from_file};
 pub use desktop::{glass as window_glass, glass_supported};
-#[cfg(windows)]
-pub use system_color::light_taskbar;
 pub use system_color::system_accent;
+#[cfg(windows)]
+pub use system_color::{light_taskbar, sight};
 mod takeout;
 mod transfer;
 pub mod updater;
@@ -239,11 +242,17 @@ mod vault;
 #[cfg(windows)]
 mod webview2_check;
 #[cfg(windows)]
+pub use desktop::set_app_id;
+#[cfg(windows)]
 pub use webview2_check::ensure as webview2_ready;
 mod win_proxy;
 mod ytm_api;
 
 pub(crate) use perf::mark;
+
+pub fn unpack(packed: &[u8]) -> String {
+    std::io::read_to_string(flate2::read::DeflateDecoder::new(packed)).expect("packed by build.rs")
+}
 
 pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
@@ -306,6 +315,7 @@ fn cli_action(args: &[String]) -> Option<&'static str> {
         "--next" => Some("next"),
         "--prev" => Some("prev"),
         "--like" => Some("like"),
+        "--window" => Some("show-window"),
         _ => None,
     })
 }
@@ -384,6 +394,7 @@ fn clip(s: &str, max: usize) -> String {
 fn sleep_line((after, left): (Option<String>, u64), t: &i18n::Texts) -> String {
     match after.as_deref() {
         Some("track") => t.get("sleepStopsAfterTrack").into(),
+        Some("album") => t.get("sleepStopsAtAlbumEnd").into(),
         Some("queue") => t.get("sleepStopsAtQueueEnd").into(),
         _ if left > 0 => t
             .get("sleepStopsIn")
@@ -425,6 +436,7 @@ pub fn default_hotkey_bindings() -> Vec<(String, String)> {
         ("dislike".into(), String::new()),
         ("recognize".into(), String::new()),
         ("quick-search".into(), String::new()),
+        ("show-window".into(), String::new()),
         ("swap-output".into(), String::new()),
     ]
 }
@@ -680,6 +692,10 @@ mod hotkey_tests {
             Some("toggle-play")
         );
         assert_eq!(cli_action(&args(&["zenith", "--like"])), Some("like"));
+        assert_eq!(
+            cli_action(&args(&["zenith", "--window"])),
+            Some("show-window")
+        );
         assert_eq!(cli_action(&args(&["zenith", "--minimized"])), None);
         assert_eq!(cli_action(&args(&["--next"])), None);
     }
