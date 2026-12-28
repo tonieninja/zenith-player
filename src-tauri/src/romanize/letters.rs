@@ -1,4 +1,4 @@
-//! Cyrylica i pismo arabskie: zamiana litera po literze, bez słownika.
+//! Cyrylica, greka, gruziński i pismo arabskie: zamiana litera po literze, bez słownika.
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -50,15 +50,117 @@ fn cyrillic_letter(c: char) -> Option<&'static str> {
 pub fn cyrillic(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
-        let low = ch.to_lowercase().next().unwrap_or(ch);
+        let low = lower(ch);
         match cyrillic_letter(low) {
             None => out.push(ch),
-            Some(s) if ch == low => out.push_str(s),
-            Some(s) => {
-                let mut rest = s.chars();
-                out.extend(rest.next().into_iter().flat_map(char::to_uppercase));
-                out.push_str(rest.as_str());
-            }
+            Some(s) => push_as(&mut out, s, ch != low),
+        }
+    }
+    out
+}
+
+fn lower(c: char) -> char {
+    c.to_lowercase().next().unwrap_or(c)
+}
+
+fn push_as(out: &mut String, s: &str, upper: bool) {
+    let mut rest = s.chars();
+    if upper {
+        out.extend(rest.next().into_iter().flat_map(char::to_uppercase));
+    }
+    out.push_str(rest.as_str());
+}
+
+pub fn is_greek(c: char) -> bool {
+    matches!(c, '\u{370}'..='\u{3ff}' | '\u{1f00}'..='\u{1fff}')
+}
+
+fn greek_letter(c: char) -> Option<&'static str> {
+    Some(match c {
+        'α' => "a",
+        'β' => "v",
+        'γ' => "g",
+        'δ' => "d",
+        'ε' => "e",
+        'ζ' => "z",
+        'η' | 'ι' => "i",
+        'θ' => "th",
+        'κ' => "k",
+        'λ' => "l",
+        'μ' => "m",
+        'ν' => "n",
+        'ξ' => "x",
+        'ο' | 'ω' => "o",
+        'π' => "p",
+        'ρ' => "r",
+        'σ' | 'ς' => "s",
+        'τ' => "t",
+        'υ' => "y",
+        'φ' => "f",
+        'χ' => "ch",
+        'ψ' => "ps",
+        ';' => "?",
+        '\u{387}' => ";",
+        _ => return None,
+    })
+}
+
+/// ELOT 743, czyli zapis z greckich paszportów i tablic drogowych; akcenty znikają.
+pub fn greek(text: &str) -> String {
+    let accent = |c: char| ('\u{300}'..='\u{36f}').contains(&c);
+    let inside = |c: char| c.is_alphabetic() || accent(c);
+    let all: Vec<char> = text.nfd().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut prev = ' ';
+    for (i, &c) in all.iter().enumerate() {
+        let low = lower(c);
+        let next = all.get(i + 1).map_or(' ', |c| lower(*c));
+        // akcent rozdziela dwuznak: „αύριο” to avrio, „άυλος” to aylos
+        let split = next == '\u{308}';
+        let after = all[i + 1..]
+            .iter()
+            .find(|c| !accent(**c))
+            .map_or(' ', |c| lower(*c));
+        let s = match (prev, low) {
+            _ if accent(c) => "",
+            ('α' | 'ε' | 'η', 'υ') if !split => match "αεηιοωυβγδζλμνρ".contains(after)
+            {
+                true => "v",
+                false => "f",
+            },
+            ('ο', 'υ') if !split => "u",
+            (_, 'γ') if matches!(next, 'γ' | 'ξ' | 'χ') => "n",
+            (p, 'μ') if next == 'π' && !inside(p) => "b",
+            ('μ', 'π') if i < 2 || !inside(all[i - 2]) => "",
+            _ => match greek_letter(low) {
+                Some(s) => s,
+                None => {
+                    out.push(c);
+                    prev = low;
+                    continue;
+                }
+            },
+        };
+        push_as(&mut out, s, c != low);
+        prev = low;
+    }
+    out
+}
+
+pub fn is_georgian(c: char) -> bool {
+    ('ა'..='ჰ').contains(&c)
+}
+
+pub fn georgian(text: &str) -> String {
+    const LETTERS: [&str; 33] = [
+        "a", "b", "g", "d", "e", "v", "z", "t", "i", "k", "l", "m", "n", "o", "p", "zh", "r", "s",
+        "t", "u", "p", "k", "gh", "q", "sh", "ch", "ts", "dz", "ts", "ch", "kh", "j", "h",
+    ];
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match is_georgian(c) {
+            true => out += LETTERS[c as usize - 'ა' as usize],
+            false => out.push(c),
         }
     }
     out
@@ -305,6 +407,22 @@ mod tests {
             ("ﻻ ١٢٣ ۴۵۶", "la 123 456"),
             ("پدر چای ژاله گل کیک", "pdr chay zhalh gl kik"),
         ]);
+    }
+
+    #[test]
+    fn greek_pairs_make_one_sound_unless_an_accent_splits_them() {
+        for (text, want) in [
+            ("Σ'αγαπώ πολύ", "S'agapo poly"),
+            ("Καληνύχτα, ουρανέ μου;", "Kalinychta, ourane mou?"),
+            (
+                "αύριο ευχαριστώ άυλος αϋπνία",
+                "avrio efcharisto aylos aypnia",
+            ),
+            ("Μπάμπη άγγελος μέλι", "Bampi angelos meli"),
+        ] {
+            assert_eq!(greek(text), want, "{text}");
+        }
+        assert_eq!(georgian("მიყვარხარ, თბილისო!"), "miqvarkhar, tbiliso!");
     }
 
     #[test]
