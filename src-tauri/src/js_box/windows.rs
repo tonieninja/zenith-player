@@ -12,7 +12,7 @@ use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE, HANDLE_FLAG_I
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile,
 };
-use windows_sys::Win32::Security::{FreeSid, PSID, SECURITY_CAPABILITIES};
+use windows_sys::Win32::Security::{FreeSid, PSID, SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES};
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::*;
 
@@ -22,6 +22,23 @@ const ALL_PACKAGES_POLICY: u32 = 0x2000F;
 const LESS_PRIVILEGED: u32 = 1;
 // bez obcych haków, bez kodu tworzonego w locie, bez bibliotek o niskim poziomie, System32 przed folderem programu
 const MITIGATIONS: u64 = 1 << 32 | 1 << 36 | 1 << 56 | 1 << 60;
+
+// SID prawa registryRead (S-1-15-3-1024-…): Windows czyta z rejestru nazwę biblioteki, która uruchamia
+// 32-bitowe programy, i bez tego prawa kończy je w LPAC kodem 0xC0000135
+static REGISTRY_READ: [u32; 12] = [
+    0x0A01,
+    0x0F00_0000,
+    3,
+    1024,
+    1065365936,
+    1281604716,
+    3511738428,
+    1654721687,
+    432734479,
+    3232135806,
+    4053264122,
+    3456934681,
+];
 
 pub struct Process(OwnedHandle);
 
@@ -127,21 +144,24 @@ fn pipe() -> Result<(OwnedHandle, OwnedHandle), String> {
     }
 }
 
-pub fn start(must_lock: bool) -> Result<(File, File, Process), String> {
+pub fn start(boxed: bool) -> Result<(File, File, Process), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    match spawn(&exe, &[super::FLAG], true) {
-        Err(e) if !must_lock => {
-            crate::diag::warn(format!("[js] no sandbox, plain process instead: {e}"));
-            spawn(&exe, &[super::FLAG], false)
-        }
-        r => r,
-    }
+    spawn(&exe, &[super::FLAG], boxed)
 }
 
 pub(super) fn spawn(
     exe: &std::path::Path,
     args: &[&str],
     boxed: bool,
+) -> Result<(File, File, Process), String> {
+    launch(exe, args, boxed, cfg!(target_arch = "x86"))
+}
+
+pub(super) fn launch(
+    exe: &std::path::Path,
+    args: &[&str],
+    boxed: bool,
+    is_32_bit: bool,
 ) -> Result<(File, File, Process), String> {
     let (child_in, to) = pipe()?;
     let (from, child_out) = pipe()?;
@@ -152,10 +172,16 @@ pub(super) fn spawn(
     }
 
     let profile = boxed.then(Profile::new).transpose()?;
+    let mut registry = SID_AND_ATTRIBUTES {
+        Sid: REGISTRY_READ.as_ptr().cast_mut().cast(),
+        // SE_GROUP_ENABLED
+        Attributes: 4,
+    };
     let capabilities = SECURITY_CAPABILITIES {
         AppContainerSid: profile.as_ref().map_or(null_mut(), |p| p.sid),
-        Capabilities: null_mut(),
-        CapabilityCount: 0,
+        // przy zerze praw niepusty wskaźnik to dla CreateProcessW zły parametr (87)
+        Capabilities: if is_32_bit { &mut registry } else { null_mut() },
+        CapabilityCount: is_32_bit.into(),
         Reserved: 0,
     };
     let mut attributes = Attributes::new(5)?;

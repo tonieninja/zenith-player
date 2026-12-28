@@ -240,7 +240,7 @@ pub async fn solve_async(
     n: Vec<String>,
     sig: Vec<String>,
 ) -> Result<Solved, String> {
-    tokio::task::spawn_blocking(move || solve(&player_id, player_js, n, sig))
+    crate::rt::spawn_blocking(move || solve(&player_id, player_js, n, sig))
         .await
         .map_err(|e| e.to_string())?
 }
