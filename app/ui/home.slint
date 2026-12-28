@@ -32,6 +32,7 @@ export global Home {
     callback open(int, int, bool);
     callback page(int, int);
     callback hide(int);
+    callback pin(int);
     callback slid(length, length, length, length);
     callback more-of(int);
     callback layout(int, int, length);
@@ -104,10 +105,10 @@ export component HomeView inherits Rectangle {
             vw: root.vw;
             vh: root.vh;
         }
-        if Home.state == 2: EmptyState {
+        if Home.state >= 2: EmptyState {
             min-height: Recent.tiles.length > 0 ? 0px : scroll.view-h - 18px - 40px - chips.height;
             title: Tr.get("feedLoadFailedTitle", Tr.rev);
-            desc: Tr.get("feedLoadFailedDesc", Tr.rev);
+            desc: Home.state == 3 ? Tr.get("homeEmptyDesc", Tr.rev) : Tr.get("feedLoadFailedDesc", Tr.rev);
             retry: true;
             retried => { Home.retry(); }
             downloads => { Home.downloads(); }
@@ -128,6 +129,7 @@ export component HomeView inherits Rectangle {
                 Home.hide(i);
                 Home.slid(x, y, wide, gone);
             }
+            pin(i) => { Home.pin(i); }
             open(i, j, play) => { Home.open(i, j, play); }
             menu(i, j, x, y) => { TrackCtx.open("home", i, j, x, y); }
             more-of(i) => { Home.more-of(i); }
