@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { Frost } from "skins.slint";
 import { KeyArea, Press } from "press.slint";
 import { Tr, Keys } from "shell.slint";
 import { TrackCtx } from "menu.slint";
@@ -451,6 +452,13 @@ export component QueueLayer inherits Rectangle {
         // klawisze z pola szukania wracają do skrótów, które obsługują też kolejkę (src/keys.rs)
         Keys.home-rev += 1;
     }
+    // wyspa paska bocznego sięga pod pasek tytułu, więc cień z krawędzią w połowie przecinałby ją na pół
+    if !root.docked && Theme.isle > 0px: Rectangle {
+        y: 0;
+        height: root.top;
+        background: #00000073;
+        opacity: root.dim;
+    }
     if !root.docked: Rectangle {
         y: root.top;
         height: root.height - root.top;
@@ -474,6 +482,11 @@ export component QueueLayer inherits Rectangle {
         drop-shadow-offset-x: self.flat ? 0 : -12px;
         drop-shadow-blur: self.flat ? 0 : 40px;
         drop-shadow-color: #000000.with-alpha(self.flat || pixel ? 0 : 0.5 * Theme.shade);
+        // szkło: prawy bok wychodzi za krawędź okna, więc rogi są tylko z lewej
+        Frost {
+            x: 0;
+            width: parent.width + self.r;
+        }
         if pixel: Bevel { }
         // pochłania kliknięcia i kółko, żeby nie szły do tła i strony pod spodem
         TouchArea { scroll-event => { accept } }
@@ -497,9 +510,10 @@ export component QueueLayer inherits Rectangle {
                 x: 20px;
                 y: Queue.summary == "" ? (parent.height - 1px - self.height) / 2 : 18px;
                 text: Tr.get("openQueue", Tr.rev);
-                font-size: 15px;
-                font-weight: Theme.fw-heavy;
-                letter-spacing: 0.5px;
+                font-size: Theme.head-on ? 18px * Theme.head-k : 15px;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-on ? Theme.fw-head : Theme.fw-heavy;
+                letter-spacing: 0.5px * Theme.head-s;
                 color: Theme.text-primary;
             }
             if Queue.summary != "": Text {
@@ -522,12 +536,16 @@ export component QueueLayer inherits Rectangle {
                     width: clear.preferred-width + 20px;
                     height: 27px;
                     border-radius: 8px * Theme.round;
-                    background: clear-ta.pressed ? Theme.ink-a(0.22) : clear-ta.has-hover ? Theme.ink-a(0.14) : Theme.ink-a(0.08);
+                    background: Theme.rich ? transparent : clear-ta.pressed ? Theme.ink-a(0.22) : clear-ta.has-hover ? Theme.ink-a(0.14) : Theme.ink-a(0.08);
                     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
-                    // tylko na liście skórki pixel
-                    if Theme.skin == "pixel": SkinButton { }
+                    // z pozostałych skórek tylko pixel ma tu własny przycisk
+                    if Theme.skin == "pixel" || Theme.rich: SkinButton {
+                        hover: clear-ta.has-hover;
+                        pressed: clear-ta.pressed;
+                        radius: parent.border-radius;
+                    }
                     clear := Text {
-                        text: Tr.get("clearQueue", Tr.rev).to-uppercase();
+                        text: Tr.upper(Tr.get("clearQueue", Tr.rev), Tr.rev);
                         font-size: 11px;
                         font-weight: Theme.fw-bold;
                         letter-spacing: 0.04 * 11px;
