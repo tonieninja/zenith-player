@@ -3,6 +3,8 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
+#[cfg(target_os = "windows")]
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use i_slint_core::timers::{Timer, TimerMode};
@@ -38,6 +40,15 @@ pub trait FrameThrottle {
     fn drawn(&self) {}
 }
 
+thread_local! {
+    static DUE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Zenith: zegar wezwał już klatkę, a okno jej nie złożyło: długa praca zaczęta teraz zabierze jej odświeżenie.
+pub fn frame_due() -> bool {
+    DUE.get()
+}
+
 struct TimerBasedFrameThrottle {
     window_adapter: Weak<WinitWindowAdapter>,
     timer: Rc<Timer>,
@@ -64,15 +75,21 @@ struct Pace {
 
 impl Pace {
     /// Za ile ruszyć z następną klatką; ta jest w oknie od `at` albo maluje ją jeszcze inny wątek, zwykle przez `paint`,
-    /// a okno czekało `idle`.
-    fn next(&self, now: Instant, at: Instant, paint: Duration, idle: Duration) -> Option<Duration> {
+    /// a okno czekało `idle`. `crowded`: rusza się też drugie okno, więc gotowa klatka nie poczeka na swoje odświeżenie.
+    /// Klatka bez zmian (`at` puste) skończona chwilę po odświeżeniu nie zabiera go następnej.
+    fn next(&self, now: Instant, at: Option<Instant>, paint: Duration, idle: Duration, crowded: bool) -> Option<Duration> {
         let took = (now + paint).saturating_duration_since(self.began.take()? + idle);
         let period = self.period.get();
         let usual = typical(self.usual.get(), took);
         self.usual.set(usual);
-        let vblank = self.vblank_after(shown(at, self.after.get(), period, paint));
+        let (at, after) = (at.unwrap_or_else(|| now - period / 4), self.after.get());
+        let vblank = self.vblank_after(shown(at, after, period, paint));
+        // siatka drga o kilkadziesiąt µs, a dwie klatki na jedno odświeżenie kręciłyby się w kółko
+        let vblank = if after.is_some_and(|a| vblank < a + period / 2) { vblank + period } else { vblank };
         self.after.set(Some(vblank));
-        Some((vblank + phase(period)).saturating_duration_since(now + usual))
+        let wait = (vblank + phase(period)).saturating_duration_since(now + usual);
+        // pokazana za wcześnie zajęłaby odświeżenie poprzedniej, a następna przeskoczyłaby jedno
+        Some(if crowded { wait.max(vblank.saturating_duration_since(now)) } else { wait })
     }
 
     /// Pierwsze odświeżenie po `at`.
@@ -129,6 +146,7 @@ impl FrameThrottle for TimerBasedFrameThrottle {
             return;
         }
         winit_window.request_redraw();
+        DUE.set(true);
         let monitor = winit_window.current_monitor();
         let refresh_interval_millihertz = monitor
             .as_ref()
@@ -160,6 +178,7 @@ impl FrameThrottle for TimerBasedFrameThrottle {
                 && let Some(winit_window) = adapter.winit_window()
             {
                 winit_window.request_redraw();
+                DUE.set(true);
                 pace.began.set(Some(Instant::now()));
                 // właściwą chwilę następnej klatki ustawi `drawn`; ta jest na wypadek, gdyby okno się nie narysowało
                 if let Some(timer) = timer.upgrade() {
@@ -185,20 +204,28 @@ impl FrameThrottle for TimerBasedFrameThrottle {
     }
 
     fn drawn(&self) {
+        DUE.set(false);
         #[cfg(all(feature = "renderer-software", target_os = "windows"))]
         let (left, idle) = (crate::renderer::bands::to_paint(self.pace.key.get()), crate::renderer::bands::idled());
         #[cfg(not(all(feature = "renderer-software", target_os = "windows")))]
         let (left, idle) = (Duration::ZERO, Duration::ZERO);
         let now = Instant::now();
+        // zegar animacji budzi też stojące okno, a jego puste klatki nie mają zabierać czekania drugiemu
         #[cfg(all(feature = "renderer-software", target_os = "windows"))]
-        let at = crate::renderer::bands::shown().unwrap_or(now);
+        let painted = crate::renderer::bands::painted(self.pace.key.get());
+        #[cfg(all(feature = "renderer-software", target_os = "windows"))]
+        let at = crate::renderer::bands::shown().or(painted.then_some(now));
         #[cfg(not(all(feature = "renderer-software", target_os = "windows")))]
-        let at = now;
-        let wait = self.pace.next(now, at, left, idle);
+        let at = Some(now);
+        #[cfg(all(feature = "renderer-software", target_os = "windows"))]
+        let crowded = left.is_zero() && !crate::renderer::bands::alone(self.pace.key.get());
+        #[cfg(not(all(feature = "renderer-software", target_os = "windows")))]
+        let crowded = false;
+        let wait = self.pace.next(now, at, left, idle, crowded);
         #[cfg(all(feature = "renderer-software", target_os = "windows"))]
         crate::renderer::bands::not_before(
             self.pace.key.get(),
-            self.pace.after.get().filter(|_| wait.is_some() && self.timer.running()),
+            self.pace.after.get().filter(|_| wait.is_some() && self.timer.running()).map(|a| (a, painted)),
         );
         if self.timer.running() {
             wait.into_iter().for_each(|w| self.timer.set_interval(w));
@@ -228,20 +255,99 @@ unsafe extern "system" {
     fn D3DKMTCloseAdapter(adapter: *const u32) -> i32;
 }
 
-/// Zenith: zegar ekranu z numeru wysyłanej linii (6 µs na odczyt). DWM podaje tylko główny ekran, a po bezruchu
+/// Zenith: zegar ekranu z numeru wysyłanej linii. DWM podaje tylko główny ekran, a po bezruchu
 /// przez ok. 100 ms myli się o milisekundę i podaje odstęp dłuższy nawet o 17%.
 #[cfg(target_os = "windows")]
 pub struct Screen {
-    adapter: u32,
-    source: u32,
-    lines: u32,
     period: Duration,
+    last: Arc<Mutex<Option<Instant>>>,
 }
 
 #[cfg(target_os = "windows")]
+type Order = (Duration, std::sync::Weak<Mutex<Option<Instant>>>);
+
+#[cfg(target_os = "windows")]
+type Seen = (winit::monitor::MonitorHandle, winit::dpi::PhysicalSize<u32>);
+
+/// Wątki zegara czekające na następną klatkę: sekunda w pasku budzi okno na jedną, a nowy wątek ze sterownikiem
+/// kosztował pół jej rysowania.
+#[cfg(target_os = "windows")]
+static SPARE: Mutex<Vec<(std::thread::ThreadId, Seen, mpsc::Sender<Order>)>> = Mutex::new(Vec::new());
+
+#[cfg(target_os = "windows")]
 impl Screen {
-    /// None, gdy system nie podaje linii tego ekranu, np. przez pulpit zdalny.
+    /// Pyta osobny wątek, bo sterownik zajęty przez inny program trzyma pytanie o linię nawet 100 ms.
     pub fn open(monitor: &winit::monitor::MonitorHandle, period: Duration) -> Option<Self> {
+        let screen = Self { period, last: Default::default() };
+        let order = (period, Arc::downgrade(&screen.last));
+        let seen = (monitor.clone(), monitor.size());
+        {
+            let mut spare = SPARE.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(i) = spare.iter().position(|(_, s, _)| *s == seen) {
+                // pod blokadą, żeby wątek, który właśnie rezygnuje z czekania, znalazł to zamówienie
+                spare.swap_remove(i).2.send(order).ok()?;
+                return Some(screen);
+            }
+        }
+        let clock = std::thread::Builder::new().name("zenith-clock".into());
+        clock.spawn(move || Self::run(seen, order)).ok()?;
+        Some(screen)
+    }
+
+    fn run(seen: Seen, mut order: Order) {
+        let Some(line) = Line::open(&seen.0) else { return };
+        let (me, (tx, orders)) = (std::thread::current().id(), mpsc::channel());
+        loop {
+            let mut known = false;
+            while let Some(last) = order.1.upgrade() {
+                let vblank = line.vblank(order.0);
+                known = vblank.is_some();
+                if known {
+                    *last.lock().unwrap_or_else(|p| p.into_inner()) = vblank;
+                }
+                drop(last);
+                // w 50 ms siatka odjeżdża najwyżej o kilkadziesiąt mikrosekund
+                std::thread::sleep(Duration::from_millis(if known { 50 } else { 2 }));
+            }
+            if !known {
+                // po restarcie sterownika linię poda dopiero otwarty od nowa
+                return;
+            }
+            SPARE.lock().unwrap_or_else(|p| p.into_inner()).push((me, seen.clone(), tx.clone()));
+            order = match orders.recv_timeout(Duration::from_secs(10)) {
+                Ok(next) => next,
+                Err(_) => {
+                    let mut spare = SPARE.lock().unwrap_or_else(|p| p.into_inner());
+                    spare.retain(|(id, ..)| *id != me);
+                    match orders.try_recv() {
+                        Ok(next) => next,
+                        Err(_) => return,
+                    }
+                }
+            };
+        }
+    }
+
+    /// Ostatnie odświeżenie; None, dopóki wątek go nie zna.
+    pub fn vblank(&self) -> Option<Instant> {
+        let last = (*self.last.lock().unwrap_or_else(|p| p.into_inner()))?;
+        let now = Instant::now();
+        let ago = now.saturating_duration_since(last).as_nanos() % self.period.as_nanos().max(1);
+        now.checked_sub(Duration::from_nanos(ago as u64))
+    }
+}
+
+#[cfg(target_os = "windows")]
+struct Line {
+    adapter: u32,
+    source: u32,
+    lines: u32,
+}
+
+#[cfg(target_os = "windows")]
+impl Line {
+    /// None, gdy system nie podaje linii tego ekranu, np. przez pulpit zdalny.
+    fn open(monitor: &winit::monitor::MonitorHandle) -> Option<Self> {
         /// D3DKMT_OPENADAPTERFROMHDC
         #[repr(C)]
         #[derive(Default)]
@@ -269,23 +375,29 @@ impl Screen {
         };
         // wygaszanie to ok. 4% linii
         let lines = monitor.size().height * 26 / 25;
-        let screen = found.then_some(Self { adapter: open.adapter, source: open.source, lines, period })?;
+        let screen = found.then_some(Self { adapter: open.adapter, source: open.source, lines })?;
         (lines > 0).then_some(screen)
     }
 
-    /// Ostatnie odświeżenie; None, gdy ekran zniknął albo sterownik wstał od nowa.
-    pub fn vblank(&self) -> Option<Instant> {
+    /// Chwila, w której DWM czyta okna: 0,25 ms po linii 0 (mediana z DCompositionGetStatistics 0,23–0,33).
+    /// None, gdy ekran zniknął, sterownik wstał od nowa albo zwlekał i nie wiadomo, kiedy odczytał linię.
+    fn vblank(&self, period: Duration) -> Option<Instant> {
+        let asked = Instant::now();
         let mut scan = Scan { adapter: self.adapter, source: self.source, ..Default::default() };
         // SAFETY: wskaźnik na zmienną lokalną, adapter otwarty do Drop
         if unsafe { D3DKMTGetScanLine(&mut scan) } != 0 {
             return None;
         }
-        Instant::now().checked_sub(self.period * scan.line.min(self.lines) / self.lines)
+        let now = Instant::now();
+        let fresh = now - asked < Duration::from_micros(200);
+        let line = now.checked_sub(period * scan.line.min(self.lines) / self.lines).filter(|_| fresh)?;
+        // odstęp wcześniej, bo `ago` w `Screen::vblank` liczy się tylko od przeszłości
+        (line + Duration::from_micros(250)).checked_sub(period)
     }
 }
 
 #[cfg(target_os = "windows")]
-impl Drop for Screen {
+impl Drop for Line {
     fn drop(&mut self) {
         // SAFETY: uchwyt z `open`, zwalniany raz
         unsafe { D3DKMTCloseAdapter(&self.adapter) };
@@ -357,6 +469,14 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "windows")]
+    fn the_last_refresh_follows_from_an_older_one() {
+        let (period, old) = (Duration::from_millis(5), Instant::now() - Duration::from_millis(52));
+        let ago = Screen { period, last: Arc::new(Mutex::new(Some(old))) }.vblank().unwrap() - old;
+        assert!(ago >= Duration::from_millis(50) && ago.as_nanos() % period.as_nanos() == 0, "{ago:?}");
+    }
+
+    #[test]
     fn a_long_painted_frame_does_not_skip_the_refresh_after_it() {
         let mut frames = [(2500, 1500); 20];
         frames[10] = (2500, 3500);
@@ -379,8 +499,59 @@ mod tests {
         assert_eq!(pace.vblank_after(zero - ms(7)), zero - ms(5));
         // praca po klatce trwała 4 ms, a sama klatka zdążyła na swoje odświeżenie
         pace.began.set(Some(zero));
-        assert_eq!(pace.next(zero + ms(8), zero + ms(4), ms(0), ms(0)), Some(ms(0)));
+        assert_eq!(pace.next(zero + ms(8), Some(zero + ms(4)), ms(0), ms(0), false), Some(ms(0)));
         assert_eq!(pace.after.get(), Some(zero + ms(5)));
+    }
+
+    #[test]
+    fn an_unchanged_frame_does_not_take_the_refresh_it_just_missed() {
+        let (zero, us) = (Instant::now(), Duration::from_micros);
+        let pace = Pace { period: Cell::new(us(5000)), grid: Cell::new(Some(zero)), after: Cell::new(Some(zero)), ..Default::default() };
+        pace.began.set(Some(zero + us(1000)));
+        assert_eq!(pace.next(zero + us(5020), None, us(0), us(0), false), Some(us(0)));
+        assert_eq!(pace.after.get(), Some(zero + us(5000)));
+        // następna pusta czeka już na kolejne odświeżenie
+        pace.began.set(Some(zero + us(5020)));
+        pace.next(zero + us(5100), None, us(0), us(0), false);
+        assert_eq!(pace.after.get(), Some(zero + us(10_000)));
+    }
+
+    #[test]
+    #[cfg(all(feature = "renderer-software", target_os = "windows"))]
+    fn a_frame_after_an_unchanged_one_still_waits_for_its_refresh() {
+        use crate::renderer::bands::{alone, from, not_before};
+        let at = Instant::now() + Duration::from_secs(1);
+        not_before(1, Some((at, false)));
+        assert_eq!(from(1), Some(at));
+        assert!(alone(2), "puste klatki stojącego okna to nie ruch");
+        not_before(1, Some((at, true)));
+        assert!(!alone(2) && alone(1));
+        not_before(1, None);
+        assert_eq!(from(1), None);
+    }
+
+    /// Zgubione odświeżenia dwóch okien, których klatki (w µs) rysuje na zmianę jeden wątek.
+    fn lost_by_two(frames: [&[u64]; 2]) -> [u64; 2] {
+        let period = Duration::from_millis(5);
+        let zero = Instant::now();
+        let paces = frames.map(|_| Pace { period: Cell::new(period), grid: Cell::new(Some(zero)), ..Default::default() });
+        let (mut now, mut start, mut shown, mut lost) = (zero, [zero; 2], [vec![], vec![]], [0; 2]);
+        while let Some(i) = (0..2).filter(|&i| shown[i].len() < frames[i].len()).min_by_key(|&i| start[i]) {
+            let begun = now.max(start[i]);
+            now = begun + Duration::from_micros(frames[i][shown[i].len()]);
+            let slot = ((now - zero).as_nanos() / period.as_nanos()) as u64;
+            lost[i] += shown[i].last().map_or(0, |l| slot.saturating_sub(l + 1));
+            shown[i].push(slot);
+            paces[i].began.set(Some(begun));
+            start[i] = now + paces[i].next(now, Some(now), Duration::ZERO, Duration::ZERO, true).unwrap_or_default();
+        }
+        lost
+    }
+
+    #[test]
+    fn two_moving_windows_keep_every_refresh_after_a_long_frame() {
+        let main = [[20_000].as_slice(), &[2500; 80]].concat();
+        assert_eq!(lost_by_two([&main, &[1000; 80]]), [0, 0]);
     }
 
     #[test]

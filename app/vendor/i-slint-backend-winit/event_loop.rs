@@ -39,6 +39,41 @@ pub enum CustomEvent {
     Muda(muda::MenuEvent),
 }
 
+thread_local! {
+    static HELD: RefCell<Option<Vec<Box<dyn FnOnce() + Send>>>> = const { RefCell::new(None) };
+}
+
+/// Zenith: od teraz wywołania z innych wątków czekają na `release_events`, w kolejności, w jakiej przyszły.
+pub fn hold_events() {
+    HELD.with_borrow_mut(|h| {
+        h.get_or_insert_default();
+    });
+}
+
+/// Zenith: czy trwa `hold_events`.
+pub fn holds_events() -> bool {
+    HELD.with_borrow(Option::is_some)
+}
+
+/// Zenith: wstrzymane wywołania idą w następnym obiegu pętli, bo ta funkcja bywa wołana w trakcie rysowania.
+pub fn release_events() {
+    if holds_events() {
+        i_slint_core::timers::Timer::single_shot(std::time::Duration::ZERO, || {
+            HELD.take().into_iter().flatten().for_each(|f| f());
+        });
+    }
+}
+
+fn held(f: Box<dyn FnOnce() + Send>) -> Option<Box<dyn FnOnce() + Send>> {
+    HELD.with_borrow_mut(|h| match h {
+        Some(h) => {
+            h.push(f);
+            None
+        }
+        None => Some(f),
+    })
+}
+
 impl std::fmt::Debug for CustomEvent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -170,6 +205,7 @@ impl winit::application::ApplicationHandler<SlintEvent> for EventLoopState {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: SlintEvent) {
         match event.0 {
             CustomEvent::UserEvent(user_callback) => {
+                let Some(user_callback) = held(user_callback) else { return };
                 user_callback();
                 // winit can run several user events, then sleep, without calling `new_events`.
                 self.shared_backend_data.context().update_timers_and_animations();
@@ -237,7 +273,7 @@ impl winit::application::ApplicationHandler<SlintEvent> for EventLoopState {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        self.shared_backend_data.flush_pending_mouse_move();
+        let moving = self.shared_backend_data.flush_due_mouse_move();
         // For the windows hidden outside of a window event, from a timer for example.
         self.shared_backend_data.warn_about_windows_kept_alive();
 
@@ -270,10 +306,15 @@ impl winit::application::ApplicationHandler<SlintEvent> for EventLoopState {
         }
 
         if event_loop.control_flow() == ControlFlow::Wait
-            && let Some(next_timer) =
-                self.shared_backend_data.context().duration_until_next_timer_update()
+            && let Some(next) = self
+                .shared_backend_data
+                .context()
+                .duration_until_next_timer_update()
+                .into_iter()
+                .chain(moving)
+                .min()
         {
-            event_loop.set_control_flow(ControlFlow::wait_duration(next_timer));
+            event_loop.set_control_flow(ControlFlow::wait_duration(next));
         }
 
         if self.pump.as_ref().is_some_and(|pump| pump.instantly) {
@@ -410,5 +451,26 @@ impl EventLoopState {
         not_running_loop_instance.spawn_app(self);
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn held_calls_wait_in_order() {
+        let ran = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let call = |n: u8| -> Box<dyn FnOnce() + Send> {
+            let ran = ran.clone();
+            Box::new(move || ran.lock().unwrap().push(n))
+        };
+        assert!(held(call(0)).is_some(), "bez wstrzymania idą od razu");
+        hold_events();
+        hold_events();
+        assert!(held(call(1)).is_none() && held(call(2)).is_none());
+        HELD.take().into_iter().flatten().for_each(|f| f());
+        assert_eq!(*ran.lock().unwrap(), [1, 2]);
+        assert!(!holds_events());
     }
 }

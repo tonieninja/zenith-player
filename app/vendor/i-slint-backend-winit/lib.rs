@@ -35,6 +35,7 @@ mod winit_compat;
 mod winitwindowadapter;
 use winitwindowadapter::*;
 pub(crate) mod event_loop;
+pub use event_loop::{hold_events, holds_events, release_events};
 mod frame_throttle;
 #[cfg(target_os = "ios")]
 mod ios;
@@ -69,11 +70,11 @@ pub fn offscreen<R>(f: impl FnOnce() -> R) -> R {
 pub use winitwindowadapter::{set_zoom, zoom};
 
 #[cfg(target_os = "windows")]
-pub use frame_throttle::Screen;
+pub use frame_throttle::{frame_due, Screen};
 
 /// Zenith: lustra prostokątów okna dla warstw kompozytora (vendor/PATCHES.md).
 #[cfg(all(feature = "renderer-software", target_os = "windows"))]
-pub use renderer::bands::{after_frame, each_frame, finish_frame, mirror, mirror_take, mirror_with, on_mirror, translucent, translucent_window, Stage};
+pub use renderer::bands::{after_build, after_frame, each_frame, finish_frame, mirror, mirror_take, mirror_with, on_mirror, translucent, translucent_window, Stage};
 
 /// Internal type used by the winit backend for thread communication and window system updates.
 ///
@@ -147,6 +148,9 @@ mod renderer {
     // Zenith: pasy zamiast softbuffer na Windows (vendor/PATCHES.md)
     #[cfg(all(feature = "renderer-software", target_os = "windows"))]
     pub(crate) mod bands;
+    // Zenith: na macOS softbuffer rysuje i wysyła w każdej klatce całe okno
+    #[cfg(all(feature = "renderer-software", target_os = "macos"))]
+    pub(crate) mod strips;
     // Zenith: piksele dużych klatek na kilku wątkach
     #[cfg(feature = "renderer-software")]
     pub(crate) mod pool;
@@ -485,6 +489,10 @@ fn dispatch_mouse_move(window: &Weak<WinitWindowAdapter>, position: LogicalPoint
     }
 }
 
+/// Zenith: mysz zgłasza ruch nawet 8000 razy na sekundę, a każdy to obejście całego okna. Klatka i tak pokazuje
+/// tylko ostatni, więc kolejne czekają na nią albo tyle.
+const MOVES: std::time::Duration = std::time::Duration::from_millis(5);
+
 pub(crate) struct SharedBackendData {
     context: OnceCell<i_slint_core::SlintContextWeak>,
     /// Allow fallback if the desired renderer is not found
@@ -501,6 +509,8 @@ pub(crate) struct SharedBackendData {
     /// as winit sends them so frequently that it can cause performance issues (see #9038 and #10912).
     /// At most one window buffers a move at a time.
     pending_mouse_move: Cell<Option<(Weak<WinitWindowAdapter>, LogicalPoint)>>,
+    /// Zenith: do tej chwili następny ruch czeka
+    next_mouse_move: Cell<Option<std::time::Instant>>,
     /// Hidden windows, checked by [`SharedBackendData::warn_about_windows_kept_alive`].
     hidden_winit_windows: RefCell<Vec<std::sync::Weak<winit::window::Window>>>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -612,6 +622,7 @@ impl SharedBackendData {
             active_windows,
             inactive_windows: Default::default(),
             pending_mouse_move: Default::default(),
+            next_mouse_move: Default::default(),
             hidden_winit_windows: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             clipboard: RefCell::new(clipboard),
@@ -739,8 +750,21 @@ impl SharedBackendData {
     /// Dispatch the buffered mouse move event, if any.
     pub(crate) fn flush_pending_mouse_move(&self) {
         if let Some((window, position)) = self.pending_mouse_move.take() {
+            self.next_mouse_move.set(Some(std::time::Instant::now() + MOVES));
             dispatch_mouse_move(&window, position);
         }
+    }
+
+    /// Zenith: jak wyżej, ale nie za wcześnie po poprzednim; podaje, ile jeszcze ma czekać.
+    pub(crate) fn flush_due_mouse_move(&self) -> Option<std::time::Duration> {
+        let pending = self.pending_mouse_move.take()?;
+        self.pending_mouse_move.set(Some(pending));
+        let next = self.next_mouse_move.get();
+        let left = next.and_then(|at| at.checked_duration_since(std::time::Instant::now()));
+        if left.is_none() {
+            self.flush_pending_mouse_move();
+        }
+        left
     }
 
     pub(crate) fn watch_hidden_window(&self, window: &Arc<winit::window::Window>) {
