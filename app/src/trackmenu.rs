@@ -1,9 +1,10 @@
+use crate::collection::Spot;
 use crate::menu::SEP;
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Coll, Lib, MenuItem, Nav, Queue, Results, TrackCtx};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, SharedString};
-use zenith_player_lib::native_audio::{self as na, headless};
+use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp, filters, innertube, prefs};
 
 fn tr(key: &str) -> String {
@@ -18,12 +19,17 @@ pub fn is_track(t: &Value) -> bool {
     t["type"] == "track" || crate::playerview::video_id(t["id"].as_str().unwrap_or(""))
 }
 
-fn link(id: &str, at: Option<f64>) -> String {
+pub(crate) fn link(id: &str, at: Option<f64>) -> String {
     let url = format!("https://music.youtube.com/watch?v={id}");
     match at.map(f64::floor).filter(|t| *t > 0.0) {
         Some(t) => format!("{url}&t={t}"),
         None => url,
     }
+}
+
+pub(crate) fn name(t: &Value) -> String {
+    let (artist, title) = (s(t, "artist"), s(t, "title"));
+    if artist.is_empty() { title } else { format!("{artist} - {title}") }
 }
 
 pub(crate) fn clock(sec: f64) -> String {
@@ -48,25 +54,7 @@ pub fn install(w: &AppWindow) {
         if let Some(all) = crate::pickmenu::at(&src, i) {
             return crate::pickmenu::open(&w, &src, all, [x, y, 0.0, 0.0]);
         }
-        let track = match src.as_str() {
-            "results" => crate::results::track_at(i),
-            "top" => crate::results::top(),
-            "home-hero" => crate::home::hero(),
-            "explore-hero" => crate::explore::hero(),
-            "home" => crate::home::track_at(i, j),
-            "explore" => crate::explore::track_at(i, j),
-            "browse" => crate::browse::track_at(i, j),
-            "browse-top" => crate::browse::top_at(i),
-            "collection" => crate::collection::track_at(i),
-            "suggested" => crate::collection::suggested_at(i),
-            "library" => crate::library::item_at(i),
-            "queue" => headless::with_queue(|q, _| q.get(i).cloned()),
-            "up" => crate::playerview::up_at(i),
-            "related" => crate::playerview::related_at(i),
-            "now" => Some(headless::current_track()),
-            _ => None,
-        };
-        let found = track.filter(|t| !s(t, "id").is_empty());
+        let found = at(&src, i, j);
         let (track, card) = found.map_or((None, None), |t| if is_track(&t) { (Some(t), None) } else { (None, Some(t)) });
         if crate::preview::probing() {
             return track.into_iter().for_each(crate::preview::found);
@@ -80,6 +68,38 @@ pub fn install(w: &AppWindow) {
             });
         }
     });
+    let weak = w.as_weak();
+    w.global::<TrackCtx>().on_go(move |src, i, what| {
+        let (Some(w), Some(t)) = (weak.upgrade(), at(&src, i.max(0) as usize, 0)) else { return };
+        match what.as_str() {
+            "album" => go_album(&t),
+            "like" => crate::favorites::toggle_of(Some(&t)),
+            _ => pick_artist(&w, &t, None),
+        }
+    });
+}
+
+fn at(src: &str, i: usize, j: usize) -> Option<Value> {
+    let track = match src {
+        "results" => crate::results::track_at(i),
+        "top" => crate::results::top(),
+        "home-hero" => crate::home::hero(),
+        "explore-hero" => crate::explore::hero(),
+        "home" => crate::home::track_at(i, j),
+        "explore" => crate::explore::track_at(i, j),
+        "browse" => crate::browse::track_at(i, j),
+        "browse-top" => crate::browse::top_at(i),
+        "collection" => crate::collection::track_at(i),
+        "suggested" => crate::collection::suggested_at(i),
+        "after" => crate::after::at(i, j),
+        "library" => crate::library::item_at(i),
+        "queue" => headless::with_queue(|q, _| q.get(i).cloned()),
+        "up" => crate::playerview::up_at(i),
+        "related" => crate::playerview::related_at(i),
+        "now" => Some(headless::current_track()),
+        _ => None,
+    };
+    track.filter(|t| !s(t, "id").is_empty())
 }
 
 pub(crate) fn item(key: &str, section: &str, label: String) -> MenuItem {
@@ -99,7 +119,7 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
     let episode = crate::episode::is_episode(&t);
     let uploaded = !t["upload"].is_null();
     let current = id == s(&headless::current_track(), "id");
-    let at = (src == "now").then(|| na::zaudio_snapshot().t);
+    let at = (src == "now").then(|| headless::shown_position(&headless::shown_snapshot()));
     let list = match src {
         "collection" => crate::collection::list_ref(),
         "library" => crate::library::list_ref(),
@@ -131,10 +151,24 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
         "queue" => Some(tr("removeFromQueue")),
         "collection" => crate::collection::remove_label(),
         "library" => crate::library::remove_label(),
+        "now" => played_list(&t).map(|_| tr("pmRemove")),
         _ => None,
     };
     if let Some(label) = removal {
         items.push(item("remove-here", "", label));
+    }
+    let size = match src {
+        "collection" => crate::collection::movable(),
+        "library" => crate::library::movable(),
+        _ => None,
+    };
+    let copy = if src == "collection" { crate::collection::copy_at } else { |_| 0 };
+    let spots: Vec<(&str, Option<Spot>)> = places(size.unwrap_or(0), i)
+        .into_iter()
+        .map(|(k, j)| (k, self::at(src, j, 0).map(|t| (s(&t, "id"), copy(j)))))
+        .collect();
+    if !spots.is_empty() {
+        items.push(item("move", "", tr("moveSong")));
     }
     if uploaded {
         items.push(item("upload-delete", "", tr("upDelete")));
@@ -164,6 +198,7 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
             items.push(item("link-at", SEP, tr("ctxCopyLinkAt").replace("{time}", &clock(sec))));
         }
     }
+    items.push(item("copy-name", SEP, tr("ctxCopyName")));
     if current {
         items.push(item("share", SEP, tr("shareCard")));
     }
@@ -204,10 +239,11 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
         .collect();
     items.extend(adds);
     if w.global::<Nav>().get_authed() {
-        items.push(item("pm", &tr("ctxAddToPlaylist").to_uppercase(), tr("pmOpen")));
+        items.push(item("pm", &zp::i18n::upper(&tr("ctxAddToPlaylist")), tr("pmOpen")));
     }
     let from_queue = src == "queue";
     let from_coll = src == "collection";
+    let from_now = src == "now";
     let from_results = src == "results";
     let keys: Vec<String> = names.iter().map(|n| n.0.clone()).collect();
     let pick = move |k: &str| k.starts_with("collection:") && k != "collection:new" || keys.iter().any(|x| x == k);
@@ -228,19 +264,28 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
             "upload-delete" => crate::library::ask_uploads(w, vec![t.clone()]),
             "remove-here" if from_queue => w.global::<Queue>().invoke_remove(i as i32),
             "remove-here" if from_coll => crate::collection::remove_tracks(vec![t.clone()]),
+            "remove-here" if from_now => {
+                if let Some((list, title)) = played_list(&t) {
+                    crate::collection::remove_from(list, title, vec![t.clone()]);
+                }
+            }
             "remove-here" => crate::library::remove_tracks(w, vec![t.clone()]),
+            "move" => move_menu(w, anchor, (id.clone(), copy(i)), spots.clone(), !from_coll),
             "hide-here" => hide(std::slice::from_ref(&t), list.clone()),
             "hide-all" => hide(std::slice::from_ref(&t), None),
             "block" => crate::blocklist::block_of(&t),
-            "artist" => go_artist(&t),
+            "artist" => pick_artist(w, &t, Some(anchor)),
             "album" => go_album(&t),
             "nerd" => crate::nerd::toggle(w),
-            "dub" => pick_dub(w, id.clone(), anchor),
+            "dub" => second_menu(w, "dub", anchor, dub_items(&id), |_, dub| headless::switch_dub(dub)),
             "link" => crate::collection::copy_link(&link(&id, None)),
             "link-at" => crate::collection::copy_link(&link(&id, at)),
+            "copy-name" => {
+                crate::settings::copy(&name(&t), "nameCopied");
+            }
             "download" => crate::downloads::add(&t),
             "export" => crate::downloads::export(vec![id.clone()]),
-            "share" => crate::form::share(w),
+            "share" => crate::form::share(w, ""),
             "tweak" => crate::form::tweak(w, &t),
             "scrobble" => crate::form::scrobble(w, &t),
             "credits" => crate::form::credits(w, &t),
@@ -261,11 +306,48 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
     });
 }
 
-fn pick_dub(w: &AppWindow, id: String, anchor: [f32; 4]) {
+fn played_list(t: &Value) -> Option<(String, String)> {
+    if ["added", "similar", "suggested"].iter().any(|k| t[*k] == true) {
+        return None;
+    }
+    let text = |k: &str| headless::plan_value(k).as_str().map(str::to_string);
+    let id = text("playingFromId").filter(|id| crate::playlists::own_list(id))?;
+    Some((id, text("playingFrom").unwrap_or_default()))
+}
+
+fn places(n: usize, i: usize) -> Vec<(&'static str, usize)> {
+    let all = [
+        ("moveTop", 0, i > 1),
+        ("moveUp", i.saturating_sub(1), i > 0),
+        ("moveDown", i + 2, i + 1 < n),
+        ("moveBottom", n, i + 2 < n),
+    ];
+    all.into_iter().filter(|p| i < n && p.2).map(|p| (p.0, p.1)).collect()
+}
+
+fn move_menu(w: &AppWindow, anchor: [f32; 4], id: Spot, spots: Vec<(&'static str, Option<Spot>)>, own: bool) {
+    let items = spots.iter().map(|(k, _)| item(k, "", tr(k))).collect();
+    second_menu(w, "move", anchor, items, move |_, key| {
+        let Some((_, before)) = spots.iter().find(|p| p.0 == key) else { return };
+        let (id, before) = (id.clone(), before.clone());
+        match own {
+            true => crate::library::move_to(id.0, before.map(|b| b.0)),
+            false => crate::collection::move_to(id, before),
+        }
+    });
+}
+
+fn second_menu(
+    w: &AppWindow,
+    name: &'static str,
+    anchor: [f32; 4],
+    items: Vec<MenuItem>,
+    chosen: impl Fn(&AppWindow, &str) + 'static,
+) {
     let w = w.as_weak();
     slint::Timer::single_shot(std::time::Duration::ZERO, move || {
         if let Some(w) = w.upgrade() {
-            crate::menu::open(&w, "dub", anchor, dub_items(&id), |_, dub| headless::switch_dub(dub));
+            crate::menu::open(&w, name, anchor, items, chosen);
         }
     });
 }
@@ -410,6 +492,23 @@ pub(crate) fn hide(tracks: &[Value], list: Option<(String, String)>) {
     });
 }
 
+pub fn pick_artist(w: &AppWindow, t: &Value, anchor: Option<[f32; 4]>) {
+    let all = t["artists"].as_array().cloned().unwrap_or_default();
+    if all.len() < 2 {
+        return go_artist(t);
+    }
+    let anchor = anchor.unwrap_or_else(|| {
+        let ((x, y), k) = (crate::menu::cursor(), f64::from(w.window().scale_factor()));
+        [(x / k) as f32, (y / k) as f32, 0.0, 0.0]
+    });
+    let items = all.iter().map(|a| item(&s(a, "id"), "", s(a, "name"))).collect();
+    second_menu(w, "artists", anchor, items, move |_, id| {
+        if let Some(a) = all.iter().find(|a| a["id"] == id) {
+            go_artist(&json!({ "artist": a["name"], "artistId": id }));
+        }
+    });
+}
+
 pub fn go_artist(t: &Value) {
     let show = s(t, "show");
     if !show.is_empty() {
@@ -473,6 +572,14 @@ fn go_album(t: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_song_is_offered_only_places_other_than_its_own() {
+        assert_eq!(places(4, 0), [("moveDown", 2), ("moveBottom", 4)]);
+        assert_eq!(places(4, 2), [("moveTop", 0), ("moveUp", 1), ("moveDown", 4)]);
+        assert_eq!(places(4, 3), [("moveTop", 0), ("moveUp", 2)]);
+        assert!(places(1, 0).is_empty() && places(0, 3).is_empty());
+    }
 
     #[test]
     fn links_and_names_follow_track_link_and_open_track_artist() {

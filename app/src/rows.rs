@@ -72,7 +72,10 @@ pub fn install(w: &AppWindow) {
     w.global::<Rows>().on_free(move || weak.upgrade().is_some_and(|w| !crate::keys::typing(&w)));
     let weak = w.as_weak();
     w.global::<Rows>().on_pressed(move |place, at, song| {
-        if let Some(id) = weak.upgrade().and_then(|w| track_id(&w, &place, at, &song)) {
+        if song.starts_with("lib:") {
+            return crate::library::ahead(&song);
+        }
+        if let Some(id) = weak.upgrade().and_then(|w| target(&w, &place, at, &song)) {
             headless::press(id);
         }
     });
@@ -90,7 +93,7 @@ pub fn install(w: &AppWindow) {
         REST.with(|t| {
             t.start(TimerMode::SingleShot, STILL, move || {
                 let (place, at, song) = NEAR.with_borrow(Clone::clone);
-                if let Some(id) = weak.upgrade().and_then(|w| track_id(&w, &place, at, &song)) {
+                if let Some(id) = weak.upgrade().and_then(|w| target(&w, &place, at, &song)) {
                     headless::near(id);
                 }
             });
@@ -105,12 +108,25 @@ thread_local! {
     static REST: Timer = Timer::default();
 }
 
-fn track_id(w: &AppWindow, place: &str, at: i32, song: &str) -> Option<String> {
-    match place {
-        "collection" | "library" | "queue" | "search" if picked(w, place) > 0 => None,
-        "collection" | "library" | "queue" | "search" => track(place, at)?["id"].as_str().map(str::to_string),
-        _ => crate::playerview::track_id(song).then(|| song.to_string()),
+fn target(w: &AppWindow, place: &str, at: i32, song: &str) -> Option<String> {
+    let list = matches!(place, "collection" | "library" | "queue" | "search");
+    if list && picked(w, place) > 0 {
+        return None;
     }
+    let song = match place {
+        "suggest" => crate::suggest::near(at.max(0) as usize)?,
+        _ => song.to_string(),
+    };
+    let id = |t: Option<Value>| Some(t?["id"].as_str()?.to_string());
+    let track = match list {
+        true => id(track(place, at)),
+        false => crate::playerview::track_id(&song).then(|| song.clone()),
+    };
+    let page = || match place {
+        "library" => id(crate::library::item_at(at.max(0) as usize)),
+        _ => Some(song.clone()),
+    };
+    track.or_else(|| page().filter(|id| zp::innertube::is_page_id(id)))
 }
 
 fn dragged(place: &str, at: i32) -> Vec<Value> {
