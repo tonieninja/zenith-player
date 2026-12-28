@@ -25,7 +25,7 @@ const GENRES: [&str; 21] = [
     "Indian Music", "Kids",
 ];
 #[rustfmt::skip]
-const PERIODS: [(&str, [&str; 5]); 20] = [
+const PERIODS: [(&str, [&str; 5]); 28] = [
     ("en", ["7 days", "1 month", "3 months", "6 months", "1 year"]),
     ("pl", ["7 dni", "1 miesiąc", "3 miesiące", "6 miesięcy", "1 rok"]),
     ("de", ["7 Tage", "1 Monat", "3 Monate", "6 Monate", "1 Jahr"]),
@@ -46,6 +46,14 @@ const PERIODS: [(&str, [&str; 5]); 20] = [
     ("ko", ["7일", "1개월", "3개월", "6개월", "1년"]),
     ("zh-CN", ["7天", "1个月", "3个月", "6个月", "1年"]),
     ("zh-TW", ["7 天", "1 個月", "3 個月", "6 個月", "1 年"]),
+    ("cs", ["7 dní", "1 měsíc", "3 měsíce", "6 měsíců", "1 rok"]),
+    ("hu", ["7 nap", "1 hónap", "3 hónap", "6 hónap", "1 év"]),
+    ("ro", ["7 zile", "1 lună", "3 luni", "6 luni", "1 an"]),
+    ("sv", ["7 dagar", "1 månad", "3 månader", "6 månader", "1 år"]),
+    ("el", ["7 ημέρες", "1 μήνας", "3 μήνες", "6 μήνες", "1 έτος"]),
+    ("da", ["7 dage", "1 måned", "3 måneder", "6 måneder", "1 år"]),
+    ("nb", ["7 dager", "1 måned", "3 måneder", "6 måneder", "1 år"]),
+    ("fi", ["7 päivää", "1 kuukausi", "3 kuukautta", "6 kuukautta", "1 vuosi"]),
 ];
 
 fn tr(key: &str) -> String {

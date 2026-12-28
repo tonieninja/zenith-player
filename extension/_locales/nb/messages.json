@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Åpne i Zenith"
+  },
+  "extDescription": {
+    "message": "Sender sporet fra YouTube eller YouTube Music til spilleren Zenith. Slå på i Zenith: zenith://-lenker"
+  },
+  "openIn": {
+    "message": "Åpne i Zenith"
+  },
+  "openHint": {
+    "message": "Spilles som neste i Zenith. Slå på i Zenith: Innstillinger → System og oppdateringer → zenith://-lenker"
+  }
+}

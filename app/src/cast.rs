@@ -74,7 +74,7 @@ fn items() -> Vec<MenuItem> {
             if cfg!(target_os = "macos") {
                 note = format!("{note} {}", tr("castMacPermission"));
             }
-            out.insert(0, MenuItem { section: note.to_uppercase().into(), ..item("rescan".into(), tr("castSearchAgain")) });
+            out.insert(0, MenuItem { section: zp::i18n::upper(&note).into(), ..item("rescan".into(), tr("castSearchAgain")) });
         }
         for p in &s.peers {
             out.push(item(format!("send:{}", p.id), tr("handoffSendTo").replace("{device}", &p.name)));

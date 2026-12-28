@@ -30,6 +30,11 @@ fn own_letters(lang: &str) -> &'static str {
         "es" => "ñ",
         "tr" => "çğöşü",
         "vi" => "ăâđêôơư",
+        "cs" => "čřšž",
+        "hu" => "öőüű",
+        "ro" => "ăâîșț",
+        "sv" | "fi" => "åäö",
+        "da" | "nb" => "æøå",
         _ => "",
     }
 }
@@ -40,12 +45,14 @@ fn by_letters(text: &str, own: &str) -> Vec<u8> {
     if own.is_empty() {
         return plain(text);
     }
+    let last = own.contains('å');
     let mut out = String::new();
     for c in text.nfc() {
-        out.extend(c.to_lowercase());
         let low = c.to_lowercase().next().unwrap_or(c);
-        if let Some(i) = own.chars().position(|o| o == low) {
-            out.push(char::from_u32(0xE000 + i as u32).unwrap_or(c));
+        let mark = own.chars().position(|o| o == low).and_then(|i| char::from_u32(0xE000 + i as u32));
+        match mark {
+            Some(m) if last => out.extend(['z', m]),
+            _ => out.extend(c.to_lowercase().chain(mark)),
         }
     }
     plain(&out)
@@ -80,6 +87,9 @@ mod tests {
         let mut all = ["Żaba", "Źródło", "Zorza", "Ącki", "Azor", "Łoś", "Lwów", "Bal", "Éclair", "Echo"];
         all.sort_by_key(|t| key(t));
         assert_eq!(all, ["Azor", "Ącki", "Bal", "Echo", "Éclair", "Lwów", "Łoś", "Zorza", "Źródło", "Żaba"]);
+        let mut sv = ["Öst", "Ärlig", "Zebra", "Åska", "Orre", "Apa"];
+        sv.sort_by_key(|t| by_letters(t, own_letters("sv")));
+        assert_eq!(sv, ["Apa", "Orre", "Zebra", "Åska", "Ärlig", "Öst"]);
     }
 
     #[test]

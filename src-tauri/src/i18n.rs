@@ -1,12 +1,11 @@
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 macro_rules! files {
     ($($code:literal $name:literal),* $(,)?) => {
-        &[$(($code, $name, include_str!(concat!("../../src/i18n/locales/", $code, ".json")))),*]
+        &[$(($code, $name, include_bytes!(concat!(env!("OUT_DIR"), "/", $code, ".z")))),*]
     };
 }
-const FILES: &[(&str, &str, &str)] = files!(
+static FILES: &[(&str, &str, &[u8])] = files!(
     "en" "English",
     "pl" "Polski",
     "de" "Deutsch",
@@ -27,7 +26,16 @@ const FILES: &[(&str, &str, &str)] = files!(
     "th" "ไทย",
     "ar" "العربية",
     "nl" "Nederlands",
+    "cs" "Čeština",
+    "hu" "Magyar",
+    "ro" "Română",
+    "sv" "Svenska",
+    "el" "Ελληνικά",
+    "da" "Dansk",
+    "nb" "Norsk bokmål",
+    "fi" "Suomi",
 );
+static KEYS: &[&str] = &include!(concat!(env!("OUT_DIR"), "/keys.rs"));
 
 pub fn languages() -> impl Iterator<Item = (&'static str, &'static str)> {
     FILES.iter().map(|f| (f.0, f.1))
@@ -47,6 +55,7 @@ fn pick(wanted: impl Iterator<Item = String>) -> &'static str {
             .map(|l| l.0)
             .find(|code| match base(&tag).as_str() {
                 "zh" => *code == if traditional { "zh-TW" } else { "zh-CN" },
+                "no" | "nn" => *code == "nb",
                 b => base(code) == b,
             });
         if let Some(code) = hit {
@@ -59,22 +68,24 @@ fn pick(wanted: impl Iterator<Item = String>) -> &'static str {
 static LANG: Mutex<Option<String>> = Mutex::new(None);
 static LAST: Mutex<Option<(String, Arc<Texts>)>> = Mutex::new(None);
 
-pub struct Texts(Vec<(Box<str>, Box<str>)>);
+pub struct Texts(String, Vec<u32>);
 
 impl Texts {
     fn load(lang: &str) -> Self {
-        let mut all = HashMap::new();
-        for (_, _, text) in FILES.iter().filter(|f| f.0 == "en" || f.0 == lang) {
-            all.extend(serde_json::from_str::<HashMap<String, String>>(text).unwrap_or_default());
-        }
-        let mut all: Vec<_> = all.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
-        all.sort_unstable();
-        Self(all)
+        let file = FILES.iter().find(|f| f.0 == lang).unwrap_or(&FILES[0]);
+        let all = crate::unpack(file.2);
+        let ends = all.match_indices('\0').map(|(at, _)| at as u32).collect();
+        Self(all, ends)
     }
 
     pub fn find(&self, key: &str) -> Option<&str> {
-        let at = self.0.binary_search_by(|(k, _)| (**k).cmp(key)).ok()?;
-        Some(&self.0[at].1)
+        let i = KEYS.binary_search(&key).ok()?;
+        let from = if i == 0 {
+            0
+        } else {
+            self.1[i - 1] as usize + 1
+        };
+        Some(&self.0[from..self.1[i] as usize])
     }
 
     pub fn get(&self, key: &str) -> &str {
@@ -97,9 +108,35 @@ pub fn texts(lang: &str) -> Arc<Texts> {
 }
 
 pub fn current() -> Arc<Texts> {
-    let mut lang = LANG.lock().unwrap_or_else(|e| e.into_inner());
-    let lang = lang.get_or_insert_with(chosen).clone();
-    texts(&lang)
+    texts(&lang())
+}
+
+fn lang() -> String {
+    LANG.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(chosen)
+        .clone()
+}
+
+pub fn upper(text: &str) -> String {
+    caps(text, &lang())
+}
+
+fn caps(text: &str, lang: &str) -> String {
+    match lang {
+        "tr" => text.replace('i', "İ").to_uppercase(),
+        "el" => {
+            let bare = |c: char| {
+                "ΆΈΉΊΌΎΏ"
+                    .chars()
+                    .position(|a| a == c)
+                    .and_then(|i| "ΑΕΗΙΟΥΩ".chars().nth(i))
+                    .unwrap_or(c)
+            };
+            text.to_uppercase().chars().map(bare).collect()
+        }
+        _ => text.to_uppercase(),
+    }
 }
 
 pub fn reload() {
@@ -109,11 +146,13 @@ pub fn reload() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     #[test]
     fn every_file_is_read_and_an_unknown_language_is_english() {
-        for (lang, _, text) in FILES {
-            let own: HashMap<String, String> = serde_json::from_str(text).expect(lang);
+        for (lang, ..) in FILES {
+            let text = std::fs::read_to_string(format!("../src/i18n/locales/{lang}.json")).unwrap();
+            let own: HashMap<String, String> = serde_json::from_str(&text).expect(lang);
             let all = Texts::load(lang);
             assert!(own.iter().all(|(k, v)| all.get(k) == v), "{lang}");
         }
@@ -123,6 +162,7 @@ mod tests {
             ("pl", "pt-BR", "de")
         );
         assert_eq!(one("eo"), "en");
+        assert_eq!((one("nn-NO"), one("no"), one("nb-NO")), ("nb", "nb", "nb"));
         assert_eq!(
             (one("zh-Hans-SG"), one("zh-HK"), one("zh-Hant-MO")),
             ("zh-CN", "zh-TW", "zh-TW")
@@ -132,5 +172,10 @@ mod tests {
         assert_eq!(pick(list.into_iter()), "fr");
         assert_eq!(texts("pl").get("trayQuit"), "Zakończ");
         assert_eq!(texts("xx").get("trayQuit"), "Quit");
+        assert_eq!(
+            (caps("Listelerin ısı", "tr"), caps("Οι λίστες σας", "el")),
+            ("LİSTELERİN ISI".into(), "ΟΙ ΛΙΣΤΕΣ ΣΑΣ".into())
+        );
+        assert_eq!(caps("listy ż", "pl"), "LISTY Ż");
     }
 }
