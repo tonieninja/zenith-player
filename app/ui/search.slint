@@ -2,7 +2,9 @@
 import { Theme } from "theme.slint";
 import { KeyArea, Press } from "press.slint";
 import { Tr, Keys } from "shell.slint";
+import { Rows } from "rows.slint";
 import { Bevel } from "skin.slint";
+import { RichField, Frost } from "skins.slint";
 import { WithTip } from "tip.slint";
 import { Fly } from "fly.slint";
 import { Thumb, ScrollBar } from "feed.slint";
@@ -76,10 +78,10 @@ export component SearchBox inherits Rectangle {
     // min-height 36 px przegrywa z paddingiem 8+8, ramką i polem tekstowym (21 px przy 14 px tekstu)
     height: Theme.search-h;
     border-radius: skin == "coral" ? 8px : skin == "fjord" ? 4px : Theme.pill;
-    background: skin == "coral" || (skin == "fjord" && !focused) ? Theme.fill : skin != "" ? Theme.bg
+    background: Theme.rich ? transparent : skin == "coral" || (skin == "fjord" && !focused) ? Theme.fill : skin != "" ? Theme.bg
         : lit ? Theme.fade(Theme.accent-2, 0.08) : Theme.ink-a(0.044);
     animate background { duration: Theme.dur(200ms); easing: Theme.ease-out; }
-    border-width: skin == "pixel" ? 0 : 1px;
+    border-width: skin == "pixel" || Theme.rich ? 0 : 1px;
     border-color: skin == "coral" ? (focused ? Theme.accent-1 : transparent) : skin != "" ? Theme.line
         : lit ? Theme.fade(Theme.accent-2, 0.35) : Theme.fade(Theme.accent-2, 0.14);
     animate border-color { duration: Theme.dur(200ms); easing: Theme.ease-out; }
@@ -105,6 +107,11 @@ export component SearchBox inherits Rectangle {
         background: focused ? Theme.accent-1 : Theme.line-strong;
     }
     if skin == "pixel": Bevel { sunken: true; }
+    if Theme.rich: RichField {
+        focused: root.focused;
+        baked: Theme.inset > 0px;
+        lit: true;
+    }
     // inset 0 1px 0 rgba(255,255,255,.05/.08): jasna linia pod górną krawędzią
     if skin == "": Rectangle {
         x: parent.height / 2;
@@ -126,6 +133,9 @@ export component SearchBox inherits Rectangle {
     }
     // zapytanie już szukane; klik zaznacza je całe jak pasek adresu przeglądarki, a dopiero następne ustawiają kursor
     property <bool> whole: true;
+    // skala w hifi jest czarna także w jasnym motywie
+    property <color> strong: Theme.hifi ? Theme.lamp-soft : Theme.text-primary;
+    property <color> soft: Theme.hifi ? Theme.lamp : Theme.text-secondary;
     function enter() {
         input.focus();
         if root.whole {
@@ -145,7 +155,7 @@ export component SearchBox inherits Rectangle {
         Image {
             source: @image-url("icons/search.svg");
             width: 15px;
-            colorize: Theme.text-secondary;
+            colorize: root.soft;
             image-fit: contain;
         }
         Rectangle { width: 12px; }
@@ -159,7 +169,7 @@ export component SearchBox inherits Rectangle {
                 font-size: 14px;
                 font-weight: Theme.fw-semi;
                 letter-spacing: 0.2px;
-                ink: Theme.text-primary;
+                ink: root.strong;
                 label: Tr.get(Find.palette-on ? "palettePlaceholder" : "searchPlaceholder", Tr.rev);
                 accepted => {
                     root.whole = true;
@@ -215,7 +225,7 @@ export component SearchBox inherits Rectangle {
                 font-size: 14px;
                 font-weight: Theme.fw-semi;
                 letter-spacing: 0.2px;
-                color: Theme.text-muted;
+                color: Theme.hifi ? Theme.lamp.with-alpha(0.78) : Theme.text-muted;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -229,7 +239,7 @@ export component SearchBox inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 border-radius: 6px * Theme.round;
                 border-width: 1px;
-                border-color: Theme.ink-a(0.14);
+                border-color: Theme.hifi ? Theme.lamp.with-alpha(0.3) : Theme.ink-a(0.14);
                 accessible-role: button;
                 accessible-label: Tr.get("paletteTitle", Tr.rev) + " (" + Find.palette-key + ")";
                 accessible-action-default => { Find.palette(); }
@@ -237,7 +247,7 @@ export component SearchBox inherits Rectangle {
                     text: Find.palette-key;
                     font-size: 11px;
                     font-weight: Theme.fw-semi;
-                    color: Theme.text-secondary;
+                    color: root.soft;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -264,7 +274,7 @@ export component SearchBox inherits Rectangle {
                     source: @image-url("icons/x.svg");
                     width: 14px;
                     height: 14px;
-                    colorize: wipe-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    colorize: wipe-ta.has-hover ? root.strong : root.soft;
                     animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 }
                 wipe-ta := Press {
@@ -311,7 +321,7 @@ export component SearchBox inherits Rectangle {
                         source: @image-url("icons/audio-lines.svg");
                         width: 15px;
                         height: 15px;
-                        colorize: Find.hearing ? Theme.accent-1 : rec.has-hover ? Theme.text-primary : Theme.text-secondary;
+                        colorize: Find.hearing ? (Theme.hifi ? #ff4a22 : Theme.accent-1) : rec.has-hover ? root.strong : root.soft;
                         animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     }
                     rec := Press {
@@ -488,13 +498,14 @@ export component SuggestList inherits Rectangle {
     // skórki: coral --line 10 px, fjord --edge 8 px, pixel ramka --dk na tle, contrast --line na tle
     property <string> skin: Theme.skin;
     border-radius: skin == "coral" ? 10px : skin == "fjord" ? 8px : 14px * Theme.round;
-    background: skin == "pixel" || skin == "contrast" ? Theme.bg : Theme.raised;
+    background: skin == "pixel" || (skin == "contrast" && !Theme.rich) ? Theme.bg : Theme.raised;
     border-width: 1px;
-    border-color: skin == "coral" || skin == "contrast" ? Theme.line : skin == "fjord" ? Theme.edge : skin == "pixel" ? Theme.dk
+    border-color: Theme.rich ? Theme.sheet-line : skin == "coral" || skin == "contrast" ? Theme.line : skin == "fjord" ? Theme.edge : skin == "pixel" ? Theme.dk
         : Theme.ink-a(0.1);
+    Frost { r: parent.border-radius; }
     drop-shadow-offset-y: skin == "coral" ? 12px : skin == "fjord" ? 8px : 14px;
     drop-shadow-blur: skin == "coral" ? 36px : skin == "fjord" ? 16px : 40px;
-    drop-shadow-color: skin == "pixel" || skin == "contrast" ? transparent
+    drop-shadow-color: skin == "pixel" || (skin == "contrast" && !Theme.rich) ? transparent
         : #000000.with-alpha(skin == "coral" ? 0.4 * Theme.shade + 0.08 : skin == "fjord" ? 0.3 * Theme.shade : 0.55 * Theme.shade);
     TouchArea { scroll-event => { accept } }
     // przewija do wiersza wybranego klawiszami w długiej palecie
@@ -543,6 +554,7 @@ export component SuggestList inherits Rectangle {
                     entry: r;
                     active: i == Find.active;
                     changed active => {
+                        Rows.near(self.active, "suggest", i, "");
                         if self.active {
                             root.reveal(row.y, self.y + self.height);
                         }

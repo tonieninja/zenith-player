@@ -148,6 +148,7 @@ fn broken_lists_and_pages_never_panic() {
         let _ = crate::link_import::parse_apple(t);
         crate::link_import::parse_tidal_embed(t);
         let _ = crate::link_import::classify(t);
+        crate::link_import::other_link(t);
         crate::autoeq::parse_index(t);
         crate::spotify_api::parse_track_list(t);
     });

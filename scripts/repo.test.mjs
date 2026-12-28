@@ -115,6 +115,7 @@ const HOSTS = [
   ['deezer.com', 'Deezer'],
   ['spotify.com', 'Spotify'],
   ['music.apple.com', 'Apple Music'],
+  ['itunes.apple.com', 'Apple Music'],
   ['tidal.com', 'TIDAL'],
   ['last.fm', 'Last.fm'],
   ['audioscrobbler.com', 'Last.fm'],
