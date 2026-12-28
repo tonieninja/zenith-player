@@ -35,7 +35,7 @@ pub fn clock(t: f64) -> String {
 const NOTCH_PX: f64 = if cfg!(windows) { 100.0 } else { 60.0 };
 
 /// Dodatnie w górę.
-pub fn wheel_volume(current: f64, delta_px: f64, fine: bool) -> f64 {
+pub fn wheel_volume(current: f64, delta_px: f64, fine: bool, step: f64) -> f64 {
     let notches = delta_px / NOTCH_PX;
     if notches == 0.0 {
         return current;
@@ -45,22 +45,18 @@ pub fn wheel_volume(current: f64, delta_px: f64, fine: bool) -> f64 {
     } else {
         notches
     };
-    let step = if fine { 0.01 } else { 0.02 };
+    let step = if fine { 0.01 } else { step };
     ((current + n * step).clamp(0.0, 1.0) * 1000.0).round() / 1000.0
 }
 
-/// Do następnej zmiany na ekranie: pełnej sekundy w zegarze albo piksela wypełnienia.
+/// Do następnej zmiany na ekranie: sekundy w zegarze albo piksela wypełnienia. Piksele idą równymi częściami sekundy,
+/// bo każda zmiana to osobne przerysowanie paska.
 pub fn next_tick(t: f64, d: f64, track_px: f64, playing: bool) -> Duration {
-    if !playing {
+    if !playing || !t.is_finite() {
         return Duration::from_millis(500);
     }
-    let to_second = 1.0 - t.fract();
-    let per_px = if d > 0.0 && track_px >= 1.0 {
-        d / track_px
-    } else {
-        1.0
-    };
-    Duration::from_secs_f64(to_second.min(per_px).clamp(0.016, 1.0))
+    let parts = if d > 0.0 { (track_px / d).round().clamp(1.0, 60.0) } else { 1.0 };
+    Duration::from_secs_f64((((t * parts).floor() + 1.0) / parts - t).clamp(0.016, 1.0))
 }
 
 fn saved(key: &str) -> Option<String> {
@@ -145,7 +141,7 @@ fn load_cover(url: String, px: u32) {
         // okładka zmniejszona do 32 × 32 daje kolor motywu
         let color = rgba.as_ref().and_then(|r| {
             let small = image::imageops::resize(r, 32, 32, image::imageops::FilterType::Triangle);
-            crate::appearance::cover_color(small.as_raw())
+            crate::appearance::cover_color(small.as_raw()).map(|c| (c, crate::appearance::second_color(small.as_raw())))
         });
         let img = rgba.map(|r| {
             SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(r.as_raw(), r.width(), r.height())
@@ -155,7 +151,7 @@ fn load_cover(url: String, px: u32) {
             if SHOWN.with(|s| s.borrow().cover_url != url) {
                 return;
             }
-            crate::appearance::set_cover(color);
+            crate::appearance::set_cover(color.map(|c| c.0), color.and_then(|c| c.1));
             with_window(|w| {
                 let now = w.global::<Now>();
                 now.set_has_cover(true);
@@ -186,9 +182,10 @@ fn refresh(w: &AppWindow) -> Duration {
         now.set_title(track["title"].as_str().unwrap_or("").into());
         now.set_track_id(id.as_str().into());
         crate::effects::track_changed();
+        crate::resume::note(&id);
         let episode = crate::episode::is_episode(&track);
         now.set_episode(episode);
-        crate::effects::episode(w, episode);
+        crate::effects::song(w, &id, episode);
         now.set_explicit(track["explicit"].as_bool().unwrap_or(false));
         now.set_can_save(crate::playerview::video_id(&id));
         let url = covers::url(&track, covers::Size::Small);
@@ -290,7 +287,13 @@ fn refresh(w: &AppWindow) -> Duration {
         _ => String::new(),
     };
     let sleep = match &after {
-        Some(kind) => zp::i18n::current().get(if kind == "queue" { "sleepStopsAtQueueEnd" } else { "sleepStopsAfterTrack" }).to_string(),
+        Some(kind) => zp::i18n::current()
+            .get(match kind.as_str() {
+                "queue" => "sleepStopsAtQueueEnd",
+                "album" => "sleepStopsAtAlbumEnd",
+                _ => "sleepStopsAfterTrack",
+            })
+            .to_string(),
         None if left > 0 => zp::i18n::current().get("sleepStopsIn").replace("{n}", &mins),
         None => String::new(),
     };
@@ -322,6 +325,7 @@ fn refresh(w: &AppWindow) -> Duration {
     crate::visualizer::refresh(w);
     crate::video::sync();
     crate::cinema::tick(w);
+    crate::cinema::announce(w, t, d);
     next_tick(t, d, px as f64, playing)
 }
 
@@ -379,7 +383,7 @@ pub fn on_action(a: &str) {
             prefs::put_later("zenith_show_remaining", if on { "1" } else { "0" });
         }),
         "save" => crate::favorites::toggle(),
-        "artist" => crate::trackmenu::go_artist(&headless::current_track()),
+        "artist" => with_window(|w| crate::trackmenu::pick_artist(w, &headless::current_track(), None)),
         "from" => crate::play::open_from(),
         "open-player" => with_window(crate::playerview::open),
         "toggle-player" => with_window(crate::playerview::toggle),
@@ -425,9 +429,9 @@ fn speed_menu(w: &AppWindow, anchor: [f32; 4]) {
     });
 }
 
-const SLEEP_MINUTES: [u64; 5] = [15, 30, 45, 60, 90];
+const SLEEP_MINUTES: [u64; 7] = [5, 15, 30, 45, 60, 90, 120];
 
-/// Minuty, po utworze, na końcu kolejki; „Wyłącz” tylko przy włączonym.
+/// Minuty, po utworze, na końcu albumu i kolejki; „Wyłącz” tylko przy włączonym.
 fn sleep_menu(w: &AppWindow, anchor: [f32; 4]) {
     if crate::menu::is_open("sleep") {
         return crate::menu::close(w);
@@ -450,6 +454,9 @@ fn sleep_menu(w: &AppWindow, anchor: [f32; 4]) {
         })
         .collect();
     items.push(item("track".into(), t.get("sleepAfterTrack").into(), false));
+    if headless::album_goes_on() {
+        items.push(item("album".into(), t.get("sleepAtAlbumEnd").into(), false));
+    }
     items.push(item("queue".into(), t.get("sleepAtQueueEnd").into(), false));
     let (after, left) = na::sleep_now();
     if after.is_some() || left > 0 {
@@ -457,7 +464,7 @@ fn sleep_menu(w: &AppWindow, anchor: [f32; 4]) {
     }
     crate::menu::open(w, "sleep", anchor, items, |_, key| {
         let v = match key {
-            "track" | "queue" => serde_json::json!({ "kind": key }),
+            "track" | "album" | "queue" => serde_json::json!({ "kind": key }),
             "off" => serde_json::Value::Null,
             m => {
                 let now_ms = std::time::SystemTime::now()
@@ -473,8 +480,9 @@ fn sleep_menu(w: &AppWindow, anchor: [f32; 4]) {
 }
 
 /// Skróty głośności: krok od bieżącej wartości, zapisany jak po puszczeniu suwaka.
-pub fn step_volume(by: f64) {
-    set_volume(shown_volume().0 + by, true);
+/// `way`: 1 głośniej, -1 ciszej.
+pub fn step_volume(way: f64) {
+    set_volume(shown_volume().0 + way * crate::plugin_opts::level("volume-step:keys"), true);
 }
 
 /// Głośność i wyciszenie, które słychać: przy castowaniu telewizora, a nie komputera.
@@ -537,7 +545,7 @@ pub fn install(w: &AppWindow, measuring: bool) {
     now.on_wheel_volume(|delta, fine| {
         let (volume, muted) = shown_volume();
         let cur = if muted { 0.0 } else { volume };
-        let next = wheel_volume(cur, delta as f64, fine);
+        let next = wheel_volume(cur, delta as f64, fine, crate::plugin_opts::level("volume-step:wheel"));
         if next != cur {
             set_volume(next, true);
         }
@@ -560,11 +568,11 @@ mod tests {
 
     #[test]
     fn one_wheel_notch_is_two_percent_and_shift_is_one() {
-        assert_eq!(wheel_volume(0.5, NOTCH_PX, false), 0.52);
-        assert_eq!(wheel_volume(0.5, -NOTCH_PX, true), 0.49);
-        assert_eq!(wheel_volume(0.99, 3.0 * NOTCH_PX, false), 1.0);
+        assert_eq!(wheel_volume(0.5, NOTCH_PX, false, 0.02), 0.52);
+        assert_eq!(wheel_volume(0.5, -NOTCH_PX, true, 0.02), 0.49);
+        assert_eq!(wheel_volume(0.99, 3.0 * NOTCH_PX, false, 0.02), 1.0);
         // touchpad: drobne przesunięcia zmieniają głośność proporcjonalnie
-        assert_eq!(wheel_volume(0.5, NOTCH_PX / 10.0, false), 0.502);
+        assert_eq!(wheel_volume(0.5, NOTCH_PX / 10.0, false, 0.02), 0.502);
     }
 
     #[test]
@@ -579,6 +587,8 @@ mod tests {
             next_tick(10.5, 3600.0, 200.0, true),
             Duration::from_millis(500)
         );
+        // piksel co 0,4 s i sekunda razem to dwa rysowania, a nie trzy i pół
+        assert_eq!(next_tick(10.4, 200.0, 480.0, true), Duration::from_millis(100));
         assert_eq!(
             next_tick(0.0, 0.0, 480.0, false),
             Duration::from_millis(500)
