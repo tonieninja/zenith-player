@@ -116,6 +116,27 @@ async fn explore_puts_the_chosen_country_on_trending_and_orders_shelves_like_the
 }
 
 #[tokio::test]
+async fn a_home_page_without_shelves_gives_way_to_explore_and_then_to_an_error() {
+    let empty = || {
+        let text = json!({ "runs": [{ "text": "Not available" }] });
+        list_page(json!([{ "messageRenderer": { "text": text } }]))
+    };
+    let mut parts = Vec::new();
+    shape(&empty(), &mut parts);
+    assert!(parts.contains(&"messageRenderer".into()) && parts.contains(&"Not available".into()));
+    let new = list_page(json!([carousel(
+        "New videos",
+        vec![song("vvvvvvvvvvv", "Clip")]
+    )]));
+    let (http, _) = by_page(vec![("FEmusic_home", empty()), ("FEmusic_explore", new)]);
+    let page = home(&ctx("", http, "en"), &Labels::of("en")).await;
+    assert_eq!(titles(&page.unwrap().sections), ["New videos"]);
+    let (http, _) = by_page(vec![("FEmusic_home", empty())]);
+    let page = home(&ctx("", http, "en"), &Labels::of("en")).await;
+    assert_eq!(page.unwrap_err(), EMPTY_PAGE);
+}
+
+#[tokio::test]
 async fn charts_open_the_trending_20_list_above_the_shelves_for_the_picked_country() {
     let page = list_page(json!([carousel(
         "Top playlists",
@@ -356,6 +377,16 @@ async fn library_reads_two_pages_once_each_and_hides_playlists_changed_here() {
         ),
         ("Renamed", "C")
     );
+    hide_playlist("VLPLlibB", true);
+    let shown = |s: Vec<Section>| {
+        s[0].items
+            .iter()
+            .map(|i| i.title.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(native::overridden(out.clone())), ["C"]);
+    hide_playlist("VLPLlibB", false);
+    assert_eq!(shown(native::overridden(out)), ["Renamed", "C"]);
 
     let (http, log) = by_page(pages);
     let guest = library(&ctx("", http, "en"), &l(), "playlists", true, quiet).await;
@@ -402,6 +433,39 @@ async fn an_artist_page_that_fails_is_empty_instead_of_an_error() {
     let (http, _) = server(|_, _| fake::reply(500, ""));
     let page = json!(artist_page(&ctx("", http, "en"), &l(), "UCdaft").await);
     assert_eq!(page, json!({ "header": null, "sections": [] }));
+}
+
+#[tokio::test]
+async fn an_artist_photo_comes_from_the_page_header_alone() {
+    let thumbs = |urls: &[(&str, u32, u32)]| {
+        let all: Vec<Value> = urls
+            .iter()
+            .map(|(url, w, h)| json!({ "url": url, "width": w, "height": h }))
+            .collect();
+        json!({ "musicThumbnailRenderer": { "thumbnail": { "thumbnails": all } } })
+    };
+    let photo = |header: Value| async move {
+        let (http, log) = answering(json!({ "header": header }));
+        let got = photo_of(&ctx("", http, "en"), "UC9lana").await.unwrap();
+        let sent = log.lock().unwrap();
+        assert_eq!(sent[0].body["browseId"], "UC9lana");
+        let mask = sent[0].header("x-goog-fieldmask").unwrap();
+        assert!(mask.split(',').all(|f| f.starts_with("header.")), "{mask}");
+        got
+    };
+    let at = |size: &str| format!("https://yt3.googleusercontent.com/9l={size}-l90-rj-dcX");
+    let (small, big) = (at("w540-h225"), at("w1557-h648"));
+    let wide = thumbs(&[(small.as_str(), 540, 225), (big.as_str(), 1557, 648)]);
+    let artist = photo(json!({ "musicImmersiveHeaderRenderer": { "thumbnail": wide } })).await;
+    assert_eq!(artist["coverSmall"], at("w120-h120"));
+    assert_eq!(artist["cover"], at("w226-h226"));
+    assert_eq!(artist["coverLarge"], at("w544-h544"));
+    let face = "https://yt3.googleusercontent.com/me=w544-c-h544-k-no";
+    let own = json!({ "musicVisualHeaderRenderer": { "foregroundThumbnail": thumbs(&[(face, 544, 544)]) } });
+    assert_eq!(photo(own).await["cover"], face);
+    assert_eq!(photo(json!({})).await, Value::Null);
+    let (http, _) = server(|_, _| fake::reply(500, ""));
+    assert!(photo_of(&ctx("", http, "en"), "UCx").await.is_err());
 }
 
 #[test]

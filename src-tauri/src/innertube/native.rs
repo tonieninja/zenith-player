@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Instant;
 
 use futures_util::future::join;
@@ -146,6 +146,50 @@ pub(super) async fn explore(ctx: &Ctx, l: &Labels, picked_country: bool) -> Vec<
     let order = ["albums", "trending", "videos", "carousel"];
     merged.sort_by_key(|s| order.iter().position(|k| *k == explore_layout(&s.title)));
     merged
+}
+
+pub const EMPTY_PAGE: &str = "empty page";
+
+pub(super) fn shape(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::Array(a) => a.iter().for_each(|x| shape(x, out)),
+        Value::Object(o) => {
+            for (k, x) in o {
+                if k.ends_with("Renderer") && !out.contains(k) {
+                    out.push(k.clone());
+                }
+                if k == "messageRenderer" {
+                    out.extend(x["text"]["runs"][0]["text"].as_str().map(String::from));
+                }
+                shape(x, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(super) async fn home(ctx: &Ctx, l: &Labels) -> Result<BrowsePage, String> {
+    let data = browse(ctx, json!({ "browseId": "FEmusic_home" }), None).await?;
+    let mut page = page_of(&data, l);
+    if page.sections.is_empty() {
+        let mut parts = Vec::new();
+        shape(&data["contents"], &mut parts);
+        crate::diag::warn(format!("[app] home: {EMPTY_PAGE}: {}", parts.join(", ")));
+        page.sections = explore(ctx, l, false).await;
+    }
+    if page.sections.is_empty() {
+        let charts = charts(ctx, l, "").await;
+        page.sections = charts.map(|c| c.sections).unwrap_or_default();
+    }
+    if page.sections.is_empty() {
+        return Err(EMPTY_PAGE.into());
+    }
+    Ok(page)
+}
+
+pub async fn home_native() -> Result<Value, String> {
+    let (ctx, l) = native()?;
+    to_json(home(&ctx, &l).await?)
 }
 
 pub async fn explore_native() -> Result<Value, String> {
@@ -445,6 +489,29 @@ pub async fn artist_opened_native(
     Ok(got)
 }
 
+const PHOTO_FIELDS: &str = "header.musicImmersiveHeaderRenderer.thumbnail,\
+header.musicVisualHeaderRenderer.foregroundThumbnail";
+
+pub(super) async fn photo_of(ctx: &Ctx, id: &str) -> Result<Value, String> {
+    let page = json!({ "browseId": id });
+    let data = super::releases::masked(ctx, "browse", page, PHOTO_FIELDS).await?;
+    Ok(artist_photo(&data).unwrap_or_default())
+}
+
+pub async fn artist_photo_native(of: String) -> Result<Value, String> {
+    let id = match is_video_id(&of) {
+        true => {
+            let refs = track_refs_native(of).await?;
+            refs["artistId"].as_str().unwrap_or_default().to_string()
+        }
+        false => of,
+    };
+    if !id.starts_with("UC") {
+        return Ok(Value::Null);
+    }
+    photo_of(&native()?.0, &id).await
+}
+
 const MIX_PAGES: usize = 2;
 const PLAYLIST_PAGES: usize = 50;
 
@@ -463,6 +530,8 @@ pub struct PlaylistLoad {
     saved: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     suggest: Option<String>,
+    #[serde(flatten)]
+    info: ListInfo,
     #[serde(skip)]
     covers: Option<Value>,
 }
@@ -514,6 +583,7 @@ pub(super) async fn load_items(
                 saved,
                 suggest,
                 covers,
+                info,
                 ..
             } = head;
             let mut load = PlaylistLoad {
@@ -522,6 +592,7 @@ pub(super) async fn load_items(
                 playlist_id,
                 saved,
                 suggest,
+                info,
                 covers,
                 ..Default::default()
             };
@@ -759,7 +830,14 @@ pub async fn credits_native(video_id: String) -> Result<Value, String> {
 
 pub async fn tracks_by_id_native(ids: Vec<String>) -> Result<Vec<Value>, String> {
     let (ctx, l) = native()?;
-    let data = post_json(&ctx, "music/get_queue", json!({ "videoIds": ids }), 15).await?;
+    let ask = || post_json(&ctx, "music/get_queue", json!({ "videoIds": ids }), 15);
+    let data = match ask().await {
+        Ok(data) => data,
+        Err(_) => {
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            ask().await?
+        }
+    };
     match to_json(extract_all_tracks(&data["queueDatas"], &l))? {
         Value::Array(a) => Ok(a),
         _ => Ok(Vec::new()),
@@ -860,9 +938,23 @@ pub(super) fn remember_override(endpoint: &str, body: &Value) {
     all.insert(id.into(), (change, Instant::now()));
 }
 
-fn overridden(mut sections: Vec<Section>) -> Vec<Section> {
+static HIDDEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+pub fn hide_playlist(id: &str, on: bool) {
+    let id = to_plain_playlist_id(id).to_string();
+    let mut all = HIDDEN.lock().unwrap_or_else(|e| e.into_inner());
+    match on {
+        true => all.insert(id),
+        false => all.remove(&id),
+    };
+}
+
+pub(super) fn overridden(mut sections: Vec<Section>) -> Vec<Section> {
     let all = OVERRIDES.lock().unwrap_or_else(|e| e.into_inner());
+    let hidden = HIDDEN.lock().unwrap_or_else(|e| e.into_inner());
     for s in &mut sections {
+        s.items
+            .retain(|i| !hidden.contains(to_plain_playlist_id(&i.id)));
         s.items
             .retain_mut(|i| match all.get(to_plain_playlist_id(&i.id)) {
                 Some((change, at)) if at.elapsed() < OVERRIDE_FOR => match change {
@@ -1142,6 +1234,7 @@ pub async fn account_native() -> Option<Value> {
 pub async fn action_native(endpoint: String, body: Value) -> Result<Option<String>, String> {
     let (ctx, _) = native()?;
     let out = action(&ctx, &endpoint, body.clone()).await?;
+    super::early().clear();
     remember_override(&endpoint, &body);
     if let Some(id) = body["playlistId"].as_str().map(to_plain_playlist_id) {
         crate::kept::forget(&format!("list:VL{id}"));
