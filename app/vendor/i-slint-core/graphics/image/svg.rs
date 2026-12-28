@@ -14,8 +14,8 @@ pub struct ParsedSVG {
     svg_tree: usvg::Tree,
     cache_key: ImageCacheKey,
     weight_in_bytes: usize,
-    /// Zenith: ostatni obrazek tej ikony, bo nowa strona rysuje te same ikony w tym samym rozmiarze.
-    last: core::cell::RefCell<Option<SharedImageBuffer>>,
+    /// Zenith: ostatnie obrazki tej ikony, bo nowa strona i rosnący przycisk rysują ją znów w tych samych rozmiarach.
+    last: core::cell::RefCell<alloc::vec::Vec<SharedImageBuffer>>,
 }
 
 impl super::OpaqueImage for ParsedSVG {
@@ -82,7 +82,7 @@ impl ParsedSVG {
         };
 
         let size: crate::graphics::IntSize = [target_size.width(), target_size.height()].into();
-        if let Some(last) = self.last.borrow().as_ref().filter(|last| last.size() == size) {
+        if let Some(last) = self.last.borrow().iter().find(|last| last.size() == size) {
             return Ok(last.clone());
         }
 
@@ -96,9 +96,13 @@ impl ParsedSVG {
 
         resvg::render(tree, transform, &mut skia_buffer);
         let image = SharedImageBuffer::RGBA8Premultiplied(buffer);
-        // bufor przeżywa stronę, więc tylko dla ikon: najwyżej 16 KB na sztukę
+        // bufory przeżywają stronę, więc tylko dla ikon: razem najwyżej 16 KB na sztukę
         if size.area() <= 64 * 64 {
-            *self.last.borrow_mut() = Some(image.clone());
+            let mut last = self.last.borrow_mut();
+            last.push(image.clone());
+            while last.iter().map(|i| i.size().area()).sum::<u32>() > 64 * 64 {
+                last.remove(0);
+            }
         }
         Ok(image)
     }

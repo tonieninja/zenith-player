@@ -79,6 +79,21 @@ slint::slint! {
         }
         if note: Rectangle { x: 100px; y: 200px; width: 260px; height: 50px; background: #10203080; border-radius: 12px; }
     }
+
+    export component Still inherits Window {
+        in property <Line> line;
+        width: 480px;
+        height: 360px;
+        Rectangle {
+            background: root.line.on ? root.line.tint : transparent;
+            animate background { duration: 150ms; }
+        }
+        Rectangle {
+            opacity: root.line.dim;
+            animate opacity { duration: 0ms; }
+            Rectangle { background: green; }
+        }
+    }
 }
 
 thread_local! {
@@ -104,6 +119,48 @@ impl LineBufferProvider for Screen<'_> {
     fn process_line(&mut self, y: usize, x: Range<usize>, draw: impl FnOnce(&mut [Rgb8Pixel])) {
         draw(&mut self.0[y * W..][x]);
     }
+}
+
+#[test]
+fn an_unchanged_value_does_not_animate() {
+    slint::platform::set_platform(Box::new(Two)).unwrap();
+    let page = Still::new().unwrap();
+    page.show().unwrap();
+    let window = WINDOWS.with_borrow(|all| all[0].clone());
+    window.set_size(slint::PhysicalSize::new(W as u32, H as u32));
+    let mut screen = vec![Rgb8Pixel::default(); W * H];
+    let mut moves = |on, dim| {
+        page.set_line(Line { tint: slint::Color::from_rgb_u8(200, 40, 40), on, dim });
+        window.draw_if_needed(|r| {
+            r.render_by_line(Screen(&mut screen));
+        });
+        window.has_active_animations()
+    };
+    moves(false, 0.0);
+    assert!(!moves(false, 1.0));
+    assert!(moves(true, 1.0));
+}
+
+#[test]
+fn a_finished_animation_is_drawn_once() {
+    slint::platform::set_platform(Box::new(Two)).unwrap();
+    let page = Still::new().unwrap();
+    page.show().unwrap();
+    let window = WINDOWS.with_borrow(|all| all[0].clone());
+    window.set_size(slint::PhysicalSize::new(W as u32, H as u32));
+    let mut screen = vec![Rgb8Pixel::default(); W * H];
+    let mut drawn = || {
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        slint::platform::update_timers_and_animations();
+        window.request_redraw();
+        let mut size = Default::default();
+        window.draw_if_needed(|r| size = r.render_by_line(Screen(&mut screen)).bounding_box_size());
+        size.width * size.height
+    };
+    drawn();
+    page.set_line(Line { dim: 1.0, ..Default::default() });
+    assert_eq!(drawn(), (W * H) as u32);
+    assert_eq!(drawn(), 0);
 }
 
 fn differences(a: &[Rgb8Pixel], b: &[Rgb8Pixel]) -> usize {
@@ -192,6 +249,19 @@ fn an_icon_of_the_same_size_is_drawn_once() {
     };
     assert!(icon(24));
     assert!(!icon(65));
+}
+
+#[test]
+fn a_growing_icon_is_drawn_once_per_size() {
+    use i_slint_core::graphics::{ImageInner, SharedImageBuffer};
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle r="9"/></svg>"#;
+    let image = slint::Image::load_from_svg_data(svg).unwrap();
+    let at = |side: u32| match <&ImageInner>::from(&image).render_to_buffer(Some([side, side].into())) {
+        Some(SharedImageBuffer::RGBA8Premultiplied(px)) => px.as_bytes().as_ptr() as usize,
+        _ => panic!("brak obrazka"),
+    };
+    let grown: Vec<_> = (19..24).map(at).collect();
+    assert_eq!(grown, (19..24).map(at).collect::<Vec<_>>());
 }
 
 #[test]

@@ -170,6 +170,16 @@ impl<T: InterpolatedPropertyValue + Clone> PropertyValueAnimationData<T> {
         Some(rel_vel * self.from_value.scalar_delta(to_value))
     }
 
+    /// Zenith: ostatni krok nie zależy już od zegara, bo element malował się po nim drugi raz z tą samą wartością.
+    fn step(&mut self) -> (T, bool) {
+        let (val, finished) =
+            crate::properties::evaluate_no_tracking(|| self.compute_interpolated_value());
+        if !finished || self.to_value.as_ref() != Some(&val) {
+            crate::animations::current_tick();
+        }
+        (val, finished)
+    }
+
     /// Single iteration of the animation
     pub fn compute_interpolated_value(&mut self) -> (T, bool) {
         // If animation is disabled, immediately return the target value
@@ -384,7 +394,7 @@ impl<T: InterpolatedPropertyValue + Clone, A: Fn() -> AnimationDetail> BindingCa
         );
         match self.state.get() {
             AnimatedBindingState::Animating => {
-                let (val, finished) = self.animation_data.borrow_mut().compute_interpolated_value();
+                let (val, finished) = self.animation_data.borrow_mut().step();
                 *value = val;
                 if finished {
                     self.state.set(AnimatedBindingState::NotAnimating)
@@ -408,7 +418,13 @@ impl<T: InterpolatedPropertyValue + Clone, A: Fn() -> AnimationDetail> BindingCa
                 // Safety: `new_to_value` is a valid mutable reference matching the
                 // original binding's value type
                 unsafe { self.original_binding.update(&mut new_to_value as *mut T) };
+                // Zenith: przy pierwszej zmianie nie ma poprzedniego celu, a ruch z wartości do niej samej malował 150 ms
+                let still = new_to_value == *value && self.carried_velocity.get() == 0.0;
                 animation_data.to_value = Some(new_to_value);
+                if still {
+                    self.state.set(AnimatedBindingState::NotAnimating);
+                    return BindingResult::KeepBinding;
+                }
 
                 if animation_data.to_value != previous_to_value {
                     animation_data.state = AnimationState::Delaying;
@@ -431,7 +447,7 @@ impl<T: InterpolatedPropertyValue + Clone, A: Fn() -> AnimationDetail> BindingCa
                 }
 
                 self.state.set(AnimatedBindingState::Animating);
-                let (val, finished) = animation_data.compute_interpolated_value();
+                let (val, finished) = animation_data.step();
                 *value = val;
                 if finished {
                     self.state.set(AnimatedBindingState::NotAnimating)
