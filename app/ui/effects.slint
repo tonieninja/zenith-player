@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { KeyArea, SlideKeys } from "press.slint";
 import { Tr, Nav } from "shell.slint";
 import { Switch } from "switch.slint";
+import { RichFace, RichTrack, Dial, Frost } from "skins.slint";
 
 export global Fx {
     in property <bool> open;
@@ -30,6 +31,10 @@ export global Fx {
     in property <bool> practice-ready;
     in property <string> practice-hint;
     in property <[int]> practice-levels;
+    // efekty zapisane przy tym jednym utworze
+    in property <bool> own;
+    in property <bool> own-can;
+    callback own-toggle();
     callback practice-toggle();
     callback practice-level(int, int);
     callback pick-preset(string);
@@ -65,7 +70,14 @@ export component StepSlider inherits Rectangle {
     property <length> knob-x: root.count > 1 ? root.travel * root.index / (root.count - 1) : 0;
     width: 140px;
     height: 16px;
-    Rectangle {
+    if Theme.hifi: Dial { x: 2px; width: parent.width - 4px; lit: true; }
+    if Theme.rich: RichTrack {
+        x: 8px;
+        width: root.travel;
+        at: root.knob-x / root.travel;
+        lit: ta.has-hover;
+    }
+    if !Theme.rich: Rectangle {
         y: 4px;
         height: 8px;
         border-radius: 4px;
@@ -81,7 +93,7 @@ export component StepSlider inherits Rectangle {
             background: Theme.primary;
         }
     }
-    Rectangle {
+    if !Theme.rich: Rectangle {
         x: root.knob-x;
         width: 16px;
         height: 16px;
@@ -121,12 +133,17 @@ export component PlainButton inherits Rectangle {
     height: 10px + Theme.lh(13px) + 10px + 2px;
     border-radius: 10px * Theme.round;
     border-width: 1px;
-    border-color: Theme.ink-a(0.14);
-    background: ta.pressed ? Theme.ink-a(0.18) : ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    border-color: Theme.rich ? transparent : Theme.ink-a(0.14);
+    background: Theme.rich ? transparent : ta.pressed ? Theme.ink-a(0.18) : ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
     animate background { duration: Theme.dur(120ms); easing: Theme.ease-out; }
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
+    if Theme.rich: RichFace {
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+        radius: root.border-radius;
+    }
     text := Text {
         text: root.label;
         font-size: 13px;
@@ -212,14 +229,20 @@ component PresetButton inherits Rectangle {
     height: 16px + Theme.lh(12.5px) + 2px;
     border-radius: 10px * Theme.round;
     border-width: root.active ? 0 : 1px;
-    border-color: Theme.ink-a(0.1);
-    background: root.active ? Theme.primary : ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    border-color: Theme.rich ? transparent : Theme.ink-a(0.1);
+    background: Theme.rich ? transparent : root.active ? Theme.primary : ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    if Theme.rich: RichFace {
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+        on: root.active;
+        radius: root.border-radius;
+    }
     Text {
         text: root.text;
         font-size: 12.5px;
         font-weight: Theme.fw-bold;
-        color: root.active ? Theme.on-primary : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        color: root.active ? (Theme.rich ? Theme.btn-ink(Theme.on-primary, true) : Theme.on-primary) : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
         animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -264,9 +287,14 @@ component AbButton inherits Rectangle {
     opacity: root.enabled ? 1 : 0.4;
     border-radius: Theme.pill;
     border-width: 1px;
-    border-color: root.phase == "ab" ? #f472b6bf : root.phase == "a" ? #a78bfab3 : Theme.ink-a(0.18);
+    border-color: root.phase == "ab" ? #f472b6bf : root.phase == "a" ? #a78bfab3 : Theme.rich ? transparent : Theme.ink-a(0.18);
     background: root.phase == "ab" ? @linear-gradient(90deg, #a78bfa47 0%, #f472b647 100%) : transparent;
     animate border-color, background { duration: Theme.dur(200ms); }
+    if Theme.rich && root.phase == "off": RichFace {
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+        radius: 8px;
+    }
     row := HorizontalLayout {
         alignment: center;
         spacing: 3px;
@@ -316,7 +344,8 @@ export component EffectsPanel inherits Rectangle {
     border-radius: 16px * Theme.round;
     background: Theme.raised;
     border-width: Theme.line-w;
-    border-color: Theme.skin == "contrast" ? Theme.line : Theme.ink-a(0.12);
+    border-color: Theme.rich ? Theme.sheet-line : Theme.skin == "contrast" ? Theme.line : Theme.ink-a(0.12);
+    Frost { r: parent.border-radius; }
     drop-shadow-offset-y: 18px;
     drop-shadow-blur: 50px;
     drop-shadow-color: #000000.with-alpha(0.55 * Theme.shade);
@@ -438,6 +467,23 @@ export component EffectsPanel inherits Rectangle {
                 index: Fx.reverb;
                 shown: Fx.reverb-text;
                 changed(i) => { Fx.step("reverb", i); }
+            }
+            if Fx.own-can: HorizontalLayout {
+                spacing: 16px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: Tr.get("fxOnlySong", Tr.rev);
+                    font-size: 13px;
+                    font-weight: Theme.fw-bold;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                Switch {
+                    label: Tr.get("fxOnlySong", Tr.rev);
+                    on: Fx.own;
+                    toggled => { Fx.own-toggle(); }
+                }
             }
             HorizontalLayout {
                 spacing: 16px;
