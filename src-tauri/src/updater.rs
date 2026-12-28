@@ -10,7 +10,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 const PUBKEY: &str = "RWSbKBM6p49T/dub/IPCVjL6Tmu0YHAddHe7aNhjsiOw092RI5AIORGU";
-const FEED: &str =
+pub(crate) const FEED: &str =
     "https://github.com/tonieninja/zenith-player/releases/latest/download/latest.json";
 const BETA_FEED: &str = "https://zenithplayer.me/beta/latest.json";
 const HOLD_SECS: i64 = 24 * 3600;
@@ -109,9 +109,15 @@ pub fn can_install() -> bool {
     match k {
         Kind::Managed => false,
         Kind::Portable | Kind::AppImage => can_install_quietly(),
-        Kind::Rpm => !cfg!(debug_assertions) && !rpm_wants_signature(),
+        Kind::Deb => !cfg!(debug_assertions) && has_pkexec(),
+        Kind::Rpm => !cfg!(debug_assertions) && has_pkexec() && !rpm_wants_signature(),
         _ => !cfg!(debug_assertions),
     }
+}
+
+fn has_pkexec() -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("pkexec").is_file()))
 }
 
 pub(crate) fn rpm_wants_signature() -> bool {
@@ -179,18 +185,21 @@ fn parse(v: &str) -> Option<semver::Version> {
     semver::Version::parse(v.trim().trim_start_matches(['v', 'V'])).ok()
 }
 
+pub(crate) fn seconds(date: &str) -> Option<i64> {
+    let rfc = &time::format_description::well_known::Rfc3339;
+    let date = time::OffsetDateTime::parse(date, rfc).ok()?;
+    Some(date.unix_timestamp())
+}
+
 fn offer(m: Manifest, current: &str, key: &str) -> Option<Package> {
     if parse(&m.version)? <= parse(current)? {
         return None;
     }
     let mut platforms = m.platforms;
     let a = platforms.remove(key)?;
-    let date = m.pub_date.as_deref().and_then(|d| {
-        time::OffsetDateTime::parse(d, &time::format_description::well_known::Rfc3339).ok()
-    });
     Some(Package {
         version: m.version,
-        published: date.map(time::OffsetDateTime::unix_timestamp),
+        published: m.pub_date.as_deref().and_then(seconds),
         url: a.url,
         signature: a.signature,
     })
@@ -278,14 +287,21 @@ fn stage_dir() -> Result<PathBuf, String> {
 const READY: &str = "ready.txt";
 const TRIED: &str = "tried.txt";
 
-pub fn clean_up(current: &str) -> bool {
-    let mut failed = false;
+pub fn clean_up(current: &str) -> Option<String> {
+    let mut failed = None;
     if let Ok(dir) = crate::host::cache_dir() {
         let update = dir.join("update");
         let newer = |f: &str| {
             std::fs::read_to_string(update.join(f)).is_ok_and(|v| parse(&v) > parse(current))
         };
-        failed = newer(TRIED);
+        let tried = std::fs::read_to_string(update.join(TRIED)).unwrap_or_default();
+        failed = unfinished(&tried, current);
+        if matches!(kind(), Kind::Deb | Kind::Rpm) && failed.as_deref() == Some("") {
+            return None;
+        }
+        if let Some(why) = &failed {
+            crate::diag::warn(format!("[zenith] the last update did not install: {why}"));
+        }
         let _ = std::fs::remove_file(update.join(TRIED));
         if !newer(READY) {
             let _ = std::fs::remove_dir_all(&update);
@@ -296,6 +312,20 @@ pub fn clean_up(current: &str) -> bool {
         let _ = std::fs::remove_file(with_suffix(&file, "old"));
     }
     failed
+}
+
+fn unfinished(tried: &str, current: &str) -> Option<String> {
+    let mut lines = tried.lines().map(str::trim).filter(|l| !l.is_empty());
+    let version = parse(lines.next()?)?;
+    if version <= parse(current)? {
+        return None;
+    }
+    let code = lines.next().unwrap_or_default();
+    Some(match code {
+        "126" => "the password window was closed".into(),
+        "127" => "wrong password, or no polkit agent to ask for it".into(),
+        _ => lines.next().unwrap_or(code).to_string(),
+    })
 }
 
 fn file_name(kind: Kind) -> &'static str {
@@ -428,10 +458,11 @@ pub fn apply_on_exit() {
     let _g = APPLYING.lock().unwrap_or_else(|e| e.into_inner());
     let Some(s) = staged().take() else { return };
     let relaunch = RELAUNCH.load(Ordering::SeqCst);
-    let _ = std::fs::write(s.file.with_file_name(TRIED), &s.version);
+    let tried = s.file.with_file_name(TRIED);
+    let _ = std::fs::write(&tried, &s.version);
     let done = verified(&s.file, &s.sha).and_then(|()| apply(kind(), &s.file, relaunch));
     if let Err(e) = done {
-        crate::diag::warn(format!("[zenith] update {}: {e}", s.version));
+        let _ = std::fs::write(&tried, format!("{}\n{e}", s.version));
         if let Some(own) = target(kind())
             .or_else(|| std::env::current_exe().ok())
             .filter(|_| relaunch)
@@ -452,8 +483,8 @@ fn verified(file: &Path, sha: &[u8; 32]) -> Result<(), String> {
 fn apply(kind: Kind, file: &Path, relaunch: bool) -> Result<(), String> {
     match kind {
         Kind::Nsis | Kind::Msi => run_installer(kind, file, relaunch).map_err(|e| e.to_string()),
-        Kind::Deb => elevated("dpkg", "-i", file, relaunch),
-        Kind::Rpm => elevated("rpm", "-U", file, relaunch),
+        Kind::Deb => elevated("dpkg", "-i", file, relaunch).map_err(|e| e.to_string()),
+        Kind::Rpm => elevated("rpm", "-U", file, relaunch).map_err(|e| e.to_string()),
         Kind::Portable | Kind::AppImage => {
             let own = target(kind).ok_or("unknown program file")?;
             swap_exe(&own, file).map_err(|e| e.to_string())?;
@@ -510,19 +541,31 @@ fn run_installer(kind: Kind, _: &Path, relaunch: bool) -> std::io::Result<()> {
     Err(std::io::Error::other(installer_script(kind, 0, relaunch)))
 }
 
-fn elevated(tool: &str, flag: &str, file: &Path, relaunch: bool) -> Result<(), String> {
-    let ok = Command::new("pkexec")
-        .args([tool, flag])
-        .arg(file)
-        .status()
-        .map_err(|e| e.to_string())?;
-    if !ok.success() {
-        return Err(format!("{tool}: {ok}"));
-    }
-    if relaunch {
-        relaunch_after_exit(&std::env::current_exe().map_err(|e| e.to_string())?);
-    }
-    Ok(())
+const ELEVATED: &str = r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
+said=$(pkexec "$2" "$3" "$4" 2>&1 >/dev/null)
+code=$?
+[ "$code" -eq 0 ] || printf '\n%s\n%s\n' "$code" "$said" >>"$5"
+[ -z "$6" ] || exec "$6""#;
+
+fn elevated(tool: &str, flag: &str, file: &Path, relaunch: bool) -> std::io::Result<()> {
+    let own = if relaunch {
+        std::env::current_exe()?
+    } else {
+        PathBuf::new()
+    };
+    Command::new("setsid")
+        .args([
+            "sh",
+            "-c",
+            ELEVATED,
+            "sh",
+            &std::process::id().to_string(),
+            tool,
+            flag,
+        ])
+        .args([file, &file.with_file_name(TRIED), &own])
+        .spawn()
+        .map(|_| ())
 }
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -756,6 +799,76 @@ mod tests {
             "ciche zamknięcie nie otwiera programu"
         );
         assert!(!installer_script(Kind::Msi, 7, false).contains("AUTOLAUNCHAPP"));
+    }
+
+    #[test]
+    fn a_failed_install_tells_why_after_the_next_start() {
+        let why = |tried: &str| unfinished(tried, "5.0.1");
+        assert_eq!(why(""), None);
+        assert_eq!(
+            why("5.0.1\n\n2\ndpkg: error"),
+            None,
+            "it is running already"
+        );
+        assert_eq!(why("5.0.2").as_deref(), Some(""));
+        assert_eq!(
+            why("5.0.2\nstaged update changed on disk").as_deref(),
+            Some("staged update changed on disk")
+        );
+        assert_eq!(
+            why("5.0.2\n126\nError").as_deref(),
+            Some("the password window was closed")
+        );
+        let busy = "dpkg: error: dpkg frontend lock was locked by another process with pid 7";
+        assert_eq!(
+            why(&format!("5.0.2\n2\n{busy}\nNote: x\n")).as_deref(),
+            Some(busy)
+        );
+        assert_eq!(why("5.0.2\n1\n\n").as_deref(), Some("1"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_elevated_script_keeps_the_reason_and_always_reopens_zenith() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("zenith-pkexec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = |name: &str, body: &str| {
+            let file = dir.join(name);
+            std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            file
+        };
+        let own = script("zenith", "touch \"$(dirname \"$0\")/back\"");
+        let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+        for (body, want) in [
+            ("echo unpacking; exit 0", None),
+            (
+                "echo 'dpkg: error: locked' >&2; exit 2",
+                Some("dpkg: error: locked"),
+            ),
+        ] {
+            script("pkexec", body);
+            let tried = dir.join(TRIED);
+            std::fs::write(&tried, "5.0.2").unwrap();
+            let ok = Command::new("sh")
+                .args(["-c", ELEVATED, "sh", "99999999", "dpkg", "-i", "zenith.deb"])
+                .args([&tried, &own])
+                .env("PATH", &path)
+                .status()
+                .unwrap();
+            assert!(ok.success());
+            assert!(std::fs::remove_file(dir.join("back")).is_ok());
+            let said = std::fs::read_to_string(&tried).unwrap();
+            assert_eq!(
+                unfinished(&said, "5.0.1")
+                    .filter(|w| !w.is_empty())
+                    .as_deref(),
+                want
+            );
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
