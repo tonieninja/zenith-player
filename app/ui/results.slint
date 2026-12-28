@@ -1,7 +1,7 @@
 // Wyniki wyszukiwania: filtry, najlepszy wynik, lista i stany puste.
 import { Theme } from "theme.slint";
 import { KeyArea, Press } from "press.slint";
-import { RowPress, Rows } from "rows.slint";
+import { RowPress, RowLink, RowHeart, Rows } from "rows.slint";
 import { Tr } from "shell.slint";
 import { Now } from "player.slint";
 import { Fly } from "fly.slint";
@@ -92,10 +92,14 @@ export component ResultRow inherits Rectangle {
     callback pick(bool, bool);
     callback clicked(bool);
     callback menu(length, length);
+    // wykonawca utworu prowadzi na swoją stronę („artist”), a utwór ma serce („like”)
+    in property <bool> links;
+    callback link(string);
     property <bool> track: can-pick && item.kind == "track";
     property <bool> round: item.kind == "artist" || item.kind == "profile";
     property <bool> current: item.id != "" && (item.id == Now.track-id || item.id == Now.from-id);
     property <bool> hover: ta.has-hover;
+    property <bool> on-artist;
     // pixel: wiersz pod kursorem jest granatowy, a wszystko w nim białe
     property <bool> sel: hover && Theme.skin == "pixel";
     height: root.pad-y + 50px + root.pad-y;
@@ -137,7 +141,7 @@ export component ResultRow inherits Rectangle {
         }
         VerticalLayout {
             x: art.x + art.width + 14px;
-            width: max(0, (own.visible ? own.x : badge.visible ? badge.x : parent.width - root.pad-x + 14px) - 14px - self.x);
+            width: max(0, (own.visible ? own.x : heart.visible ? heart.x : badge.visible ? badge.x : parent.width - root.pad-x + 14px) - 14px - self.x);
             alignment: center;
             spacing: 3px;
             Text {
@@ -157,23 +161,35 @@ export component ResultRow inherits Rectangle {
                         tint: root.sel ? #ffffff : Theme.text-secondary;
                     }
                 }
-                Text {
+                RowLink {
+                    live: root.links && root.item.kind == "track" && ta.has-hover;
+                    mx: ta.absolute-position.x + ta.mouse-x;
+                    my: ta.absolute-position.y + ta.mouse-y;
+                    changed hit => { root.on-artist = self.hit; }
                     text: root.item.sub;
                     font-size: 12px;
                     font-weight: Theme.fw-medium;
-                    color: root.sel ? #ffffff : Theme.text-secondary;
-                    overflow: elide;
+                    color: root.sel ? #ffffff : self.hit ? Theme.text-primary : Theme.text-secondary;
                 }
             }
         }
         own := Text {
             visible: self.text != "";
-            x: (badge.visible ? badge.x - 14px : parent.width - root.pad-x) - self.width;
+            x: (heart.visible ? heart.x - 14px : badge.visible ? badge.x - 14px : parent.width - root.pad-x) - self.width;
             width: self.preferred-width;
             text: root.narrow ? root.item.own-n : root.item.own;
             font-size: 12px;
             color: root.sel ? #ffffff : Theme.text-muted;
             vertical-alignment: center;
+        }
+        heart := RowHeart {
+            visible: root.links && root.item.kind == "track";
+            x: (badge.visible ? badge.x - 14px : parent.width - root.pad-x) - self.width;
+            song: root.item.id;
+            live: ta.has-hover;
+            mx: ta.absolute-position.x + ta.mouse-x;
+            my: ta.absolute-position.y + ta.mouse-y;
+            sel: root.sel;
         }
         badge := KindBadge {
             visible: root.item.badge != "";
@@ -210,6 +226,10 @@ export component ResultRow inherits Rectangle {
         clicked => {
             if root.track && (root.selecting || self.ctrl || self.shift) {
                 root.pick(self.ctrl, self.shift);
+                return;
+            }
+            if heart.hit || (root.on-artist && root.links) {
+                root.link(heart.hit ? "like" : "artist");
                 return;
             }
             // klik w nakładkę okładki odtwarza od razu
@@ -292,8 +312,14 @@ component ResultHero inherits Rectangle {
         }
         art-ta := TouchArea {
             mouse-cursor: pointer;
+            changed has-hover => { Rows.near(self.has-hover, "", 0, root.item.id); }
             clicked => { root.visit(); }
-            pointer-event(e) => { root.ctx(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                    Rows.pressed("", 0, root.item.id);
+                }
+                root.ctx(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
         }
     }
     text := VerticalLayout {
@@ -330,9 +356,10 @@ component ResultHero inherits Rectangle {
                     height: self.preferred-height;
                     y: (parent.height - self.height) / 2;
                     text: line;
-                    font-size: root.fs;
-                    font-weight: Theme.fw-black;
-                    letter-spacing: -2px;
+                    font-size: root.fs * Theme.head-k;
+                    font-family: Theme.head-font;
+                    font-weight: Theme.fw-head;
+                    letter-spacing: -2px * Theme.head-s;
                     color: Theme.text-primary;
                     vertical-alignment: center;
                     overflow: elide;
@@ -347,9 +374,10 @@ component ResultHero inherits Rectangle {
                     probe := Text {
                         visible: false;
                         text: line;
-                        font-size: root.fs;
-                        font-weight: Theme.fw-black;
-                        letter-spacing: -2px;
+                        font-size: root.fs * Theme.head-k;
+                        font-family: Theme.head-font;
+                        font-weight: Theme.fw-head;
+                        letter-spacing: -2px * Theme.head-s;
                     }
                 }
             }
@@ -406,6 +434,7 @@ component ResultHero inherits Rectangle {
         y: text.y + title.y;
         width: text.width;
         height: title.height;
+        changed has-hover => { Rows.near(self.has-hover, "", 0, root.item.id); }
         clicked => { root.visit(); }
         pointer-event(e) => { root.ctx(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
     }
@@ -609,6 +638,8 @@ export component ResultsView inherits Rectangle {
                 pick(ctrl, shift) => { Results.select(i, ctrl, shift); }
                 clicked(play) => { Results.open(i, play); }
                 menu(x, y) => { TrackCtx.open("results", i, 0, x, y); }
+                links: true;
+                link(what) => { TrackCtx.go("results", i, what); }
             }
             if Results.connect: EmptyState {
                 title: "Spotify";
