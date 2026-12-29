@@ -515,8 +515,13 @@ pub fn update_animations(now: Instant) {
 
 pub(crate) fn slow_down_factor() -> u32 {
     #[cfg(feature = "std")]
-    if let Ok(val) = std::env::var("SLINT_SLOW_ANIMATIONS") {
-        return val.parse().unwrap_or(2).max(1);
+    {
+        // Zenith: pytanie systemu o zmienną w każdym obiegu pętli brało ok. 1% czasu wątku okna
+        static FACTOR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        *FACTOR.get_or_init(|| {
+            std::env::var("SLINT_SLOW_ANIMATIONS").map_or(1, |v| v.parse().unwrap_or(2).max(1))
+        })
     }
+    #[cfg(not(feature = "std"))]
     1
 }

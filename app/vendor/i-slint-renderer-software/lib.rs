@@ -451,6 +451,41 @@ fn physical_region_count_excludes_clipped_rectangles() {
     assert_eq!(physical.rectangles[0].max, euclid::point2(10, 14));
 }
 
+/// Adds a range to the sorted ranges, joining the ones it touches.
+fn insert_range(line_ranges: &mut Vec<core::ops::Range<i16>>, range: core::ops::Range<i16>) {
+    let mut tmp = Some(range);
+    line_ranges.retain_mut(|it| {
+        if let Some(r) = &mut tmp {
+            if it.end < r.start {
+                true
+            } else if it.start <= r.start {
+                if it.end >= r.end {
+                    tmp = None;
+                    return true;
+                }
+                r.start = it.start;
+                false
+            } else if it.start <= r.end {
+                if it.end <= r.end {
+                    false
+                } else {
+                    it.start = r.start;
+                    tmp = None;
+                    true
+                }
+            } else {
+                core::mem::swap(it, r);
+                true
+            }
+        } else {
+            true
+        }
+    });
+    if let Some(r) = tmp {
+        line_ranges.push(r);
+    }
+}
+
 /// Computes what are the x ranges that intersects the region for specified y line.
 ///
 /// This uses a mutable reference to a Vec so that the memory is re-used between calls.
@@ -472,37 +507,7 @@ fn region_line_ranges(
                 Some(val) => *val = geom.max.y.min(*val),
                 None => next_validity = Some(geom.max.y),
             }
-            let mut tmp = Some(geom.x_range());
-            line_ranges.retain_mut(|it| {
-                if let Some(r) = &mut tmp {
-                    if it.end < r.start {
-                        true
-                    } else if it.start <= r.start {
-                        if it.end >= r.end {
-                            tmp = None;
-                            return true;
-                        }
-                        r.start = it.start;
-                        false
-                    } else if it.start <= r.end {
-                        if it.end <= r.end {
-                            false
-                        } else {
-                            it.start = r.start;
-                            tmp = None;
-                            true
-                        }
-                    } else {
-                        core::mem::swap(it, r);
-                        true
-                    }
-                } else {
-                    true
-                }
-            });
-            if let Some(r) = tmp {
-                line_ranges.push(r);
-            }
+            insert_range(line_ranges, geom.x_range());
             continue;
         } else if geom.min.y >= line {
             match &mut next_validity {
@@ -1517,11 +1522,14 @@ fn prepare_scene(
     software_renderer: &SoftwareRenderer,
 ) -> (Scene, Option<(scroll::Layer, Scene)>) {
     let factor = ScaleFactor::new(window.scale_factor());
+    let (items, vectors) = scene::spare();
     let prepare_scene = SceneBuilder::new(
         size,
         factor,
         window,
         PrepareScene {
+            items,
+            vectors,
             scale_factor: factor,
             scroll: software_renderer.scroll.clone(),
             ..Default::default()
@@ -1535,6 +1543,7 @@ fn prepare_scene(
     let window_adapter = renderer.window_adapter.clone();
 
     let mut dirty_region = PhysicalRegion::default();
+    let mut besides_scroll = None;
     window.draw_contents(|components, post_render| {
         let logical_size = (size.cast() / factor).cast();
 
@@ -1545,6 +1554,12 @@ fn prepare_scene(
             factor,
             size,
         );
+        let screen =
+            RotationInfo { orientation: software_renderer.rotation.get(), screen_size: size };
+        besides_scroll = renderer
+            .besides_scroll
+            .as_ref()
+            .map(|r| to_physical_region(r, factor, screen, size, Default::default()));
 
         if let Some(gradient) = gradient_background {
             renderer.actual_renderer.draw_window_background_gradient(gradient);
@@ -1585,13 +1600,17 @@ fn prepare_scene(
                 width: Length::new(1),
                 border_color: Color::from_argb_u8(128, 255, 0, 0).into(),
                 inner_color: PremultipliedRgbaColor::default(),
+                border_ramp: None,
             },
             &[],
         )
     } // */
 
     let PrepareScene { items, vectors, strip, .. } = prepare_scene.processor;
-    (Scene::new(items, vectors.into(), dirty_region), strip)
+    let mut scene = Scene::new(items, vectors.into(), dirty_region);
+    // bez warstwy przesunięta treść rysuje się wprost w oknie, więc od nowa idzie wszystko
+    scene.besides_scroll = besides_scroll.filter(|_| scene.vectors.layer.is_some());
+    (scene, strip)
 }
 
 /// Receives the commands of a frame.
@@ -1735,6 +1754,17 @@ fn hook_can_draw(rounded_clips: &[RoundedClip], geometry: impl FnOnce() -> Physi
     rounded_clips.is_empty() || shape_clips(rounded_clips, &geometry()).next().is_none()
 }
 
+/// `b` nałożone na wypełnienie `color` jako jedna barwa.
+fn over_fill(b: PremultipliedRgbaColor, color: PremultipliedRgbaColor) -> PremultipliedRgbaColor {
+    let b_alpha_16 = b.alpha as u16;
+    PremultipliedRgbaColor {
+        red: ((color.red as u16 * (255 - b_alpha_16)) / 255) as u8 + b.red,
+        green: ((color.green as u16 * (255 - b_alpha_16)) / 255) as u8 + b.green,
+        blue: ((color.blue as u16 * (255 - b_alpha_16)) / 255) as u8 + b.blue,
+        alpha: (color.alpha as u16 + b_alpha_16 - (color.alpha as u16 * b_alpha_16) / 255) as u8,
+    }
+}
+
 fn process_rectangle_impl(
     processor: &mut dyn ProcessScene,
     args: &target_pixel_buffer::DrawRectangleArgs,
@@ -1801,6 +1831,14 @@ fn process_rectangle_impl(
         BrushFill::Solid(color) => PremultipliedRgbaColor::from(color),
         BrushFill::Gradient => PremultipliedRgbaColor::default(),
     };
+    // Zenith: pionowy gradient z trzech barw na ramce zaokrąglonego prostokąta
+    let border_ramp = match &args.border {
+        Brush::LinearGradient(g) if border.get() > 0 && g.stops().count() == 3 => {
+            let mut c = g.stops().map(|s| PremultipliedRgbaColor::from(alpha_color(s.color, args.alpha)));
+            Some([(); 3].map(|_| over_fill(c.next().unwrap_or_default(), color)))
+        }
+        _ => None,
+    };
     if border_color.alpha > 0 && border_color.alpha < 255 {
         // Find a color for the border which is an equivalent to blend the background and then the border.
         // In the end, the resulting of blending the background and the color is
@@ -1810,15 +1848,7 @@ fn process_rectangle_impl(
         // with N = (B*Bα*(1-Cα) + C*Cα)/Nα
         // N being the equivalent color of the border that mixes the background and the border
         // In pre-multiplied space, the formula simplifies further N' = B'*(1-Cα) + C'
-        let b = border_color;
-        let b_alpha_16 = b.alpha as u16;
-        border_color = PremultipliedRgbaColor {
-            red: ((color.red as u16 * (255 - b_alpha_16)) / 255) as u8 + b.red,
-            green: ((color.green as u16 * (255 - b_alpha_16)) / 255) as u8 + b.green,
-            blue: ((color.blue as u16 * (255 - b_alpha_16)) / 255) as u8 + b.blue,
-            alpha: (color.alpha as u16 + b_alpha_16 - (color.alpha as u16 * b_alpha_16) / 255)
-                as u8,
-        }
+        border_color = over_fill(border_color, color);
     }
 
     if !radius.is_zero() {
@@ -1829,6 +1859,7 @@ fn process_rectangle_impl(
                 width: border,
                 border_color,
                 inner_color: color,
+                border_ramp,
             },
             rounded_clips,
         );
@@ -2266,7 +2297,9 @@ impl PrepareScene {
 impl ProcessScene for PrepareScene {
     fn begin_scroll_layer(&mut self, rect: PhysicalRect, by: (i32, i32)) -> Option<bool> {
         let fresh = scroll::begin(&self.scroll, rect, by);
-        self.main = (core::mem::take(&mut self.items), core::mem::take(&mut self.vectors));
+        let (items, vectors) = scene::spare();
+        self.main =
+            (core::mem::replace(&mut self.items, items), core::mem::replace(&mut self.vectors, vectors));
         Some(fresh)
     }
 
@@ -2278,6 +2311,8 @@ impl ProcessScene for PrepareScene {
         let dirty = dirty.intersection(&layer.rect);
         if dirty.count > 0 {
             self.strip = Some((layer.clone(), Scene::new(items, vectors.into(), dirty)));
+        } else {
+            scene::keep((items, vectors));
         }
         let rect = layer.rect;
         self.vectors.layer = Some(layer);

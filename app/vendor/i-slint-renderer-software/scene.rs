@@ -4,6 +4,7 @@
 //! This is the module contain data structures for a scene of items that can be rendered
 
 use super::box_shadow::BoxShadowCommand;
+use super::scroll::Moved;
 use super::{
     Fixed, PhysicalBorderRadius, PhysicalLength, PhysicalPoint, PhysicalRect, PhysicalRegion,
     PhysicalSize, PremultipliedRgbaColor, RenderingRotation,
@@ -31,6 +32,55 @@ pub struct SceneVectors {
     pub layer: Option<super::scroll::Layer>,
 }
 
+type Parts = (Vec<SceneItem>, SceneVectors);
+
+i_slint_core::thread_local! {
+    /// Zenith: puste wektory poprzedniej klatki, okna i warstwy przewijania; w każdej rosły od zera i znikały.
+    static SPARE: core::cell::RefCell<Vec<Parts>> = const { core::cell::RefCell::new(Vec::new()) }
+}
+
+/// Zenith: wektory na nową scenę.
+pub fn spare() -> Parts {
+    SPARE.with(|s| s.borrow_mut().pop()).unwrap_or_default()
+}
+
+/// Zenith: schowane okno nie składa klatek.
+pub fn drop_spare() {
+    SPARE.with(|s| s.borrow_mut().clear());
+}
+
+/// Zenith: oddaje wektory następnej scenie, już bez zawartości.
+pub fn keep((mut items, mut used): Parts) {
+    items.clear();
+    let SceneVectors {
+        textures,
+        rounded_rectangles,
+        shared_buffers,
+        linear_gradients,
+        radial_gradients,
+        conic_gradients,
+        box_shadows,
+        clips,
+        layer,
+    } = &mut used;
+    textures.clear();
+    rounded_rectangles.clear();
+    shared_buffers.clear();
+    linear_gradients.clear();
+    radial_gradients.clear();
+    conic_gradients.clear();
+    box_shadows.clear();
+    clips.clear();
+    *layer = None;
+    // ostatnia klatka może ginąć razem z wątkiem, gdy tej listy już nie ma
+    let _ = SPARE.try_with(|s| {
+        let mut s = s.borrow_mut();
+        if s.len() < 2 {
+            s.push((items, used));
+        }
+    });
+}
+
 pub struct Scene {
     /// the next line to be processed
     pub(super) current_line: PhysicalLength,
@@ -50,6 +100,11 @@ pub struct Scene {
 
     pub(super) dirty_region: PhysicalRegion,
 
+    /// Zenith: `dirty_region` bez obszaru, w którym warstwa tylko się przesunęła
+    pub(super) besides_scroll: Option<PhysicalRegion>,
+    /// Zenith: co przesunięcie zmieniło w tym obszarze, dla wierszy z `rows`
+    moved: Option<Moved>,
+
     pub(super) current_line_ranges: Vec<core::ops::Range<i16>>,
     pub(super) range_valid_until_line: PhysicalLength,
 
@@ -58,49 +113,76 @@ pub struct Scene {
 
 impl Scene {
     pub fn new(
-        mut items: Vec<SceneItem>,
+        items: Vec<SceneItem>,
         vectors: Arc<SceneVectors>,
         dirty_region: PhysicalRegion,
     ) -> Self {
+        Self::with(items, vectors, dirty_region, None, None)
+    }
+
+    /// Zenith: po narysowaniu, na wątku, który złożył scenę; kopie z `rows` muszą już nie żyć.
+    pub fn recycle(&mut self) {
+        if let Some(vectors) = Arc::get_mut(&mut self.vectors) {
+            keep((core::mem::take(&mut self.items), core::mem::take(vectors)));
+        }
+    }
+
+    fn with(
+        items: Vec<SceneItem>,
+        vectors: Arc<SceneVectors>,
+        dirty_region: PhysicalRegion,
+        besides_scroll: Option<PhysicalRegion>,
+        moved: Option<Moved>,
+    ) -> Self {
         let current_line =
             dirty_region.iter_box().map(|x| x.min.y_length()).min().unwrap_or_default();
-        items.retain(|i| i.pos.y_length() + i.size.height_length() > current_line);
-        sort_items(&mut items, scene_item_key);
-        let current_items_index = items.partition_point(|i| i.pos.y_length() <= current_line);
-        sort_items(&mut items[..current_items_index], z_desc_key);
         let mut r = Self {
             items,
             current_line,
-            current_items_index,
-            future_items_index: current_items_index,
+            current_items_index: 0,
+            future_items_index: 0,
             vectors,
             dirty_region,
+            besides_scroll,
+            moved,
             current_line_ranges: Default::default(),
             range_valid_until_line: Default::default(),
             items_valid_until_line: Default::default(),
         };
+        // przesuwa `current_line`, gdy w pierwszych wierszach nic się nie zmieniło
         r.recompute_ranges();
+        let line = r.current_line;
+        r.items.retain(|i| i.pos.y_length() + i.size.height_length() > line);
+        sort_items(&mut r.items, scene_item_key);
+        r.current_items_index = r.items.partition_point(|i| i.pos.y_length() <= line);
+        r.future_items_index = r.current_items_index;
+        sort_items(&mut r.items[..r.current_items_index], z_desc_key);
         r.update_items_valid_until_line();
-        debug_assert_eq!(r.current_line, r.dirty_region.bounding_rect().origin.y_length());
         r
     }
 
     /// Zenith: ta sama scena obcięta do wierszy [y0, y1); None, gdy nie ma w nich nic do narysowania.
-    pub fn rows(&self, y0: i16, y1: i16) -> Option<Self> {
-        let mut region = PhysicalRegion::default();
-        for mut b in self.dirty_region.iter_box() {
-            (b.min.y, b.max.y) = (b.min.y.max(y0), b.max.y.min(y1));
-            if b.min.y < b.max.y {
-                region.rectangles[region.count] = b;
-                region.count += 1;
+    /// `moved`: co zmieniło w nich przesunięcie warstwy.
+    pub fn rows(&self, y0: i16, y1: i16, moved: Option<Moved>) -> Option<Self> {
+        let cut = |of: &PhysicalRegion| {
+            let mut region = PhysicalRegion::default();
+            for mut b in of.iter_box() {
+                (b.min.y, b.max.y) = (b.min.y.max(y0), b.max.y.min(y1));
+                if b.min.y < b.max.y {
+                    region.rectangles[region.count] = b;
+                    region.count += 1;
+                }
             }
-        }
+            region
+        };
+        let region = cut(&self.dirty_region);
         if region.count == 0 {
             return None;
         }
         let near = |i: &&SceneItem| i.pos.y < y1 && i.pos.y as i32 + i.size.height as i32 > y0 as i32;
         let items = self.items.iter().filter(near).copied().collect();
-        Some(Self::new(items, self.vectors.clone(), region))
+        let besides = self.besides_scroll.as_ref().filter(|_| moved.is_some()).map(cut);
+        Some(Self::with(items, self.vectors.clone(), region, besides, moved))
     }
 
     /// Updates `current_items_index` and `future_items_index` to match the invariant
@@ -257,27 +339,22 @@ impl Scene {
 
     // return true if lines were skipped
     fn recompute_ranges(&mut self) -> bool {
-        let validity = super::region_line_ranges(
-            &self.dirty_region,
-            self.current_line.get(),
-            &mut self.current_line_ranges,
-        );
-        if self.current_line_ranges.is_empty()
-            && let Some(next) = validity
-        {
-            self.current_line = Length::new(next);
-            self.range_valid_until_line = Length::new(
-                super::region_line_ranges(
-                    &self.dirty_region,
-                    self.current_line.get(),
-                    &mut self.current_line_ranges,
-                )
-                .unwrap_or_default(),
-            );
-            return true;
+        let mut skipped = false;
+        loop {
+            let (line, ranges) = (self.current_line.get(), &mut self.current_line_ranges);
+            let region = self.besides_scroll.as_ref().unwrap_or(&self.dirty_region);
+            let validity = super::region_line_ranges(region, line, ranges);
+            let moved = self.moved.as_ref().and_then(|m| m.add_ranges(line, ranges));
+            let validity = validity.into_iter().chain(moved).min();
+            self.range_valid_until_line = Length::new(validity.unwrap_or_default());
+            match validity {
+                Some(next) if self.current_line_ranges.is_empty() => {
+                    self.current_line = Length::new(next);
+                    skipped = true;
+                }
+                _ => return skipped,
+            }
         }
-        self.range_valid_until_line = Length::new(validity.unwrap_or_default());
-        false
     }
 
     /// Whether drawing `item` overwrites every pixel it spans on the current line.
@@ -732,6 +809,23 @@ pub struct RoundedRectangle {
     pub width: PhysicalLength,
     pub border_color: PremultipliedRgbaColor,
     pub inner_color: PremultipliedRgbaColor,
+    /// Zenith: barwa ramki u góry, w połowie i na dole; jedna w wierszu, więc nic nie kosztuje.
+    pub border_ramp: Option<[PremultipliedRgbaColor; 3]>,
+}
+
+impl RoundedRectangle {
+    /// Kolor ramki w wierszu `line` całej figury.
+    pub fn border_at(&self, span: &PhysicalRect, line: PhysicalLength) -> PremultipliedRgbaColor {
+        let Some([top, mid, low]) = self.border_ramp else { return self.border_color };
+        let from = (self.shape.top_clip.get() + line.get() - span.origin.y) as u32;
+        let h = (self.shape.top_clip.get() + span.size.height + self.shape.bottom_clip.get()).max(2) as u32 - 1;
+        let k = from.min(h) * 510 / h;
+        if k <= 255 {
+            super::draw_functions::interpolate_color(k, top, mid)
+        } else {
+            super::draw_functions::interpolate_color(k - 255, mid, low)
+        }
+    }
 }
 
 pub enum AnyGradientCommand {
@@ -941,6 +1035,14 @@ fn next_line_skipping_a_gap_drops_items_ending_at_the_new_line() {
 
     let active: Vec<_> = scene.items[..scene.current_items_index].iter().map(|i| i.z).collect();
     assert_eq!(active, [2]);
+}
+
+#[test]
+fn the_next_scene_takes_over_empty_vectors() {
+    let clips = alloc::vec![ShapeClip::default(); 50];
+    keep((Vec::with_capacity(100), SceneVectors { clips, ..Default::default() }));
+    let (items, vectors) = spare();
+    assert!(items.capacity() >= 100 && vectors.clips.capacity() >= 50 && vectors.clips.is_empty());
 }
 
 #[test]
