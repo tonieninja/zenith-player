@@ -14,11 +14,14 @@ dist-ssr
 .turbo
 coverage
 *.tsbuildinfo
+.eslintcache
 *.local
 
 # Rust / Tauri
 target/
 *.pdb
+*.rs.bk
+*.profraw
 src-tauri/gen/
 src-tauri/WixTools/
 src-tauri/nsis/*
@@ -40,6 +43,7 @@ $RECYCLE.BIN/
 .vscode/*
 !.vscode/extensions.json
 .idea
+.vs/
 .DS_Store
 *.suo
 *.ntvs*
@@ -65,15 +69,28 @@ _cert_work/
 certs/
 *.pfx
 *.p12
+*.pvk
+*.ppk
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
 *.pem
 *.key
 *.cer
 *.crt
 *.dmp
+*.mdmp
+*.etl
+*.har
+*.heapsnapshot
 dist-artifacts/
 
 # Secrets / env
 *cookies*.txt
+*cookies*.json
+.envrc
+playwright/.auth/
 *.asc
 *.password
 .env
@@ -98,6 +115,8 @@ qa-*.html
 *.tar.gz
 *.msi
 *-setup.exe
+*_portable.exe
+*.nupkg
 *.streamDeckPlugin
 *.xpi
 web-ext-artifacts/
@@ -108,7 +127,7 @@ src-tauri/target-e2e-cmds.log
 test-results/
 zenith-soak-*.csv
 playwright-report/
-e2e/harness/dist/
+blob-report/
 
 
 # wynik reportera JSON vitesta zapisywany przy lokalnych uruchomieniach
