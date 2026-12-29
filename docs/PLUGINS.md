@@ -1,4 +1,4 @@
-# Features and plugins
+# ![Features and plugins](../assets/docs/plugins.webp)
 
 Zenith has 40 optional features. Each one has its own switch in Settings (Ctrl+,), in the section listed
 below, sometimes under _More_, and the search there finds them in every language of the app. Settings are kept in `zenith.db`; the set of

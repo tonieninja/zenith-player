@@ -1,4 +1,4 @@
-# Translating Zenith
+# ![Translating Zenith](../assets/docs/translating.webp)
 
 The interface text lives in `src/i18n/locales/<code>.json`, one flat JSON file per language. `en.json` is the
 source: every other file uses the same keys. While you work, a key missing from a translation shows the

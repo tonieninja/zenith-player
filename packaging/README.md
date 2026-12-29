@@ -1,4 +1,4 @@
-# Packaging
+# ![Packaging](../assets/docs/packages.webp)
 
 Templates for Flathub, the AUR, a Homebrew tap, Nix and Chocolatey, the winget update, the `tar.xz` with `install.sh` and the
 APT and RPM repository.

@@ -1,4 +1,4 @@
-# Privacy policy
+# ![Privacy policy](assets/docs/privacy.webp)
 
 Last updated: 24 December 2026
 

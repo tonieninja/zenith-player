@@ -1,4 +1,4 @@
-# Keeping up with YouTube
+# ![Keeping up with YouTube](../assets/docs/youtube.webp)
 
 YouTube changes its player script every few days and its API answers without notice. This is what Zenith depends
 on, how a break shows up, and what to do about it.

@@ -1,4 +1,4 @@
-# Open in Zenith
+# ![Open in Zenith](../assets/docs/extension.webp)
 
 A browser extension for Chromium browsers and Firefox. On youtube.com and music.youtube.com it shows an
 **Open in Zenith** button while a song or video is open, and it adds **Open in Zenith** to the right-click menu

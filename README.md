@@ -19,6 +19,7 @@
 <p align="center">
   <a href="#download">Which file</a> &nbsp;·&nbsp;
   <a href="#questions">Questions</a> &nbsp;·&nbsp;
+  <a href="docs/README.md">Documentation</a> &nbsp;·&nbsp;
   <a href="https://zenithplayer.me">Website</a> &nbsp;·&nbsp;
   <a href="https://discord.gg/b5raDnbFQY">Discord</a>
 </p>
@@ -33,7 +34,7 @@
   </picture>
 </p>
 
-<p align="center"><sub>Real screenshots of 5.0. The songs, covers and lyrics on them are made up.</sub></p>
+<p align="center"><sub>Real screenshots. The songs, covers and lyrics on them are made up.</sub></p>
 
 ## What it does
 
@@ -211,6 +212,15 @@ token and closes after a few seconds ([privacy](PRIVACY.md)).
 </details>
 
 <details>
+<summary>Is there a version for phones?</summary>
+<br>
+
+Not yet. I want to make one, but it comes after the desktop app and has no date. Until then your phone works as
+[a remote](docs/REMOTE.md) for Zenith on the computer, at home and away.
+
+</details>
+
+<details>
 <summary>What doesn't work yet?</summary>
 <br>
 
@@ -242,10 +252,8 @@ Something broken: look in [Problems and fixes](docs/TROUBLESHOOTING.md), then
 [open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose). Questions and ideas go to
 [Discussions](https://github.com/tonieninja/zenith-player/discussions) or [Discord](https://discord.gg/b5raDnbFQY).
 
-More to read: [Zenith Player in facts](https://zenithplayer.me/about/), [optional features and plugins](docs/PLUGINS.md),
-[phone remote](docs/REMOTE.md),
-[local API and MCP](docs/LOCAL-API.md), [OBS, Stream Deck and Home Assistant](docs/INTEGRATIONS.md),
-[building it yourself](docs/BUILDING.md), [contributing](.github/CONTRIBUTING.md).
+Everything else, from the phone remote and OBS to building it yourself, is in the [documentation](docs/README.md). The
+website has [Zenith Player in facts](https://zenithplayer.me/about/).
 
 ## Thanks
 

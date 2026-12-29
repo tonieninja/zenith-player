@@ -1,4 +1,4 @@
-# Local API and MCP
+# ![Local API and MCP](../assets/docs/local-api.webp)
 
 Turn on _Settings → Devices and controls → Local API and MCP server_. Zenith then listens on `http://127.0.0.1:47815`, only on this
 computer, and every request needs the token from the settings in the header `Authorization: Bearer <token>`.

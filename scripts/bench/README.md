@@ -1,4 +1,4 @@
-# Measuring Zenith and other players
+# ![Measuring Zenith and other players](../../assets/docs/measuring.webp)
 
 Everything here works from the outside, so it measures any desktop player on Windows the same way.
 

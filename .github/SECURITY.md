@@ -1,4 +1,4 @@
-# Security
+# ![Security](../assets/docs/security.webp)
 
 Please don't open a public issue for a security problem. Use **Report a vulnerability** on the
 [Security tab](https://github.com/tonieninja/zenith-player/security) instead, it stays private between us.
