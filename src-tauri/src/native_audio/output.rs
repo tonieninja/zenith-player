@@ -899,11 +899,12 @@ pub fn devices() -> sinks::Outputs {
             return sinks;
         }
     }
-    cpal::default_host()
-        .output_devices()
-        .map(|it| it.filter_map(|d| d.name().ok()).map(|n| (n.clone(), n)))
-        .map(Iterator::collect)
-        .unwrap_or_default()
+    // `output_devices()` z cpal pyta o dziesiątki formatów i nie zwalnia odpowiedzi: ok. 32 KB na każde wyliczenie
+    let all = cpal::default_host().devices().into_iter().flatten();
+    all.filter(|d| d.default_output_config().is_ok())
+        .filter_map(|d| d.name().ok())
+        .map(|n| (n.clone(), n))
+        .collect()
 }
 
 // wybrane w ustawieniach, a gdy go nie ma (odłączone słuchawki), domyślne systemu; po podłączeniu wraca samo
@@ -920,9 +921,9 @@ fn pick_output(host: &cpal::Host) -> Option<(cpal::Device, String)> {
         return Some((dev, name));
     }
     want.and_then(|w| {
-        host.output_devices()
-            .ok()?
-            .find(|d| d.name().is_ok_and(|n| n == w))
+        let is = |d: &cpal::Device| d.name().is_ok_and(|n| n == w);
+        let mut all = host.devices().ok()?;
+        all.find(|d| is(d) && d.default_output_config().is_ok())
     })
     .or_else(|| host.default_output_device())
     .and_then(|d| d.name().ok().map(|n| (d, n)))
