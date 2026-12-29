@@ -41,6 +41,7 @@ fn has_route() -> bool {
 #[cfg(windows)]
 mod os {
     use std::ffi::c_void;
+    use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::SeqCst};
     use windows::core::{s, w};
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
@@ -51,6 +52,11 @@ mod os {
         flags: [u8; 3],
     }
     const NONE: i32 = 1;
+    const LOCAL: i32 = 2;
+    const PORTAL: i32 = 4;
+
+    static LEVEL: AtomicI32 = AtomicI32::new(0);
+    static ASKING: AtomicBool = AtomicBool::new(false);
 
     type Notify = unsafe extern "system" fn(
         extern "system" fn(*const c_void, Hint),
@@ -60,7 +66,35 @@ mod os {
     ) -> u32;
 
     extern "system" fn changed(_: *const c_void, hint: Hint) {
-        super::set(hint.level == NONE);
+        LEVEL.store(hint.level, SeqCst);
+        if !matches!(hint.level, LOCAL | PORTAL) {
+            super::set(hint.level == NONE);
+        } else if !ASKING.swap(true, SeqCst) {
+            std::thread::spawn(ask);
+        }
+    }
+
+    fn off(level: i32, reaches: impl FnOnce() -> bool) -> bool {
+        match level {
+            LOCAL | PORTAL => !reaches(),
+            _ => level == NONE,
+        }
+    }
+
+    fn ask() {
+        loop {
+            let level = LEVEL.load(SeqCst);
+            let off = off(level, zenith_player_lib::native_audio::youtube_reachable);
+            if LEVEL.load(SeqCst) != level {
+                continue;
+            }
+            super::set(off);
+            if !off || level == NONE {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(15));
+        }
+        ASKING.store(false, SeqCst);
     }
 
     pub fn watch() {
@@ -78,5 +112,13 @@ mod os {
                 zenith_player_lib::diag::warn(format!("[app] network watch: {code}"));
             }
         }
+    }
+
+    #[test]
+    fn a_router_without_internet_counts_as_offline_and_a_dns_filter_does_not() {
+        assert!(off(NONE, || unreachable!()));
+        assert!(off(LOCAL, || false) && off(PORTAL, || false));
+        assert!(!off(LOCAL, || true));
+        assert!(!off(3, || unreachable!()));
     }
 }
