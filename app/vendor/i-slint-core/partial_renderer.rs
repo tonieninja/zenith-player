@@ -519,6 +519,10 @@ pub struct PartialRenderer<'a, T> {
     scroll: &'a RefCell<Option<ScrollLayer>>,
     /// The region of the screen which is considered dirty and that should be repainted
     pub dirty_region: DirtyRegion,
+    /// Zenith: `dirty_region` bez obszaru, w którym treść warstwy tylko się przesunęła; `None`: nie ma takiego
+    pub besides_scroll: Option<DirtyRegion>,
+    /// Zenith: okno przewijania, którego treść się przesunęła, a reszta nie musi być rysowana od nowa
+    scrolled: Option<LogicalRect>,
     /// The actual renderer which the drawing call will be forwarded to
     pub actual_renderer: T,
     /// The window adapter the renderer is rendering into.
@@ -543,6 +547,8 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             cache,
             scroll,
             dirty_region: initial_dirty_region,
+            besides_scroll: None,
+            scrolled: None,
             actual_renderer,
             window_adapter,
             backdrop_blurs: Default::default(),
@@ -554,6 +560,10 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
     fn mark(&mut self, rect: LogicalRect, in_layer: bool) {
         if in_layer && let Some(layer) = self.scroll.borrow_mut().as_mut() {
             layer.dirty.add_rect(rect);
+            // przesunięta treść i tak ma całe okno przewijania do sprawdzenia
+            if self.scrolled.is_some() {
+                return;
+            }
         }
         self.dirty_region.add_rect(rect);
     }
@@ -585,6 +595,10 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                 let dirty = (*clip).into();
                 *scroll = Some(ScrollLayer { flickable, clip: *clip, delta, dirty, seen: true });
                 self.dirty_region.add_rect(*clip);
+                // tamto okno przewijania oddało warstwę temu, więc narysuje się zwykłą drogą
+                if let Some(other) = self.scrolled.take() {
+                    self.dirty_region.add_rect(other);
+                }
             }
         }
         if moved && let Some(l) = scroll.as_mut() {
@@ -605,7 +619,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                 let x = if dx < 0 as Coord { far.x + dx - edge as Coord } else { clip.origin.x };
                 bare(x, clip.origin.y, x + dx.abs() + edge as Coord, far.y);
             }
-            self.dirty_region.add_rect(*clip);
+            self.scrolled = Some(*clip);
         }
         true
     }
@@ -1325,7 +1339,9 @@ impl PartialRenderingState {
             for b in gone.iter() {
                 if let Some(b) = b.translate(layer.delta).intersection(&layer.clip.to_box2d()) {
                     layer.dirty.add_box(b);
-                    partial_renderer.dirty_region.add_box(b);
+                    if partial_renderer.scrolled.is_none() {
+                        partial_renderer.dirty_region.add_box(b);
+                    }
                 }
             }
         }
@@ -1340,6 +1356,14 @@ impl PartialRenderingState {
 
         if self.force_screen_refresh.take() {
             partial_renderer.dirty_region = screen_region.into();
+        }
+        if let Some(clip) = partial_renderer.scrolled {
+            // inny bufor niż ostatnio albo rozmycie tła czyta też piksele, których przewinięcie nie zmieniło
+            if dirty_region_of_existing_buffer.is_none() && partial_renderer.backdrop_blurs.is_empty() {
+                let rest = partial_renderer.dirty_region.intersection(screen_region);
+                partial_renderer.besides_scroll = Some(rest);
+            }
+            partial_renderer.dirty_region.add_rect(clip);
         }
 
         let region_to_repaint =
