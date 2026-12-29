@@ -6,14 +6,14 @@ On Windows 11 Zenith Player takes about {ram} MB of RAM with the window open and
 
 | Player | Memory |
 | - | - |
-| Zenith Player 5.0.2 | 15 to 16 MB |
+| Zenith Player 5.1.0 | 7 to 10 MB |
 | Aeri 0.5.1, once called ytm-rs | about 36 MB |
 | limusic 2.0.1 | 124 to 126 MB |
 | YTMDesktop 2.1.0 | 475 to 486 MB |
 | Pear Desktop 3.12.1 | 513 to 547 MB |
 | YouTube Music in Chromium, one tab | 557 to 572 MB |
 
-I measured this on 25 and 28 December 2026 on Windows 11. Every player had the same song on for a minute, nobody was signed in, and I added up the Memory column in Task Manager for every process of the program. Zenith, Aeri and limusic had a full HD window with lyrics on screen and Chromium a full HD window. Pear Desktop and YTMDesktop had their default size. An earlier test put the browser at 410 MB, so treat its number as a range.
+I measured this between 25 and 29 December 2026 on Windows 11. Every player had the same song on for a minute, nobody was signed in, and I added up the Memory column in Task Manager for every process of the program. Zenith, Aeri and limusic had a full HD window with lyrics on screen and Chromium a full HD window. Pear Desktop and YTMDesktop had their default size. An earlier test put the browser at 410 MB, so treat its number as a range.
 
 Aeri 0.5.0 still took about 80 MB. The [release notes of 0.5.1](https://github.com/grapedjuice/aeri/releases/tag/v0.5.1) say about 27 MB on average, and I got 36 MB twice. limusic 2 also draws its own window now, but publishes no number.
 
@@ -23,7 +23,7 @@ Because of the browser. It splits its work between many processes, 13 in my test
 
 ## What makes Zenith smaller?
 
-It’s written in Rust, draws its own window and plays through its own sound engine, so it has no website to keep in memory. When you close it to the tray, the window and the covers leave the memory and the music plays on. After 30 seconds without a click it gives unused memory back to Windows and drops to about 8 MB.
+It’s written in Rust, draws its own window and plays through its own sound engine, so it has no website to keep in memory. When you close it to the tray, the window and the covers leave the memory and the music plays on. A window you just opened takes about 15 MB. After 30 seconds without a click it gives unused memory back to Windows and stays between 7 and 10 MB.
 
 ## When does Zenith take more?
 
