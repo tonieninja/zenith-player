@@ -17,6 +17,10 @@ pub const BACKDROP_PX: u32 = 40;
 const THUMB_PX: u32 = 120;
 /// Okładka pliku z dysku: `local:<id>` zamiast adresu.
 pub const LOCAL: &str = "local:";
+/// Zdjęcie wykonawcy, którego karta go nie niesie: `artist:<id kanału albo jego utworu>` zamiast adresu.
+pub const ARTIST: &str = "artist:";
+// tyle ważna jest odpowiedź o zdjęciu, także ta, że go nie ma
+const PHOTO_FOR: Duration = Duration::from_secs(30 * 86_400);
 const ALLOWED_HOSTS: [&str; 5] = [
     "i.ytimg.com",
     "lh3.googleusercontent.com",
@@ -119,6 +123,10 @@ fn percent_decode(s: &str) -> Option<String> {
 fn key(px: u32, url: &str) -> String {
     let mut h = Sha1::new();
     h.update(px.to_le_bytes());
+    // do 5.0.2 kadr filmu 544 px miał tylko 306 px wysokości; taki plik nie może już wrócić z dysku
+    if px > THUMB_PX && url.contains("ytimg.com/vi/") {
+        h.update(b"2");
+    }
     h.update(url.as_bytes());
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -193,13 +201,16 @@ pub fn scaled(img: &RgbImage, (x, y, cw, ch): (u32, u32, u32, u32), w: u32, h: u
     let line = |n: usize| -> Vec<f32> {
         let at = ((y as usize + n) * img.width() as usize + x as usize) * 3;
         let src = &img.as_raw()[at..at + cw as usize * 3];
-        let sum = |(first, part): &(usize, Vec<f32>)| {
-            let px = src[first * 3..].as_chunks::<3>().0.iter().zip(part);
-            px.fold([0.0; 3], |t: [f32; 3], (p, k)| {
-                std::array::from_fn(|c| t[c] + f32::from(p[c]) * k)
-            })
-        };
-        cols.iter().flat_map(sum).collect()
+        // bufor od razu w pełnym rozmiarze: rosnący przez `collect` kosztował więcej niż samo liczenie
+        let mut to = vec![0f32; w as usize * 3];
+        for (sum, (first, part)) in to.as_chunks_mut::<3>().0.iter_mut().zip(&cols) {
+            for (p, k) in src.as_chunks::<3>().0[*first..].iter().zip(part) {
+                sum.iter_mut()
+                    .zip(p)
+                    .for_each(|(t, v)| *t += f32::from(*v) * k);
+            }
+        }
+        to
     };
     let mut ready: VecDeque<Vec<f32>> = VecDeque::new();
     let mut top = 0;
@@ -254,23 +265,18 @@ fn decode(bytes: &[u8]) -> Option<image::DynamicImage> {
 pub fn resize_to_jpeg(bytes: &[u8], px: u32) -> Option<Vec<u8>> {
     let img = unletterbox(decode(bytes)?).into_rgb8();
     let whole = (0, 0, img.width(), img.height());
+    let (short, long) = (img.width().min(img.height()), img.width().max(img.height()));
+    // z kadru filmu (do 2,4:1) okładka bierze środkowy kwadrat, więc o ostrości decyduje krótszy bok
+    let side = if px <= THUMB_PX || long <= 3 * short {
+        short
+    } else {
+        long
+    };
     let img = if px == BACKDROP_PX {
         backdrop(&img)
-    } else if px <= THUMB_PX {
-        let short = img.width().min(img.height());
-        if short > px {
-            let (w, h) = (
-                (img.width() as u64 * px as u64 / short as u64) as u32,
-                (img.height() as u64 * px as u64 / short as u64) as u32,
-            );
-            scaled(&img, whole, w.max(1), h.max(1))
-        } else {
-            img
-        }
-    } else if img.width() > px || img.height() > px {
-        let k = f64::from(px) / f64::from(img.width().max(img.height()));
-        let side = |v: u32| ((f64::from(v) * k).round() as u32).max(1);
-        scaled(&img, whole, side(img.width()), side(img.height()))
+    } else if side > px {
+        let to = |v: u32| ((f64::from(v) * f64::from(px) / f64::from(side)).round() as u32).max(1);
+        scaled(&img, whole, to(img.width()), to(img.height()))
     } else {
         img
     };
@@ -347,7 +353,7 @@ pub async fn cached(px: u32, url: &str) -> Option<Vec<u8>> {
     // strona pełna okładek czytała je wszystkie naraz, każdą na osobnym wątku, razem do 80 wątków
     static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
     let _one = READS.acquire().await;
-    tokio::task::spawn_blocking(move || {
+    crate::rt::spawn_blocking(move || {
         let bytes = std::fs::read(&f).ok()?;
         touch(&f);
         Some(bytes)
@@ -469,7 +475,7 @@ pub fn fetch_panel_art(url: &str, ready: impl FnOnce() + Send + 'static) {
 async fn from_server(px: u32, url: String) -> Result<Vec<u8>, u16> {
     use crate::media_server::COVER;
     let url = match url.strip_prefix(LOCAL).map(String::from) {
-        Some(id) => tokio::task::spawn_blocking(move || crate::media_server::cover_of(&id))
+        Some(id) => crate::rt::spawn_blocking(move || crate::media_server::cover_of(&id))
             .await
             .ok()
             .flatten()
@@ -497,13 +503,72 @@ async fn from_server(px: u32, url: String) -> Result<Vec<u8>, u16> {
     };
     if let Some(f) = DIR.get().map(|d| d.join(format!("{}.jpg", key(px, &url)))) {
         let body = out.clone();
-        let _ = tokio::task::spawn_blocking(move || crate::fsx::write_atomic(&f, body)).await;
-        tokio::task::spawn_blocking(trim_sometimes);
+        let _ = crate::rt::spawn_blocking(move || crate::fsx::write_atomic(&f, body)).await;
+        crate::rt::spawn_blocking(trim_sometimes);
     }
     Ok(out)
 }
 
+/// Zapisane zdjęcie wykonawcy i to, czy jest jeszcze świeże.
+async fn kept_photo(file: Option<PathBuf>) -> Option<(serde_json::Value, bool)> {
+    let f = file?;
+    let read = move || {
+        let at = f.metadata().and_then(|m| m.modified()).ok()?;
+        let fresh = at.elapsed().is_ok_and(|t| t < PHOTO_FOR);
+        Some((serde_json::from_slice(&std::fs::read(f).ok()?).ok()?, fresh))
+    };
+    crate::rt::spawn_blocking(read).await.ok().flatten()
+}
+
+/// Adres zdjęcia dla `artist:<of>`; YouTube dostaje o nie jedno pytanie, a odpowiedź zostaje na dysku.
+async fn photo(px: u32, of: &str) -> Result<String, u16> {
+    let name = key(0, &format!("{ARTIST}{of}"));
+    let file = DIR.get().map(|d| d.join(format!("{name}.json")));
+    let mut known = kept_photo(file.clone()).await;
+    if !matches!(known, Some((_, true))) {
+        // ten sam wykonawca bywa naraz w kilku miejscach okna: następny czeka i czyta gotową odpowiedź,
+        // a po nieudanym pytaniu (jego czas jest w środku) nie czeka na swoje 14 s
+        static ONE: tokio::sync::Mutex<Option<Instant>> = tokio::sync::Mutex::const_new(None);
+        let mut failed = ONE.lock().await;
+        known = kept_photo(file.clone()).await;
+        if !matches!(known, Some((_, true))) {
+            let down = failed.is_some_and(|t| t.elapsed() < Duration::from_secs(10));
+            let got = match down {
+                true => Err(String::new()),
+                false => crate::innertube::artist_photo_native(of.into()).await,
+            };
+            if !down {
+                *failed = got.is_err().then(Instant::now);
+            }
+            match got {
+                Ok(got) => {
+                    if let Some(f) = file {
+                        let body = got.to_string();
+                        let save = move || crate::fsx::write_atomic(&f, body);
+                        let _ = crate::rt::spawn_blocking(save).await;
+                    }
+                    known = Some((got, true));
+                }
+                // bez sieci wystarczy stary adres
+                Err(_) if known.is_some() => {}
+                Err(_) => return Err(502),
+            }
+        }
+    }
+    let size = match px {
+        0..=THUMB_PX => "coverSmall",
+        121..=240 => "cover",
+        _ => "coverLarge",
+    };
+    let url = known.and_then(|(k, _)| k[size].as_str().map(String::from));
+    url.ok_or(404)
+}
+
 pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
+    let url = match url.strip_prefix(ARTIST) {
+        Some(of) => photo(px, of).await?,
+        None => url,
+    };
     let ours = url.strip_prefix(LOCAL);
     if url.starts_with(crate::media_server::COVER)
         || ours.is_some_and(crate::media_server::is_server_id)
@@ -511,7 +576,7 @@ pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
         return from_server(px, url).await;
     }
     if let Some(id) = url.strip_prefix(LOCAL).map(String::from) {
-        return tokio::task::spawn_blocking(move || std::fs::read(local_file(px, &id)?).ok())
+        return crate::rt::spawn_blocking(move || std::fs::read(local_file(px, &id)?).ok())
             .await
             .ok()
             .flatten()
@@ -560,8 +625,8 @@ pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
         .ok_or(415u16)?;
     if let Some(f) = file {
         let body = out.clone();
-        let _ = tokio::task::spawn_blocking(move || crate::fsx::write_atomic(&f, body)).await;
-        tokio::task::spawn_blocking(trim_sometimes);
+        let _ = crate::rt::spawn_blocking(move || crate::fsx::write_atomic(&f, body)).await;
+        crate::rt::spawn_blocking(trim_sometimes);
     }
     Ok(out)
 }
@@ -653,7 +718,7 @@ mod tests {
             .unwrap();
         let out = resize_to_jpeg(&big, 240).unwrap();
         let img = image::load_from_memory(&out).unwrap();
-        assert_eq!((img.width(), img.height()), (240, 180));
+        assert_eq!((img.width(), img.height()), (320, 240));
         let out = resize_to_jpeg(&big, 544).unwrap();
         let img = image::load_from_memory(&out).unwrap();
         assert_eq!((img.width(), img.height()), (480, 360));
@@ -725,12 +790,15 @@ mod tests {
             let i = image::load_from_memory(&resize_to_jpeg(b, 544).unwrap()).unwrap();
             (i.width(), i.height())
         };
-        assert_eq!(size(&png(&band(60, 420))), (544, 306));
+        assert_eq!(size(&png(&band(60, 420))), (640, 360));
+        // hq720 daje pełny kwadrat 544 px zamiast 306, a długi baner dalej mieści się w 544
+        assert_eq!(size(&sized(1280, 720, &|_, _| 140)), (967, 544));
+        assert_eq!(size(&sized(2560, 424, &|_, _| 140)), (544, 90));
         // pas grubszy i cieńszy niż 1/8: film 1,85:1 i 3:2 w ramce 4:3
-        assert_eq!(size(&png(&band(64, 416))), (544, 299));
-        assert_eq!(size(&png(&band(36, 444))), (544, 347));
+        assert_eq!(size(&png(&band(64, 416))), (640, 352));
+        assert_eq!(size(&png(&band(36, 444))), (640, 408));
         // kino 2,39:1 w kadrze 16:9
-        assert_eq!(size(&sized(1280, 720, &band(92, 628))), (544, 228));
+        assert_eq!(size(&sized(1280, 720, &band(92, 628))), (1280, 536));
         // kwadratowa okładka albumu z czarnymi pasami zostaje cała
         assert_eq!(size(&sized(544, 544, &band(80, 464))), (544, 544));
         // nocne niebo z gwiazdami u góry to treść, nie pas
@@ -743,7 +811,7 @@ mod tests {
                 0
             }
         });
-        assert_eq!(size(&stars), (544, 408));
+        assert_eq!(size(&stars), (640, 480));
     }
 
     #[test]
