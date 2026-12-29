@@ -28,6 +28,7 @@ export const GUIDES = {
   'ytm-rs-alternative': { en: 'Zenith or Aeri (ytm-rs)' },
   'limusic-alternative': { en: 'Zenith or limusic' },
   'spotify-alternative': { en: 'Spotify alternative' },
+  android: { en: 'Android and iPhone' },
   'youtube-music-karaoke': { en: 'Karaoke and lyrics' },
   'lossless-music-player': { en: 'FLAC and lossless' },
 };
