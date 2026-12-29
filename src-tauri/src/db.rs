@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -381,8 +381,13 @@ fn small_cache(c: &Connection) {
 pub fn with<R>(f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> Result<R, String> {
     let m = DB.get().ok_or("database unavailable")?;
     let c = m.lock().unwrap_or_else(|p| p.into_inner());
+    let before = c.total_changes();
     let out = f(&c);
+    let wrote = c.total_changes() != before;
     drop(c);
+    if wrote {
+        crate::prefs::changed();
+    }
     out.map_err(|e| {
         static SAID: AtomicBool = AtomicBool::new(false);
         if refused(&e) && !SAID.swap(true, Ordering::Relaxed) {
@@ -623,8 +628,17 @@ pub fn log_play(p: &PlayIn) -> Result<(), String> {
             ],
         )
     })
-    .map(|_| ())
+    .map(|_| {
+        PLAYED.fetch_add(1, Ordering::Relaxed);
+    })
     .inspect_err(|e| crate::diag::warn(format!("[db] play not saved: {e}")))
+}
+
+static PLAYED: AtomicI64 = AtomicI64::new(0);
+
+/// Rośnie z każdym zapisanym odsłuchem.
+pub(crate) fn played() -> i64 {
+    PLAYED.load(Ordering::Relaxed)
 }
 
 /// Id utworów, które grały w ostatniej dobie.
@@ -775,6 +789,19 @@ const OWN_PLAYS: &str = "SELECT COUNT(*), MAX(at) FROM plays
 
 pub fn db_own_plays(songs: Vec<Cand>) -> Result<Vec<OwnPlays>, String> {
     with_read(|c| own_plays_in(c, &songs))
+}
+
+fn artist_plays_in(c: &Connection, artist: &str) -> rusqlite::Result<(i64, Option<i64>)> {
+    c.query_row(
+        "SELECT COUNT(*), MIN(at) FROM plays WHERE artist_key=?1 AND skipped=0",
+        [artist_key(artist)],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+}
+
+/// Ile razy grał wykonawca i kiedy pierwszy raz (ms).
+pub fn db_artist_plays(artist: &str) -> Result<(i64, Option<i64>), String> {
+    with_read(|c| artist_plays_in(c, artist))
 }
 
 /// Utwór z własnej historii w kształcie `Track` z okna; okładkę okno bierze z id.
@@ -1196,6 +1223,17 @@ mod tests {
     }
 
     #[test]
+    fn an_artist_counts_heard_plays_from_the_first_one() {
+        let c = mem();
+        play(&c, "a", "One", "Band", 30, false);
+        play(&c, "b", "Two", "band, Guest", 20, false);
+        play(&c, "c", "Three", "Band", 10, true);
+        play(&c, "d", "Four", "Other", 5, false);
+        assert_eq!(artist_plays_in(&c, "Band").unwrap(), (2, Some(20)));
+        assert_eq!(artist_plays_in(&c, "Nobody").unwrap(), (0, None));
+    }
+
+    #[test]
     fn recent_plays_give_one_row_per_album_or_artist_from_the_newest() {
         let c = mem();
         play(&c, "a", "One", "Band", 10, false);
@@ -1561,6 +1599,19 @@ mod tests {
         assert_eq!(out, vec!["x4".to_string(), "x2".to_string()]);
         let out = rank(&seed, &cands, &[], &["b".into()], &Taste::default(), 4);
         assert!(!out.contains(&"x1".to_string()));
+    }
+
+    #[test]
+    fn a_setting_already_read_shows_every_later_write() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        let _ = DB.set(Mutex::new(c));
+        let known = || crate::prefs::value("zenith_known");
+        crate::prefs::put("zenith_known", "1");
+        assert_eq!(known().as_deref(), Some("1"));
+        // kopia zapasowa pisze prosto do tabeli
+        with(|c| c.execute("UPDATE prefs SET value='2' WHERE key='zenith_known'", [])).unwrap();
+        assert_eq!(known().as_deref(), Some("2"));
     }
 
     #[test]

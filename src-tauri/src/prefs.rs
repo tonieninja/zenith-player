@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -265,13 +265,35 @@ pub fn value(key: &str) -> Option<String> {
     read(key).ok().flatten()
 }
 
+/// Numer ostatniego zapisu w bazie i odczytane od niego ustawienia; samo odświeżenie paska pyta o kilkanaście.
+static KNOWN: Mutex<(u64, BTreeMap<String, Option<String>>)> = Mutex::new((0, BTreeMap::new()));
+
+/// Po każdym zapisie w bazie, bo ustawienia zmienia też kopia zapasowa i drugi komputer.
+pub(crate) fn changed() {
+    let mut k = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    *k = (k.0 + 1, BTreeMap::new());
+}
+
 /// `value`, które odróżnia brak ustawienia od nieczytelnej bazy.
 pub fn read(key: &str) -> Result<Option<String>, String> {
-    crate::db::with_idle(|c| {
+    let rev = {
+        let k = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(v) = k.1.get(key) {
+            return Ok(v.clone());
+        }
+        k.0
+    };
+    let v: Option<String> = crate::db::with_idle(|c| {
         c.prepare_cached("SELECT value FROM prefs WHERE key = ?1")?
             .query_row([key], |r| r.get(0))
             .optional()
-    })
+    })?;
+    let mut k = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    // zapis w trakcie odczytu zostawiłby tu starą wartość, a biblioteka gościa zajmuje w jednym kluczu nawet 8 MB
+    if k.0 == rev && v.as_ref().is_none_or(|v| v.len() <= 4096) {
+        k.1.insert(key.into(), v.clone());
+    }
+    Ok(v)
 }
 
 /// `put` poza wątkiem okna, bo SQLite potrafi czekać na blokadę; z kilku zmian naraz zostaje ostatnia.
@@ -335,9 +357,19 @@ pub fn plugin_flag(id: &str) -> Option<bool> {
 }
 
 pub fn plugin_choice(id: &str) -> Option<bool> {
-    value("zenith_plugins_enabled")
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .and_then(|v| v[id].as_bool())
+    choice(value("zenith_plugins_enabled")?, id)
+}
+
+/// Pasek pyta o kilkanaście wtyczek w każdym takcie, a zapis zmienia się tylko w ustawieniach.
+fn choice(saved: String, id: &str) -> Option<bool> {
+    static LAST: Mutex<(String, serde_json::Value)> =
+        Mutex::new((String::new(), serde_json::Value::Null));
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.0 != saved {
+        let all = serde_json::from_str(&saved).unwrap_or_default();
+        *last = (saved, all);
+    }
+    last.1[id].as_bool()
 }
 
 /// Ustawienia z pliku 4.3–4.9 do bazy, zanim ktokolwiek je przeczyta.
@@ -372,6 +404,13 @@ pub fn prefs_load() -> HashMap<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_new_choice_of_plugins_is_read_again() {
+        let on = |saved: &str| super::choice(saved.into(), "x");
+        let all = [r#"{"x":true}"#, r#"{"x":false}"#, "{", r#"{"y":true}"#].map(on);
+        assert_eq!(all, [Some(true), Some(false), None, None]);
+    }
+
     #[test]
     fn newest_body_wins_and_every_caller_gets_the_result() {
         use std::sync::Mutex;

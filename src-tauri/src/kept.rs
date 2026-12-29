@@ -49,6 +49,10 @@ pub fn save(to: &Place, v: &Value) {
     });
 }
 
+pub fn has(name: &str) -> bool {
+    file(name).is_some_and(|f| f.exists())
+}
+
 pub async fn load(name: &str) -> Option<Value> {
     read(file(name)).await
 }

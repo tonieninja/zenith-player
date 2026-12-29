@@ -16,6 +16,9 @@ static VISIBLE: AtomicBool = AtomicBool::new(true);
 static HIDES: AtomicU32 = AtomicU32::new(0);
 static FOCUSED: AtomicBool = AtomicBool::new(false);
 static USED: AtomicBool = AtomicBool::new(true);
+// oddawanie stron przerwał ruch, więc następna chwila spokoju zaczyna je od nowa
+#[cfg(windows)]
+static CUT: AtomicBool = AtomicBool::new(false);
 
 /// Wołane na wątku UI dla każdego zdarzenia silnika.
 pub type Handler = fn(&str, &Value);
@@ -84,17 +87,27 @@ pub fn set_visible(v: bool) {
     }
     if was && !v {
         let hide = HIDES.fetch_add(1, Ordering::Relaxed) + 1;
-        let _ = slint::invoke_from_event_loop(move || tidy(hide, 0));
+        let _ = slint::invoke_from_event_loop(move || tidy(hide, 0, None));
     }
 }
 
-/// Porządki schowanego okna: po 2 s, 10 s i minucie, a potem co 5 minut, bo każdy utwór zostawia po sobie pamięć.
-fn tidy(hide: u32, step: usize) {
-    let wait = [2, 8, 50, 300][step.min(3)];
+/// Porządki schowanego okna: po 2 s, 10 s i minucie, a potem gdy przybyło pamięci, bo każdy utwór coś zostawia.
+/// `low` to pamięć programu z minuty po poprzednich, czyli same strony w ciągłym użyciu.
+fn tidy(hide: u32, step: usize, low: Option<usize>) {
+    let wait = [2, 8, 50, 60][step.min(3)];
     slint::Timer::single_shot(std::time::Duration::from_secs(wait), move || {
         // zegar z poprzedniego schowania nie dotyczy tego, które trwa
         if visible() || HIDES.load(Ordering::Relaxed) != hide {
             return;
+        }
+        if step > 2 {
+            #[cfg(windows)]
+            let set = (!crate::mini::shown()).then(|| crate::frames::memory().set);
+            #[cfg(not(windows))]
+            let set = None;
+            if !grown(step, set, low) {
+                return tidy(hide, step + 1, set.map(|now| low.map_or(now, |l| l.min(now))));
+            }
         }
         if step == 0 {
             // krótkie schowanie wraca od razu, bez składania strony od nowa
@@ -110,8 +123,16 @@ fn tidy(hide: u32, step: usize) {
                 }
             });
         }
-        tidy(hide, step + 1);
+        tidy(hide, step + 1, None);
     });
+}
+
+/// Czy sprzątać w tej minucie. Bez pomiaru co 5 minut: poza Windows albo z ruszającym się mini odtwarzaczem.
+fn grown(minute: usize, set: Option<usize>, low: Option<usize>) -> bool {
+    match set {
+        Some(now) => low.is_some_and(|l| now > l + (2 << 20)),
+        None => minute.is_multiple_of(5),
+    }
 }
 
 /// Zwolnione bloki zostają w stercie procesu, a schowany program ma je oddać systemowi.
@@ -169,14 +190,70 @@ fn page_out() {
     }
 }
 
+#[cfg(windows)]
+fn calm() -> bool {
+    // także bez ręki na myszy oddanie stron w trakcie ruchu, np. tekstu utworu, gubi do kilku klatek
+    let moving = i_slint_core::animations::CURRENT_ANIMATION_DRIVER.with(|d| d.has_active_animations());
+    !moving && !i_slint_backend_winit::frame_due() && !USED.load(Ordering::Relaxed)
+}
+
+#[cfg(any(windows, test))]
+const PAGE: usize = 4096;
+
+/// Adresy stron programu obecnych w pamięci, rosnąco. Pytanie o wszystkie zajęte adresy (300 MB bibliotek i krojów)
+/// trwało 25 ms, a ta lista 1–2 ms.
+#[cfg(windows)]
+fn resident(set: usize) -> Vec<usize> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn K32QueryWorkingSet(process: windows::Win32::Foundation::HANDLE, pages: *mut usize, size: u32) -> i32;
+    }
+    // liczba stron i one same, z zapasem na te, które dojdą w trakcie
+    let mut pages = vec![0usize; set / PAGE + 2048];
+    let size = size_of_val(&pages[..]) as u32;
+    // SAFETY: uchwyt własnego procesu, a bufor ma podany rozmiar
+    if unsafe { K32QueryWorkingSet(windows::Win32::System::Threading::GetCurrentProcess(), pages.as_mut_ptr(), size) } == 0 {
+        return Vec::new();
+    }
+    pages.truncate(pages[0] + 1);
+    // dolne 12 bitów to opis strony
+    pages.drain(1..).map(|p| p & !(PAGE - 1)).collect()
+}
+
+/// Ile stron od początku leży jedna za drugą, najwyżej 1 MB.
+#[cfg(any(windows, test))]
+fn run(pages: &[usize]) -> usize {
+    1 + pages.windows(2).take(255).take_while(|p| p[1] - p[0] == PAGE).count()
+}
+
+/// Jak `page_out`, ale przy oknie na ekranie: strony od `at` po 1 ms naraz, bo całość naraz zatrzymuje je na 50 ms.
+#[cfg(windows)]
+fn page_away(pages: Vec<usize>, mut at: usize) {
+    if !calm() {
+        return CUT.store(true, Ordering::Relaxed);
+    }
+    let began = std::time::Instant::now();
+    while began.elapsed().as_micros() < 1000 {
+        let Some(&from) = pages.get(at) else { return };
+        let n = run(&pages[at..]);
+        // SAFETY: stron nikt nie zablokował, więc wywołanie tylko zdejmuje je z zestawu roboczego i zgłasza błąd
+        let _ = unsafe { windows::Win32::System::Memory::VirtualUnlock(from as *const _, n * PAGE) };
+        at += n;
+    }
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || page_away(pages, at));
+}
+
 /// Tyle bajtów wolno zająć programowi, licząc wszystko: dane, kod i biblioteki.
 #[cfg(any(windows, test))]
 const ROOM: usize = 60 << 20;
 
-/// Kod w użyciu to ok. 10 MB ponad własne dane, więc 15 MB to już strony użyte raz, np. na starcie.
+/// Czy oddać teraz strony: pierwszy raz w każdej ciszy, a potem gdy przybyło 4 MB ponad `low`, czyli zestaw
+/// z chwili po poprzednim oddaniu.
 #[cfg(any(windows, test))]
-fn crowded(set: usize, own: usize) -> bool {
-    own < ROOM && set > ROOM.min(own + (15 << 20))
+fn crowded(set: usize, own: usize, low: &mut Option<usize>) -> bool {
+    let go = own < ROOM && low.is_none_or(|l| set > l.saturating_add(4 << 20));
+    *low = Some(if go { usize::MAX } else { low.map_or(set, |l| l.min(set)) });
+    go
 }
 
 /// Pod limitem mniejszym niż potrzeba praca zwalnia dziesięć razy, więc duże własne dane go zdejmują.
@@ -203,21 +280,31 @@ fn due(quiet: u32) -> bool {
     quiet >= 30 && quiet.is_multiple_of(10)
 }
 
-/// Limit sprawdza co sekundę, żeby rosnące dane długo pod nim nie stały; `quiet` to sekundy bez ruchu w oknie.
+/// Limit sprawdza co sekundę, żeby rosnące dane długo pod nim nie stały; `quiet` to sekundy bez ruchu w oknie,
+/// a `low` opisuje `crowded`.
 #[cfg(windows)]
-fn keep_small(quiet: u32, limited: bool) {
+fn keep_small(quiet: u32, limited: bool, mut low: Option<usize>) {
     let m = crate::frames::memory();
     let fits = fits(m.private) && !scarce(free_memory(), !limited);
     if fits != limited {
         limit(fits);
     }
     let quiet = if USED.swap(false, Ordering::Relaxed) { 0 } else { quiet.saturating_add(1) };
-    // także bez ręki na myszy oddanie stron w trakcie ruchu, np. tekstu utworu, gubi do kilku klatek
-    let moving = i_slint_core::animations::CURRENT_ANIMATION_DRIVER.with(|d| d.has_active_animations());
-    if due(quiet) && !moving && crowded(m.set, m.private) {
-        zenith_player_lib::rt::spawn_blocking(page_out);
+    if CUT.swap(false, Ordering::Relaxed) || quiet == 0 {
+        low = None;
     }
-    slint::Timer::single_shot(std::time::Duration::from_secs(1), move || keep_small(quiet, fits));
+    if due(quiet) && calm() {
+        // start i każdy utwór zostawiają w stercie kilka MB wolnych bloków
+        if quiet % 300 == 30 {
+            zenith_player_lib::rt::spawn_blocking(give_back);
+        }
+        // przy graniu schowane okno sprząta potem sam `tidy`; oba naraz wyrzucały strony, które zaraz wracały
+        let ours = visible() || crate::mini::shown() || quiet < 40 || !crate::queue::playing();
+        if ours && !scarce(free_memory(), true) && crowded(m.set, m.private, &mut low) {
+            page_away(resident(m.set), 0);
+        }
+    }
+    slint::Timer::single_shot(std::time::Duration::from_secs(1), move || keep_small(quiet, fits, low));
 }
 
 /// Powyżej limitu system sam wymienia strony tego programu, zamiast dokładać nowe.
@@ -236,11 +323,15 @@ pub fn set_focused(v: bool) {
     FOCUSED.store(v, Ordering::Relaxed);
 }
 
+pub fn focused() -> bool {
+    FOCUSED.load(Ordering::Relaxed)
+}
+
 pub fn start(on_event: Handler) {
     host::install(ID, Box::new(SlintUi { on_event }));
     zenith_player_lib::start_engine();
     #[cfg(windows)]
-    keep_small(0, false);
+    keep_small(0, false, None);
 }
 
 #[cfg(test)]
@@ -255,12 +346,35 @@ mod tests {
     #[test]
     fn only_a_program_with_little_data_of_its_own_is_kept_small() {
         let mb = 1 << 20;
-        assert!(crowded(43 * mb, 27 * mb));
-        assert!(!crowded(41 * mb, 32 * mb));
+        assert!(crowded(36 * mb, 25 * mb, &mut None));
         // po zdjęciu limitu dalej obowiązuje 60 MB
-        assert!(crowded(61 * mb, 50 * mb) && !fits(50 * mb));
-        assert!(!crowded(1200 * mb, 1100 * mb) && !fits(1100 * mb));
+        assert!(crowded(61 * mb, 50 * mb, &mut None) && !fits(50 * mb));
+        assert!(!crowded(1200 * mb, 1100 * mb, &mut None) && !fits(1100 * mb));
         assert!(fits(35 * mb));
+    }
+
+    #[test]
+    fn a_quiet_window_gives_pages_back_once_and_then_only_after_it_has_grown() {
+        let mb = 1 << 20;
+        let mut low = None;
+        let sets = [36, 21, 24, 25, 26, 20].map(|set| crowded(set * mb, 25 * mb, &mut low));
+        assert_eq!(sets, [true, false, false, false, true, false]);
+    }
+
+    #[test]
+    fn only_pages_next_to_each_other_go_back_together() {
+        let at = |n: usize| 0x10000 + n * 4096;
+        assert_eq!(run(&[at(0)]), 1);
+        assert_eq!(run(&[at(0), at(1), at(2), at(4)]), 3);
+        assert_eq!(run(&(0..400).map(at).collect::<Vec<_>>()), 256);
+    }
+
+    #[test]
+    fn a_hidden_program_is_tidied_only_after_it_has_grown() {
+        let mb = 1 << 20;
+        assert!(!grown(3, Some(16 * mb), None), "pierwsza minuta mierzy, ile naprawdę potrzeba");
+        assert!(!grown(4, Some(17 * mb), Some(16 * mb)) && grown(5, Some(19 * mb), Some(16 * mb)));
+        assert!(!grown(4, None, None) && grown(5, None, None));
     }
 
     #[test]
