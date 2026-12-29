@@ -581,7 +581,7 @@ pub fn press(id: String) {
         return;
     }
     super::output::soon();
-    crate::rt::spawn(async move { resolve(&id).await });
+    crate::rt::spawn(async move { prepare(&id).await });
 }
 
 pub fn near(id: String) {
@@ -649,6 +649,15 @@ fn drop_explicit() {
             save_state();
         }
     });
+}
+
+fn loaded(st: &mut State) -> (u64, Option<u64>) {
+    let buf = st.decks[st.active].buf.as_ref();
+    buf.map(|b| b.progress()).unwrap_or_default()
+}
+
+pub(super) fn link_free(t: f64, (have, total): (u64, Option<u64>)) -> bool {
+    t > 3.0 || total.is_some_and(|total| have >= total)
 }
 
 fn warm_next() {
@@ -765,7 +774,7 @@ pub fn on_tick(s: &Snapshot) {
     if s.paused || with(|st| st.ab.is_some()).unwrap_or(false) {
         return;
     }
-    if is_headless() && s.t > 3.0 {
+    if is_headless() && link_free(s.t, with(loaded).unwrap_or_default()) {
         warm_next();
     }
     if plugins::sleep_holds(end_here()) {
@@ -1051,6 +1060,7 @@ pub fn action(action: &str) {
                     if h(|h| queue_len(&h.plan)) == 0 {
                         return;
                     }
+                    super::output::soon();
                     let (i, at) = h(|h| (index(&h.plan), h.resume.take()));
                     manual();
                     let manual = MANUAL.load(Ordering::SeqCst);
@@ -1329,6 +1339,7 @@ fn play_at(i: usize) {
         cast_at(i);
         return;
     }
+    super::output::soon();
     let old = super::snapshot();
     let fade = if old.has_source && !old.paused {
         h(|h| skip_fade(&h.plan))

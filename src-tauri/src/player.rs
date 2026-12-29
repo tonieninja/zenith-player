@@ -116,6 +116,7 @@ pub async fn visitor_data() -> Option<String> {
     let body = crate::pace::page(http.get("https://www.youtube.com/sw.js_data")).await?;
     let vd = parse_visitor_data(&body)?;
     remember_visitor(&vd);
+    cut().whole = None;
     crate::prefs::put(VISITOR_KEY, &format!("{}:{vd}", now_secs()));
     Some(vd)
 }
@@ -286,12 +287,14 @@ struct Cut {
     seen: u32,
     old_until: u64,
     visitor_at: u64,
+    whole: Option<Client>,
 }
 
 static CUT: Mutex<Cut> = Mutex::new(Cut {
     seen: 0,
     old_until: 0,
     visitor_at: 0,
+    whole: None,
 });
 
 fn cut() -> std::sync::MutexGuard<'static, Cut> {
@@ -300,7 +303,9 @@ fn cut() -> std::sync::MutexGuard<'static, Cut> {
 
 fn note_cut(c: Client) {
     if matches!(c, Client::Visionos | Client::VisionosOld) {
-        cut().seen += 1;
+        let mut cut = cut();
+        cut.seen += 1;
+        cut.whole = None;
     }
 }
 
@@ -1270,7 +1275,7 @@ pub async fn client_once(
         tokio::time::sleep_until(ready_at).await;
         let alive = match crate::sabr::is(&url) {
             true => crate::sabr::open(&url, spec.user_agent).await.is_some(),
-            false => stream_reachable(&url, spec.user_agent).await,
+            false => audio_reachable(video_id, client, &url, spec.user_agent).await,
         };
         if alive {
             crate::diag::log(format!(
@@ -1315,7 +1320,9 @@ pub async fn resolve_with(
 
 pub async fn url_reachable(url: &str, user_agent: &str) -> bool {
     for wait in [0u64, 700, 1800] {
-        tokio::time::sleep(Duration::from_millis(wait)).await;
+        if wait > 0 {
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+        }
         match probe(url, user_agent, "bytes=0-98303").await {
             Ok(res) => {
                 crate::stream_head::keep(url, res);
@@ -1334,6 +1341,32 @@ pub async fn fetch_head(url: &str, user_agent: &str) {
     }
 }
 
+async fn audio_reachable(video_id: &str, client: Client, url: &str, ua: &'static str) -> bool {
+    let guest = matches!(client, Client::Visionos | Client::VisionosOld) && tail_at(url).is_some();
+    if !guest || cut().whole != Some(client) {
+        let alive = stream_reachable(url, ua).await;
+        if alive && guest {
+            cut().whole = Some(client);
+        }
+        return alive;
+    }
+    if !url_reachable(url, ua).await {
+        return false;
+    }
+    let (id, url) = (video_id.to_string(), url.to_string());
+    crate::rt::spawn(async move {
+        for _ in 0..2 {
+            if probe_tail(&url, ua).await != Err(true) {
+                return;
+            }
+        }
+        crate::diag::log(format!("[Zenith] the end of {id} is refused"));
+        note_cut(client);
+        crate::stream::drop_url(&id, &url);
+    });
+    true
+}
+
 async fn stream_reachable(url: &str, user_agent: &str) -> bool {
     let (head, tail) = tokio::join!(
         url_reachable(url, user_agent),
@@ -1342,17 +1375,21 @@ async fn stream_reachable(url: &str, user_agent: &str) -> bool {
     head && (tail || tail_reachable(url, user_agent).await)
 }
 
-async fn tail_reachable(url: &str, user_agent: &str) -> bool {
-    let Some(len) = query_param(url, "clen")
-        .and_then(|v| v.parse::<u64>().ok())
-        .filter(|l| *l > 400_000)
-    else {
-        return true;
+fn tail_at(url: &str) -> Option<u64> {
+    let len = query_param(url, "clen")?.parse::<u64>().ok()?;
+    (len > 400_000).then_some(len * 6 / 10)
+}
+
+async fn probe_tail(url: &str, user_agent: &str) -> Result<(), bool> {
+    let Some(at) = tail_at(url) else {
+        return Ok(());
     };
-    let at = len * 6 / 10;
-    probe(url, user_agent, &format!("bytes={at}-{}", at + 98_303))
-        .await
-        .is_ok()
+    let range = format!("bytes={at}-{}", at + 98_303);
+    probe(url, user_agent, &range).await.map(drop)
+}
+
+async fn tail_reachable(url: &str, user_agent: &str) -> bool {
+    probe_tail(url, user_agent).await.is_ok()
 }
 
 async fn probe(url: &str, user_agent: &str, range: &str) -> Result<reqwest::Response, bool> {
@@ -1631,6 +1668,47 @@ mod tests {
         assert!(wants_token(Client::WebEmbedded, true, true));
         assert!(!wants_token(Client::WebEmbedded, false, false));
         assert!(!wants_token(Client::Visionos, false, false));
+    }
+
+    #[tokio::test]
+    async fn a_proven_guest_does_not_wait_for_the_end_of_a_file() {
+        use super::{cut, Client::Visionos};
+        use axum::http::{HeaderMap, Response};
+        use std::sync::atomic::{AtomicU16, Ordering::SeqCst};
+        use std::time::Duration;
+        static END: AtomicU16 = AtomicU16::new(403);
+        let app = axum::Router::new().fallback(|h: HeaderMap| async move {
+            let start = h["range"].to_str().unwrap().starts_with("bytes=0-");
+            while !start && END.load(SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            Response::builder()
+                .status(if start { 206 } else { END.load(SeqCst) })
+                .header("Content-Range", "bytes 0-5/1000000")
+                .body(axum::body::Body::from("abcdef"))
+                .unwrap()
+        });
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/a?clen=1000000", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, app).await });
+        let ask = || super::audio_reachable("aaaaaaaaaaa", Visionos, &url, "test");
+
+        assert!(!ask().await, "nobody vouches for this guest yet");
+        END.store(206, SeqCst);
+        assert!(ask().await);
+        assert_eq!(cut().whole, Some(Visionos));
+        END.store(0, SeqCst);
+        let quick = tokio::time::timeout(Duration::from_secs(5), ask()).await;
+        assert_eq!(quick, Ok(true), "plays before the end answers");
+        END.store(403, SeqCst);
+        let lost = async {
+            while cut().whole.is_some() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let lost = tokio::time::timeout(Duration::from_secs(5), lost).await;
+        assert!(lost.is_ok(), "a refused end takes the trust away");
+        assert!(!ask().await);
     }
 
     #[tokio::test]

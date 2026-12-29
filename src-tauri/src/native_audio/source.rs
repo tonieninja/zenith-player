@@ -290,7 +290,7 @@ impl Buf {
             if let Some(e) = &d.err {
                 return Err(e.clone());
             }
-            let enough = if d.total.is_none() { 16 } else { 64 } * 1024;
+            let enough = if d.total.is_none() { 16 } else { 32 } * 1024;
             if d.done || d.has(0).is_some_and(|e| e >= enough) {
                 return Ok(());
             }

@@ -489,6 +489,12 @@ pub fn evict_cached_url(video_id: &str) {
     stream_proxy::remove_direct_url(video_id);
 }
 
+pub(crate) fn drop_url(video_id: &str, url: &str) {
+    if cached(video_id).is_some_and(|(u, _)| u == url) {
+        evict_cached_url(video_id);
+    }
+}
+
 pub fn wipe_netscape_cookie_file() {
     if let Ok(dir) = crate::host::local_data_dir() {
         let path = dir.join("bin").join("youtube-cookies.txt");
@@ -1349,6 +1355,18 @@ mod tests {
             !premium_paused(t + PREMIUM_PAUSE),
             "Premium comes back after the pause"
         );
+    }
+
+    #[test]
+    fn only_the_cut_address_is_dropped() {
+        use super::*;
+        let (id, url) = ("cutcutcut01", "https://x.googlevideo.com/a");
+        let kept = (url.to_string(), String::new(), 1, Tier::High);
+        get_cache().lock().unwrap().insert(id.into(), kept);
+        drop_url(id, "https://x.googlevideo.com/older");
+        assert!(cached(id).is_some());
+        drop_url(id, url);
+        assert!(cached(id).is_none());
     }
 
     #[test]

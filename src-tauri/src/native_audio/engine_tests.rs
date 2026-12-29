@@ -22,6 +22,14 @@ fn browsing_a_list_with_the_mouse_asks_only_a_few_times_a_minute() {
 }
 
 #[test]
+fn the_next_songs_wait_only_until_this_one_is_downloaded() {
+    let free = headless::link_free;
+    assert!(!free(0.5, (90_000, Some(3_000_000))) && !free(3.0, (0, None)));
+    assert!(free(0.5, (3_000_000, Some(3_000_000))));
+    assert!(free(3.1, (90_000, None)) && free(3.1, (90_000, Some(3_000_000))));
+}
+
+#[test]
 fn a_missing_sound_device_is_reported_once_per_absence() {
     let (mut since, t) = (None, Instant::now());
     let mut at = |secs, alone| alone_too_long(&mut since, alone, t + Duration::from_secs(secs));
