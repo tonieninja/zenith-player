@@ -58,6 +58,7 @@
 - Windows 32-bit: the helper that runs YouTube's player script no longer closes as soon as it starts
 - Linux: opening Settings no longer stops the window while the desktop looks for its color or the list of fonts
 - Linux: Zenith closes right away while a .deb or .rpm update asks for your password, opens again afterwards, and says why an update couldn't be installed. Without a way to ask for the password it links to the download page
+- Linux: a message that Zenith doesn't know no longer cuts it off from media keys and the tray icon. The flaw was in the zbus library
 - Linux and macOS: a crash when the system stopped accepting Zenith's log messages is fixed
 - macOS: Zenith draws and sends to the screen only the parts of the window that changed. Before, the small bars next to the playing song redrew the whole window 30 times a second ([#17](https://github.com/tonieninja/zenith-player/issues/17))
 - macOS: the system window buttons on the left, rounded corners and a shadow. The menu bar shows only the icon, and Zenith can stay out of the Dock ([#16](https://github.com/tonieninja/zenith-player/issues/16))
