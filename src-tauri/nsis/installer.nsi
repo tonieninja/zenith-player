@@ -78,6 +78,7 @@ Var OldMainBinaryName
 !define Z_BG "0C0F19"
 !define Z_TEXT "E6E9F0"
 !define Z_MUTED "8B93A7"
+!define Z_LINK "6FA3FF"
 !define Z_LINE "222938"
 !define Z_FIELD "151A26"
 ; COLORREF ma kolejność BGR: 0x00BBGGRR
@@ -90,6 +91,8 @@ Var ZenithFwMissing
 Var ZenithFwCheckbox
 Var ZenithTypesCheckbox
 Var ZenithLastLabel
+Var ZenithReportsCheckbox
+Var ZenithNoReports
 
 Name "${PRODUCTNAME}"
 BrandingText "${PRODUCTNAME} ${VERSION}"
@@ -192,7 +195,43 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_WELCOMEPAGE_TITLE "$(zenithWelcomeTitle)"
 !define MUI_WELCOMEPAGE_TEXT "$(zenithWelcomeText)"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW ZenithWelcomeShow
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE ZenithWelcomeLeave
 !insertmacro MUI_PAGE_WELCOME
+
+Function ZenithWelcomeShow
+  ; Tekst powitania MUI ma 130u i zasłania pole pod sobą, więc zostaje mu 110u
+  System::Call '*(i, i, i, i) p .r1'
+  System::Call 'user32::GetWindowRect(p $mui.WelcomePage.Text, p r1)'
+  System::Call '*$1(i .r2, i .r3, i .r4, i .r5)'
+  System::Free $1
+  IntOp $4 $4 - $2
+  IntOp $5 $5 - $3
+  IntOp $5 $5 * 110
+  IntOp $5 $5 / 130
+  System::Call 'user32::SetWindowPos(p $mui.WelcomePage.Text, p 0, i 0, i 0, i r4, i r5, i 0x16)'
+  ${NSD_CreateCheckbox} 120u 160u 195u 10u "$(zenithReports)"
+  Pop $ZenithReportsCheckbox
+  SetCtlColors $ZenithReportsCheckbox "${Z_TEXT}" "${Z_BG}"
+  ${IfThen} $ZenithNoReports != 1 ${|} ${NSD_Check} $ZenithReportsCheckbox ${|}
+  Push $ZenithReportsCheckbox
+  Call ZenithLabel
+  ${NSD_CreateLink} 120u 177u 195u 10u "$(zenithPrivacy)"
+  Pop $0
+  SetCtlColors $0 "${Z_LINK}" "${Z_BG}"
+  ${NSD_OnClick} $0 ZenithPrivacyOpen
+FunctionEnd
+
+Function ZenithWelcomeLeave
+  ${NSD_GetState} $ZenithReportsCheckbox $0
+  StrCpy $ZenithNoReports 0
+  ${IfThen} $0 <> ${BST_CHECKED} ${|} StrCpy $ZenithNoReports 1 ${|}
+FunctionEnd
+
+Function ZenithPrivacyOpen
+  Pop $0
+  ExecShell "open" "https://zenithplayer.me/privacy/"
+FunctionEnd
 
 ; Bez strony licencji: AGPL leży w repo, a ta strona była tylko kolejnym klikiem
 
@@ -906,6 +945,11 @@ Section Install
 
   ; Save $INSTDIR in registry for future installations
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
+
+  ; Bazy ustawień jeszcze nie ma, więc odmowę przenosi do niej aplikacja przy pierwszym starcie
+  ${If} $ZenithNoReports = 1
+    WriteRegStr HKCU "${MANUPRODUCTKEY}" "NoReports" "1"
+  ${EndIf}
 
   !if "${INSTALLMODE}" == "both"
     ; Save install mode to be selected by default for the next installation such as updating

@@ -201,29 +201,64 @@ fn no_ids(s: &str) -> String {
 }
 
 #[cfg(windows)]
+const INSTALLER_KEY: &str = r"Software\Zenith Player\Zenith";
+
+#[cfg(windows)]
+pub fn take_installer_choice() {
+    use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, HKEY_CURRENT_USER};
+    if reg_text(HKEY_CURRENT_USER, INSTALLER_KEY, "NoReports").as_deref() != Some("1") {
+        return;
+    }
+    crate::prefs::put(PREF, "0");
+    if crate::prefs::value(PREF).as_deref() == Some("0") {
+        let (key, name) = (wide(INSTALLER_KEY), wide("NoReports"));
+        // SAFETY: obie nazwy kończą się zerem i żyją dłużej niż wywołanie
+        unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) };
+    }
+}
+
+#[cfg(windows)]
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
+#[cfg(windows)]
+fn reg_text(
+    root: windows_sys::Win32::System::Registry::HKEY,
+    key: &str,
+    name: &str,
+) -> Option<String> {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, RRF_RT_REG_SZ};
+    let (key, name) = (wide(key), wide(name));
+    let mut buf = [0u16; 256];
+    let mut len = (buf.len() * 2) as u32;
+    // SAFETY: klucz i nazwa kończą się zerem, a len to rozmiar buf w bajtach
+    let r = unsafe {
+        RegGetValueW(
+            root,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+        )
+    };
+    let n = (len as usize / 2).saturating_sub(1);
+    (r == 0 && n > 0).then(|| String::from_utf16_lossy(&buf[..n]))
+}
+
+#[cfg(windows)]
 fn gpu() -> String {
-    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    use windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE;
     let class = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
     let names: Vec<String> = (0..4)
         .filter_map(|i| {
-            let (key, name) = (wide(&format!(r"{class}\{i:04}")), wide("DriverDesc"));
-            let mut buf = [0u16; 256];
-            let mut len = (buf.len() * 2) as u32;
-            // SAFETY: klucz i nazwa kończą się zerem, a len to rozmiar buf w bajtach
-            let r = unsafe {
-                RegGetValueW(
-                    HKEY_LOCAL_MACHINE,
-                    key.as_ptr(),
-                    name.as_ptr(),
-                    RRF_RT_REG_SZ,
-                    std::ptr::null_mut(),
-                    buf.as_mut_ptr().cast(),
-                    &mut len,
-                )
-            };
-            let n = (len as usize / 2).saturating_sub(1);
-            (r == 0 && n > 0).then(|| String::from_utf16_lossy(&buf[..n]))
+            reg_text(
+                HKEY_LOCAL_MACHINE,
+                &format!(r"{class}\{i:04}"),
+                "DriverDesc",
+            )
         })
         .filter(|n| !n.contains("Basic Display") && !n.contains("Remote Display"))
         .collect();

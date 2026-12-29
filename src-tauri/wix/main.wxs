@@ -106,6 +106,31 @@
                      Value="WelcomeDlg"
                      Order="2">1</Publish>
             {{/unless}}
+            <!-- zenith: raporty o awariach da się wyłączyć przed instalacją, tak jak w instalatorze EXE -->
+            <!-- pole jest „nie wysyłaj”, bo odznaczonego nie widać już w części z uprawnieniami administratora -->
+            <Property Id="NOREPORTS" Secure="yes" />
+            <Dialog Id="ZenithReportsDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
+                <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+                    <Publish Event="NewDialog" Value="InstallDirDlg">1</Publish>
+                </Control>
+                <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+                    <Publish Event="NewDialog" Value="WelcomeDlg">1</Publish>
+                </Control>
+                <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+                    <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+                </Control>
+                <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+                <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+                <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+                <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Crash reports" />
+                <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="You can change this later in Settings." />
+                <Control Id="What" Type="Text" X="20" Y="60" Width="330" Height="60" NoPrefix="yes" Text="After a crash or freeze, the next start sends the error, app and system versions and the end of the log, without songs or account data. Once per version Zenith also sends an anonymous count of the install." />
+                <Control Id="Policy" Type="Text" X="20" Y="125" Width="330" Height="15" NoPrefix="yes" Text="Privacy policy: https://zenithplayer.me/privacy/" />
+                <Control Id="NoReports" Type="CheckBox" X="20" Y="150" Width="330" Height="17" Property="NOREPORTS" CheckBoxValue="1" Text="Don't send crash reports or count this install" />
+            </Dialog>
+            <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="ZenithReportsDlg" Order="3">NOT Installed</Publish>
+            <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="ZenithReportsDlg" Order="3">1</Publish>
+            <!-- /zenith -->
         </UI>
 
         <UIRef Id="WixUI_InstallDir" />
@@ -131,6 +156,9 @@
             <Component Id="RegistryEntries" Guid="*">
                 <RegistryKey Root="HKCU" Key="Software\\{{manufacturer}}\\{{product_name}}">
                     <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
+                    <!-- zenith: przy pierwszym starcie aplikacja przenosi to do ustawień -->
+                    <RegistryValue Name="NoReports" Type="string" Value="[NOREPORTS]" />
+                    <!-- /zenith -->
                 </RegistryKey>
                 <!-- Change the Root to HKCU for perUser installations -->
                 {{#each deep_link_protocols as |protocol| ~}}
