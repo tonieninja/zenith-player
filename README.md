@@ -1,11 +1,11 @@
 <p align="center">
   <a href="https://zenithplayer.me">
-    <img src="assets/zenith.webp" width="838" alt="Zenith: YouTube Music in 15 MB of RAM">
+    <img src="assets/zenith.webp" width="838" alt="Zenith Player: YouTube Music in 15 MB of RAM">
   </a>
 </p>
 
 <p align="center">
-  <b>Zenith is a free YouTube Music player for Windows, Linux and macOS, with no ads.</b><br>
+  <b>Zenith Player is a free, open source desktop app for YouTube Music on Windows, Linux and macOS, with no ads.</b><br>
   It's written in Rust, draws its own window and has its own audio engine, so there is no Electron inside.<br>
   It takes 15 MB of RAM with the window open and about 11 MB when it plays from the tray.
 </p>
@@ -67,24 +67,24 @@ Latin letters or furigana, and when a song has no lyrics, write and time your ow
   <tr><td><b>Finding&nbsp;music</b></td><td>Home, Explore, charts by country, new releases, podcasts, song recognition, a radio that skips what you just heard</td></tr>
   <tr><td><b>Your&nbsp;library</b></td><td>Yours from YouTube Music when you sign in, one on your computer when you don't. Collections, tags, smart playlists, play counts and a yearly recap</td></tr>
   <tr><td><b>Offline</b></td><td>Downloads, automatic ones for your favorites, and copies as MP3 320 kb/s, FLAC or WAV</td></tr>
-  <tr><td><b>Moving&nbsp;in</b></td><td>Liked songs and playlists from Spotify, playlists from Apple Music, Deezer and TIDAL, plays from Google Takeout, and what Aeri or limusic kept on this computer</td></tr>
+  <tr><td><b>Moving&nbsp;in</b></td><td>Liked songs and playlists from Spotify, playlists from Apple Music, Deezer and TIDAL, playlists and plays from Google Takeout, and what Aeri or limusic kept on this computer</td></tr>
   <tr><td><b>Other&nbsp;screens</b></td><td>Chromecast, DLNA and AirPlay, casting from the YouTube Music app on your phone to Zenith, and handing a song over to your other computer</td></tr>
   <tr><td><b>Singing&nbsp;along</b></td><td>Three vocal removal models, and a practice mode that splits a song into vocals, drums, bass and the rest</td></tr>
   <tr><td><b>Connections</b></td><td>Last.fm, Libre.fm, ListenBrainz, Discord, OBS, Stream Deck, Home Assistant, a DualSense pad, a REST API and an MCP server</td></tr>
   <tr><td><b>Peace&nbsp;and&nbsp;quiet</b></td><td>Blocked artists, no AI-generated music, SponsorBlock, a private session, a sleep timer</td></tr>
-  <tr><td><b>Your&nbsp;own&nbsp;way</b></td><td>40 optional features with a switch each, your own plugins in a sandbox, shortcuts you can change, 20 languages</td></tr>
+  <tr><td><b>Your&nbsp;own&nbsp;way</b></td><td>40 optional features with a switch each, your own plugins in a sandbox, shortcuts you can change, 28 languages</td></tr>
 </table>
 
 Lyrics also run in a see-through overlay or on your second screen. Every feature in detail: [docs/FEATURES.md](docs/FEATURES.md).
 
 </details>
 
-### Eight looks
+### Twelve looks
 
 <p align="center">
   <picture>
     <source media="(min-width: 601px)" srcset="assets/styles.webp">
-    <img src="assets/styles-phone.webp" width="838" alt="The same window in eight styles: Zenith, Coral, Fjord, Pixel, black and white, Mono, Gazette and Brut">
+    <img src="assets/styles-phone.webp" width="838" alt="The same window in twelve styles: Zenith, Coral, Fjord, Pixel, black and white, Mono, Gazette, Brut, Clear Glass, Hi-Fi, Mochi and Blueprint">
   </picture>
 </p>
 
@@ -117,7 +117,7 @@ Closing to the tray drops the window with its covers, and the engine plays on. S
 casting, SponsorBlock and the sleep timer don't need the window ([the list](docs/PLUGINS.md#when-the-window-is-closed)).
 
 [One script](scripts/bench/README.md) measures any player, so you can check this on your own computer. How Zenith compares
-with Pear Desktop and other players, feature by feature, is [on the website](https://zenithplayer.me/compare/).
+with Aeri (ytm-rs), limusic and Pear Desktop, feature by feature, is [on the website](https://zenithplayer.me/compare/).
 
 </details>
 
@@ -137,6 +137,11 @@ On macOS with [Homebrew](https://brew.sh):
 brew install --cask tonieninja/tap/zenith-player
 ```
 
+Linux has [apt and dnf repositories](https://zenithplayer.me/youtube-music-linux/), so Zenith updates with the rest of the system.
+
+The website has the steps for [Windows](https://zenithplayer.me/youtube-music-windows/),
+[Linux](https://zenithplayer.me/youtube-music-linux/) and [macOS](https://zenithplayer.me/youtube-music-mac/).
+
 > [!NOTE]
 > The builds aren't signed yet, so the system will warn you. On Windows click More info → Run anyway. On macOS open Zenith
 > once, then System Settings → Privacy & Security → Open Anyway.
@@ -153,7 +158,7 @@ brew install --cask tonieninja/tap/zenith-player
 | Debian, Ubuntu, Mint | `Zenith_<version>_amd64.deb`                                                           |
 | Fedora, openSUSE     | `Zenith-<version>-1.x86_64.rpm`                                                        |
 | Arch Linux           | `zenith-player-bin-<version>-1-x86_64.pkg.tar.zst`                                     |
-| Any Linux            | `Zenith_<version>_amd64.AppImage`, or the `.tar.gz` with `install.sh`                  |
+| Any Linux            | `Zenith_<version>_amd64.AppImage`, or the `.tar.xz` with `install.sh`                  |
 | Linux on ARM64       | `Zenith_<version>_arm64.deb`, `Zenith-<version>-1.aarch64.rpm` or `_aarch64.AppImage`  |
 | macOS 11 or newer    | `Zenith_<version>_universal.dmg`                                                       |
 
@@ -193,9 +198,12 @@ don't sign in.
 <summary>How is it different from other YouTube Music apps?</summary>
 <br>
 
-Most of them put the YouTube Music website in a browser window. Zenith has no website in it: the window, the audio engine and
-the code that talks to YouTube are its own. That's why it can drop the window and play on from the tray, and why it has an
-equalizer, crossfade and karaoke of its own.
+Most of them put the YouTube Music website in a browser window. In Zenith the window, the audio engine and the code that
+talks to YouTube are its own. That's why it can drop the window and play on from the tray, and why it has an
+equalizer, crossfade and karaoke of its own. The website has [a list of these apps](https://zenithplayer.me/youtube-music-desktop-app/),
+the ones I don't make included, and pages about what [Aeri (ytm-rs)](https://zenithplayer.me/ytm-rs-alternative/),
+[limusic](https://zenithplayer.me/limusic-alternative/), [YTMDesktop](https://zenithplayer.me/ytmdesktop-alternative/) and
+[Pear Desktop](https://zenithplayer.me/pear-desktop-alternative/) do better than Zenith, and the other way around.
 
 Two web pages are left: Google's sign-in, which opens when you sign in, and a hidden YouTube page that makes a playback
 token and closes after a few seconds ([privacy](PRIVACY.md)).
@@ -230,11 +238,12 @@ turns both off. Every service it talks to, what it gets and why: [PRIVACY.md](PR
 
 ## Help
 
-Something broken: look in [Problems](docs/TROUBLESHOOTING.md), then
+Something broken: look in [Problems and fixes](docs/TROUBLESHOOTING.md), then
 [open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose). Questions and ideas go to
 [Discussions](https://github.com/tonieninja/zenith-player/discussions) or [Discord](https://discord.gg/b5raDnbFQY).
 
-More to read: [optional features and plugins](docs/PLUGINS.md), [phone remote](docs/REMOTE.md),
+More to read: [Zenith Player in facts](https://zenithplayer.me/about/), [optional features and plugins](docs/PLUGINS.md),
+[phone remote](docs/REMOTE.md),
 [local API and MCP](docs/LOCAL-API.md), [OBS, Stream Deck and Home Assistant](docs/INTEGRATIONS.md),
 [building it yourself](docs/BUILDING.md), [contributing](.github/CONTRIBUTING.md).
 
