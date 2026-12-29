@@ -456,8 +456,8 @@ impl Target {
             })
             .collect();
         let ready: Vec<_> = (top..bottom).step_by(ROWS).map(|_| AtomicBool::new(false)).collect();
-        // następny pas do policzenia i liczba skopiowanych; bufor wolny jest dla pasa mniejszego niż shown + lanes
-        let (next, shown) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        // następny pas do policzenia i pierwszy, na który nie ma jeszcze wolnego bufora
+        let (next, room, more) = (AtomicUsize::new(0), Mutex::new(lanes), Condvar::new());
         let draw = |n: usize| {
             struct Done<'a>(&'a AtomicBool);
             impl Drop for Done<'_> {
@@ -497,15 +497,23 @@ impl Target {
         };
         pool::run(
             threads,
-            &|| loop {
-                let n = next.load(Ordering::Acquire);
-                if n >= ready.len() {
-                    break;
-                }
-                if n < shown.load(Ordering::Acquire) + lanes && take(n) {
-                    draw(n);
-                } else {
-                    std::hint::spin_loop();
+            &|| {
+                let mut end = lanes;
+                loop {
+                    let n = next.load(Ordering::Acquire);
+                    if n >= ready.len() {
+                        break;
+                    }
+                    if n < end {
+                        if take(n) {
+                            draw(n);
+                        }
+                        continue;
+                    }
+                    // kręcenie się tu w miejscu zajmowało ponad jedną trzecią czasu tych wątków przy przewijaniu listy
+                    let full = |end: &mut usize| (*end..ready.len()).contains(&next.load(Ordering::Acquire));
+                    let now = room.lock().unwrap_or_else(|p| p.into_inner());
+                    end = *more.wait_while(now, full).unwrap_or_else(|p| p.into_inner());
                 }
             },
             || {
@@ -523,7 +531,9 @@ impl Target {
                         start();
                     }
                     show(at);
-                    shown.store(at + 1, Ordering::Release);
+                    *room.lock().unwrap_or_else(|p| p.into_inner()) = at + 1 + lanes;
+                    // po wzięciu ostatniego pasa nikt już na nic nie czeka
+                    if next.load(Ordering::Acquire) < ready.len() { more.notify_one() } else { more.notify_all() }
                 }
             },
         );
