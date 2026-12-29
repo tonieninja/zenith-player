@@ -135,7 +135,8 @@ AUR helper, and Zenith shows a link to the new release instead of installing it 
 
 ## Offline downloads
 
-Downloaded tracks are plain files on your disk, so you can copy them to a USB stick or a phone:
+Downloaded tracks are plain files on your disk, so you can copy them to a USB stick or a phone. Unless
+you picked another _Downloads folder_ in Settings, they're here:
 
 - Windows: `%LOCALAPPDATA%\com.zenithplayer.desktop\downloads`
 - Linux: `~/.local/share/com.zenithplayer.desktop/downloads`

@@ -3,6 +3,9 @@
 src-tauri/src/ejs: yt-dlp EJS challenge solver 0.9.0 (Unlicense), bundles meriyah (ISC)
 and astring (MIT), license texts kept in the files and in src-tauri/src/ejs/LICENSE.
 QuickJS-ng through the rquickjs crate (MIT).
+The window: Slint 1.19.1 (GPL-3.0-only, Copyright (c) SixtyFPS GmbH). app/vendor holds changed copies of four of its
+crates and of winit 0.30.13 (Apache-2.0), src-tauri/vendor a changed copy of wry 0.58.2 (Apache-2.0 or MIT, Copyright (c)
+Tauri Programme within The Commons Conservancy). The changes are listed in PATCHES.md next to them.
 src-tauri/nsis/installer.nsi starts from the Tauri 2.11 NSIS template (MIT or Apache-2.0, Copyright The Tauri Programme within The Commons Conservancy).
 src-tauri/src/romanize: Rust ports of kuroshiro (MIT, Copyright (c) 2015-2021 Hexen Qi), es-hangul (MIT,
 Copyright (c) 2024 Viva Republica, Inc), pinyin-pro with its readings (MIT, Copyright (c) 2022-present zh-lx) and
