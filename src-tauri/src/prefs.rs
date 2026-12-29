@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -252,12 +252,31 @@ pub fn value(key: &str) -> Option<String> {
     read(key).ok().flatten()
 }
 
+static KNOWN: Mutex<(u64, BTreeMap<String, Option<String>>)> = Mutex::new((0, BTreeMap::new()));
+
+pub(crate) fn changed() {
+    let mut k = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    *k = (k.0 + 1, BTreeMap::new());
+}
+
 pub fn read(key: &str) -> Result<Option<String>, String> {
-    crate::db::with_idle(|c| {
+    let rev = {
+        let k = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(v) = k.1.get(key) {
+            return Ok(v.clone());
+        }
+        k.0
+    };
+    let v: Option<String> = crate::db::with_idle(|c| {
         c.prepare_cached("SELECT value FROM prefs WHERE key = ?1")?
             .query_row([key], |r| r.get(0))
             .optional()
-    })
+    })?;
+    let mut k = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if k.0 == rev && v.as_ref().is_none_or(|v| v.len() <= 4096) {
+        k.1.insert(key.into(), v.clone());
+    }
+    Ok(v)
 }
 
 pub fn put_later(key: &'static str, value: impl Into<String>) {
@@ -315,9 +334,18 @@ pub fn plugin_flag(id: &str) -> Option<bool> {
 }
 
 pub fn plugin_choice(id: &str) -> Option<bool> {
-    value("zenith_plugins_enabled")
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .and_then(|v| v[id].as_bool())
+    choice(value("zenith_plugins_enabled")?, id)
+}
+
+fn choice(saved: String, id: &str) -> Option<bool> {
+    static LAST: Mutex<(String, serde_json::Value)> =
+        Mutex::new((String::new(), serde_json::Value::Null));
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.0 != saved {
+        let all = serde_json::from_str(&saved).unwrap_or_default();
+        *last = (saved, all);
+    }
+    last.1[id].as_bool()
 }
 
 pub fn move_file() {
@@ -351,6 +379,13 @@ pub fn prefs_load() -> HashMap<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_new_choice_of_plugins_is_read_again() {
+        let on = |saved: &str| super::choice(saved.into(), "x");
+        let all = [r#"{"x":true}"#, r#"{"x":false}"#, "{", r#"{"y":true}"#].map(on);
+        assert_eq!(all, [Some(true), Some(false), None, None]);
+    }
+
     #[test]
     fn newest_body_wins_and_every_caller_gets_the_result() {
         use std::sync::Mutex;
