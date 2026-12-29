@@ -189,7 +189,7 @@ it('the phone page opens what Zenith sealed and seals what Zenith opens', () => 
 describe('numbers in the README, docs and website', () => {
   const facts = json('site/_src/facts.json');
   const [both, main, mini, tray] = facts.ramMb;
-  const installer = 29;
+  const installer = 24;
 
   it('docs/PLUGINS.md describes every optional feature', () => {
     const doc = read('docs/PLUGINS.md');
