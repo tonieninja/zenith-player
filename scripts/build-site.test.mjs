@@ -77,7 +77,14 @@ describe('pages', () => {
       Object.keys(names).map((l) => `${LANGS[l]}${slug}/index.html`)
     );
     expect(Object.keys(pages).sort()).toEqual(
-      [...expected, ...guides, '/privacy/index.html', '/help/index.html', '/404.html']
+      [
+        ...expected,
+        ...guides,
+        '/changelog/index.html',
+        '/privacy/index.html',
+        '/help/index.html',
+        '/404.html',
+      ]
         .map((p) => p.slice(1))
         .sort()
     );

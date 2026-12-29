@@ -102,6 +102,7 @@ ${doc('BUILDING', 'Building from source', 'tools and commands for each system')}
 ## Optional
 
 - [The whole site in one file](${ORIGIN}/llms-full.txt): the comparison table, all features, questions and answers
+- [What's new, in pictures](${ORIGIN}/changelog/): the newest releases
 - [Releases](${REPO}/releases): older versions and what changed
 - [Discussions](${REPO}/discussions) and [Discord](${DISCORD}): questions and ideas
 `;
