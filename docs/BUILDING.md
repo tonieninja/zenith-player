@@ -58,7 +58,9 @@ uninstalling leaves nothing behind (`scripts/installer-smoke.ps1`).
 
 For a tag it also builds Windows x64, x86 and ARM64
 (setup, msi and portable), Linux deb, rpm and AppImage for x86_64 and ARM64 (on GitHub's `-arm` runners), and
-the mac dmg. The last release then updates itself to that build on a clean Windows and has to keep its library.
+the mac dmg. The x86 and ARM64 setup and msi go through the same check, the ARM64 ones on an ARM machine, and the dmg
+has to start on Apple silicon and under Rosetta (`scripts/macos-smoke.sh`). The last release then updates itself to that
+build on a clean Windows and has to keep its library.
 
 Start the workflow by hand on a branch before you push a tag. It does everything a tag does except publishing, so a
 broken package or update shows up while it's still easy to fix.

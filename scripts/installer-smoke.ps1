@@ -13,13 +13,13 @@ function Invoke-Wait([string]$File, [string[]]$Arguments) {
   if ($p.ExitCode -ne 0) { throw "$File ${Arguments}: exit code $($p.ExitCode)" }
 }
 
-function Test-Start([string]$Exe) {
+function Test-Start([string]$Exe, [string]$Data = "$env:APPDATA\$id") {
   $p = Start-Process -FilePath $Exe -PassThru
   foreach ($i in 1..60) {
     Start-Sleep -Seconds 1
     if ($p.HasExited) { break }
     $p.Refresh()
-    $up = $p.MainWindowTitle -like '*Zenith' -and (Test-Path "$env:APPDATA\$id\zenith.db")
+    $up = $p.MainWindowTitle -like '*Zenith' -and (Test-Path "$Data\zenith.db")
     if ($up) { break }
   }
   if ($up) { Start-Sleep -Seconds 10 }
@@ -31,13 +31,32 @@ function Test-Start([string]$Exe) {
   Wait-Process -Id $p.Id -ErrorAction SilentlyContinue
 }
 
+# przenośny exe pisze tylko obok siebie, a to, co było w profilu, bierze ze sobą
+function Test-Portable([string]$File, [switch]$Moved) {
+  $dir = New-Item (Join-Path $env:RUNNER_TEMP "portable-$([guid]::NewGuid())") -ItemType Directory
+  $exe = Copy-Item $File $dir -PassThru
+  Test-Start $exe.FullName "$dir\Zenith data"
+  if ($Moved) {
+    if (-not (Test-Path "$dir\Zenith data\marker.txt")) { throw 'portable left the profile behind' }
+  } elseif (Test-Path "$env:APPDATA\$id", "$env:LOCALAPPDATA\$id" -PathType Container | Where-Object { $_ }) {
+    throw 'portable wrote to the Windows profile'
+  }
+  Write-Host "ok: portable keeps its data in $dir"
+}
+
+$portable = $Installers | Where-Object { $_ -like '*_portable.exe' }
+$Installers = $Installers | Where-Object { $_ -notlike '*_portable.exe' }
+$portable | ForEach-Object { Test-Portable $_ }
+
 foreach ($file in $Installers) {
   $file = (Resolve-Path $file).Path
   $msi = $file.EndsWith('.msi')
   Write-Host "== $file"
   if ($msi) {
     Invoke-Wait msiexec.exe @('/i', "`"$file`"", '/qn', '/l*v', "`"$env:RUNNER_TEMP\msi.log`"")
-    $exe = Join-Path $env:ProgramFiles 'Zenith\zenith-player.exe'
+    # paczka x86 na 64-bitowym Windowsie ląduje w drugim Program Files
+    $exe = $env:ProgramFiles, ${env:ProgramFiles(x86)} | ForEach-Object { "$_\Zenith\zenith-player.exe" } | Where-Object { Test-Path $_ }
+    if (-not $exe) { throw 'the MSI installed no program' }
   } else {
     Invoke-Wait $file @('/S')
     $exe = Join-Path $env:LOCALAPPDATA 'Zenith\zenith-player.exe'
@@ -66,3 +85,6 @@ foreach ($file in $Installers) {
   if ($left) { throw "left after uninstall: $($left -join ', ')" }
   Write-Host "ok: Zenith $version installs, starts and leaves nothing behind"
 }
+
+Set-Content "$env:APPDATA\$id\marker.txt" moved
+$portable | ForEach-Object { Test-Portable $_ -Moved }
