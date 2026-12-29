@@ -498,7 +498,9 @@ export component ShelfView inherits Rectangle {
     property <bool> hover: hover-area.has-hover;
     // okładki półek dalszych niż pół okna czekają na dysku; przewijanie dochodzi do nich później, niż się wczytają
     callback reach(int, bool);
-    property <bool> in-reach: self.absolute-position.y < 1.5 * Theme.win-h && self.absolute-position.y + self.height > -0.5 * Theme.win-h;
+    // miejsce w oknie; w przewijaniu strona podaje je sama, bo `absolute-position` obchodzi wszystkich przodków
+    in property <length> at: self.absolute-position.y;
+    property <bool> in-reach: at < 1.5 * Theme.win-h && at + self.height > -0.5 * Theme.win-h;
     init => {
         // najpierw zasięg, bo układ od razu zamawia okładki
         root.reach(index, in-reach);
@@ -520,7 +522,7 @@ export component ShelfView inherits Rectangle {
     opacity: ap.e;
     property <length> rise: (1 - ap.e) * 16px;
     // półka poza oknem trzyma tylko miejsce: jej karty nie liczą się w każdej klatce
-    property <bool> near: self.absolute-position.y < Theme.win-h && self.absolute-position.y + self.height > 0;
+    property <bool> near: at < Theme.win-h && at + self.height > 0;
     heading := VerticalLayout {
         visible: root.near;
         x: root.gutter;
