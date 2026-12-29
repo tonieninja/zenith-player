@@ -4,14 +4,18 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use i_slint_renderer_software::{LineBufferProvider, PreparedFrame};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, GetDC, ReleaseDC,
-    SelectObject, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, SRCCOPY,
+    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, ExtCreateRegion, GdiFlush, GetDC,
+    ReleaseDC, SelectClipRgn, SelectObject, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
+    RDH_RECTANGLES, RGNDATA, RGNDATAHEADER, RGN_ERROR, SRCCOPY,
 };
 
 /// Wiersze pasa: 1080p × 64 × 4 B = 0,5 MB, a bufor mieści po pasie na wątek i jeden, który właśnie idzie do okna.
 const ROWS: usize = 64;
+
+/// Szerokość pasa rośnie o tyle pikseli, bo przy rozciąganiu okna każdy krok zakładał do 2,5 MB od nowa.
+const STEP: usize = 128;
 
 /// Kopia prostokąta okna (px fizyczne x0, y0, x1, y1) dla warstwy kompozytora nad szyną tekstu.
 struct Mirror {
@@ -22,10 +26,15 @@ struct Mirror {
     dirty: bool,
 }
 
+/// okno i to, co ma się stać po jego klatce
+type Due = std::cell::RefCell<Vec<(isize, Box<dyn FnOnce()>)>>;
+
 thread_local! {
     static MIRRORS: std::cell::RefCell<Vec<Mirror>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Zenith: jednorazowe wywołania po najbliższej klatce okna, gdy jej piksele są już na powierzchni okna.
-    static AFTER: std::cell::RefCell<Vec<(isize, Box<dyn FnOnce()>)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static AFTER: Due = const { std::cell::RefCell::new(Vec::new()) };
+    /// Zenith: jak `AFTER`, ale nie czekają na piksele
+    static BUILT: Due = const { std::cell::RefCell::new(Vec::new()) };
     static ON_MIRROR: std::cell::RefCell<Option<Box<dyn Fn()>>> = const { std::cell::RefCell::new(None) };
     /// nowe lustra (okno i prostokąt) nie mają pikseli, dopóki Slint nie przemaluje ich obszaru
     static BLANK: std::cell::RefCell<Vec<(isize, [usize; 4])>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -99,6 +108,17 @@ pub fn after_frame(hwnd: isize, f: impl FnOnce() + 'static) {
     AFTER.with(|a| a.borrow_mut().push((hwnd, Box::new(f))));
 }
 
+/// Zenith: `f` raz, gdy okno `hwnd` złoży następną klatkę. Jej pikseli nie czyta, więc duża maluje się dalej obok.
+pub fn after_build(hwnd: isize, f: impl FnOnce() + 'static) {
+    BUILT.with(|b| b.borrow_mut().push((hwnd, Box::new(f))));
+}
+
+/// Wywołane funkcje mogą zgłosić następne, więc lista jest wolna, zanim ruszą.
+fn call(list: &'static std::thread::LocalKey<Due>, key: isize) {
+    let due: Vec<_> = list.with(|l| l.borrow_mut().extract_if(.., |x| x.0 == key).collect());
+    due.into_iter().for_each(|(_, f)| f());
+}
+
 /// Wywoływane po klatce, która zmieniła któreś lustro; nie może samo wołać `on_mirror`.
 pub fn on_mirror(f: impl Fn() + 'static) {
     ON_MIRROR.with(|h| *h.borrow_mut() = Some(Box::new(f)));
@@ -148,14 +168,23 @@ struct Painter {
     done: Condvar,
 }
 
+/// O tyle później niż duża idzie do okna mała klatka: jest gotowa od razu, a DWM czyta okna z opóźnieniem do 0,7 ms.
+const LATE: Duration = Duration::from_micros(700);
+
+/// Od tylu pikseli klatka trwa 5-6 ms, więc na ekranie 200 Hz nie zdąży, gdy ruszy dopiero po odświeżeniu.
+const WHOLE: usize = 1_200_000;
+
+/// O tyle wcześniej liczą się jej pierwsze pasy; do okna idą dopiero w swojej chwili.
+const AHEAD: Duration = Duration::from_micros(1500);
+
 /// Ile ns maluje się zwykła klatka.
 static TOOK: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     /// okno i jego klatka oddana do malowania; zwalnia ją wątek, który ją złożył, bo ma w sobie `Rc`
     static LAST: std::cell::RefCell<Option<(isize, Box<PreparedFrame>)>> = const { std::cell::RefCell::new(None) };
-    /// okna w ruchu, każde z chwilą, na którą czekają jego następne piksele
-    static FROM: std::cell::RefCell<Vec<(isize, Instant)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// okna, chwila, na którą czekają ich następne piksele, i czy ostatnia klatka coś zmieniła
+    static FROM: std::cell::RefCell<Vec<(isize, Instant, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
     /// ile okno czekało na poprzednią klatkę i na odświeżenie, odkąd ktoś ostatnio pytał
     static IDLE: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
     /// kiedy piksele klatki malowanej przez wątek okna były w oknie; praca zlecona po niej trwa nawet 4 ms dłużej
@@ -167,13 +196,28 @@ pub(crate) fn shown() -> Option<Instant> {
     SHOWN.take()
 }
 
-/// Zenith: następna klatka okna `key` czeka do `at`, bo zastąpiłaby poprzednią, zanim ekran ją pokaże.
-pub(crate) fn not_before(key: isize, at: Option<Instant>) {
+/// Zenith: następna klatka okna `key` czeka do podanej chwili, bo zastąpiłaby poprzednią, zanim ekran ją pokaże.
+/// Po pustej (`false`) też: bez czekania klatki schodziły coraz bliżej odświeżenia i w końcu jedno omijały.
+pub(crate) fn not_before(key: isize, at: Option<(Instant, bool)>) {
     FROM.with(|f| {
         let mut f = f.borrow_mut();
         f.retain(|x| x.0 != key && moving(x.1));
-        f.extend(at.map(|a| (key, a)));
+        f.extend(at.map(|(at, painted)| (key, at, painted)));
     });
+}
+
+pub(crate) fn from(key: isize) -> Option<Instant> {
+    FROM.with(|f| f.borrow().iter().find(|x| x.0 == key).map(|x| x.1))
+}
+
+/// Żadne inne okno się nie rusza: zatrzymane na odświeżenie zatrzymywałoby też jego klatki.
+pub(crate) fn alone(key: isize) -> bool {
+    FROM.with(|f| f.borrow().iter().all(|x| x.0 == key || !x.2 || !moving(x.1)))
+}
+
+/// Ostatnia klatka okna `key` coś zmieniła; pytać przed `shown`.
+pub(crate) fn painted(key: isize) -> bool {
+    SHOWN.get().is_some() || painting(key)
 }
 
 /// Okno zamknięte w trakcie ruchu zostawia swoją chwilę w przeszłości.
@@ -220,11 +264,19 @@ impl Painter {
             }
             let Some(Job { frame, to, from }) = *job else { continue };
             drop(job);
-            hold(from);
-            let began = Instant::now();
-            meter(to.hwnd, Stage::Painting);
-            // SAFETY: zob. `Job`; po panice brakuje pasa, ale okno nie może czekać bez końca
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| to.paint(unsafe { &*frame })));
+            // SAFETY: zob. `Job`
+            let frame = unsafe { &*frame };
+            // tylko raz na klatkę: pytanie zeruje licznik zmienionych pikseli
+            let area = frame.area();
+            hold(from.map(|f| if area < WHOLE { f } else { f - AHEAD }));
+            let mut began = Instant::now();
+            let start = || {
+                hold(from);
+                meter(to.hwnd, Stage::Painting);
+                began = Instant::now();
+            };
+            // po panice brakuje pasa, ale okno nie może czekać bez końca
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| to.paint(frame, area, start)));
             meter(to.hwnd, Stage::Shown);
             let took = began.elapsed().as_nanos() as u64;
             // jedna długa klatka, np. pierwsza po bezruchu, nic nie mówi o następnych
@@ -279,6 +331,7 @@ pub fn tidy() {
 #[derive(Clone, Copy)]
 struct Target {
     hwnd: isize,
+    dc: HDC,
     mem: HDC,
     bits: *mut u32,
     width: usize,
@@ -287,6 +340,9 @@ struct Target {
 }
 
 pub struct Bands {
+    hwnd: HWND,
+    /// trzymany między klatkami, bo samo pobranie trwało 0,15–0,25 ms, dłużej niż kopia małej klatki
+    dc: HDC,
     mem: HDC,
     bmp: HBITMAP,
     old: HGDIOBJ,
@@ -302,7 +358,9 @@ impl Bands {
         if area < pool::WORTH { 1 } else { height.div_ceil(ROWS).clamp(1, pool::threads() + 1) }
     }
 
-    pub fn new(width: usize, lanes: usize) -> Option<Self> {
+    /// Woła wątek okna `hwnd`: tylko on może oddać DC, który tu bierze.
+    pub fn new(hwnd: HWND, width: usize, lanes: usize) -> Option<Self> {
+        let width = width.next_multiple_of(STEP);
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -324,19 +382,23 @@ impl Bands {
                 return None;
             };
             let old = SelectObject(mem, bmp.into());
-            Some(Self { mem, bmp, old, bits: bits.cast(), width, lanes })
+            let dc = GetDC(Some(hwnd));
+            Some(Self { hwnd, dc, mem, bmp, old, bits: bits.cast(), width, lanes })
         }
     }
 
-    pub fn fits(&self, width: usize, lanes: usize) -> bool {
-        self.width == width && self.lanes >= lanes
+    /// Bez DC okna (`GetDC` zawiódł) nie pasują nigdy, więc następna klatka pobiera go ponownie.
+    pub fn fits(&self, hwnd: HWND, width: usize, lanes: usize) -> bool {
+        let wide = (width..width + 2 * STEP).contains(&self.width);
+        self.hwnd == hwnd && !self.dc.is_invalid() && wide && self.lanes >= lanes
     }
 
     /// Maluje klatkę; dużą na osobnym wątku, a okno składa już wtedy następną.
     pub fn paint(&mut self, hwnd: HWND, frame: PreparedFrame) {
         let key = hwnd.0 as isize;
         let solid = !TRANSLUCENT.with(|t| t.get()) && !OWN_ALPHA.with(|w| w.borrow().contains(&key));
-        let to = Target { hwnd: key, mem: self.mem, bits: self.bits, width: self.width, lanes: self.lanes, solid };
+        let (dc, mem, bits, width, lanes) = (self.dc, self.mem, self.bits, self.width, self.lanes);
+        let to = Target { hwnd: key, dc, mem, bits, width, lanes, solid };
         let area: usize = frame.region().iter().map(|(_, s)| s.width as usize * s.height as usize).sum();
         // małą rysuje sam ten wątek, więc klatka drugiego okna jej nie przeszkadza
         if area < pool::WORTH { finish_own(key) } else { finish_frame() }
@@ -345,25 +407,23 @@ impl Bands {
         if !read && area >= pool::WORTH && pool::threads() > 1 {
             let frame = LAST.with(|l| &*l.borrow_mut().insert((key, Box::new(frame))).1 as *const PreparedFrame);
             let p = painter();
-            let from = FROM.with(|f| f.borrow().iter().find(|x| x.0 == key).map(|x| x.1));
-            *p.job.lock().unwrap_or_else(|p| p.into_inner()) = Some(Job { frame, to, from });
+            *p.job.lock().unwrap_or_else(|p| p.into_inner()) = Some(Job { frame, to, from: from(key) });
             p.wake.notify_one();
             meter(key, Stage::Done);
+            call(&BUILT, key);
             return;
         }
         let began = Instant::now();
-        // obok drugiego okna w ruchu bez czekania: zatrzymywałoby też jego klatki, więc oba gubiły co drugą
-        let alone = FROM.with(|f| f.borrow().iter().all(|x| x.0 == key || !moving(x.1)));
-        hold(FROM.with(|f| f.borrow().iter().find(|x| x.0 == key).map(|x| x.1)).filter(|_| alone));
+        hold(from(key).filter(|_| alone(key)).map(|f| f + LATE));
         IDLE.set(IDLE.get() + began.elapsed());
         meter(key, Stage::Painting);
-        to.paint(&frame);
-        SHOWN.set(Some(Instant::now()));
+        to.paint(&frame, frame.area(), || ());
+        SHOWN.set((area > 0).then(Instant::now));
         meter(key, Stage::Shown);
         meter(key, Stage::Done);
-        // wywołane funkcje mogą zgłosić następne, więc lista jest wolna, zanim ruszą
-        let due: Vec<_> = AFTER.with(|a| a.borrow_mut().extract_if(.., |x| x.0 == key).collect());
-        due.into_iter().for_each(|(_, f)| f());
+        // to, co zgłosi `AFTER`, czeka na następną klatkę
+        call(&BUILT, key);
+        call(&AFTER, key);
         if MIRRORS.with(|m| m.borrow().iter().any(|x| x.dirty)) {
             ON_MIRROR.with(|h| {
                 if let Some(f) = h.borrow().as_ref() {
@@ -376,19 +436,18 @@ impl Bands {
 
 impl Target {
     /// Zmienione wiersze: pasy liczy kilka wątków, a ten kopiuje gotowe do okna i liczy, gdy żaden nie czeka.
-    fn paint(&self, frame: &PreparedFrame) {
+    /// `start` rusza raz, przed pierwszym pasem w oknie.
+    fn paint(&self, frame: &PreparedFrame, area: usize, start: impl FnOnce()) {
         let region = frame.region();
-        let (mut top, mut bottom, mut area) = (usize::MAX, 0, 0);
+        let (mut top, mut bottom) = (usize::MAX, 0);
         for (pos, size) in region.iter() {
             top = top.min(pos.y.max(0) as usize);
             bottom = bottom.max(pos.y.max(0) as usize + size.height as usize);
-            area += size.width as usize * size.height as usize;
         }
-        let threads = if area < pool::WORTH { 1 } else { pool::threads() };
-        let (key, solid, hwnd) = (self.hwnd, self.solid, HWND(self.hwnd as *mut core::ffi::c_void));
-        // SAFETY: DC okna zwalniany niżej
-        let dc = unsafe { GetDC(Some(hwnd)) };
-        let lanes = self.lanes;
+        let threads = pool::needed(area);
+        let (key, solid, dc) = (self.hwnd, self.solid, self.dc);
+        // jeden pas w kółko zostaje w pamięci podręcznej procesora
+        let lanes = if threads == 1 { 1 } else { self.lanes };
         let parts: Vec<Mutex<Part>> = (0..lanes)
             .map(|n| {
                 // SAFETY: pas `n` mieści się w DIB, a każdy wątek dostaje inny
@@ -411,32 +470,34 @@ impl Target {
             let mut part = parts[n % lanes].lock().unwrap_or_else(|p| p.into_inner());
             part.y0 = top + n * ROWS;
             part.runs.clear();
-            frame.draw(part.y0..(part.y0 + ROWS).min(bottom), &mut *part);
+            pool::part(|| frame.draw(part.y0..(part.y0 + ROWS).min(bottom), &mut *part));
         };
         let take = |n: usize| next.compare_exchange(n, n + 1, Ordering::AcqRel, Ordering::Relaxed).is_ok();
         let show = |n: usize| {
             let part = parts[n % lanes].lock().unwrap_or_else(|p| p.into_inner());
             part.reflect(key);
-            for r in &part.runs {
+            let blit = |r: Run| {
+                let from = (n % lanes * ROWS + r.y0 - part.y0) as i32;
+                let [x0, y0, x1, y1] = [r.x0, r.y0, r.x1, r.y1].map(|v| v as i32);
                 // SAFETY: oba DC żyją, prostokąt mieści się w pasie i w oknie
-                let _ = unsafe {
-                    BitBlt(
-                        dc,
-                        r.x0 as i32,
-                        r.y0 as i32,
-                        (r.x1 - r.x0) as i32,
-                        (r.y1 - r.y0) as i32,
-                        Some(self.mem),
-                        r.x0 as i32,
-                        (n % lanes * ROWS + r.y0 - part.y0) as i32,
-                        SRCCOPY,
-                    )
-                };
+                let _ = unsafe { BitBlt(dc, x0, y0, x1 - x0, y1 - y0, Some(self.mem), x0, from, SRCCOPY) };
+            };
+            let join = |a: Run, r: Run| {
+                Run { x0: a.x0.min(r.x0), x1: a.x1.max(r.x1), y0: a.y0.min(r.y0), y1: a.y1.max(r.y1) }
+            };
+            match part.runs.iter().copied().reduce(join) {
+                // każdy BitBlt kosztuje ok. 11 µs, a prostokąt obszaru przycięcia 2 µs
+                Some(all) if part.runs.len() > 1 && part.clip(dc, all) => {
+                    blit(all);
+                    // SAFETY: jak wyżej
+                    unsafe { SelectClipRgn(dc, None) };
+                }
+                _ => part.runs.iter().copied().for_each(blit),
             }
         };
         pool::run(
             threads,
-            &|_| loop {
+            &|| loop {
                 let n = next.load(Ordering::Acquire);
                 if n >= ready.len() {
                     break;
@@ -448,6 +509,7 @@ impl Target {
                 }
             },
             || {
+                let mut start = Some(start);
                 for at in 0..ready.len() {
                     while !ready[at].load(Ordering::Acquire) {
                         let n = next.load(Ordering::Acquire);
@@ -457,16 +519,16 @@ impl Target {
                             std::hint::spin_loop();
                         }
                     }
+                    if let Some(start) = start.take() {
+                        start();
+                    }
                     show(at);
                     shown.store(at + 1, Ordering::Release);
                 }
             },
         );
-        // SAFETY: DC pobrany wyżej dla tego okna na tym samym wątku
-        unsafe {
-            let _ = GdiFlush();
-            ReleaseDC(Some(hwnd), dc);
-        }
+        // SAFETY: bez argumentów; oddaje kopie tego wątku, zanim klatka uchodzi za pokazaną
+        let _ = unsafe { GdiFlush() };
     }
 }
 
@@ -478,11 +540,13 @@ impl Drop for Bands {
             SelectObject(self.mem, self.old);
             let _ = DeleteObject(self.bmp.into());
             let _ = DeleteDC(self.mem);
+            ReleaseDC(Some(self.hwnd), self.dc);
         }
     }
 }
 
-/// Prostokąt w pasie: kolejne wiersze z tym samym zakresem kolumn, kopiowany jednym BitBlt.
+/// Prostokąt w pasie: kolejne wiersze z tym samym zakresem kolumn.
+#[derive(Clone, Copy)]
 struct Run {
     x0: usize,
     x1: usize,
@@ -508,6 +572,32 @@ impl Part {
         assert!(line >= self.y0 && line < self.y0 + ROWS);
         // SAFETY: wiersz leży w pasie, co sprawdza asercja
         unsafe { self.bits.add((line - self.y0) * self.width) }
+    }
+
+    /// Ogranicza `dc` do narysowanych prostokątów o obrysie `all`; `false`: systemowi zabrakło obiektów GDI.
+    fn clip(&self, dc: HDC, all: Run) -> bool {
+        let rect = |r: &Run| {
+            let [left, top, right, bottom] = [r.x0, r.y0, r.x1, r.y1].map(|v| v as i32);
+            RECT { left, top, right, bottom }
+        };
+        let head = RGNDATAHEADER {
+            dwSize: size_of::<RGNDATAHEADER>() as u32,
+            iType: RDH_RECTANGLES,
+            nCount: self.runs.len() as u32,
+            nRgnSize: 0,
+            rcBound: rect(&all),
+        };
+        // nagłówek ma rozmiar dwóch prostokątów
+        let mut data = vec![RECT::default(); 2];
+        data.extend(self.runs.iter().map(rect));
+        // SAFETY: nagłówek mieści się w dwóch pierwszych prostokątach, a za nim jest ich nCount; DC trzyma kopię obszaru
+        unsafe {
+            data.as_mut_ptr().cast::<RGNDATAHEADER>().write(head);
+            let region = ExtCreateRegion(None, size_of_val(&data[..]) as u32, data.as_ptr().cast::<RGNDATA>());
+            let clipped = !region.is_invalid() && SelectClipRgn(dc, Some(region)) != RGN_ERROR;
+            let _ = DeleteObject(region.into());
+            clipped
+        }
     }
 
     /// Kopiuje narysowane wiersze do luster okna `hwnd`.
@@ -551,7 +641,8 @@ impl LineBufferProvider for Part {
                 p.0 |= 0xff00_0000;
             }
         }
-        match self.runs.iter_mut().find(|r| r.x0 == range.start && r.x1 == range.end && r.y1 == line) {
+        // od końca, bo szukany prostokąt leży wśród ostatnich, a pas przewijanej listy ma ich dziesiątki
+        match self.runs.iter_mut().rfind(|r| r.x0 == range.start && r.x1 == range.end && r.y1 == line) {
             Some(r) => r.y1 = line + 1,
             None => self.runs.push(Run { x0: range.start, x1: range.end, y0: line, y1: line + 1 }),
         }

@@ -235,6 +235,31 @@ pub fn start(w: &AppWindow) {
             ui(Box::new(|_| mark("")));
             wait(400);
         };
+        let write = move |w: &AppWindow| {
+            log(format_args!("now,{}", w.global::<Now>().get_has_track()));
+            if let Err(e) = std::fs::write(&path, finish()) {
+                zenith_player_lib::diag::warn(format!("[app] frames: {e}"));
+            }
+            let _ = slint::quit_event_loop();
+        };
+        // pierwszy klik po przerwie, w której okno oddało nieużywaną pamięć
+        if std::env::var_os("ZENITH_FRAMES_AWAY").is_some() {
+            let away = || {
+                ui(Box::new(|_| crate::engine::touched()));
+                wait(33_000);
+            };
+            away();
+            step("away-page", 900, |w| go(w, "explore"));
+            away();
+            step("away-back", 900, |w| go(w, "back"));
+            away();
+            step("away-queue", 800, crate::queue::toggle);
+            away();
+            step("away-list", 1800, |w| go(w, "library:collections:lib:9000"));
+            away();
+            step("away-player", 1500, |w| go(w, "player"));
+            return ui(Box::new(write));
+        }
         rest("home-idle", 5000);
         roll("home-scroll", -100.0, 30);
         ui(Box::new(|_| mark("home-hover")));
@@ -260,13 +285,6 @@ pub fn start(w: &AppWindow) {
             step("list-end", 1200, |w| wheel(w, -1e8));
             step("list-home", 1200, |w| wheel(w, 1e8));
         }
-        let write = move |w: &AppWindow| {
-            log(format_args!("now,{}", w.global::<Now>().get_has_track()));
-            if let Err(e) = std::fs::write(&path, finish()) {
-                zenith_player_lib::diag::warn(format!("[app] frames: {e}"));
-            }
-            let _ = slint::quit_event_loop();
-        };
         // samo przewijanie i strony, żeby w kwadrans zmieścić kilkanaście par
         if std::env::var_os("ZENITH_FRAMES_SHORT").is_some() {
             return ui(Box::new(write));
@@ -281,7 +299,8 @@ pub fn start(w: &AppWindow) {
         rest("player-playing", 10_000);
         step("next-track", 3000, |_| zenith_player_lib::native_audio::headless::action("next"));
         // utwór z tekstem jest tylko w profilu przygotowanym przez --db; potem wraca kolejka, od której zacznie następny pomiar
-        if std::env::var_os("ZENITH_FRAMES_SONG").is_some() {
+        // sekundy z tekstem na ekranie: powyżej 30 okno w bezruchu oddaje też nieużywaną pamięć
+        if let Some(secs) = std::env::var("ZENITH_FRAMES_SONG").ok().map(|v| v.parse().unwrap_or(0u64).clamp(15, 80)) {
             step("lyrics-open", 3000, |_| {
                 WAS.set(zenith_player_lib::native_audio::headless::with_queue(|q, i| (q.to_vec(), i)));
                 let t = serde_json::json!({
@@ -289,7 +308,7 @@ pub fn start(w: &AppWindow) {
                 });
                 crate::play::tracks(&t, std::slice::from_ref(&t), None);
             });
-            rest("lyrics-playing", 15_000);
+            rest("lyrics-playing", secs * 1000);
             ui(Box::new(|_| {
                 let (queue, at) = WAS.take();
                 if let Some(t) = queue.get(at) {

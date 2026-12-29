@@ -8,10 +8,19 @@ const MOST: usize = 4;
 /// Mniejszy obszar jeden wątek narysuje, zanim pozostałe się obudzą.
 pub const WORTH: usize = 100_000;
 
-#[derive(Clone, Copy)]
+/// Tyle pikseli jeden wątek maluje zwykle w 1-2 ms; każdy następny dokłada budzenie i czekanie na wolny pas.
+const SHARE: usize = 400_000;
+
+/// Tyle mikrosekund malowania przypada na wątek, żeby klatka zdążyła także na ekranie 200 Hz.
+const TURN: usize = 1500;
+
+/// Czas malowania ze wszystkich wątków od poprzedniego `needed`, w mikrosekundach, bez czekania i kopiowania do okna.
+static WORK: AtomicUsize = AtomicUsize::new(0);
+
 struct Job {
-    run: *const (dyn Fn(usize) + Sync),
-    parts: usize,
+    run: *const (dyn Fn() + Sync),
+    /// ilu wątków jeszcze brakuje
+    free: usize,
 }
 
 // SAFETY: `run` czeka na wszystkie wątki, więc wskazywane domknięcie żyje, dopóki ktokolwiek go używa
@@ -19,10 +28,8 @@ unsafe impl Send for Job {}
 
 #[derive(Default)]
 struct Pool {
-    job: Mutex<(usize, Option<Job>)>,
+    job: Mutex<Option<Job>>,
     wake: Condvar,
-    // numer ostatniego zadania także poza blokadą, żeby wątek mógł na nie chwilę poczekać bez zasypiania
-    turn: AtomicUsize,
     left: AtomicUsize,
 }
 
@@ -31,13 +38,28 @@ pub fn threads() -> usize {
     *N.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, MOST))
 }
 
+/// Ile wątków maluje `area` pikseli; pytać raz na klatkę.
+pub fn needed(area: usize) -> usize {
+    // piksel z kilkoma warstwami gradientów trwa kilkanaście razy dłużej niż zwykły, co widać dopiero po klatce
+    let last = WORK.swap(0, Ordering::Relaxed);
+    let slow = if area < WORTH { 1 } else { last / TURN + 1 };
+    area.div_ceil(SHARE).max(slow).clamp(1, threads())
+}
+
+/// Maluje część klatki i dolicza jej czas dla `needed`.
+pub fn part(draw: impl FnOnce()) {
+    let began = std::time::Instant::now();
+    draw();
+    WORK.fetch_add(began.elapsed().as_micros() as usize, Ordering::Relaxed);
+}
+
 fn pool() -> &'static Pool {
     static POOL: OnceLock<&'static Pool> = OnceLock::new();
     POOL.get_or_init(|| {
         let pool: &'static Pool = Box::leak(Box::default());
-        for part in 1..threads() {
+        for _ in 1..threads() {
             let named = std::thread::Builder::new().name("zenith-paint".into()).stack_size(256 << 10);
-            named.spawn(move || work(pool, part)).expect("paint thread");
+            named.spawn(move || work(pool)).expect("paint thread");
         }
         pool
     })
@@ -57,61 +79,69 @@ pub(crate) fn hurry() {
     }
 }
 
-fn work(pool: &Pool, part: usize) {
+fn work(pool: &Pool) {
     hurry();
-    let mut seen = 0;
     loop {
-        // następny pas tej samej klatki przychodzi po kilkudziesięciu µs, a budzenie trwa podobnie długo
-        for _ in 0..4000 {
-            if pool.turn.load(Ordering::Acquire) != seen {
-                break;
+        let mut g = pool.job.lock().unwrap_or_else(|p| p.into_inner());
+        let run = loop {
+            if let Some(job) = g.as_mut().filter(|j| j.free > 0) {
+                job.free -= 1;
+                break job.run;
             }
-            std::hint::spin_loop();
-        }
-        let job = {
-            let mut g = pool.job.lock().unwrap_or_else(|p| p.into_inner());
-            while g.0 == seen {
-                g = pool.wake.wait(g).unwrap_or_else(|p| p.into_inner());
-            }
-            seen = g.0;
-            g.1
+            g = pool.wake.wait(g).unwrap_or_else(|p| p.into_inner());
         };
-        if let Some(job) = job.filter(|j| part < j.parts) {
-            // SAFETY: zob. `Job`
-            let run = unsafe { &*job.run };
-            // panika zostawia nienarysowany pas, ale nie może zawiesić okna czekającego na ten wątek
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(part)));
-            pool.left.fetch_sub(1, Ordering::Release);
-        }
+        drop(g);
+        // SAFETY: zob. `Job`
+        let run = unsafe { &*run };
+        // panika zostawia nienarysowany pas, ale nie może zawiesić okna czekającego na ten wątek
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
+        pool.left.fetch_sub(1, Ordering::Release);
     }
 }
 
-/// `f(1..parts)` na pozostałych wątkach, a obok nich `own` na tym; wraca, gdy wszystkie skończą. Woła jeden wątek naraz.
-pub fn run(parts: usize, f: &(dyn Fn(usize) + Sync), own: impl FnOnce()) {
-    let parts = parts.min(threads());
-    if parts < 2 {
+/// `f` na `threads` - 1 wątkach, a obok nich `own` na tym; wraca, gdy wszystkie skończą. Woła jeden wątek naraz.
+pub fn run(threads: usize, f: &(dyn Fn() + Sync), own: impl FnOnce()) {
+    if threads < 2 {
         return own();
     }
     let pool = pool();
-    pool.left.store(parts - 1, Ordering::Relaxed);
+    let free = threads - 1;
+    pool.left.store(free, Ordering::Relaxed);
     // SAFETY: zmienia się tylko czas życia; poniżej czekamy, aż nikt już nie używa `f`, także po panice
-    let run: *const (dyn Fn(usize) + Sync) = unsafe { std::mem::transmute(f as *const (dyn Fn(usize) + Sync)) };
-    {
-        let mut g = pool.job.lock().unwrap_or_else(|p| p.into_inner());
-        *g = (g.0.wrapping_add(1), Some(Job { run, parts }));
-        pool.turn.store(g.0, Ordering::Release);
-    }
-    pool.wake.notify_all();
-    struct Wait<'a>(&'a AtomicUsize);
+    let run: *const (dyn Fn() + Sync) = unsafe { std::mem::transmute(f as *const (dyn Fn() + Sync)) };
+    *pool.job.lock().unwrap_or_else(|p| p.into_inner()) = Some(Job { run, free });
+    (0..free).for_each(|_| pool.wake.notify_one());
+    struct Wait<'a>(&'a Pool);
     impl Drop for Wait<'_> {
         fn drop(&mut self) {
+            // na zajętym komputerze wątek może obudzić się dopiero po wszystkim, a klatka nie ma na co czekać
+            let late = self.0.job.lock().unwrap_or_else(|p| p.into_inner()).take().map_or(0, |j| j.free);
+            self.0.left.fetch_sub(late, Ordering::Relaxed);
             let mut n = 0u32;
-            while self.0.load(Ordering::Acquire) > 0 {
+            while self.0.left.load(Ordering::Acquire) > 0 {
                 n += 1;
                 if n < 20_000 { std::hint::spin_loop() } else { std::thread::yield_now() }
             }
         }
     }
-    let _wait = Wait(&pool.left);
+    let _wait = Wait(pool);
     own();
+}
+
+#[test]
+fn every_part_ends_before_the_frame_does() {
+    for round in 0..2000 {
+        let (began, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let part = || {
+            began.fetch_add(1, Ordering::Relaxed);
+            std::hint::black_box((0..round).sum::<usize>());
+            done.fetch_add(1, Ordering::Relaxed);
+        };
+        run(1 + round % threads(), &part, || ());
+        assert_eq!(began.load(Ordering::Relaxed), done.load(Ordering::Relaxed));
+    }
+    // po klatce z drogimi pikselami tę samą powierzchnię maluje więcej wątków
+    part(|| std::thread::sleep(std::time::Duration::from_micros(TURN as u64)));
+    assert!(needed(WORTH) > 1 || threads() == 1);
+    assert_eq!(needed(WORTH), 1);
 }
