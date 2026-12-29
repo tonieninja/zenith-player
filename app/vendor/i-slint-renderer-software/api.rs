@@ -5,7 +5,7 @@
 //! re-exports. The other public items of this crate are for the crates of this repository.
 
 pub use crate::draw_functions::{
-    blend_argb, blend_argb_over, blend_argb_slice,
+    blend_argb, blend_argb_over, blend_argb_ramp, blend_argb_slice,
     PremultipliedRgbaColor, Rgb565BigEndianPixel, Rgb565Pixel, TargetPixel,
 };
 pub use crate::minimal_software_window::MinimalSoftwareWindow;
@@ -266,6 +266,7 @@ impl SoftwareRenderer {
     pub fn free_memory(&self) {
         self.partial_rendering_state.clear_cache();
         drop(self.scroll.take());
+        super::scene::drop_spare();
         #[cfg(feature = "systemfonts")]
         {
             self.text_layout_cache.clear_all();
@@ -375,15 +376,9 @@ impl SoftwareRenderer {
     /// # }
     /// ```
     pub fn render_by_line(&self, mut line_buffer: impl LineBufferProvider) -> PhysicalRegion {
-        let Some(PreparedFrame { scene, background, layer }) = self.prepare() else {
-            return Default::default();
-        };
-        if let Some((layer, scene)) = layer {
-            draw_scene(scene, None, &mut super::scroll::LayerRows(&layer));
-        }
-        let region = scene.dirty_region.clone();
-        draw_scene(scene, background, &mut line_buffer);
-        region
+        let Some(frame) = self.prepare() else { return Default::default() };
+        frame.draw(0..i16::MAX as usize, &mut line_buffer);
+        frame.region()
     }
 
     /// Zenith: jak [`Self::render_by_line`], ale samo rysowanie zostaje dla [`PreparedFrame::draw`].
@@ -421,21 +416,48 @@ pub struct PreparedFrame {
 #[allow(unsafe_code)]
 unsafe impl Sync for PreparedFrame {}
 
+impl Drop for PreparedFrame {
+    fn drop(&mut self) {
+        // warstwa przed oknem, bo następna klatka bierze wektory od końca: najpierw dla okna
+        if let Some((_, strip)) = &mut self.layer {
+            strip.recycle();
+        }
+        self.scene.recycle();
+    }
+}
+
 impl PreparedFrame {
     /// Obszar zmieniony w tej klatce.
     pub fn region(&self) -> PhysicalRegion {
         self.scene.dirty_region.clone()
     }
 
-    /// Rysuje tylko te wiersze z `rows`, które się zmieniły.
+    /// Ile mniej więcej pikseli jest do narysowania; pytać raz, gdy poprzednia klatka jest już narysowana.
+    /// Przesunięta treść liczy się za pół, bo jest już gotowa w warstwie.
+    pub fn area(&self) -> usize {
+        let of = |r: &PhysicalRegion| r.iter_box().map(|b| b.width() as usize * b.height() as usize).sum::<usize>();
+        let moved = self.scene.vectors.layer.as_ref().map(|layer| layer.area() / 2);
+        match (&self.scene.besides_scroll, moved) {
+            (Some(rest), Some(moved)) => {
+                of(rest) + moved + self.layer.as_ref().map_or(0, |(_, s)| of(&s.dirty_region))
+            }
+            _ => of(&self.scene.dirty_region),
+        }
+    }
+
+    /// Rysuje tylko te wiersze z `rows`, które się zmieniły; każdy wiersz raz na klatkę.
     pub fn draw(&self, rows: core::ops::Range<usize>, line_buffer: &mut impl LineBufferProvider) {
         let line = |y: usize| y.min(i16::MAX as usize) as i16;
+        let (y0, y1) = (line(rows.start), line(rows.end));
         if let Some((layer, scene)) = &self.layer
-            && let Some(scene) = scene.rows(line(rows.start), line(rows.end))
+            && let Some(scene) = scene.rows(y0, y1, None)
         {
             draw_scene(scene, None, &mut super::scroll::LayerRows(layer));
         }
-        if let Some(scene) = self.scene.rows(line(rows.start), line(rows.end)) {
+        let drawn = self.layer.as_ref().map(|(_, scene)| scene.dirty_region.clone()).unwrap_or_default();
+        let moved = self.scene.vectors.layer.as_ref().map(|layer| layer.moved(y0..y1, &drawn));
+        let moved = moved.filter(|_| self.scene.besides_scroll.is_some());
+        if let Some(scene) = self.scene.rows(y0, y1, moved) {
             draw_scene(scene, self.background, line_buffer);
         }
     }
