@@ -21,10 +21,10 @@
     "podpis": "目前还没有签名，所以会出现警告。<a>该点哪里</a>"
   },
   "systemy": {
-    "windows-x64": ["下载 Windows 版", "适用于 64 位 Windows 10 和 11，版本 {wersja}"],
+    "windows-x64": ["下载 Windows 版", "适用于 64 位 Windows 10 和 11，版本 {wersja}，{exe} MB"],
     "windows-arm64": ["下载 Windows ARM 版", "适用于 ARM64 上的 Windows，版本 {wersja}"],
     "windows-x86": ["下载 32 位 Windows 版", "适用于 32 位 Windows 10，版本 {wersja}"],
-    "mac": ["下载 macOS 版", "一个 .dmg，Apple 芯片和 Intel 通用，版本 {wersja}"],
+    "mac": ["下载 macOS 版", "一个 .dmg，Apple 芯片和 Intel 通用，版本 {wersja}，{dmg} MB"],
     "linux": ["下载 Linux 版", "deb、rpm、Arch 或 AppImage，版本 {wersja}"],
     "telefon": ["发送到电脑", "分享或复制链接"]
   },
@@ -199,7 +199,7 @@
         ]
       ],
       [
-        "里面真的没有浏览器吗？",
+        "Zenith 是用什么做的？",
         [
           "窗口和声音都是 Zenith 自己的代码。系统的 WebView（Windows 上是 WebView2）会在两种情况下打开。登录 Google 时你会短暂看到它。另外，它会在启动后、每隔几小时，有时也在播放某首歌之前隐藏运行几秒，用来获取 YouTube 可能要求的令牌，然后关闭。"
         ]
@@ -266,7 +266,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith 还没有用证书签名，所以 Windows 和 macOS 无法判断它是谁做的。通过 SignPath 的免费签名正在准备中。",
+      "p": "Zenith 还没有用证书签名，所以 Windows 和 macOS 无法判断它是谁做的。",
       "lista": [
         ["Windows", "在蓝色窗口中点击“更多信息”，再点击“仍要运行”。"],
         ["macOS", "先打开一次，然后进入“系统设置”的“隐私与安全性”，点击“仍要打开”。"]

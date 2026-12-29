@@ -23,14 +23,14 @@
   "systemy": {
     "windows-x64": [
       "Windows 版をダウンロード",
-      "64 ビット版 Windows 10 / 11 用、バージョン {wersja}"
+      "64 ビット版 Windows 10 / 11 用、バージョン {wersja}、{exe} MB"
     ],
     "windows-arm64": ["Windows ARM 版をダウンロード", "ARM64 版 Windows 用、バージョン {wersja}"],
     "windows-x86": [
       "32 ビット Windows 版をダウンロード",
       "32 ビット版 Windows 10 用、バージョン {wersja}"
     ],
-    "mac": ["macOS 版をダウンロード", "Apple シリコンと Intel 共通の .dmg、バージョン {wersja}"],
+    "mac": ["macOS 版をダウンロード", "Apple シリコンと Intel 共通の .dmg、バージョン {wersja}、{dmg} MB"],
     "linux": ["Linux 版をダウンロード", "deb、rpm、Arch、AppImage から選択、バージョン {wersja}"],
     "telefon": ["パソコンに送る", "リンクを共有またはコピーしてください"]
   },
@@ -205,7 +205,7 @@
         ]
       ],
       [
-        "本当にブラウザは入っていないのですか？",
+        "Zenith は何で作られていますか？",
         [
           "ウィンドウと音声は Zenith 独自のコードです。OS の WebView（Windows では WebView2）が開くのは 2 つの場合です。Google にログインするときに少しの間表示されます。また、起動後と数時間おき、ときには曲の前にも、見えない状態で数秒間動きます。YouTube が求めることのあるトークンを取得するためで、終わると閉じます。"
         ]
@@ -272,7 +272,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith にはまだ証明書による署名がないため、Windows と macOS は作者を確認できません。SignPath による無料の署名を準備中です。",
+      "p": "Zenith にはまだ証明書による署名がないため、Windows と macOS は作者を確認できません。",
       "lista": [
         ["Windows", "青い画面で「詳細情報」を押し、続けて「実行」を押します。"],
         [

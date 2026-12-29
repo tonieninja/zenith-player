@@ -55,6 +55,10 @@ async function dobierzPlik() {
     plik.closest('li').classList.add('twoj');
     plik.closest('details')?.setAttribute('open', '');
   }
+  if (plik)
+    glowny.addEventListener('click', () => {
+      $('#pod-glownym').textContent = dane.poKliknieciu[co === 'mac' ? 1 : 0];
+    });
   if (co === 'linux') glowny.href = '#linux';
   if (co === 'telefon') {
     $('.ikona', glowny).remove();
@@ -68,6 +72,11 @@ async function dobierzPlik() {
   }
 }
 dobierzPlik();
+$$('.pliki a').forEach((a) =>
+  a.addEventListener('click', () => {
+    $('#ostrzezenie').open = true;
+  })
+);
 
 const okno = $('.okno'),
   guzik = $('.stery .przycisk'),
@@ -476,6 +485,17 @@ new ResizeObserver(() => {
   rusz();
 }).observe(document.body);
 if (spokoj) addEventListener('scroll', rusz, { passive: true });
+let poOtwarciu = false,
+  przyPlikach = false;
+const naglowek = () => $('.gora').classList.toggle('przyklejona', poOtwarciu && !przyPlikach);
+new IntersectionObserver(([e]) => {
+  poOtwarciu = !e.isIntersecting;
+  naglowek();
+}).observe(otwarcie);
+new IntersectionObserver(([e]) => {
+  przyPlikach = e.isIntersecting;
+  naglowek();
+}).observe($('#pobierz'));
 requestAnimationFrame(klatka);
 
 const obraz = new Image();
@@ -525,3 +545,29 @@ szafa.addEventListener('change', async (e) => {
   ).finished;
   stare.remove();
 });
+
+const POKAZ = ['hifi', 'mochi', 'blueprint', 'zenith', 'glass'];
+let reka = spokoj,
+  ktory = 0;
+for (const z of ['pointerover', 'focusin'])
+  $('.szafa').addEventListener(z, () => (reka = true), { once: true });
+const naEkranie = (el) => {
+  const r = el.getBoundingClientRect();
+  return !document.hidden && r.top < H / 2 && r.bottom > H / 2;
+};
+setInterval(() => {
+  if (reka || !naEkranie(lustro)) return;
+  const styl = $(`[name="styl"][value="${POKAZ[ktory++ % POKAZ.length]}"]`);
+  styl.checked = true;
+  styl.dispatchEvent(new Event('change', { bubbles: true }));
+}, 6000);
+
+const uklady = $$('.uklady img');
+uklady[0].classList.add('widac');
+if (!spokoj)
+  setInterval(() => {
+    if (!naEkranie(uklady[0].parentElement)) return;
+    const i = uklady.findIndex((u) => u.classList.contains('widac'));
+    uklady[i].classList.remove('widac');
+    uklady[(i + 1) % uklady.length].classList.add('widac');
+  }, 4000);

@@ -21,10 +21,10 @@
     "podpis": "Încă nu e semnat, așa că va apărea un avertisment. <a>Pe ce să apeși</a>"
   },
   "systemy": {
-    "windows-x64": ["Descarcă pentru Windows", "Pentru Windows 10 și 11 pe 64 de biți, versiunea {wersja}"],
+    "windows-x64": ["Descarcă pentru Windows", "Pentru Windows 10 și 11 pe 64 de biți, versiunea {wersja}, {exe} MB"],
     "windows-arm64": ["Descarcă pentru Windows pe ARM", "Pentru Windows pe ARM64, versiunea {wersja}"],
     "windows-x86": ["Descarcă pentru Windows pe 32 de biți", "Pentru Windows 10 pe 32 de biți, versiunea {wersja}"],
-    "mac": ["Descarcă pentru macOS", "Un singur .dmg pentru Apple silicon și Intel, versiunea {wersja}"],
+    "mac": ["Descarcă pentru macOS", "Un singur .dmg pentru Apple silicon și Intel, versiunea {wersja}, {dmg} MB"],
     "linux": ["Descarcă pentru Linux", "Alege deb, rpm, Arch sau AppImage, versiunea {wersja}"],
     "telefon": ["Descarcă-l pe calculator", "Trimite sau copiază linkul"]
   },
@@ -199,7 +199,7 @@
         ]
       ],
       [
-        "Chiar nu are niciun browser înăuntru?",
+        "Cu ce este făcut Zenith?",
         [
           "Fereastra și sunetul sunt codul propriu al lui Zenith. Componenta web a sistemului (WebView2 pe Windows) se deschide în două cazuri. O vezi o clipă când te conectezi la Google. Mai rulează și ascunsă câteva secunde după pornire, o dată la câteva ore și uneori înaintea unei piese, ca să obțină un token pe care YouTube îl poate cere. Apoi se închide."
         ]
@@ -266,7 +266,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith încă nu este semnat cu un certificat, așa că Windows și macOS nu pot spune cine l-a făcut. Semnarea gratuită prin SignPath este în pregătire.",
+      "p": "Zenith încă nu este semnat cu un certificat, așa că Windows și macOS nu pot spune cine l-a făcut.",
       "lista": [
         ["Windows", "În fereastra albastră apasă Mai multe informații, apoi Rulare oricum."],
         [

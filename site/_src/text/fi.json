@@ -21,10 +21,10 @@
     "podpis": "Ei vielä allekirjoitettu, joten näet varoituksen. <a>Mitä napsautetaan</a>"
   },
   "systemy": {
-    "windows-x64": ["Lataa Windowsille", "64-bittiselle Windows 10:lle ja 11:lle, versio {wersja}"],
+    "windows-x64": ["Lataa Windowsille", "64-bittiselle Windows 10:lle ja 11:lle, versio {wersja}, {exe} Mt"],
     "windows-arm64": ["Lataa ARM-Windowsille", "ARM64-Windowsille, versio {wersja}"],
     "windows-x86": ["Lataa 32-bittiselle Windowsille", "32-bittiselle Windows 10:lle, versio {wersja}"],
-    "mac": ["Lataa macOS:lle", "Yksi .dmg Apple siliconille ja Intelille, versio {wersja}"],
+    "mac": ["Lataa macOS:lle", "Yksi .dmg Apple siliconille ja Intelille, versio {wersja}, {dmg} Mt"],
     "linux": ["Lataa Linuxille", "Valitse deb, rpm, Arch tai AppImage, versio {wersja}"],
     "telefon": ["Hae se tietokoneellesi", "Jaa tai kopioi linkki"]
   },
@@ -199,7 +199,7 @@
         ]
       ],
       [
-        "Eikö sisällä tosiaan ole selainta?",
+        "Millä Zenith on tehty?",
         [
           "Ikkuna ja ääni ovat Zenithin omaa koodia. Järjestelmän verkkonäkymä (Windowsissa WebView2) avautuu kahdessa tapauksessa. Näet sen hetken, kun kirjaudut Googleen. Se toimii myös piilossa muutaman sekunnin käynnistyksen jälkeen, muutaman tunnin välein ja joskus ennen kappaletta hakeakseen tunnisteen, jota YouTube voi pyytää. Sitten se sulkeutuu."
         ]
@@ -266,7 +266,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenithiä ei ole vielä allekirjoitettu varmenteella, joten Windows ja macOS eivät tiedä, kuka sen on tehnyt. Ilmainen allekirjoitus SignPathin kautta on tulossa.",
+      "p": "Zenithiä ei ole vielä allekirjoitettu varmenteella, joten Windows ja macOS eivät tiedä, kuka sen on tehnyt.",
       "lista": [
         ["Windows", "Napsauta sinisessä ikkunassa Lisätietoja ja sitten Suorita silti."],
         [

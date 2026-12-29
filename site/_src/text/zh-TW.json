@@ -21,10 +21,10 @@
     "podpis": "目前還沒有簽章，所以會出現警告。<a>該按哪裡</a>"
   },
   "systemy": {
-    "windows-x64": ["下載 Windows 版", "適用於 64 位元 Windows 10 和 11，版本 {wersja}"],
+    "windows-x64": ["下載 Windows 版", "適用於 64 位元 Windows 10 和 11，版本 {wersja}，{exe} MB"],
     "windows-arm64": ["下載 Windows ARM 版", "適用於 ARM64 上的 Windows，版本 {wersja}"],
     "windows-x86": ["下載 32 位元 Windows 版", "適用於 32 位元 Windows 10，版本 {wersja}"],
-    "mac": ["下載 macOS 版", "一個 .dmg，Apple 晶片和 Intel 通用，版本 {wersja}"],
+    "mac": ["下載 macOS 版", "一個 .dmg，Apple 晶片和 Intel 通用，版本 {wersja}，{dmg} MB"],
     "linux": ["下載 Linux 版", "deb、rpm、Arch 或 AppImage，版本 {wersja}"],
     "telefon": ["傳到電腦", "分享或複製連結"]
   },
@@ -199,7 +199,7 @@
         ]
       ],
       [
-        "裡面真的沒有瀏覽器嗎？",
+        "Zenith 是用什麼做的？",
         [
           "視窗和聲音都是 Zenith 自己的程式碼。系統的 WebView（Windows 上是 WebView2）會在兩種情況下開啟。登入 Google 時你會短暫看到它。另外，它會在啟動後、每隔幾小時，有時也在播放某首歌之前隱藏執行幾秒，用來取得 YouTube 可能要求的權杖，然後關閉。"
         ]
@@ -266,7 +266,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith 還沒有用憑證簽章，所以 Windows 和 macOS 無法判斷它是誰做的。透過 SignPath 的免費簽章正在準備中。",
+      "p": "Zenith 還沒有用憑證簽章，所以 Windows 和 macOS 無法判斷它是誰做的。",
       "lista": [
         ["Windows", "在藍色視窗中按「其他資訊」，再按「仍要執行」。"],
         ["macOS", "先開啟一次，然後進入「系統設定」的「隱私權與安全性」，按「仍要打開」。"]

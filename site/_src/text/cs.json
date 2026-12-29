@@ -21,10 +21,10 @@
     "podpis": "Zatím není podepsaný, takže se objeví varování. <a>Na co kliknout</a>"
   },
   "systemy": {
-    "windows-x64": ["Stáhnout pro Windows", "Pro 64bitové Windows 10 a 11, verze {wersja}"],
+    "windows-x64": ["Stáhnout pro Windows", "Pro 64bitové Windows 10 a 11, verze {wersja}, {exe} MB"],
     "windows-arm64": ["Stáhnout pro Windows na ARM", "Pro Windows na ARM64, verze {wersja}"],
     "windows-x86": ["Stáhnout pro 32bitové Windows", "Pro 32bitové Windows 10, verze {wersja}"],
-    "mac": ["Stáhnout pro macOS", "Jeden soubor .dmg pro Apple silicon i Intel, verze {wersja}"],
+    "mac": ["Stáhnout pro macOS", "Jeden soubor .dmg pro Apple silicon i Intel, verze {wersja}, {dmg} MB"],
     "linux": ["Stáhnout pro Linux", "Vyberte deb, rpm, Arch nebo AppImage, verze {wersja}"],
     "telefon": ["Stáhněte si ho do počítače", "Sdílejte nebo zkopírujte odkaz"]
   },
@@ -199,7 +199,7 @@
         ]
       ],
       [
-        "Opravdu v něm není prohlížeč?",
+        "V čem je Zenith napsaný?",
         [
           "Okno i zvuk jsou vlastní kód Zenithu. Systémová webová komponenta (na Windows WebView2) se otevírá ve dvou případech. Na chvíli ji uvidíte při přihlášení ke Googlu. Skrytě běží také několik sekund po startu, jednou za pár hodin a někdy před skladbou, aby získala token, o který si YouTube může říct. Pak se zavře."
         ]
@@ -266,7 +266,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith zatím není podepsaný certifikátem, takže Windows ani macOS nepoznají, kdo ho vytvořil. Bezplatný podpis přes SignPath se připravuje.",
+      "p": "Zenith zatím není podepsaný certifikátem, takže Windows ani macOS nepoznají, kdo ho vytvořil.",
       "lista": [
         ["Windows", "V modrém okně klikněte na Další informace a potom na Přesto spustit."],
         [

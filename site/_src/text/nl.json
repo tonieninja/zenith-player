@@ -21,10 +21,10 @@
     "podpis": "Nog niet ondertekend, dus je krijgt een waarschuwing. <a>Waar je op klikt</a>"
   },
   "systemy": {
-    "windows-x64": ["Downloaden voor Windows", "Voor 64-bits Windows 10 en 11, versie {wersja}"],
+    "windows-x64": ["Downloaden voor Windows", "Voor 64-bits Windows 10 en 11, versie {wersja}, {exe} MB"],
     "windows-arm64": ["Downloaden voor Windows op ARM", "Voor Windows op ARM64, versie {wersja}"],
     "windows-x86": ["Downloaden voor 32-bits Windows", "Voor 32-bits Windows 10, versie {wersja}"],
-    "mac": ["Downloaden voor macOS", "Eén .dmg voor Apple silicon en Intel, versie {wersja}"],
+    "mac": ["Downloaden voor macOS", "Eén .dmg voor Apple silicon en Intel, versie {wersja}, {dmg} MB"],
     "linux": ["Downloaden voor Linux", "deb, rpm, Arch of AppImage, versie {wersja}"],
     "telefon": ["Stuur naar je computer", "Deel of kopieer de link"]
   },
@@ -205,7 +205,7 @@
         ]
       ],
       [
-        "Zit er echt geen browser in?",
+        "Waarmee is Zenith gemaakt?",
         [
           "Het venster en het geluid zijn eigen code van Zenith. De webview van het systeem (WebView2 op Windows) gaat in twee gevallen open. Je ziet hem even als je inlogt bij Google. Hij draait ook onzichtbaar een paar seconden na het starten, om de paar uur en soms voor een nummer, om een token te halen dat YouTube kan vragen. Daarna sluit hij."
         ]
@@ -272,7 +272,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith is nog niet met een certificaat ondertekend, dus Windows en macOS weten niet wie het heeft gemaakt. Gratis ondertekening via SignPath wordt geregeld.",
+      "p": "Zenith is nog niet met een certificaat ondertekend, dus Windows en macOS weten niet wie het heeft gemaakt.",
       "lista": [
         ["Windows", "Klik in het blauwe venster op Meer informatie en daarna op Toch uitvoeren."],
         [
