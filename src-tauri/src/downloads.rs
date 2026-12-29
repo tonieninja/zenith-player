@@ -25,6 +25,25 @@ pub struct DownloadMeta {
     pub saved_at: u64,
     #[serde(default)]
     pub file: String,
+    /// ALAC z własnego serwera; w `.m4a` zwykle siedzi stratne AAC, więc samo rozszerzenie tego nie powie.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alac: bool,
+}
+
+impl DownloadMeta {
+    /// Format pliku do pokazania; FLAC, WAV i ALAC są bezstratne, reszta nie.
+    pub fn format(&self) -> &'static str {
+        match self.file.rsplit('.').next().unwrap_or("") {
+            "flac" => "FLAC",
+            "wav" => "WAV",
+            "m4a" if self.alac => "ALAC",
+            "m4a" | "mka" | "aac" => "AAC",
+            "mp3" => "MP3",
+            "webm" | "opus" => "Opus",
+            "ogg" => "Ogg",
+            _ => "",
+        }
+    }
 }
 
 /// Folder na pobrane wybrany w Ustawieniach; brak to folder programu.
@@ -147,14 +166,23 @@ fn write_index(dir: &std::path::Path, body: &[u8]) -> bool {
     saved.is_ok()
 }
 
-const AUDIO_EXTS: [&str; 7] = ["webm", "m4a", "ogg", "opus", "mp3", "mka", "audio"];
+const AUDIO_EXTS: [&str; 10] = [
+    "webm", "m4a", "ogg", "opus", "mp3", "mka", "flac", "wav", "aac", "audio",
+];
 
 fn ext_for(head: &[u8]) -> &'static str {
-    match sniff_mime(head) {
+    ext_of(sniff_mime(head))
+}
+
+fn ext_of(mime: &str) -> &'static str {
+    match mime {
         "audio/webm" => "webm",
         "audio/mp4" => "m4a",
         "audio/ogg" => "ogg",
         "audio/mpeg" => "mp3",
+        "audio/flac" => "flac",
+        "audio/wav" => "wav",
+        "audio/aac" => "aac",
         _ => "audio",
     }
 }
@@ -289,6 +317,7 @@ fn rebuild_index(dir: &std::path::Path) -> Vec<DownloadMeta> {
                 size: md.len(),
                 saved_at,
                 file,
+                alac: false,
             })
         })
         .collect()
@@ -510,7 +539,8 @@ pub async fn downloads_add(
     lyrics: Option<serde_json::Value>,
     limit: Option<u64>,
 ) -> Result<DownloadMeta, String> {
-    if !valid_id(&meta.id) || crate::local_files::is_local_id(&meta.id) {
+    let own = crate::media_server::is_server_id(&meta.id);
+    if !valid_id(&meta.id) || (crate::local_files::is_local_id(&meta.id) && !own) {
         return Err("bad id".into());
     }
     if is_downloaded(&meta.id) {
@@ -746,7 +776,21 @@ async fn fetch_to_disk(
         ext = "mka";
     }
     let mut done = done;
-    if tags && (ext == "webm" || ext == "m4a") {
+    let own = crate::media_server::is_server_id(&meta.id);
+    if own {
+        let id = meta.id.clone();
+        let known = crate::rt::spawn_blocking(move || crate::media_server::kind_of(&id)).await;
+        if let Some((mime, lossless)) = known.ok().flatten() {
+            // FLAC z tagiem ID3 na początku i surowe AAC wyglądają jak MP3; serwer zna prawdziwy format
+            if matches!(ext, "mp3" | "audio") {
+                ext = ext_of(mime);
+            }
+            meta.alac = lossless && ext == "m4a";
+        }
+        if tags {
+            done = fill_tags(&part, &meta).await.unwrap_or(done);
+        }
+    } else if tags && (ext == "webm" || ext == "m4a") {
         if let Some(size) = tag_file(&part, &meta, ext, lyrics).await {
             ext = if ext == "webm" { "opus" } else { ext };
             done = size;
@@ -779,6 +823,19 @@ fn holds_aac(path: &std::path::Path) -> bool {
     let mut head = Vec::new();
     let read = std::fs::File::open(path).and_then(|f| f.take(1024).read_to_end(&mut head));
     read.is_ok() && head.windows(5).any(|w| w == b"A_AAC")
+}
+
+// plik z serwera ma zwykle własne tagi, więc dopisuje się tylko puste; koncerty z archive.org bywają bez żadnych
+async fn fill_tags(part: &Path, meta: &DownloadMeta) -> Option<u64> {
+    let (part, m) = (part.to_path_buf(), meta.clone());
+    let work = move || {
+        crate::local_tags::fill(&part, &m.title, &m.artist, &m.album)?;
+        let size = std::fs::metadata(&part).map_err(|e| e.to_string())?.len();
+        Ok::<_, String>(size)
+    };
+    let r = crate::rt::spawn_blocking(work).await.ok()?;
+    r.inspect_err(|e| crate::diag::warn(format!("[downloads] tags skipped for {}: {e}", meta.id)))
+        .ok()
 }
 
 // nieudane tagowanie zostawia oryginalny plik bez tagów, bo utwór i tak jest już na dysku
@@ -1062,6 +1119,27 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_file_says_whether_it_is_lossless() {
+        let of = |head: &[u8], alac| DownloadMeta {
+            file: format!("x.{}", ext_for(head)),
+            alac,
+            ..serde_json::from_value(serde_json::json!({ "id": "aaaaaaaaaaS", "title": "" }))
+                .unwrap()
+        };
+        assert_eq!(of(b"fLaC", false).format(), "FLAC");
+        assert_eq!(of(b"RIFF\x24\0\0\0WAVE", false).format(), "WAV");
+        let m4a = b"\0\0\0\x20ftypM4A ";
+        assert_eq!(of(m4a, true).format(), "ALAC");
+        assert_eq!(of(m4a, false).format(), "AAC");
+        assert_eq!(of(&[0x1A, 0x45, 0xDF, 0xA3], false).format(), "Opus");
+        assert_eq!(
+            id_of("x [aaaaaaaaaaS].flac").as_deref(),
+            Some("aaaaaaaaaaS")
+        );
+        assert_eq!(ext_of("audio/aac"), "aac");
+    }
+
+    #[test]
     fn limit_counts_every_saved_file() {
         let sizes = [600u64, 400];
         assert!(!limit_reached(sizes.into_iter(), None));
@@ -1093,6 +1171,7 @@ mod tests {
             size: 4,
             saved_at: 1,
             file: String::new(),
+            alac: false,
         };
         std::fs::write(
             dir.join("index.json"),
@@ -1131,6 +1210,7 @@ mod tests {
             size: 14,
             saved_at: 1,
             file: String::new(),
+            alac: false,
         };
         let ghost = DownloadMeta {
             id: "zzzzzzzzzzz".into(),
@@ -1221,6 +1301,7 @@ mod tests {
             size: 0,
             saved_at: 0,
             file: String::new(),
+            alac: false,
         };
         let name = file_name(&meta, ext_for(&[0x1A, 0x45, 0xDF, 0xA3]));
         assert_eq!(name, "Gorillaz - Feel Good Inc [HyHNuVaZJ-k].webm");

@@ -177,6 +177,22 @@ fn write(path: &Path, to: &Tags) -> Result<(), String> {
     std::fs::rename(&copy.0, path).map_err(|e| e.to_string())
 }
 
+/// Dopisuje tytuł, wykonawcę i album tam, gdzie plik ich nie ma; pełnych tagów nie rusza.
+pub(crate) fn fill(path: &Path, title: &str, artist: &str, album: &str) -> Result<(), String> {
+    let had = tags_of(&open(path)?);
+    let or = |has: &str, new: &str| if has.trim().is_empty() { new } else { has }.to_string();
+    let to = Tags {
+        title: or(&had.title, title),
+        artist: or(&had.artist, artist),
+        album: or(&had.album, album),
+        ..had.clone()
+    };
+    if to == had {
+        return Ok(());
+    }
+    write(path, &to)
+}
+
 pub fn local_tags(id: String) -> Result<Tags, String> {
     let path = local_files::path_of(&id).ok_or("file not found")?;
     Ok(tags_of(&open(&path)?))
@@ -244,6 +260,20 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn only_the_empty_tags_of_a_saved_file_are_filled() {
+        let d = Dir::new("tags-fill");
+        let p = d.fixture("surround51.flac");
+        let before = audio(&p);
+        write(&p, &Tags::default()).unwrap();
+        fill(&p, "One", "Band", "Live").unwrap();
+        fill(&p, "Two", "Other", "Else").unwrap();
+        let got = tags_of(&open(&p).unwrap());
+        assert_eq!([got.title, got.artist, got.album], ["One", "Band", "Live"]);
+        assert_eq!(audio(&p), before);
+        assert_eq!(d.count(), 1);
     }
 
     #[test]

@@ -148,6 +148,7 @@ const HOSTS = [
   ['buymeacoffee.com', null],
   ['microsoft.com', null],
   ['aka.ms', null],
+  ['bandcamp.com', 'bandcamp.com'],
   // adres strony, na której YouTube uznaje osadzony odtwarzacz
   ['reddit.com', null],
 ];

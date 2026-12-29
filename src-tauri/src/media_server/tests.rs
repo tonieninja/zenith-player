@@ -168,6 +168,12 @@ async fn an_opensubsonic_library_lists_searches_and_plays_the_original_file() {
     assert_eq!(part.bytes().await.unwrap(), shop.file[100..]);
     let whole = open_song(&c, s, None).await.unwrap().bytes().await.unwrap();
     assert_eq!(whole, shop.file);
+    // odmowa Subsonica ma kod 200 i JSON w środku; nie może uchodzić za plik
+    let odd = Song {
+        suffix: "ape".into(),
+        ..s.clone()
+    };
+    assert_eq!(open_song(&c, &odd, None).await.unwrap_err(), "unsupported");
 
     let want = crate::spotify_api::Song {
         title: "Hello (Official Video)".into(),
@@ -332,6 +338,10 @@ fn addresses_get_a_scheme_that_fits_the_place() {
         assert_eq!(address(raw).as_deref(), want, "{raw}");
     }
     assert!(exposed("http://music.example.com"));
+    let bandcamp = Some(BANDCAMP);
+    for raw in ["bandcamp.com", "https://bandcamp.com/api/subsonic/rest/"] {
+        assert_eq!(address(raw).as_deref(), bandcamp);
+    }
     assert!(!exposed("http://192.168.1.5:4533") && !exposed("https://music.example.com"));
 }
 
@@ -349,6 +359,62 @@ fn songs_come_back_from_the_database_by_our_id() {
     remember_in(&c, std::slice::from_ref(&s)).unwrap();
     assert_eq!(recall_in(&c, &s.id()).unwrap(), Some(s));
     assert_eq!(recall_in(&c, "AAAAAAAAAAS").unwrap(), None);
+}
+
+/// Drugi serwer ma własne id, a pierwszy zostaje przy tych, które leżą już w kolekcjach.
+#[test]
+fn a_second_server_never_answers_for_the_first() {
+    let of = |url: &str, extra| Conn {
+        kind: Kind::Subsonic,
+        url: url.into(),
+        user: "ala".into(),
+        salt: String::new(),
+        token: String::new(),
+        user_id: String::new(),
+        name: String::new(),
+        extra,
+    };
+    let (one, two) = (
+        of("https://a.example", false),
+        of("https://b.example", true),
+    );
+    let song = Song {
+        sid: "7".into(),
+        album_id: "al:1".into(),
+        ..Song::default()
+    };
+    assert_eq!(one.mark_song(song.clone()), song);
+    let sold = Song {
+        suffix: "flac".into(),
+        bits: 24,
+        ..song.clone()
+    };
+    assert!(sold.lossless() && !of(BANDCAMP, true).mark_song(sold).lossless());
+    let far = two.mark_song(song.clone());
+    assert_ne!(far.id(), song.id());
+    assert_eq!((far.artist_id.as_str(), far.cover.as_str()), ("", ""));
+    let marked = two.mark_card(card("album", "al:1", "T", "", "c"));
+    assert_eq!(marked["id"], format!("srv:album:{}", far.album_id));
+    let raw = card("album", "al:1", "T", "", "");
+    assert_eq!(one.mark_card(raw.clone()), raw);
+
+    // stary plik z jednym logowaniem nie zna pola `extra`
+    let mut old = serde_json::to_value(&one).unwrap();
+    old.as_object_mut().unwrap().remove("extra");
+    assert!(matches!(serde_json::from_value(old), Ok(Saved::One(c)) if !c.extra));
+    let both = serde_json::to_string(&[&one, &two]).unwrap();
+    assert!(matches!(serde_json::from_str(&both), Ok(Saved::Many(c)) if c[1].extra));
+
+    let find = |all: &[Arc<Conn>], sid: &str| {
+        owner_in(all, sid).map(|(c, id)| (c.url.clone(), id.to_string()))
+    };
+    let all = [Arc::new(one), Arc::new(two)];
+    let is = |url: &str, id: &str| Some((url.to_string(), id.to_string()));
+    assert_eq!(find(&all, "7"), is("https://a.example", "7"));
+    assert_eq!(find(&all, &far.sid), is("https://b.example", "7"));
+    assert_eq!(find(&all, &far.album_id), is("https://b.example", "al:1"));
+    assert_eq!(find(&all[1..], "7"), is("https://b.example", "7"));
+    assert_eq!(find(&all[..1], &far.sid), None);
 }
 
 #[test]

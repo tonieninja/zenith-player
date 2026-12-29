@@ -73,7 +73,7 @@ pub fn open(w: &AppWindow, src: &str, tracks: Vec<Value>, anchor: [f32; 4]) {
     items.push(item("hide-all", &head, tr("ctxHideEverywhere")));
     if src == "library" && crate::library::on_downloads() {
         items.push(item("export", crate::menu::SEP, tr("dlExportOne")));
-    } else if tracks.iter().any(|t| crate::playerview::video_id(id(t)) || crate::spotify::is_track(t)) {
+    } else if tracks.iter().any(|t| crate::playerview::can_download(id(t)) || crate::spotify::is_track(t)) {
         items.push(item("download", crate::menu::SEP, tr("ctxDownload")));
     }
     if tracks.iter().all(|t| crate::playerview::track_id(id(t)) || crate::spotify::is_track(t)) {

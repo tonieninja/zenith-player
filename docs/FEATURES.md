@@ -161,7 +161,8 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
   the song or from its tags come before any lyrics from the internet
 - Lossless instead of YouTube: when a song you play is on your server or among your files as FLAC, ALAC or WAV, it
   plays from there. You choose which goes first
-- Your own server: Plex, Jellyfin, Navidrome or another one that speaks OpenSubsonic, played in the original files
+- Your own servers, several at once: Plex, Jellyfin, Navidrome or another one that speaks OpenSubsonic, played in the
+  original files. Music you bought on Bandcamp plays too, through its own Subsonic address, in MP3
 - Tags of those files edited from the song's menu: title, artist, album, genre, year and track number
 - Open a song or an M3U list straight from Explorer, Finder or your file manager. On Windows, tick the box at the
   end of the installer: Zenith shows up in Open with and Default apps, and your default player stays as it is
@@ -169,6 +170,8 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 
 ## Downloads, backups and other computers
 
+- Songs from your server and concerts from archive.org download as the original file, FLAC included. The Library shows
+  the format of every download, so you can tell a lossless file from a YouTube one
 - Downloads for offline play, on any drive you pick, and copies of them as MP3 320 kb/s, FLAC, WAV or the original
   file, with title, artist and cover. Your favorites and a daily mix of songs like the ones you play can download by
   themselves, off metered networks

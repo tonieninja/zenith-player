@@ -222,7 +222,7 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
     }
     if downloads {
         items.push(item("export", SEP, tr("dlExportOne")));
-    } else if yt {
+    } else if crate::playerview::can_download(&id) {
         items.push(item("download", SEP, tr("ctxDownload")));
     }
     if yt && !episode && !uploaded {

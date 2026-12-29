@@ -177,7 +177,7 @@ struct Packed {
     secs: f64,
     track: bool,
     // utwór z YouTube, więc można go pobrać
-    yt: bool,
+    save: bool,
 }
 
 impl Packed {
@@ -188,7 +188,7 @@ impl Packed {
             find: find.into(),
             secs: t["durationSec"].as_f64().unwrap_or(0.0),
             track: t["type"] == "track",
-            yt: crate::playerview::video_id(t["id"].as_str().unwrap_or("")),
+            save: crate::playerview::can_download(t["id"].as_str().unwrap_or("")),
         }
     }
 
@@ -655,9 +655,10 @@ fn bytes(n: u64) -> String {
 
 /// Pobrany plik jako utwór listy.
 pub fn download_track(d: &zp::DownloadMeta) -> Value {
+    let note = format!("{} {}", d.format(), format_bytes(d.size));
     let mut t = json!({
         "id": d.id, "type": "track", "title": d.title, "artist": d.artist,
-        "cover": d.cover, "note": format_bytes(d.size),
+        "cover": d.cover, "note": note.trim(),
     });
     if !d.album.is_empty() {
         t["album"] = json!(d.album);
@@ -1272,7 +1273,7 @@ fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
     .filter(|x| !x.is_empty())
     .collect();
     lib.set_page_title(page.1.clone().into());
-    lib.set_can_download(cat != "downloads" && items.iter().any(|t| t.yt));
+    lib.set_can_download(cat != "downloads" && items.iter().any(|t| t.save));
     lib.set_dl_progress(crate::downloads::progress(&page.0).into());
     lib.set_page_meta(meta.join(" • ").into());
     let first = items.first().map(Packed::value);
@@ -1282,7 +1283,7 @@ fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
     lib.set_tools(count > 1);
     if cat == "downloads" {
         let id = s(&headless::current_track(), "id");
-        dl_bar(&lib, crate::playerview::video_id(&id) && !items.iter().any(|t| t.value()["id"] == id.as_str()));
+        dl_bar(&lib, crate::playerview::can_download(&id) && !items.iter().any(|t| t.value()["id"] == id.as_str()));
     }
     let all = if view.query.trim().is_empty() { Vec::new() } else { items.clone() };
     let rows = sort_list(filter_list(items, &view.query), view.by, view.desc);
@@ -2130,26 +2131,52 @@ fn load_own(cat: &str, view: &str, req: u64) {
             let Some((what, name)) = server_view(cat) else { return };
             let id = format!("server-{what}");
             zp::rt::spawn(async move {
-                let mut items: Vec<Value> = Vec::new();
-                loop {
-                    let page = match zp::media_server::browse(what, items.len()).await {
-                        Ok(p) => p,
-                        Err(e) => {
-                            zp::diag::warn(format!("[app] server {what}: {e}"));
-                            return failed(req);
+                let servers = zp::media_server::servers().await;
+                // przy kilku serwerach każdy ma swoją część z nazwą, przy jednym zostaje sam tytuł zakładki
+                let many = servers.len() > 1;
+                let (mut shown, mut lost) = (Vec::new(), 0);
+                for (i, on) in servers.iter().enumerate() {
+                    let mut items: Vec<Value> = Vec::new();
+                    let before = shown.len();
+                    loop {
+                        let page = match zp::media_server::browse(&on.key, what, items.len()).await {
+                            Ok(p) => p,
+                            Err(e) => {
+                                zp::diag::warn(format!("[app] server {what}: {e}"));
+                                lost += 1;
+                                if many {
+                                    let text = format!("{}: {}", on.name, crate::homeserver::error(&e));
+                                    after(req, move || crate::toast::push(&text, crate::toast::Tone::Error));
+                                }
+                                break;
+                            }
+                        };
+                        let full = what == "albums" && page.len() >= zp::media_server::PAGE_LEN;
+                        items.extend(page);
+                        if items.is_empty() {
+                            break;
                         }
-                    };
-                    let full = what == "albums" && page.len() >= zp::media_server::PAGE_LEN;
-                    items.extend(page);
-                    let done = !full || items.len() >= SERVER_ALBUMS;
-                    let sec = json!({ "id": id, "title": tr(name), "items": items });
-                    let has = !items.is_empty();
-                    after(req, move || {
-                        show(req, if has { vec![sec] } else { Vec::new() }, true);
-                    });
-                    if done || REQ.load(AtomicOrdering::Relaxed) != req {
-                        return;
+                        let title = if many { on.name.clone() } else { tr(name) };
+                        shown.truncate(before);
+                        shown.push(json!({ "id": format!("{id}-{i}"), "title": title, "items": items }));
+                        let all = shown.clone();
+                        after(req, move || {
+                            show(req, all, true);
+                        });
+                        if REQ.load(AtomicOrdering::Relaxed) != req {
+                            return;
+                        }
+                        if !full || items.len() >= SERVER_ALBUMS {
+                            break;
+                        }
                     }
+                }
+                if lost == servers.len() {
+                    failed(req);
+                } else if shown.is_empty() {
+                    after(req, move || {
+                        show(req, Vec::new(), true);
+                    });
                 }
             });
         }

@@ -139,6 +139,11 @@ pub(crate) fn video_id(id: &str) -> bool {
     track_id(id) && !id.ends_with(['L', 'S', 'R'])
 }
 
+/// Czy utwór da się zapisać na dysku: z YouTube, z własnego serwera albo z archive.org.
+pub(crate) fn can_download(id: &str) -> bool {
+    video_id(id) || zp::media_server::is_server_id(id)
+}
+
 /// „FLAC 24/96” dla dźwięku bezstratnego: głębia w bitach i częstotliwość w kHz; pusty dla stratnego.
 pub fn format_badge(format: Option<(&str, u32, u32)>, lang: &str) -> String {
     let Some((codec, rate, bits)) = format.filter(|f| f.2 > 0) else {

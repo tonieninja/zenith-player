@@ -1,12 +1,12 @@
 //! Zamiana utworu z YouTube na to samo nagranie bezstratne z własnego serwera albo z plików na dysku.
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::{conn, jellyfin, plex, subsonic, Conn, Kind, Song};
+use super::{conns, find, owner, Conn, Song};
 use crate::spotify_api::{bare_title, score_match, split_artists, Song as Wanted};
 
 /// Przełącznik zamiany; włączony, dopóki ktoś go nie wyłączy.
@@ -56,7 +56,7 @@ fn retain(stays: fn(&Hit) -> bool) {
 /// Po zmianie serwera; pliki z dysku zostają, bo mogą właśnie grać.
 pub fn clear() {
     retain(|h| matches!(h, Hit::File(_)));
-    *REST.lock().unwrap_or_else(|p| p.into_inner()) = (0, None);
+    REST.lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
 
 /// Po skanie plików to, czego nie było, mogło się znaleźć.
@@ -82,17 +82,15 @@ pub(super) fn song(id: &str) -> Option<Song> {
 pub fn known(id: &str) -> bool {
     let fits = match hit(id) {
         Some(Hit::File(_)) => true,
-        Some(Hit::Server(_)) => server_fits(),
+        Some(Hit::Server(s)) => owner(&s.sid).is_some_and(|(c, _)| fits(&c)),
         _ => false,
     };
     fits && enabled()
 }
 
 /// Serwer w domu daje radę zawsze; zdalny tylko, gdy łącze i wybrana jakość na to pozwalają.
-fn server_fits() -> bool {
-    let near =
-        |c: std::sync::Arc<Conn>| url::Url::parse(&c.url).is_ok_and(|u| crate::in_home_network(&u));
-    crate::quality::lossless_fits() || conn().is_some_and(near)
+fn fits(c: &Conn) -> bool {
+    crate::quality::lossless_fits() || super::at_home(&c.url)
 }
 
 /// Znaleziony plik z dysku, który ma zagrać zamiast utworu z YouTube.
@@ -109,11 +107,14 @@ pub async fn url(id: &str) -> Option<String> {
     crate::stream_proxy::ensure_ready().await.ok()?;
     match found {
         Hit::Nothing => None,
-        Hit::Server(_) if resting() || !server_fits() => None,
-        Hit::Server(_) => {
-            let alive = tokio::time::timeout(TIMEOUT, super::check()).await;
+        Hit::Server(s) => {
+            let (c, _) = owner(&s.sid)?;
+            if resting(&c) || !fits(&c) {
+                return None;
+            }
+            let alive = tokio::time::timeout(TIMEOUT, super::ping(&c)).await;
             let alive = matches!(alive, Ok(Ok(())));
-            answered(alive);
+            answered(&c, alive);
             crate::stream_proxy::server_url(id).filter(|_| alive)
         }
         Hit::File(p) if crate::local_files::there(&p) => crate::stream_proxy::lossless_url(id),
@@ -121,23 +122,22 @@ pub async fn url(id: &str) -> Option<String> {
     }
 }
 
-// (porażki z rzędu, do kiedy cisza): martwy serwer nie dostaje pytania przy każdym utworze
-static REST: Mutex<(u32, Option<Instant>)> = Mutex::new((0, None));
+// klucz serwera -> (porażki z rzędu, do kiedy cisza): martwy nie dostaje pytania przy każdym utworze
+static REST: Mutex<BTreeMap<String, (u32, Instant)>> = Mutex::new(BTreeMap::new());
 
-fn resting() -> bool {
+fn resting(c: &Conn) -> bool {
     let g = REST.lock().unwrap_or_else(|p| p.into_inner());
-    g.1.is_some_and(|t| t > Instant::now())
+    g.get(&c.key()).is_some_and(|(_, t)| *t > Instant::now())
 }
 
-fn answered(ok: bool) {
+fn answered(c: &Conn, ok: bool) {
     let mut g = REST.lock().unwrap_or_else(|p| p.into_inner());
-    *g = match ok {
-        true => (0, None),
-        false => {
-            let n = g.0 + 1;
-            (n, Some(Instant::now() + pause(n)))
-        }
-    };
+    if ok {
+        g.remove(&c.key());
+    } else {
+        let n = g.get(&c.key()).map_or(1, |r| r.0 + 1);
+        g.insert(c.key(), (n, Instant::now() + pause(n)));
+    }
 }
 
 /// 30 s po pierwszej porażce, potem dwa razy dłużej, najwyżej 10 minut.
@@ -197,19 +197,33 @@ async fn on_disk(want: &Wanted) -> Option<Hit> {
     file.await.ok().flatten().map(Hit::File)
 }
 
-/// None, gdy serwera nie ma albo nie odpowiedział.
+/// Najlepsza kopia ze wszystkich serwerów. None, gdy żaden jej nie dał, a któryś nie odpowiedział albo milczy.
 async fn on_server(want: &Wanted) -> Option<Hit> {
-    let c = conn()?;
-    if resting() || !server_fits() {
+    let all = conns();
+    let got = futures_util::future::join_all(all.iter().map(|c| on_one(c, want))).await;
+    let silent = got.is_empty() || got.iter().any(Option::is_none);
+    match got
+        .into_iter()
+        .flatten()
+        .flatten()
+        .max_by_key(|s| (s.bits, s.rate))
+    {
+        Some(s) => Some(Hit::Server(Box::new(s))),
+        None => (!silent).then_some(Hit::Nothing),
+    }
+}
+
+async fn on_one(c: &Conn, want: &Wanted) -> Option<Option<Song>> {
+    if resting(c) || !fits(c) {
         return None;
     }
-    match tokio::time::timeout(TIMEOUT, ask(&c, want)).await {
+    match tokio::time::timeout(TIMEOUT, ask(c, want)).await {
         Ok(Ok(found)) => {
-            answered(true);
-            Some(found.map_or(Hit::Nothing, |s| Hit::Server(Box::new(s))))
+            answered(c, true);
+            Some(found)
         }
         failed => {
-            answered(false);
+            answered(c, false);
             let why = match failed {
                 Ok(Err(e)) => e,
                 _ => "timeout".into(),
@@ -226,11 +240,7 @@ pub(super) async fn ask(c: &Conn, want: &Wanted) -> Result<Option<Song>, String>
     let artist = split_artists(&want.artist);
     let artist = artist.first().map_or("", String::as_str);
     for q in [title.clone(), format!("{title} {artist}")] {
-        let (songs, _) = match c.kind {
-            Kind::Subsonic => subsonic::search(c, &q, 50, TIMEOUT.as_secs()).await?,
-            Kind::Jellyfin => jellyfin::search(c, &q, 50, TIMEOUT.as_secs()).await?,
-            Kind::Plex => plex::search(c, &q, 50, TIMEOUT.as_secs()).await?,
-        };
+        let (songs, _) = find(c, &q, 50, TIMEOUT.as_secs()).await?;
         let few = songs.len() < 50;
         if let Some(s) = pick(want, songs) {
             return Ok(Some(s));
@@ -266,22 +276,23 @@ mod tests {
     #[tokio::test]
     async fn a_server_that_died_gives_no_address() {
         let id = "dQw4w9WgXcQ";
-        super::super::set_conn(Some(Conn {
-            kind: Kind::Subsonic,
+        super::super::set_conns(vec![std::sync::Arc::new(Conn {
+            kind: super::super::Kind::Subsonic,
             url: "http://127.0.0.1:9".into(),
             user: "a".into(),
             salt: "b".into(),
             token: "c".into(),
             user_id: String::new(),
             name: String::new(),
-        }));
+            extra: false,
+        })]);
         keep(id, Hit::Server(Box::default()));
         assert!(known(id));
         assert_eq!(url(id).await, None);
         keep(id, Hit::Server(Box::default()));
         give_up(id);
         assert!(!known(id));
-        super::super::set_conn(None);
+        super::super::set_conns(Vec::new());
     }
 
     #[tokio::test]
