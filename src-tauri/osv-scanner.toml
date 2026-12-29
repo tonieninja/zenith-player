@@ -1,0 +1,167 @@
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "Unmaintained, no known flaw."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0388"
+reason = "Unmaintained, no known flaw."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0384"
+reason = "Unmaintained, no known flaw."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+reason = "Unmaintained, no known flaw."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0441"
+reason = "Unmaintained, no known flaw."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0173"
+reason = "Unmaintained, no known flaw."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0134"
+reason = "Unmaintained, no known flaw."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+reason = "Unmaintained, no known flaw."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+reason = "Unmaintained, no known flaw."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+reason = "Unmaintained, no known flaw."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0574"
+reason = "flacenc 0.5.1 uses only heapless::Vec of numbers, which have no Drop."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0575"
+reason = "flacenc 0.5.1 uses only heapless::Vec of numbers, which have no Drop."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0576"
+reason = "flacenc 0.5.1 uses only heapless::Vec of numbers, which have no Drop."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0577"
+reason = "flacenc 0.5.1 uses only heapless::Vec of numbers, which have no Drop."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0578"
+reason = "flacenc 0.5.1 uses only heapless::Vec of numbers, which have no Drop."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0579"
+reason = "flacenc 0.5.1 uses only heapless::Vec of numbers, which have no Drop."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0580"
+reason = "flacenc 0.5.1 uses only heapless::Vec of numbers, which have no Drop."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0581"
+reason = "flacenc 0.5.1 uses only heapless::Vec of numbers, which have no Drop."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0582"
+reason = "flacenc 0.5.1 uses only heapless::Vec of numbers, which have no Drop."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0209"
+reason = "Not compiled in: an optional dependency of the Discord voice encryption (openmls)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0210"
+reason = "Not compiled in: an optional dependency of the Discord voice encryption (openmls)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0211"
+reason = "Not compiled in: an optional dependency of the Discord voice encryption (openmls)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0124"
+reason = "Not compiled in: an optional dependency of the Discord voice encryption (openmls)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0330"
+reason = "Not compiled in: an optional dependency of the Discord voice encryption (openmls)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0331"
+reason = "Not compiled in: an optional dependency of the Discord voice encryption (openmls)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0207"
+reason = "songbird 0.6.1: SHAKE belongs to ML-KEM, and DAVE uses P-256."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0208"
+reason = "songbird 0.6.1: SHAKE belongs to ML-KEM, and DAVE uses P-256."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0212"
+reason = "songbird 0.6.1: SHAKE belongs to ML-KEM, and DAVE uses P-256."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0293"
+reason = "songbird 0.6.1: the queue holds bytes, which have no Drop that could panic."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0620"
+reason = "songbird 0.6.1: only with AVX-512, which is not enabled."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0387"
+reason = "songbird 0.6.1: timing on the keys of a single call, measurable only on the same computer."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0194"
+reason = "librespot 0.8.0: the account XML is read in a separate process."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0195"
+reason = "librespot 0.8.0: the account XML is read in a separate process."
+
+[[IgnoredVulns]]
+id = "GHSA-h2v8-394m-p7vv"
+reason = "librespot 0.8.0: the old TLS runs only behind a proxy, which is never turned on there."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0346"
+reason = "librespot 0.8.0: the old TLS runs only behind a proxy, which is never turned on there."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0349"
+reason = "librespot 0.8.0: the old TLS runs only behind a proxy, which is never turned on there."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0049"
+reason = "librespot 0.8.0: the old TLS runs only behind a proxy, which is never turned on there."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0098"
+reason = "librespot 0.8.0: the old TLS runs only behind a proxy, which is never turned on there."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0099"
+reason = "librespot 0.8.0: the old TLS runs only behind a proxy, which is never turned on there."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0104"
+reason = "librespot 0.8.0: the old TLS runs only behind a proxy, which is never turned on there."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0382"
+reason = "librespot 0.8.0: the old TLS runs only behind a proxy, which is never turned on there."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2023-0071"
+reason = "librespot 0.8.0 only checks the server signature with it, with a public key."
