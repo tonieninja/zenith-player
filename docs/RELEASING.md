@@ -101,7 +101,9 @@ If the key leaks, whoever has it still can't publish a release here, so change t
 check the files of the latest release against their build provenance (`gh attestation verify`). Then do the steps above
 without the few weeks of waiting, and publish a security advisory that says which versions trust the old key.
 
-There's one update address on purpose. The installers are on GitHub as well, so a copy of `latest.json` elsewhere
-wouldn't help when GitHub is down, and it would have to be pulled separately.
+Updates come from GitHub. When it gives no `latest.json`, Zenith reads the one the site keeps for the beta channel, and
+takes the YouTube fixes and the plugin store from https://zenithplayer.me/feed/. That's for the day the account is gone:
+point the domain at another server and put signed files with new addresses there. The `site` workflow refreshes the
+copies, so run it after you pull a release too.
 
 [All documents](README.md)

@@ -48,11 +48,11 @@ pub async fn file() -> Result<Option<File>, String> {
     if let Some((_, f)) = kept.filter(|(at, _)| at.elapsed() < LIFE) {
         return Ok(Some(f));
     }
-    let body = match crate::rules::get(FEED).await {
+    let body = match crate::rules::feed(FEED).await {
         Err(e) if e == "HTTP 404" => return Ok(None),
         body => body?,
     };
-    let sig = crate::rules::get(&format!("{FEED}.sig")).await?;
+    let sig = crate::rules::feed(&format!("{FEED}.sig")).await?;
     crate::updater::verify(&body, &String::from_utf8_lossy(&sig))?;
     let f = parse(&body)?;
     *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), f.clone()));
