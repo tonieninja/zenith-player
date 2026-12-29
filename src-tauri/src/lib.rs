@@ -618,6 +618,8 @@ pub fn start_engine() {
     downloads::init();
     db::init();
     from4::run();
+    #[cfg(windows)]
+    crash_send::take_installer_choice();
     innertube::restore_restricted();
     region::restore();
     quality::restore();

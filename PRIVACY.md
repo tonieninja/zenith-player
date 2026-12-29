@@ -114,8 +114,8 @@ Each of these services has its own privacy policy, which applies to what you sen
 
 When Zenith crashes or freezes for more than 10 seconds, it notes this in the log, and the next
 start sends a report to `crash.zenithplayer.me`, a small server run by tonieninja. This is on until you turn it off,
-on the first screen or in Settings; a private session never sends one. After an update from 4.x Zenith asks first, and
-sends nothing until you say yes.
+in the Windows installer, on the first screen or in Settings; a private session never sends one. After an update from
+4.x Zenith asks first, and sends nothing until you say yes.
 
 A report holds the Zenith version, the system name and version, the processor type, the names of the graphics
 cards, where in the code it failed, the plugins you have on, and the 80 log lines before the crash with paths,
