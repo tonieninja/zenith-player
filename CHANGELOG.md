@@ -1,5 +1,68 @@
 # Changelog
 
+## 5.1.0 (2026-12-29)
+
+- crossfade is rebuilt. It starts where the old song gets quiet, matches how loud both songs are and works with bit-perfect output. In 5.0.2 it often didn't start and left a second or more of silence. An album played in order still has no gap
+- full screen covers the Windows taskbar, also from a maximized window. The cover, title and lyrics grow with the screen, and the next song shows up in the last 20 seconds
+- no lost frames. The two-minute walk through the app on a 200 Hz screen lost 6 frames in 5.0.2, and now it loses none, in the new styles too. That was measured on one PC, so a slower one can still lose some
+- less memory when Zenith has nothing to do. After 30 seconds without music or a click, the _Memory_ column in Task Manager shows about 2 MB, and 5.0.2 stayed at about 5
+- four new styles: Clear Glass, Hi-Fi, Mochi and Blueprint. That makes twelve. Clear Glass is cut out of your own wallpaper on Windows, and has its own background on macOS and Linux
+- covers of music videos are sharp. Zenith kept only 306 px of their height and stretched a square cover from that ([#15](https://github.com/tonieninja/zenith-player/issues/15))
+- 28 languages. Czech, Danish, Finnish, Greek, Hungarian, Norwegian, Romanian and Swedish are new, in the browser extension too
+- _Undo_ brings back a deleted playlist, a deleted collection or a removed heart
+- YouTube streams that never end, like lofi radio, play. Paste the link in the search
+- lyrics from LRCLIB can follow every word, and lyrics you send there from Lyrics Studio keep the time of each word
+- crossfade lasts from 1 to 15 seconds, and you choose how the songs blend and what happens when you skip one
+- more effects have settings: how long pause fades out and in, the volume step of the wheel and shortcuts, the strength of night mode, headphone crossfeed and the glow, what counts as silence, the parts SponsorBlock skips, the chorus preview, the visualizer, the wave, OpenRGB lights, the window title and song notifications
+- _Only for this song_ in the effects panel: a song keeps its own speed, key, reverb and sound effect
+- _Colors of this song_ takes two colors from the cover and keeps them for the whole window
+- _Reset all settings_ in _System and updates_. It needs a second click, and your accounts, playlists, liked songs, history and downloads stay
+- the line in Latin letters under lyrics also covers Hindi, Bengali, Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam, Greek and Georgian
+- right-click the lyrics to copy a line, the whole text or a link that starts the song there, or to put the line on a share card
+- drop an LRC or TTML file on the window to give the playing song those lyrics
+- turning the mouse wheel over the lyrics moves them right away
+- a song link from Apple Music, Deezer, TIDAL or Shazam pasted in the search finds the song on YouTube Music. Albums and artists open as a search, playlists open the import
+- playlists come over from a Google Takeout file, and Zenith says how many of their songs YouTube Music no longer has
+- album and playlist pages show the author, year and description, and an album also shows its other versions
+- every song row has a heart, and the artist and album in it open their pages. When a song has several artists, you pick one
+- the menu of an album or a playlist can add its songs to a playlist, download them, copy its name or hide it everywhere, and the menu of an artist can block them. The menu of an open collection can play it next
+- move a song up, down, to the top or to the bottom of a collection or your own playlist, or remove the playing song from its playlist
+- play or shuffle a whole folder of playlists, and browse the files on your computer by folder
+- _From song N_ takes you back to where you stopped in a long list, and a button jumps to the song that's playing
+- _Open the player when a song starts_ in _Playback_ can be turned off, so you stay on the list you picked the song from ([#16](https://github.com/tonieninja/zenith-player/issues/16))
+- songs you added to the queue by hand stay next when you start something else
+- an artist's page shows how many times you played them and since when
+- pinned artists show their photo in the sidebar. An artist you opened from a song used to get a gray icon there
+- pin the shelves you use to the top of Home, and hide podcasts
+- _Always on top_ for the main window, a shortcut that shows or hides it, and `zenith --window` for the same
+- pick your own folder for downloads, and copy artist and title from the song menu
+- the sleep timer can stop at the end of the album or after 5 or 120 minutes, fades out over the last 30 seconds, and opens from Ctrl+K
+- the icon next to the clock shows when the music is paused
+- the window can be as narrow as 640 px, and it can't be made too small when the interface is zoomed in
+- if you haven't picked a text size or a style, Zenith takes larger text and high contrast from Windows once
+- an auto-hidden taskbar slides out over a maximized window again
+- search results, albums and artists open sooner. Zenith asks for them when you stop typing or point at them. On a metered network it waits for the click, and searches wait for Enter when you're signed in
+- scrolling Home and long lists and pointing at covers take about 40% less processor time than in 5.0.2, and music videos, karaoke and playing with lyrics on screen about 25% less
+- resizing the window no longer stutters. Zenith fits the covers and wraps the lyrics once, when you let go of the edge, instead of at every step, and that takes about 45% less processor time
+- with library sync on, a finished song no longer makes Zenith read a large library from start to end
+- the installer for 64-bit Windows is 24 MB instead of 29, and the portable version 91 MB instead of 131. The archive for other Linux systems is a .tar.xz now
+- Zenith tells you about a new version at the first check after it comes out. Before, it kept quiet for a day. A check that failed is repeated after 1, 5 and 20 minutes, Zenith also looks when you come back to the window, and it has two other addresses to ask when GitHub limits your network. A new version still installs by itself only after a day
+- the window about a new version shows the number rolling over to the new one, what changed, and the progress of the download. _Later_ leaves the music playing, and the new version installs when you close Zenith
+- when YouTube refuses searches from your network, Zenith says so at once, instead of trying a second search first, and asks for nothing in the background for 5 minutes
+- the search no longer offers a song of yours that only shares a few letters with what you typed
+- when YouTube Music sends an empty home page, Home shows shelves from Explore or the charts, and the message says it may be your country or VPN
+- if a sound output stays silent, Zenith keeps opening it again and says so
+- scrolling a playlist or an album no longer closes Zenith after YouTube Music answers with an empty list. The songs from last time stay on the page
+- the Google sign-in window opens in its own process. On a slow computer it stopped the whole player for 10 seconds or more
+- a computer that slept for 10 to 15 seconds no longer looks like a frozen window, so Zenith doesn't send a crash report about it. A report about a window that did freeze says where it stopped and if it came back
+- Windows 32-bit: the helper that runs YouTube's player script no longer closes as soon as it starts
+- Linux: opening Settings no longer stops the window while the desktop looks for its color or the list of fonts
+- Linux: Zenith closes right away while a .deb or .rpm update asks for your password, opens again afterwards, and says why an update couldn't be installed. Without a way to ask for the password it links to the download page
+- Linux and macOS: a crash when the system stopped accepting Zenith's log messages is fixed
+- macOS: Zenith draws and sends to the screen only the parts of the window that changed. Before, the small bars next to the playing song redrew the whole window 30 times a second ([#17](https://github.com/tonieninja/zenith-player/issues/17))
+- macOS: the system window buttons on the left, rounded corners and a shadow. The menu bar shows only the icon, and Zenith can stay out of the Dock ([#16](https://github.com/tonieninja/zenith-player/issues/16))
+- smaller things: correct capital letters in Turkish and Greek headings, no long list of songwriters at the start of some lyrics, local files with line breaks in their tags, the down arrow in a freshly opened menu, more room for the title in a narrow window, three libraries missing from the Nix recipe
+
 ## 5.0.2 (2026-12-25)
 
 - less memory. Playing a song with lyrics in a 1920×1080 window on Windows 11, the _Memory_ column in Task Manager shows about 15 MB instead of 28. After 30 seconds without a click Zenith gives the memory it isn't using back to Windows and drops to about 8 MB
