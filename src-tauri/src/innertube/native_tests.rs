@@ -267,12 +267,49 @@ async fn a_collection_reads_its_pages_once_each_and_names_the_album_artist() {
 }
 
 #[tokio::test]
+async fn a_page_of_unavailable_songs_does_not_end_the_list() {
+    let grey = |id: &str| {
+        let mut r = item(id, "Gone");
+        r["musicResponsiveListItemRenderer"]["musicItemRendererDisplayPolicy"] =
+            json!("MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT");
+        r
+    };
+    let page = |rows: Vec<Value>| {
+        json!({ "onResponseReceivedActions": [
+            { "appendContinuationItemsAction": { "continuationItems": rows } }
+        ]})
+    };
+    let (http, _) = by_page(vec![
+        (
+            "VLPLlong",
+            playlist_page_of(vec![item("aaaaaaaaaaa", "One"), cont_item("c1")], vec![]),
+        ),
+        (
+            "c1",
+            page(vec![
+                grey("bbbbbbbbbbb"),
+                grey("ccccccccccc"),
+                cont_item("c2"),
+            ]),
+        ),
+        ("c2", page(vec![item("ddddddddddd", "Two")])),
+    ]);
+    let quiet = &mut |_: &PlaylistLoad| {};
+    let load = json!(load_items(&ctx("", http, "en"), &l(), "PLlong", quiet).await);
+    assert_eq!(item_ids(&load["items"]), ["aaaaaaaaaaa", "ddddddddddd"]);
+    assert_eq!(load["greyed"], 2);
+}
+
+#[tokio::test]
 async fn an_empty_list_is_not_a_failure_and_a_mix_without_a_page_comes_from_the_queue() {
     let quiet = &mut |_: &PlaylistLoad| {};
     let empty = playlist_page_of(vec![], vec![item("ccccccccccc", "Sug")]);
     let (http, _) = by_page(vec![("VLPLempty", empty)]);
     let empty = json!(load_items(&ctx("", http, "en"), &l(), "PLempty", quiet).await);
-    assert_eq!(empty, json!({ "items": [], "status": "empty" }));
+    assert_eq!(
+        empty,
+        json!({ "items": [], "status": "empty", "greyed": 0 })
+    );
     let (http, log) = by_page(vec![]);
     let gone = json!(load_items(&ctx("", http, "en"), &l(), "PLgone", quiet).await);
     assert_eq!(gone["status"], "failed");
@@ -406,6 +443,39 @@ async fn library_reads_two_pages_once_each_and_hides_playlists_changed_here() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn a_library_cut_short_is_an_error_and_one_bad_page_is_read_again() {
+    let page = |id: &str, next: &str| {
+        let mut shelf = carousel("Songs", vec![list(id, id)]);
+        shelf["musicCarouselShelfRenderer"]["continuations"] =
+            json!([{ "nextContinuationData": { "continuation": next } }]);
+        list_page(json!([shelf]))
+    };
+    let run = |fails: usize| async move {
+        let tries = std::sync::atomic::AtomicUsize::new(0);
+        let (http, _) = server(move |_, body| match body["continuation"].as_str() {
+            None => fake::json(200, page("VLPLone", "L1")),
+            Some("L1") => fake::json(200, page("VLPLtwo", "L2")),
+            _ if tries.fetch_add(1, Ordering::Relaxed) < fails => fake::reply(503, ""),
+            _ => fake::json(
+                200,
+                list_page(json!([carousel("Songs", vec![list("VLPLthree", "3")])])),
+            ),
+        });
+        let all = |s: &[Section]| s[0].items.iter().map(|i| i.id.clone()).collect::<Vec<_>>();
+        let mut seen = Vec::new();
+        let mut show = |s: &[Section]| seen = all(s);
+        let c = ctx(SIGNED, http, "en");
+        let got = library(&c, &l(), "songs", true, &mut show).await;
+        (got.map(|s| all(&s)), seen)
+    };
+    let (got, _) = run(1).await;
+    assert_eq!(got.unwrap(), ["VLPLone", "VLPLtwo", "VLPLthree"]);
+    let (got, seen) = run(9).await;
+    assert!(got.unwrap_err().starts_with("HTTP 503"));
+    assert_eq!(seen, ["VLPLone", "VLPLtwo"]);
 }
 
 #[tokio::test]

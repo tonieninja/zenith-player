@@ -1125,6 +1125,15 @@ fn greyed(r: &Value) -> bool {
     r["musicItemRendererDisplayPolicy"] == "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT"
 }
 
+/// Ile wierszy strony jest niedostępnych; strona z samymi takimi to jeszcze nie koniec listy.
+pub fn greyed_count(v: &Value) -> usize {
+    match v {
+        Value::Array(a) => a.iter().map(greyed_count).sum(),
+        Value::Object(o) => usize::from(greyed(v)) + o.values().map(greyed_count).sum::<usize>(),
+        _ => 0,
+    }
+}
+
 fn extract_items(contents: &[Value], l: &Labels) -> Vec<Track> {
     let mut items = Vec::new();
     for content in contents {

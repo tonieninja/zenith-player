@@ -91,6 +91,9 @@ fn load_profile() {
         if out && zp::session_rotate().await {
             (got, out) = ask().await;
         }
+        if got.is_some() {
+            zp::rt::spawn(zp::innertube::rates_resend());
+        }
         let profile = got.map(|v: Value| Profile {
             name: v["name"].as_str().unwrap_or_default().to_string(),
             email: v["email"].as_str().unwrap_or_default().to_string(),
@@ -153,9 +156,14 @@ fn changed() {
 
 /// Sieć wróciła: profil, którego start bez sieci nie wczytał.
 pub fn online() {
-    if signed_in() && PROFILE.with(|p| p.borrow().is_none()) {
+    if !signed_in() {
+        return;
+    }
+    if PROFILE.with(|p| p.borrow().is_none()) {
         load_profile();
         crate::sidebar::load_user();
+    } else {
+        zp::rt::spawn(zp::innertube::rates_resend());
     }
 }
 

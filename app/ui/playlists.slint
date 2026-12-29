@@ -45,6 +45,7 @@ export global Pm {
     in property <int> lists-count;
     in property <bool> lists-ready;
     in property <string> lists-empty;
+    in property <bool> lists-failed;
     in-out property <string> query;
     in property <string> sort-label;
     // 0 wszystkie, 1 własne, 2 zapisane, 3 polubione, 4 od YouTube
@@ -552,6 +553,7 @@ component Side inherits Rectangle {
         if !Pm.lists-ready || Pm.lists-count == 0: PmEmpty {
             vertical-stretch: 1;
             text: Pm.lists-ready ? Pm.lists-empty : Tr.get("pmLoading", Tr.rev);
+            retry: Pm.lists-ready && Pm.lists-failed;
         }
         if Pm.lists-ready && Pm.lists-count > 0: PmScroll {
             vertical-stretch: 1;
