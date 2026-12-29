@@ -1,5 +1,7 @@
 // Radio z kilku wykonawców: wybrani, szukanie, ile znanych i jak różnych utworów.
 import { Theme } from "theme.slint";
+import { Frost } from "skins.slint";
+import { SkinField } from "skin.slint";
 import { KeyArea } from "press.slint";
 import { Tr } from "shell.slint";
 import { StepSlider } from "effects.slint";
@@ -189,7 +191,8 @@ export component RadioLayer inherits Rectangle {
         border-radius: 18px * Theme.round;
         background: @linear-gradient(160deg, Theme.raised 0%, Theme.bar 100%);
         border-width: 1px;
-        border-color: Theme.ink-a(0.1);
+        border-color: Theme.rich ? Theme.sheet-line : Theme.ink-a(0.1);
+        Frost { r: parent.border-radius; }
         drop-shadow-offset-y: 40px;
         drop-shadow-blur: 100px;
         drop-shadow-color: #000000.with-alpha(0.85 * Theme.shade);
@@ -202,8 +205,9 @@ export component RadioLayer inherits Rectangle {
                 width: parent.width - 25px - 24px - 26px - 12px;
                 height: parent.height - 1px;
                 text: Tr.get("radioMany", Tr.rev);
-                font-size: 18px;
-                font-weight: Theme.fw-heavy;
+                font-size: 18px * Theme.head-k;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-on ? Theme.fw-head : Theme.fw-heavy;
                 color: Theme.text-primary;
                 vertical-alignment: center;
                 overflow: elide;
@@ -265,8 +269,12 @@ export component RadioLayer inherits Rectangle {
                     height: 9px * 2 + Theme.lh(13px) + 2px;
                     border-radius: 10px * Theme.round;
                     border-width: 1px;
-                    border-color: input.has-focus ? Theme.accent-2 : Theme.ink-a(0.12);
-                    background: Theme.ink-a(0.05);
+                    border-color: Theme.rich ? transparent : input.has-focus ? Theme.accent-2 : Theme.ink-a(0.12);
+                    background: Theme.rich ? transparent : Theme.ink-a(0.05);
+                    if Theme.rich: SkinField {
+                        focused: input.has-focus;
+                        radius: parent.border-radius;
+                    }
                     if input.text == "": Text {
                         x: 13px;
                         width: parent.width - 26px;

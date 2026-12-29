@@ -16,9 +16,10 @@ import { Vis } from "playerview.slint";
 export { Vis }
 export { Tray } from "tray.slint";
 export { Rail, RailRow, RailTile } from "rail.slint";
-export { LoginHost } from "login.slint";
 import { Lic, LicenseLayer } from "license.slint";
 export { Lic }
+import { Upd, UpdNote, UpdateLayer } from "update.slint";
+export { Upd, UpdNote }
 import { Form, FormField, FormPair, FormLayer } from "form.slint";
 export { Form, FormField, FormPair }
 import { Onb, OnbChoice, OnboardingLayer, TourLayer, TourRect } from "onboarding.slint";
@@ -51,8 +52,8 @@ export { RadioMany, RadioHit }
 import { Song } from "feed.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "playerview.slint";
 import { Queue, QRow, QueueLayer } from "queue.slint";
-import { Rows } from "rows.slint";
-export { Rows }
+import { Rows, Hearts } from "rows.slint";
+export { Rows, Hearts }
 import { Toasts, ToastRow, ToastHost } from "toast.slint";
 import { Nerd, NerdRow, NerdPanel } from "nerd.slint";
 import { Tips, TipLayer, WithTip } from "tip.slint";
@@ -69,6 +70,8 @@ import { Top, LoginBusyLayer } from "topbar.slint";
 export { Top }
 import { LibraryView, Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, LibDialogLayer } from "library.slint";
 import { SkinButton, MainColumn, PixelFrame } from "skin.slint";
+import { Scene, RichHead, Pane, PaneCorners, Frost } from "skins.slint";
+export { Pane }
 export { Browse, Section, BrowseRow, Coll, Song, Settings, SetRow, SetGroup, SetItem }
 export { Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, Pls, PlRow }
 export { Episode } from "episode.slint";
@@ -103,7 +106,8 @@ component Pill inherits Rectangle {
     background: Theme.face(touch.has-hover ? Theme.fade(Theme.accent-2, 0.12) : root.signed ? #4cd9641c : Theme.ink-a(0.04));
     border-color: root.active ? Theme.accent-1 : Theme.face(touch.has-hover ? Theme.fade(Theme.accent-2, 0.35) : root.signed ? #4cd96459 : Theme.ink-a(0.08));
     animate background, border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
-    SkinButton {
+    // w szkle cała prawa strona paska to jedna szyba, więc przycisk ma własną dopiero pod wskaźnikiem
+    if Theme.inset == 0px || touch.has-hover: SkinButton {
         hover: touch.has-hover;
         pressed: touch.pressed;
         radius: root.border-radius;
@@ -152,6 +156,8 @@ component WinButton inherits Rectangle {
     in property <string> tip;
     in property <bool> danger;
     in property <bool> hover-in;
+    // blueprint, hifi i szkło odsuwają przyciski od rogu okna, a zamykanie ma działać aż do rogu
+    in property <length> reach;
     callback clicked();
     accessible-role: button;
     accessible-label: root.tip;
@@ -160,14 +166,24 @@ component WinButton inherits Rectangle {
     property <bool> pixel: Theme.skin == "pixel";
     property <bool> hot: (touch.has-hover || root.hover-in) && !pixel;
     width: Theme.winbtn-w;
-    background: !root.hot ? transparent : root.danger ? #e81123 : Theme.ink-a(0.08);
+    background: !root.hot || Theme.inset > 0px ? transparent : root.danger ? #e81123 : Theme.ink-a(0.08);
     animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    if Theme.inset > 0px && root.hot: Rectangle {
+        width: 38px;
+        height: 31px;
+        border-radius: 15.5px;
+        background: root.danger ? #e81123 : Theme.ink-a(0.14);
+    }
     if pixel: Rectangle {
         width: 26px;
         height: 24px;
         SkinButton { pressed: touch.pressed; }
     }
     touch := KeyArea {
+        x: 0;
+        y: -root.reach;
+        width: parent.width + root.reach;
+        height: parent.height + root.reach;
         clicked => { root.clicked(); }
     }
     WithTip {
@@ -192,6 +208,7 @@ component Corners inherits Rectangle {
     callback toggle-maximize();
     callback close-window();
     in property <bool> movable;
+    in property <length> lights;
     height: Theme.head-h;
     // poza Windows okno przesuwa sam pasek; tam robi to chrome.rs razem z układami Snap
     if root.movable: WindowMoveArea {
@@ -200,7 +217,7 @@ component Corners inherits Rectangle {
         }
     }
     Rectangle {
-        x: 0;
+        x: root.lights;
         width: Theme.winbtn-w;
         height: 36px;
         WinButton {
@@ -211,6 +228,7 @@ component Corners inherits Rectangle {
         }
     }
     HorizontalLayout {
+        visible: root.lights == 0;
         x: parent.width - 3 * Theme.winbtn-w;
         width: 3 * Theme.winbtn-w;
         height: 36px;
@@ -243,11 +261,15 @@ component TitleBar inherits Rectangle {
     in property <length> sidebar-w;
     property <string> skin: Theme.skin;
     // pixel: ramka 2 px w kolorze --bar u góry i po bokach; coral i pixel bez dolnej kreski
-    property <length> frame: skin == "pixel" ? 2px : 0;
-    property <length> line: skin == "coral" || skin == "pixel" ? 0 : Theme.line-w;
+    property <length> frame: skin == "pixel" ? 2px : Theme.rim;
+    property <length> line: skin == "coral" || skin == "pixel" || Theme.rich ? 0 : Theme.line-w;
     out property <length> search-x: search.x;
     out property <length> search-w: search.width;
     out property <length> actions-x: actions.x + actions.padding-left;
+    // szyby paska: szukajka i prawa pigułka aż do krawędzi okna
+    out property <[length]> panes: [search.x, search.y, search.width, search.height, search.height / 2,
+        root.actions-end - root.actions-w, search.y, root.width - Theme.isle - root.actions-end + root.actions-w, search.height, search.height / 2];
+    property <length> actions-end: actions.x + actions.width;
     out property <length> max-x: maxbtn.x + controls.x + actions.x;
     out property <TourRect> search-rect: { x: search.x, y: search.y, w: search.width, h: search.height };
     out property <TourRect> login-rect: { x: login.absolute-position.x, y: login.absolute-position.y, w: login.width, h: login.height };
@@ -256,7 +278,7 @@ component TitleBar inherits Rectangle {
     callback close-window();
     height: Theme.titlebar-h;
     // przezroczyste okno: --bar z kryciem 0,6 · --glass-fill; coral: --bar nad paskiem bocznym, dalej --bg
-    background: Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : skin == "coral" || (skin == "contrast" && Theme.look != "brut") ? Theme.bg
+    background: Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : Theme.rich ? transparent : skin == "coral" || (skin == "contrast" && !Theme.bar-top) ? Theme.bg
         : skin != "" ? Theme.bar
         : @linear-gradient(180deg, Theme.bar.with-alpha(0.98) 0%, Theme.bg.with-alpha(0.96) 100%);
     drop-shadow-offset-y: 8px;
@@ -272,7 +294,10 @@ component TitleBar inherits Rectangle {
         width: 1px;
         background: Theme.line;
     }
+    if Theme.scenic: RichHead { }
     in property <bool> movable;
+    // miejsce na systemowe przyciski macOS po lewej; zero, gdy przyciski rysuje program
+    in property <length> lights;
     // poza Windows okno przesuwa sam pasek; tam robi to chrome.rs razem z układami Snap
     if root.movable: WindowMoveArea {
         TouchArea {
@@ -288,7 +313,7 @@ component TitleBar inherits Rectangle {
         background: @linear-gradient(90deg, Theme.caption-1 0%, Theme.caption-2 100%);
     }
     if skin == "pixel": Text {
-        x: root.frame + 8px;
+        x: root.frame + max(8px, root.lights);
         y: root.frame + 10px;
         text: "Zenith";
         color: #ffffff;
@@ -301,8 +326,10 @@ component TitleBar inherits Rectangle {
     property <length> pill-pad: root.narrow ? 10px : 14px;
     property <length> inner-w: root.width - 2 * root.frame;
     property <length> actions-w: actions.preferred-width;
-    property <length> rest: root.inner-w - max(root.actions-w, root.inner-w / 4);
-    property <length> col1: max(80px, root.rest / 3);
+    property <length> tuck: Theme.inset > 0px ? Theme.isle + 6px : 0px;
+    property <length> rest: root.inner-w - max(root.actions-w + root.tuck, root.inner-w / 4);
+    // wyspa menu w mochi sięga paska tytułu
+    property <length> col1: max(80px, root.rest / 3, Theme.isle > 0px ? root.sidebar-w + 4px : 0px);
     property <length> col2: max(240px, root.rest - root.col1);
     search := SearchBox {
         width: min(520px, root.col2 - 24px);
@@ -312,13 +339,13 @@ component TitleBar inherits Rectangle {
     }
     out property <length> search-bottom: search.y + search.height;
     actions := HorizontalLayout {
-        x: root.width - root.frame - self.width;
+        x: root.width - root.frame - self.width - root.tuck;
         y: root.frame;
         width: max(root.actions-w, root.inner-w / 4);
         height: root.height - root.frame - root.line;
         alignment: end;
         padding-left: 8px;
-        padding-right: skin == "pixel" ? 4px : 0;
+        padding-right: root.lights > 0 ? 8px : skin == "pixel" ? 4px : 0;
         spacing: skin == "pixel" ? 4px : 8px;
         if Top.safe: Pill {
             y: (parent.height - self.height) / 2;
@@ -354,6 +381,8 @@ component TitleBar inherits Rectangle {
             clicked => { Top.account-click(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
         }
         controls := HorizontalLayout {
+            visible: root.lights == 0;
+            width: root.lights == 0 ? self.preferred-width : 0;
             padding-left: 4px;
             spacing: skin == "pixel" ? 2px : 0;
             WinButton {
@@ -373,6 +402,7 @@ component TitleBar inherits Rectangle {
                 icon: @image-url("icons/x@2.25.svg");
                 size: 15px;
                 danger: true;
+                reach: Theme.rim + root.tuck;
                 tip: Tr.get("winClose", Tr.rev);
                 clicked => { root.close-window(); }
             }
@@ -398,14 +428,20 @@ component TitleBar inherits Rectangle {
 export component AppWindow inherits Window {
     in property <string> caption: "Zenith";
     title: caption;
-    no-frame: true;
+    no-frame: root.lights == 0;
+    in property <bool> on-top;
+    always-on-top: root.on-top;
     // poza Windows okno przesuwa pasek tytułu, a na Linuksie rozmiar zmienia się za krawędź tej grubości
     in property <bool> own-frame;
+    // macOS: miejsce na przyciski systemowej ramki, które leżą na naszym pasku
+    in property <length> lights;
+    out property <length> lights-h: root.corners ? 36px : Theme.titlebar-h;
     in property <length> edge;
     resize-border-width: root.is-max || Theme.cinema ? 0px : root.edge;
     preferred-width: 1280px;
     preferred-height: 800px;
-    min-width: 720px;
+    // pół ekranu 1366 px to 683, a pół 1920 przy skali 150% to 640
+    min-width: 640px;
     min-height: 460px;
     // zenith_app_icon z Rusta (app_icon.rs), inaczej logo Zenitha
     in property <image> app-icon;
@@ -434,15 +470,23 @@ export component AppWindow inherits Window {
     init => {
         Nav.icons = self.icons;
         Theme.win-h = self.height;
+        Theme.win-w = self.width;
     }
     changed height => { Theme.win-h = self.height; }
+    changed width => { Theme.win-w = self.width; }
+    // szyby stylu Clear Glass (pane.rs): x, y, szerokość, wysokość i promień; druga to treść
+    out property <[length]> panes: [side.x, side.y, side.width, side.height, 24px,
+        root.view-x - Theme.inset, root.view-y - Theme.inset, root.view-w + 2 * Theme.inset, root.view-h + 2 * Theme.inset, 24px,
+        foot.x, root.height - root.player-h, foot.width, foot.height, 30px,
+        bar.panes[0], bar.panes[1], bar.panes[2], bar.panes[3], bar.panes[4], bar.panes[5], bar.panes[6], bar.panes[7], bar.panes[8], bar.panes[9]];
+    changed panes => { Pane.needed(); }
     changed icons => { Nav.icons = self.icons; Brand.needed(); }
     changed sidebar-w => { Nav.icons = self.icons; Brand.needed(); }
-    property <bool> modal: Pm.open || Form.open || LibDlg.open || Mv.open || Onb.open || RadioMany.open || Lic.open || Pick.open || Studio.open;
+    property <bool> modal: Pm.open || Form.open || LibDlg.open || Mv.open || Onb.open || RadioMany.open || Lic.open || Pick.open || Studio.open || Upd.open;
     // każde okno ma swój bit, więc przejście robi też to otwarte nad innym albo zamiast niego
     property <int> layers: (Pm.open ? 1 : 0) + (Pm.open && Pm.confirm ? 2 : 0) + (Form.open ? 4 : 0) + (LibDlg.open ? 8 : 0)
         + (Mv.open ? 16 : 0) + (Onb.open ? 32 : 0) + (RadioMany.open ? 64 : 0) + (Lic.open ? 128 : 0) + (Pick.open ? 256 : 0)
-        + (Studio.open ? 512 : 0) + (Top.login-busy ? 1024 : 0);
+        + (Studio.open ? 512 : 0) + (Top.login-busy ? 1024 : 0) + (Upd.open ? 2048 : 0);
     changed layers => { Keys.modal(self.modal); }
     // co pokazuje otwarta strona: szkielet, treść, „pusto” albo błąd; w wynikach także filtr i jego pusta lista
     property <int> phase: Nav.tab == "home" ? Home.state
@@ -456,10 +500,12 @@ export component AppWindow inherits Window {
     // tam, gdzie przejść nie robi kompozytor, strona z listą rozjaśnia się w całości
     out property <float> fresh: Pages.gone ? 0 : 1;
     animate fresh { duration: Pages.gone || Theme.veils ? 0ms : Theme.dur(220ms); easing: Theme.ease-out; }
-    in property <length> sidebar-w: Theme.stage ? 0px : icons ? 80px : clamp(self.width * 18%, 220px, 280px);
+    in property <length> sidebar-w: Theme.stage ? 0px : icons ? 80px + 0.6 * Theme.isle : clamp(self.width * 18%, 220px, 280px);
     // odstęp pod paskiem odtwarzacza: ukryty panel systemu nie zasłania przycisków
     in property <length> panel-gap;
-    in property <length> player-h: clamp(self.height * 9%, 80px, 108px) + root.panel-gap;
+    in property <length> player-h: clamp(self.height * 9%, 80px, 108px) + root.panel-gap + root.lift;
+    // pasek odtwarzacza nad ramką arkusza albo jako wyspa
+    property <length> lift: Theme.rim + Theme.isle;
     // prostokąt listy podpowiedzi w px logicznych okna dla jej kopii nad warstwami wideo i tekstu
     out property <length> sug-x: sug.absolute-position.x;
     out property <length> sug-y: sug.absolute-position.y;
@@ -477,7 +523,7 @@ export component AppWindow inherits Window {
     property <int> home-rev: Keys.home-rev;
     changed home-rev => { keys.focus(); }
     // zamknięte okno dialogowe oddaje klawisze skrótom
-    property <bool> dialog: LibDlg.open || Lic.open || Form.open || Studio.open;
+    property <bool> dialog: LibDlg.open || Lic.open || Form.open || Studio.open || Upd.open;
     changed dialog => {
         if !root.dialog {
             keys.focus();
@@ -497,10 +543,13 @@ export component AppWindow inherits Window {
     in property <length> probe-size: 16px;
     in property <int> probe-weight: 400;
     in property <length> probe-spacing;
+    // krój nagłówków stylu zamiast kroju okna
+    in property <bool> probe-head;
     out property <length> probe-w: probe.preferred-width;
     probe := Text {
         visible: false;
         text: root.probe-text;
+        font-family: root.probe-head ? Theme.head-font : Theme.font;
         font-size: root.probe-size;
         font-weight: root.probe-weight;
         letter-spacing: root.probe-spacing;
@@ -528,14 +577,16 @@ export component AppWindow inherits Window {
     property <length> mesh-y2: root.height * 0.78;
     property <length> gap: Theme.skin == "pixel" ? 4px : 0;
     // skórka pixel kładzie na brzegach ramkę 6 px, a od paska bocznego 10 px, i zakrywała pasek przewijania
-    property <length> view-x: root.sidebar-w + 2.5 * root.gap;
-    property <length> view-y: Theme.titlebar-h + 1.5 * root.gap;
+    property <length> view-x: root.sidebar-w + 2.5 * root.gap + Theme.inset;
+    property <length> view-y: Theme.titlebar-h + 1.5 * root.gap + Theme.inset;
+    // odstęp szyby z treścią od prawej krawędzi i od paska odtwarzacza
+    property <length> pane-gap: Theme.inset > 0px ? Theme.isle + Theme.inset : 0px;
     // przypięta kolejka stoi obok treści; węższe okno zostawiłoby widokom mniej niż 549 px, które mają w oknie 769 px
     out property <length> dock-w: Queue.open && Queue.pinned && !Theme.cinema && self.width >= Queue.dock-from ? 380px : 0;
     // szerokość okna, z której widoki liczą swój układ, bez przypiętej kolejki
     property <length> page-w: self.width - self.dock-w;
-    property <length> view-w: root.page-w - root.view-x - 1.5 * root.gap;
-    property <length> view-h: root.height - root.view-y - root.player-h - 1.5 * root.gap;
+    property <length> view-w: root.page-w - root.view-x - 1.5 * root.gap - Theme.rim - root.pane-gap;
+    property <length> view-h: root.height - root.view-y - root.player-h - 1.5 * root.gap - root.pane-gap;
     out property <[length]> fx-box: fx.visible ? [fx.x, fx.y, fx.width, fx.height] : [];
     out property <[length]> find-box: [bar.search-x, bar.search-bottom - 39px, bar.search-w, 39px];
     out property <[length]> sug-box: sug.visible ? [sug.x, sug.y, sug.width, sug.height] : [];
@@ -545,9 +596,10 @@ export component AppWindow inherits Window {
         key-pressed(e) => {
             return Keys.press(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta, e.repeat) ? accept : reject;
         }
-        Rectangle {
+        if !Theme.scenic: Rectangle {
             background: @linear-gradient(180deg, Theme.back[0] 0%, Theme.back[1] 25%, Theme.back[2] 50%, Theme.back[3] 75%, Theme.back[4] 100%);
         }
+        if Theme.scenic: Scene { }
         if Theme.stage && Playing.has-stage: Image {
             width: 100%;
             height: 100%;
@@ -664,15 +716,21 @@ export component AppWindow inherits Window {
             vh: root.height;
             player-h: root.player-h;
         }
+        if Theme.inset > 0px: PaneCorners {
+            x: root.view-x - Theme.inset;
+            y: root.view-y - Theme.inset;
+            width: root.view-w + 2 * Theme.inset;
+            height: root.view-h + 2 * Theme.inset;
+        }
         // pixel: kolumny w szczelinach 4 px, pasek odtwarzacza w ścianie 2 px kolumny treści
         side := Sidebar {
             visible: !Theme.stage;
-            x: root.gap;
-            y: Theme.titlebar-h + root.gap;
-            width: root.sidebar-w;
-            height: root.height - Theme.titlebar-h - 2 * root.gap;
+            x: root.gap + root.lift;
+            y: Theme.isle > 0px ? Theme.isle : Theme.titlebar-h + root.gap;
+            width: root.sidebar-w - Theme.rim - (Theme.clear ? 2 : 1.6) * Theme.isle;
+            height: root.height - self.y - root.lift - root.gap;
         }
-        PlayerBar {
+        foot := PlayerBar {
             x: root.sidebar-w + 2.5 * root.gap;
             // pasek zjeżdża w dół i znika
             property <length> down: Theme.idle && Theme.cinema ? root.player-h + 2 * root.gap : 0;
@@ -680,9 +738,10 @@ export component AppWindow inherits Window {
             y: root.height - root.player-h - 1.5 * root.gap + down;
             opacity: Theme.idle && Theme.cinema ? 0 : 1;
             animate opacity { duration: Theme.dur(350ms); easing: Theme.ease-out; }
-            width: root.width - root.sidebar-w - 4 * root.gap;
-            height: root.player-h - root.panel-gap;
+            width: root.width - root.sidebar-w - 4 * root.gap - root.lift;
+            height: root.player-h - root.panel-gap - root.lift;
             vw: root.width;
+            bare: Theme.cinema && !Playing.video-shown;
         }
         if root.panel-gap > 0: Rectangle {
             x: root.sidebar-w + 2.5 * root.gap;
@@ -707,6 +766,7 @@ export component AppWindow inherits Window {
             y: 0;
             width: root.width;
             movable: root.own-frame;
+            lights: root.lights;
             is-max: root.is-max;
             max-hover: root.max-hover;
             minimize => { root.minimize(); }
@@ -720,6 +780,7 @@ export component AppWindow inherits Window {
             width: root.width;
             sidebar-w: root.sidebar-w;
             movable: root.own-frame;
+            lights: root.lights;
             is-max: root.is-max;
             max-hover: root.max-hover;
             minimize => { root.minimize(); }
@@ -798,6 +859,12 @@ export component AppWindow inherits Window {
             width: root.width;
             height: root.height;
         }
+        if Upd.open: UpdateLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
         if Studio.open: StudioLayer {
             x: 0;
             y: 0;
@@ -842,6 +909,7 @@ export component AppWindow inherits Window {
             height: 34px;
             border-radius: 10px * Theme.round;
             background: Theme.raised;
+            Frost { r: parent.border-radius; }
             border-width: 1px;
             border-color: Rows.over != "" ? Theme.accent-1 : Theme.ink-a(0.16);
             name := Text {

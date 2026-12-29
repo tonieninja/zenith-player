@@ -10,7 +10,10 @@ kuromoji.js (Apache-2.0, Copyright 2014 Takuya Asano, 2010-2014 Atilika Inc. and
 src-tauri/src/romanize/LICENSE. The Japanese dictionary is built from mecab-ipadic 2.7.0-20070801 and is
 downloaded at runtime, not shipped.
 app/ui/fonts: Outfit (SIL Open Font License 1.1, Copyright 2021 The Outfit Project Authors) and Be Vietnam Pro SemiBold and Bold, cut down to Latin and Vietnamese letters (SIL Open
-Font License 1.1, Copyright 2021 The Be Vietnam Pro Project Authors), full text in app/ui/fonts/OFL.txt.
+Font License 1.1, Copyright 2021 The Be Vietnam Pro Project Authors). Window styles add Michroma (Copyright 2011 The
+Michroma Project Authors), Nunito (Copyright 2014 The Nunito Project Authors) and Zenith Stencil, which is Routed Gothic
+with accented letters added (Copyright (c) 2017, Darren Embry), all under the SIL Open Font License 1.1, full text in
+app/ui/fonts/OFL.txt.
 MP3 copies: LAME, built from source by the mp3lame-sys crate (LGPL; the complete source of Zenith and LAME is
 public, so the combined program can be rebuilt with a modified LAME). FLAC copies: flacenc (Apache-2.0).
 AAC files with more than two channels and HE-AAC: FAAD2 2.11.4 (GPL-2.0-or-later, https://github.com/knik0/faad2),

@@ -47,6 +47,8 @@ export global Theme {
     in property <color> accent-1: #7eb4ff;
     in property <color> accent-2: #4d8cff;
     in property <color> accent-fill: #4d8cff;
+    // słupki i kratki wykresów: ciemny akcent pod biały napis ginął na granacie rysunku
+    out property <color> chart: rich ? accent-1 : accent-fill;
     in property <color> on-accent: #0a0c12;
     // paleta i kolor okładki: własne warianty tła okna
     in property <bool> palette;
@@ -57,6 +59,13 @@ export global Theme {
     in property <color> mesh-2;
     in property <string> font: "Segoe UI Variable Display";
     in property <string> lyrics-font: "Outfit";
+    // nagłówki stron i tytuły; styl z własnym krojem wyrównuje jego wielkość i odstępy liter
+    in property <string> head-font: "Segoe UI Variable Display";
+    in property <bool> head-on;
+    out property <float> head-k: !head-on ? 1 : hifi ? 0.76 : paper ? 1.1 : 1;
+    // mnożnik ujemnego odstępu liter
+    out property <float> head-s: head-on ? 0 : clear ? 0.5 : 1;
+    out property <int> fw-head: !head-on ? fw-black : hifi || paper ? 400 : fw-black;
 
     // rgb(var(--ink) / a)
     public pure function ink-a(a: float) -> color {
@@ -69,6 +78,10 @@ export global Theme {
     // wysokość wiersza jako line-height-factor Slinta dla Theme.font: Slint mnoży naturalne (2210 + 514) / 2048
     public pure function lhf(css: float) -> float {
         return css * 2048 / (2210 + 514);
+    }
+    // to samo dla kroju nagłówków; liczby to wysokość wiersza danego kroju w em
+    public pure function head-lhf(css: float) -> float {
+        return !head-on ? lhf(css) : css / (hifi ? 1.422 : mochi ? 1.364 : 1.191);
     }
     // pixel: bez przejść
     public pure function dur(d: duration) -> duration {
@@ -98,7 +111,16 @@ export global Theme {
     // napis przycisku z list :is(...) skórek; `on` to wybrany, `def` to kolor zwykłego Zenitha
     public pure function btn-ink(def: color, on: bool) -> color {
         return coral ? (on ? #ffffff : text-primary) : fjord ? (on ? on-accent : text-primary) : pixel ? text-primary
+            : rich ? (!on ? def : clear ? on-primary : mochi ? leaf-ink : hifi ? lamp-soft : text-primary)
             : skin == "contrast" && on ? on-primary : def;
+    }
+    // napis i znak głównego przycisku widoku
+    public pure function cta-ink(def: color) -> color {
+        return clear ? on-primary : hifi ? #1d1407 : mochi ? petal-ink : paper ? bg : def;
+    }
+    // napis zakładki: w mochi na barwnej kostce, w hifi podświetlony
+    public pure function tab-ink(def: color, on: bool) -> color {
+        return !rich || !on ? def : mochi ? leaf-ink : hifi ? lamp-soft : text-strong;
     }
     // color-mix(in srgb, c p%, transparent)
     public pure function fade(c: color, p: float) -> color {
@@ -107,10 +129,49 @@ export global Theme {
 
     // "" to zwykły Zenith, inaczej coral, fjord, pixel albo contrast (src/skins)
     in property <string> skin;
-    // odmiana rysowana regułami contrast (ramki na --bg): mono, gazette albo brut; pusta dla pozostałych skórek
+    // odmiana rysowana regułami contrast: mono, gazette, brut, glass, hifi, mochi albo blueprint; pusta dla pozostałych
     in property <string> look;
-    property <bool> square: look == "mono" || look == "gazette";
+    property <bool> square: look == "mono" || look == "gazette" || look == "blueprint";
     property <bool> brut: look == "brut";
+    // Clear Glass; nazwę `glass` ma już materiał Windows za oknem
+    out property <bool> clear: look == "glass";
+    out property <bool> hifi: look == "hifi";
+    out property <bool> mochi: look == "mochi";
+    out property <bool> paper: look == "blueprint";
+    // style z własnym materiałem (skins.slint)
+    out property <bool> rich: clear || hifi || mochi || paper;
+    // scena stylu za oknem; na szkle Windows i na tle z okładki jej nie ma
+    out property <bool> scenic: rich && glass == 0 && !stage;
+    out property <color> card: clear ? #ffffff.with-alpha(dark ? 0.08 : 0.42) : paper ? transparent : hifi || mochi ? raised : bg;
+    // pasek tytułu w kolorze --bar
+    out property <bool> bar-top: brut;
+    // barwy sceny z palety albo okładki zamiast własnych stylu
+    in property <bool> tinted;
+    // szkło: mała rozmyta tapeta pod menu i okienkami (pane.rs)
+    in property <image> frost;
+    // hifi: podświetlenie skali, zawsze na czarnym
+    out property <color> lamp: tinted ? accent-1.mix(#ffffff, 0.8) : #ffb347;
+    out property <color> lamp-soft: tinted ? accent-1.mix(#ffffff, 0.5) : #ffc778;
+    // mochi: płatek sakury, matcha i ich ciemniejsze krawędzie; dół klocka i patyk
+    out property <color> petal: tinted ? accent-1 : dark ? #f3a8b7 : #f5b3c0;
+    out property <color> petal-ink: tinted ? on-accent : #3b181d;
+    out property <color> leaf: tinted ? accent-1 : dark ? #a9bd6b : #a6bb62;
+    out property <color> leaf-ink: tinted ? on-accent : #2b3310;
+    out property <color> crust: dark ? (tinted ? bg.darker(0.5) : #23100f) : tinted ? bar.darker(0.16) : #e3cfae;
+    out property <color> stick: #c69a63;
+    // blueprint: kreski i ramka arkusza
+    out property <color> trace: text-primary.with-alpha(0.66);
+    // blueprint i hifi: margines arkusza i drewniane boczki
+    out property <length> rim: (paper || hifi) && scenic ? 13px : 0px;
+    // menu i pasek odtwarzacza to osobne płyty z tym odstępem od krawędzi
+    out property <length> isle: !scenic ? 0px : mochi ? 14px : clear ? 10px : 0px;
+    // treść cofnięta od krawędzi szyby, żeby nie zakrywała światła na niej
+    out property <length> inset: clear && scenic ? 2px : 0px;
+    // miejsce, które na banerze zajmuje płyta wystająca zza okładki
+    out property <length> disc-room: hifi ? 72px : 0px;
+    // rogi okładki odtwarzacza i miniatur
+    out property <length> thumb-r: clear ? 14px : hifi ? 2px : mochi ? 24px : 8px * round;
+    out property <length> art-r: clear ? 18px : hifi ? 2px : mochi ? 24px : paper ? 0px : 24px * round;
     // grubość ramek i kresek --line
     out property <length> line-w: brut ? 2px : 1px;
     // --glass-fill przy materiale Windows za oknem: 0 wyłączony, 0,45 Mica, 0,68 Acrylic
@@ -121,12 +182,12 @@ export global Theme {
     // fjord i pixel zdejmują przyciskom unoszenie (transform: none)
     out property <bool> lifts: !fjord && !pixel;
     // tło, promień i kolory nagłówka okien
-    out property <brush> sheet: coral || fjord ? raised : pixel ? bar : skin == "contrast" ? bg : @linear-gradient(160deg, raised 0%, bar 100%);
-    out property <length> sheet-r: square ? 0px : brut ? 8px : coral ? 10px : fjord ? 8px : pixel ? 0px : 18px;
-    out property <color> sheet-line: coral || skin == "contrast" ? line : fjord ? edge : pixel ? transparent : ink-a(0.1);
-    out property <brush> sheet-head: pixel ? @linear-gradient(90deg, caption-1 0%, caption-2 100%) : skin == "contrast" ? bg : raised;
+    out property <brush> sheet: coral || fjord ? raised : pixel ? bar : clear || hifi || mochi ? raised : skin == "contrast" ? bg : @linear-gradient(160deg, raised 0%, bar 100%);
+    out property <length> sheet-r: square ? 0px : mochi ? 30px : clear ? 24px : hifi ? 5px : brut ? 8px : coral ? 10px : fjord ? 8px : pixel ? 0px : 18px;
+    out property <color> sheet-line: clear ? transparent : mochi ? crust : hifi ? groove : paper ? trace : coral || skin == "contrast" ? line : fjord ? edge : pixel ? transparent : ink-a(0.1);
+    out property <brush> sheet-head: clear ? transparent : hifi || mochi ? raised : pixel ? @linear-gradient(90deg, caption-1 0%, caption-2 100%) : skin == "contrast" ? bg : raised;
     out property <color> sheet-ink: pixel ? #ffffff : text-primary;
-    out property <float> round: square ? 0 : brut ? 0.4 : coral ? 0.75 : fjord ? 0.5 : pixel ? 0 : 1;
+    out property <float> round: square ? 0 : brut ? 0.4 : hifi ? 0.3 : clear ? 1.2 : mochi ? 1.4 : coral ? 0.75 : fjord ? 0.5 : pixel ? 0 : 1;
     // pełny ekran bez paska tytułu; idle chowa pasek odtwarzacza po 3 s bez ruchu
     in property <bool> cinema;
     in property <bool> idle;
@@ -136,31 +197,36 @@ export global Theme {
     out property <length> head-h: cinema ? 0px : stage ? 40px : titlebar-h;
     // wysokość okna; przed pierwszym ustawieniem nic nie jest poza nim
     in-out property <length> win-h: 100000px;
-    out property <length> titlebar-h: stage ? 0px : pixel ? 40px : 52px;
-    out property <length> pill: fjord ? 4px : pixel || square ? 0px : brut ? 6px : 999px;
+    in-out property <length> win-w;
+    out property <length> titlebar-h: stage ? 0px : pixel ? 40px : rim > 0px ? 60px : inset > 0px ? 59px : isle > 0px ? 66px : 52px;
+    out property <length> pill: fjord ? 4px : pixel || square ? 0px : hifi ? 4px : brut ? 6px : 999px;
     // padding 8/4/5/3 px wokół pola 21 px, ramka 1 px (pixel bez ramki)
     out property <length> search-h: coral ? 31px : fjord ? 33px : pixel ? 27px : 39px;
     // pixel ma przyciski 26 × 24 px
     out property <length> winbtn-w: pixel ? 26px : 46px;
-    out property <length> card-radius: coral ? 12px : fjord || brut ? 8px : pixel || square ? 0px : 20px;
+    out property <length> card-radius: coral ? 12px : fjord || brut ? 8px : hifi ? 5px : pixel || square ? 0px : mochi ? 30px : clear ? 18px : 20px;
     out property <int> fw-medium: coral || fjord || pixel || square ? 400 : 500;
-    out property <int> fw-semi: coral || fjord || pixel || look == "mono" ? 400 : 600;
-    out property <int> fw-bold: pixel ? 400 : coral || fjord ? 600 : 700;
+    out property <int> fw-semi: coral || fjord || pixel || look == "mono" ? 400 : clear ? 500 : 600;
+    out property <int> fw-bold: pixel ? 400 : coral || fjord || clear ? 600 : 700;
     // najgrubszy krój Windows z arabskimi literami to 700; dla cięższych system bierze zwykły
-    out property <int> fw-heavy: pixel || coral || square || rtl ? 700 : fjord ? 600 : 800;
-    out property <int> fw-black: pixel || coral || square || rtl ? 700 : fjord ? 600 : 900;
+    out property <int> fw-heavy: pixel || coral || square || rtl ? 700 : fjord || clear ? 600 : 800;
+    out property <int> fw-black: pixel || coral || square || rtl ? 700 : fjord || clear ? 600 : 900;
     // --fill, --fill-hover, --line, --line-strong, --edge i --layer skórek; zwykły Zenith ich nie ma
     out property <color> fill: coral ? (dark ? #7878804d : #78788024) : fjord ? (dark ? #ffffff0f : #ffffffcc) : transparent;
     out property <color> fill-hover: fjord ? (dark ? #ffffff17 : #0000000a) : fill;
     out property <color> line: coral ? (dark ? #ffffff1a : #0000001a) : fjord ? (dark ? #ffffff14 : #00000014)
-        : brut ? text-primary : square ? text-primary.with-alpha(look == "mono" ? 0.36 : 0.24)
+        : brut ? text-primary : clear ? ink-a(0.16) : hifi ? groove
+        : mochi ? ink-a(0.14) : square ? text-primary.with-alpha(look == "mono" ? 0.36 : paper ? 0.5 : 0.24)
         : skin == "contrast" ? (dark ? #ffffff4d : #0000005c) : transparent;
+    // hifi: rowek frezowany w płycie to ciemna kreska i jasna tuż pod nią
+    out property <color> groove: dark ? #000000cc : #6f675799;
+    out property <color> groove-lit: dark ? #ffffff1f : #ffffffd9;
     out property <color> line-strong: dark ? #ffffff8a : #00000073;
     out property <color> edge: dark ? #00000033 : #00000029;
     out property <color> layer: dark ? #ffffff08 : #ffffff80;
     // kolor pod widokami do wygaszania krawędzi
     // na szkle i na poświacie zwykłego stylu pasy kończą się ostro, bo jeden kolor zostawiałby tam widoczną plamę
-    out property <color> under: glass > 0 || skin == "" ? transparent : fjord ? #ffffff.mix(bar, dark ? 0.031 : 0.5) : bg;
+    out property <color> under: glass > 0 || skin == "" || rich ? transparent : fjord ? #ffffff.mix(bar, dark ? 0.031 : 0.5) : bg;
     // pixel: krawędzie 3D (--hi, --lt, --sh, --dk), pasek tytułu, zaznaczenie, kratka wciśniętego przycisku, dymek
     out property <color> hi: dark ? #9a9a9a : #ffffff;
     out property <color> lt: dark ? #4c4c4c : #dfdfdf;

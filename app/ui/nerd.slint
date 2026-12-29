@@ -1,5 +1,6 @@
 // Statystyki dla dociekliwych: Shift+I, co sekundę z silnika.
 import { Theme } from "theme.slint";
+import { Frost } from "skins.slint";
 import { Press } from "press.slint";
 import { Tr } from "shell.slint";
 import { WithTip } from "tip.slint";
@@ -26,7 +27,8 @@ export component NerdPanel inherits Rectangle {
     border-radius: 12px * Theme.round;
     background: Theme.bg.with-alpha(0.97);
     border-width: 1px;
-    border-color: Theme.ink-a(0.14);
+    border-color: Theme.rich ? Theme.sheet-line : Theme.ink-a(0.14);
+    Frost { r: parent.border-radius; }
     col := VerticalLayout {
         padding-left: 12px;
         padding-right: 12px;

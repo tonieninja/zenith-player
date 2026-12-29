@@ -1,7 +1,7 @@
-// Style okna (zenith_skin): kolory powierzchni, tekstu i akcentów; kształty i reguły komponentów są
-// w ui/theme.slint i ui/skin.slint.
+// Style okna (zenith_skin): kolory powierzchni, tekstu i akcentów oraz kroje; kształty, materiały i reguły
+// komponentów są w ui/theme.slint, ui/skin.slint i ui/skins.slint.
 use crate::theme::{rgb, Rgba, Tokens};
-use zenith_player_lib::prefs;
+use zenith_player_lib::{self as zp, prefs};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Skin {
@@ -16,6 +16,14 @@ pub enum Skin {
     Gazette,
     /// Grube obrysy, twarde cienie i mocne plamy koloru.
     Brut,
+    /// Clear Glass: szyby na rozmytej tapecie pulpitu (pane.rs).
+    Glass,
+    /// Wieża stereo: szczotkowane aluminium, drewniane boczki, klawisze i podświetlona skala.
+    Hifi,
+    /// Klocki w barwach dango: sakura, matcha i kinako na azuki.
+    Mochi,
+    /// Arkusz rysunku technicznego: ramka, linie wymiarowe i kreskowanie.
+    Blueprint,
 }
 
 /// Nieznana wartość to zwykły Zenith.
@@ -32,6 +40,10 @@ pub fn of(id: Option<&str>) -> Skin {
         Some("mono") => Skin::Mono,
         Some("gazette") => Skin::Gazette,
         Some("brut") => Skin::Brut,
+        Some("glass") => Skin::Glass,
+        Some("hifi") => Skin::Hifi,
+        Some("mochi") => Skin::Mochi,
+        Some("blueprint") => Skin::Blueprint,
         _ => Skin::Zenith,
     }
 }
@@ -47,6 +59,10 @@ impl Skin {
             Skin::Mono => "mono",
             Skin::Gazette => "gazette",
             Skin::Brut => "brut",
+            Skin::Glass => "glass",
+            Skin::Hifi => "hifi",
+            Skin::Mochi => "mochi",
+            Skin::Blueprint => "blueprint",
             _ => "",
         }
     }
@@ -58,7 +74,7 @@ impl Skin {
             Skin::Coral => "coral",
             Skin::Fjord => "fjord",
             Skin::Pixel => "pixel",
-            Skin::Contrast | Skin::Mono | Skin::Gazette | Skin::Brut => "contrast",
+            _ => "contrast",
         }
     }
 
@@ -81,6 +97,14 @@ impl Skin {
             (Skin::Gazette, true) => hex(0x1a1714, 0xa3211c, 0xa3211c),
             (Skin::Brut, false) => hex(0xffd84d, 0xff8fc7, 0xff5fae),
             (Skin::Brut, true) => hex(0x2b2be0, 0xc2185b, 0xc2185b),
+            (Skin::Glass, false) => hex(0xffffff, 0xffffff, 0xffffff),
+            (Skin::Glass, true) => hex(0x0a0d13, 0x0a0d13, 0x0a0d13),
+            (Skin::Hifi, false) => hex(0xefe6d2, 0xffb347, 0xff8a1f),
+            (Skin::Hifi, true) => hex(0x1d1a16, 0x9c3a00, 0x9c3a00),
+            (Skin::Mochi, false) => hex(0xf6b3c0, 0xf6b3c0, 0xa9bd6b),
+            (Skin::Mochi, true) => hex(0x7a2433, 0xb33a50, 0xb3485a),
+            (Skin::Blueprint, false) => hex(0xffffff, 0xffd23f, 0x9cc7ff),
+            (Skin::Blueprint, true) => hex(0x12305f, 0xc93a17, 0xc93a17),
         }
     }
 
@@ -91,9 +115,40 @@ impl Skin {
             Skin::Pixel => Some(PIXEL_FONT),
             Skin::Mono => Some(if cfg!(windows) { "Consolas" } else { "DejaVu Sans Mono" }),
             Skin::Gazette => Some(if cfg!(windows) { "Georgia" } else { "DejaVu Serif" }),
-            Skin::Brut if cfg!(windows) => Some("Bahnschrift"),
+            Skin::Brut | Skin::Blueprint if cfg!(windows) => Some("Bahnschrift"),
+            Skin::Mochi => Some(NUNITO),
             _ => None,
         }
+    }
+
+    /// Krój logo, nagłówków i tytułów; None zostawia krój okna.
+    pub fn head_font(self) -> Option<&'static str> {
+        match self {
+            Skin::Hifi => Some("Michroma"),
+            Skin::Mochi => Some(NUNITO),
+            Skin::Blueprint => Some(STENCIL),
+            _ => None,
+        }
+    }
+
+    /// Krój tekstu piosenek; Michroma jest za szeroka na długie wiersze.
+    pub fn sung_font(self) -> Option<&'static str> {
+        self.head_font().filter(|_| self != Skin::Hifi)
+    }
+
+    /// Kroje stylu trafiają do kolekcji przy pierwszym włączeniu, więc inne style za nie nie płacą.
+    pub fn load_fonts(self) {
+        use slint::fontique_012::fontique::{Blob, FontInfoOverride};
+        thread_local!(static DONE: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) });
+        let Some(name) = self.head_font().filter(|n| !DONE.with_borrow(|d| d.contains(n))) else { return };
+        let data: &'static [u8] = match self {
+            Skin::Hifi => include_bytes!("../ui/fonts/Michroma.ttf"),
+            Skin::Mochi => include_bytes!("../ui/fonts/Nunito.ttf"),
+            _ => include_bytes!("../ui/fonts/ZenithStencil.ttf"),
+        };
+        let info = FontInfoOverride { family_name: Some(name), ..Default::default() };
+        slint::fontique_012::shared_collection().register_fonts(Blob::new(std::sync::Arc::new(data)), Some(info));
+        DONE.with_borrow_mut(|d| d.push(name));
     }
 
     /// Powierzchnie (--bg … --raised-2), tekst i --shade skórki, zanim paleta albo okładka je zabarwi.
@@ -107,16 +162,27 @@ impl Skin {
             (Skin::Gazette, true) => Some(([0xfbf7ee, 0xfbf7ee, 0xfffdf8, 0xf1eadb], 0x1c1813, [0.82, 0.68])),
             (Skin::Brut, false) => Some(([0x15121d, 0x33245e, 0x241f33, 0x3a3252], 0xffffff, [0.84, 0.68])),
             (Skin::Brut, true) => Some(([0xfff8e7, 0xffd95c, 0xffffff, 0xffe9a3], 0x111111, [0.86, 0.72])),
+            (Skin::Glass, false) => Some(([0x0d0f14, 0x12141a, 0x1c1f27, 0x2a2e38], 0xffffff, [0.86, 0.7])),
+            (Skin::Glass, true) => Some(([0xe9eef5, 0xf3f6fa, 0xffffff, 0xdfe6ef], 0x0a0d13, [0.86, 0.74])),
+            (Skin::Hifi, false) => Some(([0x24211d, 0x2c2925, 0x35322c, 0x47423b], 0xefe6d2, [0.84, 0.7])),
+            (Skin::Hifi, true) => Some(([0xd5cdbd, 0xdfd8c9, 0xece6d9, 0xf7f3ea], 0x1d1a16, [0.86, 0.76])),
+            (Skin::Mochi, false) => Some(([0x33181d, 0x472329, 0x472329, 0x5a2f35], 0xfbeede, [0.84, 0.7])),
+            (Skin::Mochi, true) => Some(([0xf6e9d3, 0xfffaf0, 0xfffaf0, 0xffffff], 0x40191f, [0.86, 0.76])),
+            (Skin::Blueprint, false) => Some(([0x123f86, 0x103a7c, 0x174a9a, 0x1f58b0], 0xf0f6ff, [0.86, 0.74])),
+            (Skin::Blueprint, true) => Some(([0xf3f0e6, 0xece8da, 0xfaf8f1, 0xe2ddcb], 0x12305f, [0.88, 0.76])),
             _ => None,
         };
         if let Some(([bg, bar, raised, raised_2], ink, [soft, muted])) = own {
             [t.bg, t.bg_low, t.bar, t.raised, t.raised_2] = [bg, bg, bar, raised, raised_2].map(rgb);
             [t.text_primary, t.text_secondary, t.text_muted] = [1.0, soft, muted].map(|a| rgb(ink).alpha(a));
+            // czerń na granatowym rysunku i na kremie wyglądała jak z innego programu
+            if light && matches!(self, Skin::Mochi | Skin::Blueprint) {
+                t.text_strong = rgb(ink);
+            }
             t.shade = 0.0;
             return;
         }
         let (s, text) = match (self, light) {
-            (Skin::Zenith | Skin::Mono | Skin::Gazette | Skin::Brut, _) => return,
             (Skin::Coral, false) => (
                 [30, 30, 40, 46, 56],
                 [grey(255, 0.92), grey(255, 0.64), grey(255, 0.56)],
@@ -146,6 +212,7 @@ impl Skin {
                 [grey(255, 1.0), grey(255, 0.88), grey(255, 0.74)],
             ),
             (Skin::Contrast, true) => ([255; 5], [grey(0, 1.0), grey(0, 0.88), grey(0, 0.74)]),
+            _ => return,
         };
         let mut s = s.map(|v| grey(v, 1.0));
         // coral --bar ma odcień niebieskiego (40 40 42, jasny 246 246 248), a --raised 46 46 48 i 56 56 58
@@ -167,17 +234,21 @@ impl Skin {
         }
     }
 
-    /// Tło okna: pixel i fjord kładą --bar, coral i contrast --bg.
-    pub fn backdrop(self, t: &Tokens) -> Option<Rgba> {
+    /// Pięć przystanków tła okna od góry: pixel i fjord kładą --bar, reszta --bg.
+    pub fn backdrop(self, t: &Tokens) -> Option<[Rgba; 5]> {
         match self {
             Skin::Zenith => None,
-            Skin::Fjord => Some(t.bar),
+            Skin::Fjord => Some([t.bar; 5]),
             // pixel: tło okna to --face, a wklęsłą kolumnę --bg rysuje MainColumn
-            Skin::Pixel => Some(t.bar),
-            Skin::Coral | Skin::Contrast | Skin::Mono | Skin::Gazette | Skin::Brut => Some(t.bg),
+            Skin::Pixel => Some([t.bar; 5]),
+            _ => Some([t.bg; 5]),
         }
     }
 }
+
+const NUNITO: &str = "Nunito";
+/// Routed Gothic, pismo z szablonu kreślarskiego, z dodanymi literami; tamtą nazwę licencja zastrzega dla oryginału.
+const STENCIL: &str = "Zenith Stencil";
 
 /// Znaki chińskie bierze kolejno z tych czcionek: system dobiera jedną po „今”, a ta bywa japońska i bez uproszczonych.
 #[cfg(windows)]
@@ -210,6 +281,29 @@ pub fn han_fallback(lang: &str) {
 
 #[cfg(not(windows))]
 pub fn han_fallback(_lang: &str) {}
+
+/// Pierwszy znak spoza głównej czcionki otwierał w wątku okna pliki całej rodziny: 1,5–3 ms, czyli zgubiona klatka.
+pub fn warm_fonts() {
+    use slint::fontique_012::fontique::{FallbackKey, GenericFamily, Script, SourceKind};
+    let mut c = slint::fontique_012::shared_collection();
+    zp::rt::spawn(async move {
+        // dysk najpierw dla startu
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        zp::rt::spawn_blocking(move || {
+            let mut ids: Vec<_> = c.generic_families(GenericFamily::SansSerif).collect();
+            ids.extend(c.generic_families(GenericFamily::Emoji));
+            for script in [b"Hani", b"Hira", b"Kana", b"Hang", b"Cyrl", b"Grek", b"Arab", b"Hebr", b"Thai", b"Deva"] {
+                ids.extend(c.fallback_families(FallbackKey::new(Script::from_bytes(*script), None)));
+            }
+            // pierwsze otwarcie pliku kroju trwa czasem 4 ms, a okno robiłoby to w środku klatki
+            for font in ids.into_iter().filter_map(|id| c.family(id)).flat_map(|f| f.fonts().to_vec()) {
+                if let SourceKind::Path(path) = font.source().kind() {
+                    let _ = std::fs::File::open(path);
+                }
+            }
+        });
+    });
+}
 
 /// Czcionka skórki Pixel: MS Sans Serif do 400 i Tahoma Bold do 700, bo dorabiane pogrubienie rozmywa.
 pub const PIXEL_FONT: &str = "Zenith Pixel";

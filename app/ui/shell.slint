@@ -4,6 +4,8 @@
 export global Tr {
     in property <int> rev;
     pure callback get(string, int) -> string;
+    // to-uppercase nie zna tureckiego „İ” ani greckich wersalików bez akcentów
+    pure callback upper(string, int) -> string;
 }
 
 // Aktywny widok; zmienia go Rust po akcji nawigacji.
