@@ -274,6 +274,10 @@ pub fn touched() {
     USED.store(true, Ordering::Relaxed);
 }
 
+/// Tyle sekund ciszy liczy się po zmianie utworu, więc strony oddaje dopiero 11 s po niej, gdy wszystko już wczytane.
+#[cfg(any(windows, test))]
+const LOADED: u32 = 19;
+
 /// Oddane strony wracają przy pierwszej klatce i opóźniają ją o 3 ms, więc okno w użyciu ich nie oddaje.
 #[cfg(any(windows, test))]
 fn due(quiet: u32) -> bool {
@@ -283,14 +287,21 @@ fn due(quiet: u32) -> bool {
 /// Limit sprawdza co sekundę, żeby rosnące dane długo pod nim nie stały; `quiet` to sekundy bez ruchu w oknie,
 /// a `low` opisuje `crowded`.
 #[cfg(windows)]
-fn keep_small(quiet: u32, limited: bool, mut low: Option<usize>) {
+fn keep_small(mut quiet: u32, limited: bool, mut low: Option<usize>, song: String) {
     let m = crate::frames::memory();
     let fits = fits(m.private) && !scarce(free_memory(), !limited);
     if fits != limited {
         limit(fits);
     }
-    let quiet = if USED.swap(false, Ordering::Relaxed) { 0 } else { quiet.saturating_add(1) };
-    if CUT.swap(false, Ordering::Relaxed) || quiet == 0 {
+    quiet = if USED.swap(false, Ordering::Relaxed) { 0 } else { quiet.saturating_add(1) };
+    let id = |q: &[Value], i: usize| q.get(i).and_then(|t| t["id"].as_str()).unwrap_or_default().to_string();
+    let now = zenith_player_lib::native_audio::headless::with_queue(id);
+    // zmiana utworu zaraz po oddaniu stron podnosiła `low` o wszystko, co wczytała, i nadmiar zostawał do jego końca
+    let changed = now != song && (visible() || crate::mini::shown());
+    if changed {
+        quiet = quiet.min(LOADED);
+    }
+    if CUT.swap(false, Ordering::Relaxed) || quiet == 0 || changed {
         low = None;
     }
     if due(quiet) && calm() {
@@ -304,7 +315,7 @@ fn keep_small(quiet: u32, limited: bool, mut low: Option<usize>) {
             page_away(resident(m.set), 0);
         }
     }
-    slint::Timer::single_shot(std::time::Duration::from_secs(1), move || keep_small(quiet, fits, low));
+    slint::Timer::single_shot(std::time::Duration::from_secs(1), move || keep_small(quiet, fits, low, now));
 }
 
 /// Powyżej limitu system sam wymienia strony tego programu, zamiast dokładać nowe.
@@ -331,7 +342,7 @@ pub fn start(on_event: Handler) {
     host::install(ID, Box::new(SlintUi { on_event }));
     zenith_player_lib::start_engine();
     #[cfg(windows)]
-    keep_small(0, false, None);
+    keep_small(0, false, None, String::new());
 }
 
 #[cfg(test)]
@@ -341,6 +352,7 @@ mod tests {
     #[test]
     fn pages_go_back_only_after_half_a_minute_without_input() {
         assert!(!due(0) && !due(29) && due(30) && !due(31) && due(40));
+        assert_eq!((1..60).find(|s| due(LOADED + s)), Some(11), "po zmianie utworu");
     }
 
     #[test]
