@@ -1,6 +1,6 @@
 {
   "name": "Polski",
-  "tytul": "Zenith, mały odtwarzacz YouTube Music na komputer",
+  "tytul": "Zenith Player, lekki program do YouTube Music na komputer",
   "opis": "Darmowy, otwarty odtwarzacz YouTube Music na Windows, Linuksa i macOS. Własne okno i własny silnik dźwięku, około {ram} MB pamięci z otwartym oknem, zsynchronizowane teksty i zero reklam.",
   "pomin": "Przejdź do treści",
   "menu": "Menu",
@@ -49,9 +49,9 @@
     "okna": ["Miniodtwarzacz", "Kwadratowa okładka"]
   },
   "wyglad": {
-    "h2": "Osiem stylów okna",
+    "h2": "Dwanaście stylów okna",
     "wybor": "Styl okna",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Czerń i biel", "Mono", "Gazette", "Brut"],
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Czerń i biel", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
     "alt": "Odtwarzacz Zenitha w wybranym stylu: po lewej okładka i kolejka, po prawej tekst piosenki w rytmie",
     "pora": ["Jasny", "Ciemny"],
     "pokaz": "Motyw okna"
@@ -85,7 +85,7 @@
           ["Rozdziały", "w długich miksach i koncertach"],
           ["Pasek z falą", "kształt całej piosenki"],
           ["Teledyski", "w miejscu okładki albo jako krótka pętla bez dźwięku"],
-          ["Wyłącznik czasowy", "15 do 90 minut, po tym utworze albo na końcu kolejki"],
+          ["Wyłącznik czasowy", "5 do 120 minut, po tym utworze albo na końcu kolejki"],
           ["Pętla A-B", "między dowolnymi dwoma miejscami piosenki"],
           ["Komentarze", "z YouTube, obok kolejki"],
           ["Pokój słuchania", "ta sama piosenka w tej samej chwili u znajomych, po kodzie pokoju"]
@@ -143,7 +143,7 @@
         "Dźwięk",
         [
           ["Korektor 15 pasm", "z gotowymi ustawieniami oraz profilami AutoEq i Equalizer APO"],
-          ["Płynne przejścia", "2 do 12 sekund albo bez żadnej przerwy"],
+          ["Płynne przejścia", "1 do 15 sekund albo bez żadnej przerwy"],
           ["Normalizacja głośności", "każda piosenka na wybranym poziomie"],
           ["Karaoke", "wycina wokal na twoim komputerze"],
           ["Tryb ćwiczeń", "ścisza wokal, perkusję, bas albo resztę"],
@@ -182,7 +182,7 @@
       [
         "Wygląd i sterowanie",
         [
-          ["8 stylów i 6 układów", "jasnych i ciemnych"],
+          ["12 stylów i 6 układów", "jasnych i ciemnych"],
           ["{motywy} motywy kolorystyczne", "albo kolory z okładki lub tapety"],
           ["Wizualizer", "rusza się razem z dźwiękiem"],
           ["Miniodtwarzacz", "zawsze na wierzchu"],
@@ -308,8 +308,8 @@
     "zdjecie": "Słońce na tej stronie sfotografowało obserwatorium SDO należące do NASA."
   },
   "porownanie": {
-    "h1": "Zenith obok innych",
-    "opis": "Zenith, Aeri, limusic i Pear Desktop obok siebie: pamięć, teksty piosenek, dźwięk, przesyłanie na telewizor, motywy i to, czego Zenith nie ma.",
+    "h1": "Zenith Player obok Aeri (ytm-rs), limusic i Pear Desktop",
+    "opis": "Zenith Player, Aeri, limusic i Pear Desktop obok siebie: pamięć, teksty piosenek, dźwięk, przesyłanie na telewizor, motywy i to, czego Zenith nie ma.",
     "wstep": "Cztery darmowe, otwarte odtwarzacze YouTube Music na Windows, Linuksa i macOS. Jeden z nich robię ja, więc są tu też wiersze, w których inni są lepsi.",
     "co": "Co",
     "wiersze": [
@@ -317,14 +317,14 @@
         "Z czego zbudowany",
         "Własne okno i własny silnik dźwięku, w Ruście",
         "Własne okno (egui) i dźwięk w Ruście",
-        "Systemowy WebView (Tauri), dźwięk przez libmpv. Wersja natywna jest w becie",
+        "Własne okno (GPUI) w Ruście, dźwięk przez libmpv",
         "Strona YouTube Music w Electronie"
       ],
       [
         "Pamięć, gdy gra piosenka",
         "ok. {ram} MB",
-        "ok. 80 MB, zmierzone tak samo",
-        "nie podaje",
+        "ok. 36 MB w 0.5.1, zmierzone tak samo. Autorzy podają średnio 27 MB",
+        "ok. 125 MB w 2.0.1, zmierzone tak samo",
         "ok. 515 MB, zmierzone tak samo"
       ],
       [
@@ -338,7 +338,7 @@
         "Korektor",
         "15 pasm i korekcja pod twoje słuchawki",
         "10 pasm z ustawieniami",
-        "Nie ma go ani w README, ani w kodzie",
+        "10 pasm z ustawieniami i korekcją pod słuchawki",
         "Wtyczka"
       ],
       [
@@ -365,7 +365,7 @@
       [
         "Telefon",
         "Pilot w przeglądarce telefonu, z tekstem piosenki",
-        "Bez pilota",
+        "Przez własną aplikację na Androida, jeszcze alfa",
         "Własna aplikacja na Androida może przejąć muzykę",
         "API dla własnych narzędzi"
       ],
@@ -392,9 +392,9 @@
       ],
       [
         "Wygląd",
-        "8 stylów okna, 6 układów odtwarzacza, {motywy} motywy kolorów",
+        "12 stylów okna, 6 układów odtwarzacza, {motywy} motywy kolorów",
         "30 motywów i strona, na której ludzie dzielą się kolejnymi",
-        "Palety, czcionki, kolory z tapety",
+        "Palety, czcionki, kolory z okładki",
         "Własny CSS"
       ],
       [
@@ -404,8 +404,8 @@
         "Nie",
         "Około 40 wbudowanych"
       ],
-      ["Języki", "{jezyki}", "23", "26", "Ponad 60"],
-      ["Podpis na Windows", "Nie, system ostrzega", "Tak", "Nie", "Nie"],
+      ["Języki", "{jezyki}", "23", "27", "Ponad 60"],
+      ["Podpis na Windows", "Nie, system ostrzega", "Nie", "Nie", "Nie"],
       ["Licencja", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
     ],
     "data": "Sprawdzone {data} na podstawie plików README, kodu źródłowego i opisów wydań każdego programu.",
@@ -417,7 +417,7 @@
       ],
       [
         "Aeri",
-        "Jeśli zależy ci na podpisanym instalatorze, dużym zestawie gotowych motywów albo pokoju, w którym znajomi też dodają utwory."
+        "Jeśli zależy ci na dużym zestawie motywów od społeczności albo pokoju, w którym znajomi też dodają utwory."
       ],
       [
         "limusic",
@@ -458,7 +458,7 @@
       "Po zalogowaniu utwory trafiają do polubionych i playlist w YouTube Music. Bez konta zostają w Zenicie na twoim komputerze."
     ],
     "inne": "Z innych miejsc",
-    "zrodla": "To samo okno przyjmuje linki z Apple Music, Deezera i TIDAL-a, wklejoną listę utworów, historię YouTube Music z Google Takeout i foldery z twoimi plikami."
+    "zrodla": "To samo okno przyjmuje linki z Apple Music, Deezera i TIDAL-a, wklejoną listę utworów, playlisty i historię YouTube Music z Google Takeout i foldery z twoimi plikami."
   },
   "zgubiona": {
     "h1": "Tutaj jest noc",

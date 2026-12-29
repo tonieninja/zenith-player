@@ -1,6 +1,6 @@
 {
   "name": "Bahasa Indonesia",
-  "tytul": "Zenith, pemutar YouTube Music kecil untuk komputer",
+  "tytul": "Zenith Player, pemutar YouTube Music kecil untuk komputer",
   "opis": "Pemutar YouTube Music gratis dan sumber terbuka untuk Windows, Linux, dan macOS. Jendela sendiri dan mesin suara sendiri, sekitar {ram} MB memori saat jendela terbuka, lirik tersinkron, dan tanpa iklan.",
   "pomin": "Langsung ke isi",
   "menu": "Menu",
@@ -49,9 +49,9 @@
     "okna": ["Pemutar mini", "Sampul persegi"]
   },
   "wyglad": {
-    "h2": "Delapan gaya jendela",
+    "h2": "Dua belas gaya jendela",
     "wybor": "Gaya jendela",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Hitam putih", "Mono", "Gazette", "Brut"],
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Hitam putih", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
     "alt": "Pemutar Zenith dalam gaya yang dipilih: di kiri sampul dan antrean, di kanan lirik tersinkron",
     "pora": ["Terang", "Gelap"],
     "pokaz": "Tema jendela"
@@ -88,7 +88,7 @@
           ["Bab", "dari mix panjang dan konser"],
           ["Bilah progres gelombang", "bentuk seluruh lagu"],
           ["Video musik", "menggantikan sampul, atau sebagai loop pendek tanpa suara"],
-          ["Timer tidur", "15 sampai 90 menit, setelah lagu ini, atau saat antrean habis"],
+          ["Timer tidur", "5 sampai 120 menit, setelah lagu ini, atau saat antrean habis"],
           ["Loop A-B", "di antara dua titik mana pun dalam lagu"],
           ["Komentar", "dari YouTube, di samping antrean"],
           ["Ruang dengar", "lagu yang sama pada saat yang sama bersama teman, dengan kode ruang"]
@@ -137,7 +137,7 @@
         "Suara",
         [
           ["Equalizer 15 pita", "dengan preset, profil AutoEq, dan Equalizer APO"],
-          ["Crossfade dan tanpa jeda", "2 sampai 12 detik, atau tanpa jeda sama sekali"],
+          ["Crossfade dan tanpa jeda", "1 sampai 15 detik, atau tanpa jeda sama sekali"],
           ["Normalisasi volume", "setiap lagu pada tingkat pilihan Anda"],
           ["Karaoke", "menghilangkan vokal di komputer Anda"],
           ["Mode latihan", "mengecilkan vokal, drum, bas, atau sisanya"],
@@ -173,7 +173,7 @@
       [
         "Tampilan dan kendali",
         [
-          ["8 gaya dan 6 tata letak", "terang dan gelap"],
+          ["12 gaya dan 6 tata letak", "terang dan gelap"],
           ["{motywy} tema warna", "atau warna dari sampul atau wallpaper"],
           ["Visualizer", "bergerak mengikuti suara"],
           ["Pemutar mini", "selalu di depan"],
@@ -299,8 +299,8 @@
     "zdjecie": "Matahari di situs ini difoto oleh Solar Dynamics Observatory milik NASA."
   },
   "porownanie": {
-    "h1": "Zenith di samping yang lain",
-    "opis": "Zenith, Aeri, limusic, dan Pear Desktop berdampingan: memori, lirik, suara, transmisi, tema, dan yang tidak dimiliki Zenith.",
+    "h1": "Zenith Player di samping Aeri (ytm-rs), limusic, dan Pear Desktop",
+    "opis": "Zenith Player, Aeri, limusic, dan Pear Desktop berdampingan: memori, lirik, suara, transmisi, tema, dan yang tidak dimiliki Zenith.",
     "wstep": "Empat pemutar YouTube Music gratis dan sumber terbuka untuk Windows, Linux, dan macOS. Salah satunya buatan saya, jadi baris yang dimenangi pemutar lain juga ada di sini.",
     "co": "Apa",
     "wiersze": [
@@ -308,14 +308,14 @@
         "Dibuat dengan",
         "Jendela sendiri dan mesin suara sendiri, dengan Rust",
         "Jendela sendiri (egui) dan suara dengan Rust",
-        "WebView sistem (Tauri), suara lewat libmpv. Versi native masih beta",
+        "Jendela sendiri (GPUI) dengan Rust, suara lewat libmpv",
         "Situs web YouTube Music di Electron"
       ],
       [
         "Memori saat lagu diputar",
         "sekitar {ram} MB",
-        "sekitar 80 MB, diukur dengan cara yang sama",
-        "tidak ada angka yang diterbitkan",
+        "sekitar 36 MB di 0.5.1, diukur dengan cara yang sama. Menurut pembuatnya rata-rata 27 MB",
+        "sekitar 125 MB di 2.0.1, diukur dengan cara yang sama",
         "sekitar 515 MB, diukur dengan cara yang sama"
       ],
       [
@@ -329,7 +329,7 @@
         "Ekualizer",
         "15 pita dan koreksi untuk headphone Anda",
         "10 pita dengan preset",
-        "Tidak ada di README maupun kodenya",
+        "10 pita dengan preset dan koreksi untuk headphone",
         "Sebuah plugin"
       ],
       [
@@ -356,7 +356,7 @@
       [
         "Ponsel Anda",
         "Remote di peramban ponsel, dengan lirik",
-        "Tanpa remote",
+        "Lewat aplikasi Android-nya sendiri, masih alfa",
         "Aplikasi Android-nya sendiri bisa mengambil alih musik",
         "API untuk alat Anda sendiri"
       ],
@@ -383,9 +383,9 @@
       ],
       [
         "Tampilan",
-        "8 gaya jendela, 6 tata letak, {motywy} tema warna",
+        "12 gaya jendela, 6 tata letak, {motywy} tema warna",
         "30 tema dan situs tempat orang membagikan yang baru",
-        "Palet warna, huruf, warna dari wallpaper",
+        "Palet warna, huruf, warna dari sampul",
         "CSS Anda sendiri"
       ],
       [
@@ -395,8 +395,8 @@
         "Tidak",
         "Sekitar 40 bawaan"
       ],
-      ["Bahasa antarmuka", "{jezyki}", "23", "26", "Lebih dari 60"],
-      ["Ditandatangani di Windows", "Tidak, sistem memperingatkan Anda", "Ya", "Tidak", "Tidak"],
+      ["Bahasa antarmuka", "{jezyki}", "23", "27", "Lebih dari 60"],
+      ["Ditandatangani di Windows", "Tidak, sistem memperingatkan Anda", "Tidak", "Tidak", "Tidak"],
       ["Lisensi", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
     ],
     "data": "Diperiksa {data}, dari README, kode sumber, dan catatan rilis setiap program.",
@@ -408,7 +408,7 @@
       ],
       [
         "Aeri",
-        "Pemasang yang ditandatangani, banyak tema siap pakai, atau ruang tempat teman juga menambah lagu."
+        "Banyak tema dari komunitas, atau ruang tempat teman juga menambah lagu."
       ],
       [
         "limusic",
@@ -449,7 +449,7 @@
       "Kalau Anda sudah masuk, lagunya sampai di suka dan playlist YouTube Music Anda. Tanpa akun, lagunya tetap di Zenith di komputer Anda."
     ],
     "inne": "Dari tempat lain",
-    "zrodla": "Jendela yang sama menerima tautan Apple Music, Deezer, dan TIDAL, daftar lagu yang ditempel, riwayat YouTube Music dari Google Takeout, dan folder berisi file Anda sendiri."
+    "zrodla": "Jendela yang sama menerima tautan Apple Music, Deezer, dan TIDAL, daftar lagu yang ditempel, playlist dan riwayat YouTube Music dari Google Takeout, dan folder berisi file Anda sendiri."
   },
   "zgubiona": {
     "h1": "Di sini sedang malam",

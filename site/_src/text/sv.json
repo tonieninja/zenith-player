@@ -1,0 +1,452 @@
+{
+  "name": "Svenska",
+  "tytul": "Zenith Player, en lätt skrivbordsapp för YouTube Music",
+  "opis": "Gratis spelare för YouTube Music med öppen källkod, för Windows, Linux och macOS. Eget fönster och egen ljudmotor, ungefär {ram} MB minne med fönstret öppet, synkade låttexter och ingen reklam.",
+  "pomin": "Hoppa till innehållet",
+  "menu": "Meny",
+  "nawig": {
+    "funkcje": "Funktioner",
+    "porownanie": "Jämför",
+    "spotify": "Från Spotify",
+    "pomoc": "Hjälp",
+    "pobierz": "Ladda ner"
+  },
+  "jezyk": "Språk",
+  "hero": {
+    "h1": "YouTube&nbsp;Music på&nbsp;{ram}&nbsp;MB",
+    "lead": "En gratis spelare för Windows, Linux och macOS. Ingen reklam, och inget konto behövs.",
+    "okno": "Zenith spelar den påhittade låten ”Halfway to Noon”: omslaget till vänster, synkad låttext som fylls i ord för ord till höger",
+    "pobierz": "Ladda ner Zenith",
+    "inne": "Andra system, ARM och portabel version",
+    "podpis": "Inte signerad än, så räkna med en varning. <a>Vad du ska klicka på</a>"
+  },
+  "systemy": {
+    "windows-x64": ["Ladda ner för Windows", "För 64-bitars Windows 10 och 11, version {wersja}"],
+    "windows-arm64": ["Ladda ner för Windows på ARM", "För Windows på ARM64, version {wersja}"],
+    "windows-x86": ["Ladda ner för 32-bitars Windows", "För 32-bitars Windows 10, version {wersja}"],
+    "mac": ["Ladda ner för macOS", "En .dmg för Apple silicon och Intel, version {wersja}"],
+    "linux": ["Ladda ner för Linux", "Välj deb, rpm, Arch eller AppImage, version {wersja}"],
+    "telefon": ["Hämta den på din dator", "Dela eller kopiera länken"]
+  },
+  "skopiowano": "Länken kopierad",
+  "waga": {
+    "bloki": {
+      "przegladarka": "YouTube Music i en webbläsare",
+      "zenith": "Zenith 5"
+    },
+    "skala": "Rektanglar lika stora som minnet varje spelare tar",
+    "jak": "Så mätte jag",
+    "pomiar": "Windows 11, fönstret öppet, en låt spelas med texten på skärmen, appens alla processer ihopräknade. Webbläsaren var Chromium 159 med en flik, en ny profil och inga tillägg. Siffrorna kommer från kolumnen Minne i Aktivitetshanteraren.",
+    "robocze": "Siffran för Zenith 5 kommer från en testversion. Jag mäter igen när den släpps."
+  },
+  "muzyka": {
+    "h2": "All din musik på ett ställe",
+    "p": "Ditt bibliotek i YouTube Music, spellistorna du <a>tar med från Spotify</a> och FLAC- och MP3-filerna på din disk.",
+    "okno": "Skivomslag i ett rutnät, och kön bredvid om du fäster den."
+  },
+  "tekst": {
+    "p": "Ord för ord om du vill, med översättning under. Ett litet fönster håller texten ovanpå allt annat.",
+    "okna": ["Minispelare", "Kvadratiskt omslag"]
+  },
+  "wyglad": {
+    "h2": "Tolv fönsterstilar",
+    "wybor": "Fönsterstil",
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Svartvitt", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
+    "alt": "Zeniths spelare i den valda stilen: omslaget och kön till vänster, synkad låttext till höger",
+    "pora": ["Ljust", "Mörkt"],
+    "pokaz": "Fönstrets tema"
+  },
+  "dzwiek": {
+    "p": "Dra i solutbrotten medan melodin spelas.",
+    "graj": "Spela",
+    "pauza": "Pausa",
+    "ustawienia": "Förinställningar för equalizern",
+    "presety": ["Varm", "Rak", "Mer bas", "Rösten längst fram", "Gammal radio"],
+    "pasmo": "{hz}, förstärkning i decibel"
+  },
+  "pudelko": "Vad den har mer",
+  "lista": {
+    "h2": "Kan den det också?",
+    "podpis": "Skriv ett ord eller två",
+    "przyklad": "flac, insomning, discord",
+    "brak": "Inget här stämmer. <a>Fråga i diskussionerna</a>, den kanske heter något annat.",
+    "reszta": "{dodatki} funktioner har en egen brytare, och de flesta är avstängda från början. <a>Alla funktioner i detalj</a>",
+    "grupy": [
+      [
+        "Lyssna",
+        [
+          ["Radio som fortsätter", "liknande låtar efter den sista i kön"],
+          ["Förlåtande sökning", "stavfel, saknade accenter och ord skrivna som de låter"],
+          ["Låtigenkänning", "säger vad som spelas i en annan app, i Windows och Linux"],
+          ["Topplistor", "per land, och dessutom stämningar, genrer och nyheter"],
+          ["Poddar", "avsnitten minns var du slutade"],
+          ["Direktsänd radio", "stationer från hela världen, med låten som spelas just nu"],
+          ["Konserter", "liveinspelningar från archive.org"],
+          ["Kapitel", "i långa mixar och konserter"],
+          ["Förloppsindikator med vågform", "hela låtens form"],
+          ["Musikvideor", "i stället för omslaget, eller en kort slinga utan ljud"],
+          ["Insomningstimer", "5 till 120 minuter, efter den här låten eller när kön är slut"],
+          ["A-B-slinga", "mellan två valfria ställen i låten"],
+          ["Kommentarer", "från YouTube, bredvid kön"],
+          ["Lyssningsrum", "samma låt samtidigt med vänner, med en rumskod"]
+        ]
+      ],
+      [
+        "Låttexter",
+        [
+          ["Synkade låttexter", "rad för rad eller ord för ord"],
+          ["Översättning", "under varje rad"],
+          ["Latinska bokstäver och furigana", "så att du kan sjunga med i en annan skrift"],
+          ["Textredigerare", "rätta tiderna eller skriv en egen"],
+          ["Flytande låttext", "ovanpå dina andra fönster"],
+          ["Andra skärmen", "stor låttext i ett eget fönster"]
+        ]
+      ],
+      [
+        "Lugn och ro",
+        [
+          ["Ingen reklam", "och inget Zenith-konto"],
+          ["SponsorBlock", "hoppar över prat och sponsorer i musikvideor"],
+          ["Blockera artister", "de spelas aldrig, inte heller i radion"],
+          ["Hoppa över AI-musik", "enligt en artistlista från användarna"],
+          ["Låtar med explicit innehåll", "dolda, eller YouTubes begränsade läge"],
+          ["Privat session", "inget hamnar i historiken"]
+        ]
+      ],
+      [
+        "Din musik",
+        [
+          ["Biblioteket i YouTube Music", "gillade låtar, spellistor och uppladdningar när du har loggat in"],
+          ["Fungerar utan konto", "det du sparar stannar på din dator"],
+          ["FLAC-, MP3- och Opus-filer", "från din disk, med .lrc-texter"],
+          ["Nedladdningar", "för att spela offline, eller kopior som MP3, FLAC och WAV"],
+          ["Smarta spellistor", "fylls på efter en regel, även efter tempo och genre"],
+          ["Samlingar och taggar", "egna mappar för vilken låt som helst"],
+          ["Spotify", "gillade låtar och spellistor flyttar hit, och tillbaka också"],
+          ["Apple Music, Deezer och TIDAL", "länkar blir spellistor"],
+          ["Aeri och limusic", "spellistor och historik flyttar över på samma dator"],
+          ["Plex, Jellyfin och Navidrome", "låtar från din egen server"],
+          ["Återblick", "minuter, toppartister och sviter per månad, per år eller totalt"],
+          ["Antal spelningar", "dina bredvid YouTubes"]
+        ]
+      ],
+      [
+        "Ljud",
+        [
+          ["Equalizer med 15 band", "med förinställningar, AutoEq- och Equalizer APO-profiler"],
+          ["Övertoning och utan glapp", "1 till 15 sekunder, eller inget glapp alls"],
+          ["Volymnormalisering", "varje låt på den nivå du väljer"],
+          ["Karaoke", "tar bort sången på din egen dator"],
+          ["Övningsläge", "sänker sången, trummorna, basen eller resten"],
+          ["VST3-effekter", "upp till fyra egna, i Windows"],
+          ["Hastighet och tonart", "var för sig, dessutom efterklang, Slowed och Nightcore"],
+          ["Bitexakt utljud", "i låtens egen samplingsfrekvens, i Windows, på försök i Linux"],
+          ["Nattläge", "tysta partier upp, starka partier ner"],
+          ["Hoppa över tystnad", "längre än 0,3 sekunder"],
+          ["Mono och balans", "samma ljud i båda öronen, eller mer åt ena sidan"],
+          ["Sänk vid tal", "musiken sänks medan du pratar"],
+          ["Ljudutgång", "enheten du väljer, och en reserv när den kopplas ur"]
+        ]
+      ],
+      [
+        "Andra enheter och appar",
+        [
+          ["Fjärrkontroll i telefonen", "i telefonens webbläsare, hemma eller över internet"],
+          ["Chromecast, DLNA och AirPlay", "till en tv eller en högtalare"],
+          ["Casta från YouTube Music", "från appen i telefonen till Zenith"],
+          ["Fortsätt var som helst", "lämnar över låten till Zenith på din andra dator"],
+          ["Discord", "visar vad du lyssnar på, med omslaget"],
+          ["Last.fm, Libre.fm och ListenBrainz", "scrobbling, även för andra appar"],
+          ["OBS och Stream Deck", "ett kort med låten som spelas till din stream, och knappar"],
+          ["Home Assistant", "via en webhook"],
+          ["Lokalt API och MCP-server", "för dina skript, avstängt tills du slår på det"],
+          ["Webbläsartillägg", "öppnar YouTube-länkar i Zenith"],
+          ["DualSense och OpenRGB", "svep för att hoppa vidare, lampor i omslagets färg"]
+        ]
+      ],
+      [
+        "Utseende och styrning",
+        [
+          ["12 stilar och 6 layouter", "ljusa och mörka"],
+          ["{motywy} färgteman", "eller färger från omslaget eller skrivbordsbakgrunden"],
+          ["Visualisering", "rör sig med ljudet"],
+          ["Minispelare", "alltid överst"],
+          ["Kommandopalett", "Ctrl+K hittar låtar, kommandon och inställningar"],
+          ["Globala kortkommandon", "fungerar i alla fönster, och du kan ändra dem"],
+          ["Egna tillägg", "skript i en sandlåda, och en butik med färdiga"],
+          ["{jezyki} språk", "bland annat arabiska från höger till vänster"],
+          ["Uppdateringar", "laddas ner av sig själva och installeras när du stänger Zenith"]
+        ]
+      ],
+      [
+        "Inte än",
+        [
+          ["Android och iOS", "det finns ingen version för telefonen"],
+          ["Flathub och AUR", "paketen är förberedda men inte publicerade"],
+          ["Ett signerat installationsprogram", "Windows och macOS kommer att varna dig"]
+        ]
+      ]
+    ]
+  },
+  "pytania": {
+    "h2": "Frågor",
+    "lista": [
+      [
+        "Behöver jag Premium eller ett Google-konto?",
+        [
+          "Nej. Utan inloggning stannar album, spellistor och låtar du sparar på din dator. Loggar du in får du med ditt bibliotek och dina gillade låtar från YouTube Music.",
+          "Zenith spelar den bästa gratisströmmen som finns, Opus i ungefär 130 kb/s. Med Premium väljer den 256 kb/s när YouTube erbjuder det, men ingen har bekräftat det på ett Premium-konto än."
+        ]
+      ],
+      [
+        "Finns det verkligen ingen webbläsare inuti?",
+        [
+          "Fönstret och ljudet är Zeniths egen kod. Systemets webbvy (WebView2 i Windows) öppnas i två fall. Du ser den en kort stund när du loggar in på Google. Den körs också dold några sekunder efter starten, med några timmars mellanrum och ibland före en låt, för att hämta en token som YouTube kan be om. Sedan stängs den."
+        ]
+      ],
+      [
+        "Är det tillåtet? Kan mitt konto stängas av?",
+        [
+          "YouTubes villkor tillåter inte inofficiella klienter, så du använder Zenith på egen risk. Den pratar med YouTube Music på samma sätt som webbplatsen, och dina cookies går bara till Google. Vill du inte riskera ditt huvudkonto, logga inte in."
+        ]
+      ],
+      [
+        "Vad lämnar min dator?",
+        [
+          "Förfrågningar om musik till YouTube Music, låtens titel, artist och längd till de textkällor du har på, och en fråga till GitHub om det finns en nyare version eller en rättning för något som YouTube har ändrat. Efter en krasch skickar Zenith en rapport utan ditt namn eller konto, och en gång per version räknas installationen. En brytare stänger av båda. Resten händer först när du slår på det. <a>Integritetspolicy</a>"
+        ]
+      ],
+      [
+        "Vad fungerar inte än?",
+        [
+          "Att skicka musik till en tv eller högtalare, AirPlay med PIN-kod och att casta från YouTube Music i telefonen är bara testat på simulerade enheter. På en riktig kan det misslyckas.",
+          "Jag har ingen Mac, så macOS-versionen byggs och kontrolleras av GitHub, inte av mig. Paketen för Flatpak och AUR är förberedda men inte publicerade."
+        ]
+      ],
+      [
+        "Vem gör den?",
+        [
+          "En person, tonieninja, med hjälp av dem som testar. All källkod finns på <a>GitHub</a> under AGPL-3.0. Den är gratis och det finns ingen betalversion.",
+          "Frågor, fel och idéer är välkomna på <a>Discord</a> och i <a>issues på GitHub</a>."
+        ]
+      ]
+    ]
+  },
+  "pobierz": {
+    "h2": "Ladda ner",
+    "grupy": {
+      "windows": [
+        "Windows 10 och 11",
+        {
+          "win-x64": "Installationsprogram",
+          "win-x64-p": "Portabel, en enda .exe",
+          "win-arm": "Installationsprogram för ARM",
+          "win-arm-p": "Portabel för ARM",
+          "win-x86": "Installationsprogram, 32-bitars",
+          "win-x86-p": "Portabel, 32-bitars"
+        }
+      ],
+      "linux": [
+        "Linux",
+        {
+          "deb": "Debian, Ubuntu, Mint (.deb)",
+          "rpm": "Fedora, openSUSE (.rpm)",
+          "arch": "Arch (.pkg.tar.zst)",
+          "appimage": "Alla andra (AppImage)",
+          "deb-arm": "ARM64 .deb",
+          "rpm-arm": "ARM64 .rpm",
+          "appimage-arm": "ARM64 AppImage"
+        }
+      ],
+      "mac": [
+        "macOS 11 eller senare",
+        {
+          "dmg": "Apple silicon och Intel (.dmg)"
+        }
+      ]
+    },
+    "ostrzezenie": {
+      "p": "Zenith är inte signerad med ett certifikat än, så Windows och macOS kan inte se vem som har gjort den. Gratis signering via SignPath är på gång.",
+      "lista": [
+        ["Windows", "Klicka på Mer information i det blå fönstret och sedan på Kör ändå."],
+        [
+          "macOS",
+          "Öppna den en gång, gå sedan till Systeminställningar, Integritet och säkerhet, och klicka på Öppna ändå."
+        ]
+      ],
+      "sprawdz": "Jämför filen med <code>SHA256SUMS</code> från samma utgåva för att kontrollera den, eller kör <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Då ser du om GitHub har byggt filen från den här källkoden."
+    },
+    "scoop": "I Windows även med Scoop:",
+    "brew": "I macOS även med Homebrew:",
+    "wszystkie": "Alla filer och äldre versioner",
+    "wydano": "Släppt {data}. <a>Vad som är nytt</a>",
+    "sprawdzone": "Låtarna spelades utan problem vid den automatiska kontrollen {data}."
+  },
+  "stopka": {
+    "zastrzezenie": "Zenith är ett fristående projekt utan koppling till Google eller YouTube, som varken stöder eller sponsrar det. YouTube, YouTube Music och Google är varumärken som tillhör Google LLC.",
+    "zmyslone": "Låtarna, omslagen och texterna på den här webbplatsen är påhittade. Melodin skapas i din webbläsare.",
+    "kod": "Källkod",
+    "rozmowy": "Diskussioner",
+    "prywatnosc": "Integritet",
+    "kawa": "Bjud mig på en kaffe",
+    "licencja": "Licens: AGPL-3.0",
+    "zdjecie": "Solen på den här webbplatsen är fotograferad av NASA:s Solar Dynamics Observatory."
+  },
+  "porownanie": {
+    "h1": "Zenith Player jämfört med Aeri (ytm-rs), limusic och Pear Desktop",
+    "opis": "Zenith Player, Aeri, limusic och Pear Desktop sida vid sida: minne, låttexter, ljud, castning, teman och vad Zenith saknar.",
+    "wstep": "Fyra gratis spelare med öppen källkod för YouTube Music i Windows, Linux och macOS. Jag gör en av dem, så raderna där de andra ligger före finns också med.",
+    "co": "Vad",
+    "wiersze": [
+      [
+        "Byggd med",
+        "Eget fönster och egen ljudmotor, i Rust",
+        "Eget fönster (egui) och ljud i Rust",
+        "Eget fönster (GPUI) i Rust, ljud via libmpv",
+        "YouTube Musics webbplats i Electron"
+      ],
+      [
+        "Minne medan en låt spelas",
+        "ungefär {ram} MB",
+        "ungefär 36 MB i 0.5.1, mätt på samma sätt. Utvecklarna anger 27 MB i snitt",
+        "ungefär 125 MB i 2.0.1, mätt på samma sätt",
+        "ungefär 515 MB, mätt på samma sätt"
+      ],
+      [
+        "Synkade låttexter",
+        "Ord för ord när du slår på det, från {zrodel} källor, även ovanpå andra fönster och på en andra skärm",
+        "Ord för ord, från källorna i Better Lyrics",
+        "Ord för ord där källan har det, 9 källor och en redigerare",
+        "Ett tillägg"
+      ],
+      [
+        "Equalizer",
+        "15 band och en korrigering för dina hörlurar",
+        "10 band med förinställningar",
+        "10 band med förinställningar och korrigeringar för hörlurar",
+        "Ett tillägg"
+      ],
+      [
+        "Mellan låtarna",
+        "Övertoning, utan glapp, start på taktslaget",
+        "Övertoning och utan glapp",
+        "Övertoning och utan glapp",
+        "Övertoning som tillägg"
+      ],
+      [
+        "Ta bort sången",
+        "Ja, på din dator",
+        "Ja, på din dator",
+        "Ja, på din dator",
+        "Nej"
+      ],
+      [
+        "Tv och högtalare",
+        "Chromecast, DLNA och AirPlay, bara testat på simulerade enheter",
+        "AirPlay- och Chromecast-högtalare",
+        "Nej",
+        "Nej"
+      ],
+      [
+        "Din telefon",
+        "Fjärrkontroll i telefonens webbläsare, med låttext",
+        "Via en egen Android-app, i alfaversion",
+        "En egen Android-app kan ta över musiken",
+        "Ett API för dina egna verktyg"
+      ],
+      [
+        "Lyssna tillsammans",
+        "Ja, med en rumskod",
+        "Ja, upp till 16 personer, gäster kan lägga till låtar om värden tillåter det",
+        "Ja",
+        "Ja, ett tillägg"
+      ],
+      [
+        "Flytta från Spotify",
+        "Gillade låtar och spellistor",
+        "Gillade låtar och spellistor",
+        "Spellistor, från en länk eller din datafil",
+        "Nej"
+      ],
+      [
+        "Dina egna filer",
+        "Spelar dem från disken och laddar upp dem",
+        "Laddar upp dem till YouTube Music",
+        "Spelar dem från disken",
+        "Laddar upp dem, precis som webbplatsen"
+      ],
+      [
+        "Utseende",
+        "12 fönsterstilar, 6 spelarlayouter, {motywy} färgteman",
+        "30 teman och en webbplats där folk delar fler",
+        "Färgpaletter, typsnitt, färger från omslaget",
+        "Egen CSS"
+      ],
+      [
+        "Tillägg",
+        "{dodatki} funktioner med brytare, en butik och dina egna i en sandlåda",
+        "Nej",
+        "Nej",
+        "Ungefär 40 inbyggda"
+      ],
+      ["Språk i gränssnittet", "{jezyki}", "23", "27", "Över 60"],
+      ["Signerad i Windows", "Nej, systemet varnar dig", "Nej", "Nej", "Nej"],
+      ["Licens", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
+    ],
+    "data": "Kontrollerat {data}, utifrån varje programs README, källkod och versionsinformation.",
+    "ktory": "Vilken du ska välja",
+    "wybor": [
+      [
+        "Pear Desktop",
+        "Själva YouTube Musics webbplats, med allt Google lägger in och tillägg ovanpå."
+      ],
+      [
+        "Aeri",
+        "Många teman som folk delar, eller ett rum där även vänner lägger till låtar."
+      ],
+      [
+        "limusic",
+        "Om du också lyssnar på Android och vill flytta musiken mellan telefonen och datorn."
+      ],
+      [
+        "Zenith",
+        "Om spelaren ska ta lite minne hela dagen, styras från telefonen eller anpassa ljudet till dina hörlurar."
+      ]
+    ],
+    "jak": "Var siffrorna kommer ifrån",
+    "blad": "Är något fel eller gammalt? <a>Skapa en issue</a> så rättar jag det."
+  },
+  "spotify": {
+    "h1": "Flytta från Spotify till YouTube Music",
+    "opis": "Flytta gillade låtar och spellistor från Spotify till YouTube Music gratis: i samma ordning, och osäkra träffar kontrollerar du själv.",
+    "wstep": "Öppna Inställningar, Bibliotek och filter, Flytta din musik. Det är gratis, det finns ingen gräns för antalet låtar och allt sker på din dator.",
+    "drogi": "Tre vägar in",
+    "sposoby": [
+      [
+        "Din datafil",
+        "Begär ”Kontodata” på <a>Spotifys integritetssida</a>. Inom några dagar får du en ZIP med dina gillade låtar och alla spellistor via e-post. Välj den i Zenith. CSV-filer från Exportify och TuneMyMusic fungerar också."
+      ],
+      [
+        "En länk",
+        "Klistra in länken till en offentlig spellista eller ett album. Utan ett anslutet konto visar Spotify bara de första 100 låtarna i en lista."
+      ],
+      [
+        "Ditt konto",
+        "Anslut Spotify med client ID för en gratis app som du skapar på developer.spotify.com. Zenith läser sedan dina gillade låtar och spellistor direkt."
+      ]
+    ],
+    "dalej": "Vad som händer sedan",
+    "kroki": [
+      "Zenith letar upp varje låt på YouTube Music. En låt som finns i fem spellistor söks bara en gång.",
+      "När inget resultat stämmer tydligt ser du de närmaste och väljer rätt låt eller hoppar över den. Till slut får du en lista över låtar som YouTube Music inte har.",
+      "Du kan stänga fönstret eller hela appen. Arbetet fortsätter från låten där det stannade.",
+      "Är du inloggad hamnar låtarna bland dina gillade och i dina spellistor på YouTube Music. Utan konto stannar de i Zenith på din dator."
+    ],
+    "inne": "Från andra ställen",
+    "zrodla": "Samma fönster tar emot länkar från Apple Music, Deezer och TIDAL, en inklistrad låtlista, dina spellistor och din historik i YouTube Music från Google Takeout och mappar med egna filer."
+  },
+  "zgubiona": {
+    "h1": "Det är natt här",
+    "p": "Det finns ingen sida på den här adressen. <a>Gå till startsidan</a>."
+  }
+}
