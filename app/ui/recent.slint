@@ -149,9 +149,10 @@ export component RecentRow inherits Rectangle {
         width: min(self.preferred-width, root.inner - 42px);
         height: self.preferred-height;
         text: Tr.get("recentTitle", Tr.rev);
-        font-size: clamp(root.vw * 1.6%, 18px, 22px);
-        font-weight: Theme.fw-black;
-        letter-spacing: -0.4px;
+        font-size: (clamp(root.vw * 1.6%, 18px, 22px)) * Theme.head-k;
+        font-family: Theme.head-font;
+        font-weight: Theme.fw-head;
+        letter-spacing: -0.4px * Theme.head-s;
         color: Theme.text-primary;
         overflow: elide;
         accessible-role: text;
