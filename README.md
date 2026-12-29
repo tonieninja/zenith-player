@@ -1,6 +1,11 @@
 <p align="center">
   <a href="https://zenithplayer.me">
-    <img src="assets/zenith.webp" width="838" alt="Zenith Player: YouTube Music in 9 MB of RAM">
+    <picture>
+      <source media="(max-width: 600px)" srcset="assets/zenith-phone.webp">
+      <source media="(prefers-reduced-motion: reduce)" srcset="assets/zenith.webp">
+      <source type="image/avif" srcset="assets/zenith-loop.avif">
+      <img src="assets/zenith.webp" width="838" alt="Zenith Player: YouTube Music in 9 MB of RAM">
+    </picture>
   </a>
 </p>
 
@@ -11,12 +16,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tonieninja/zenith-player/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/get-windows-dark.svg"><img src="assets/get-windows-light.svg" width="275" alt="Download for Windows: installer or portable"></picture></a>
-  <a href="https://github.com/tonieninja/zenith-player/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/get-linux-dark.svg"><img src="assets/get-linux-light.svg" width="275" alt="Download for Linux: deb, rpm or AppImage"></picture></a>
-  <a href="https://github.com/tonieninja/zenith-player/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/get-macos-dark.svg"><img src="assets/get-macos-light.svg" width="275" alt="Download for macOS 11 or newer, universal"></picture></a>
+  <a href="https://github.com/tonieninja/zenith-player/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/get-windows-dark.svg"><img src="assets/get-windows-light.svg" width="270" alt="Download for Windows: installer or portable"></picture></a>
+  <a href="https://github.com/tonieninja/zenith-player/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/get-linux-dark.svg"><img src="assets/get-linux-light.svg" width="270" alt="Download for Linux: deb, rpm or AppImage"></picture></a>
+  <a href="https://github.com/tonieninja/zenith-player/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/get-macos-dark.svg"><img src="assets/get-macos-light.svg" width="270" alt="Download for macOS 11 or newer, universal"></picture></a>
 </p>
 
 <p align="center">
+  <a href="#what-it-weighs">What it weighs</a> &nbsp;·&nbsp;
   <a href="#download">Which file</a> &nbsp;·&nbsp;
   <a href="#questions">Questions</a> &nbsp;·&nbsp;
   <a href="docs/README.md">Documentation</a> &nbsp;·&nbsp;
@@ -40,10 +46,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: no-preference) and (prefers-color-scheme: dark)" srcset="assets/lyrics-dark.webp">
-    <source media="(prefers-reduced-motion: no-preference) and (prefers-color-scheme: light)" srcset="assets/lyrics-light.webp">
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="assets/lyrics-dark-still.webp">
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="assets/lyrics-light-still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/lyrics-dark-still.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/lyrics-dark.webp">
     <img src="assets/lyrics-light.webp" width="838" alt="Lyrics with Word by word turned on: each word lights up as it is sung, and the next line slides into place">
   </picture>
 </p>
@@ -52,13 +56,27 @@ Synced lyrics from 11 sources, line by line, or word by word like here once you 
 Latin letters or furigana, and when a song has no lyrics, write and time your own.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-library-dark.webp"><img src="assets/card-library-light.webp" width="415" alt="One library for all of it: YouTube Music, your FLACs, and your own Navidrome, Jellyfin or Plex. A grid of album covers"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-palette-dark.webp"><img src="assets/card-palette-light.webp" width="415" alt="Ctrl+K puts up with typos: songs, settings and commands from one box. Typing nigth finds Night Drive and Night Garden"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-remote-dark.webp"><img src="assets/card-remote-light.webp" width="415" alt="Your phone is the remote: scan a code once, then skip, search and read along from the couch. The remote open on two phones"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-mini-dark.webp"><img src="assets/card-mini-light.webp" width="415" alt="Small when you're working: a mini player on top, and the lyrics over whatever you have open"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-sound-dark.webp"><img src="assets/card-sound-light.webp" width="415" alt="Tuned to your headphones: 15 bands, AutoEq profiles, crossfade on the beat, gapless and VST3 effects. The equalizer sliders"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-recap-dark.webp"><img src="assets/card-recap-light.webp" width="415" alt="The whole year, day by day: minutes, streaks and top songs, counted on your own computer. A calendar of listening"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-library-dark.webp"><img src="assets/card-library-light.webp" width="405" alt="One library for all of it: YouTube Music, your FLACs, and your own Navidrome, Jellyfin or Plex. A grid of album covers"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-palette-dark.webp"><img src="assets/card-palette-light.webp" width="405" alt="Ctrl+K puts up with typos: songs, settings and commands from one box. Typing nigth finds Night Drive and Night Garden"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-remote-dark.webp"><img src="assets/card-remote-light.webp" width="405" alt="Your phone is the remote: scan a code once, then skip, search and read along from the couch. The remote open on two phones"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-mini-dark.webp"><img src="assets/card-mini-light.webp" width="405" alt="Small when you're working: a mini player on top, and the lyrics over whatever you have open"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-sound-dark.webp"><img src="assets/card-sound-light.webp" width="405" alt="Tuned to your headphones: 15 bands, AutoEq profiles, crossfade on the beat, gapless and VST3 effects. The equalizer sliders"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-recap-dark.webp"><img src="assets/card-recap-light.webp" width="405" alt="The whole year, day by day: minutes, streaks and top songs, counted on your own computer. A calendar of listening"></picture>
 </p>
+
+### Take the singer out
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/karaoke-still.webp">
+    <source type="image/avif" srcset="assets/karaoke-loop.avif">
+    <img src="assets/karaoke-still.webp" width="838" alt="Karaoke: the slider goes left, the orange wave of the singer goes flat and the band plays on. Then the slider goes back and so does the voice">
+  </picture>
+</p>
+
+Karaoke removes the vocals on your own computer, on the graphics card or the processor. The slider brings back as much of
+the voice as you want. Practice mode splits a song into vocals, drums, bass and the rest, each with its own slider.
+Nothing is uploaded.
 
 <details>
 <summary>Everything else it does</summary>
@@ -70,7 +88,7 @@ Latin letters or furigana, and when a song has no lyrics, write and time your ow
   <tr><td><b>Offline</b></td><td>Downloads, automatic ones for your favorites, and copies as MP3 320 kb/s, FLAC or WAV</td></tr>
   <tr><td><b>Moving&nbsp;in</b></td><td>Liked songs and playlists from Spotify, playlists from Apple Music, Deezer and TIDAL, playlists and plays from Google Takeout, and what Aeri or limusic kept on this computer</td></tr>
   <tr><td><b>Other&nbsp;screens</b></td><td>Chromecast, DLNA and AirPlay, casting from the YouTube Music app on your phone to Zenith, and handing a song over to your other computer</td></tr>
-  <tr><td><b>Singing&nbsp;along</b></td><td>Three vocal removal models, and a practice mode that splits a song into vocals, drums, bass and the rest</td></tr>
+  <tr><td><b>Singing&nbsp;along</b></td><td>Three vocal removal models to pick from, and the next songs in the queue are ready before they play</td></tr>
   <tr><td><b>Connections</b></td><td>Last.fm, Libre.fm, ListenBrainz, Discord, OBS, Stream Deck, Home Assistant, a DualSense pad, a REST API and an MCP server</td></tr>
   <tr><td><b>Peace&nbsp;and&nbsp;quiet</b></td><td>Blocked artists, no AI-generated music, SponsorBlock, a private session, a sleep timer</td></tr>
   <tr><td><b>Your&nbsp;own&nbsp;way</b></td><td>40 optional features with a switch each, your own plugins in a sandbox, shortcuts you can change, 28 languages</td></tr>
@@ -84,8 +102,9 @@ Lyrics also run in a see-through overlay or on your second screen. Every feature
 
 <p align="center">
   <picture>
-    <source media="(min-width: 601px)" srcset="assets/styles.webp">
-    <img src="assets/styles-phone.webp" width="838" alt="The same window in twelve styles: Zenith, Coral, Fjord, Pixel, black and white, Mono, Gazette, Brut, Clear Glass, Hi-Fi, Mochi and Blueprint">
+    <source media="(max-width: 600px)" srcset="assets/styles-phone.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/styles.webp">
+    <img src="assets/styles-loop.webp" width="838" alt="The same window in twelve styles, one after another: Zenith, Coral, Brut, Pixel, Clear Glass, Gazette, Hi-Fi, Mochi, black and white, Blueprint, Fjord and Mono">
   </picture>
 </p>
 
@@ -93,6 +112,10 @@ Each one is dark or light, there are 43 color themes on top, Hatsune Miku and Ka
 come from the cover. The player itself has six layouts.
 
 ## What it weighs
+
+<p align="center">
+  <img src="assets/memory.svg" width="684" alt="Memory with a song playing, drawn to scale: YouTube Music in a browser 410 MB, Zenith 9 MB, Zenith from the tray 7 MB">
+</p>
 
 |                                      | Zenith    | YouTube Music in a browser |
 | ------------------------------------ | --------- | -------------------------- |
@@ -128,14 +151,14 @@ with Aeri (ytm-rs), limusic and Pear Desktop, feature by feature, is [on the web
 The buttons at the top open the [latest release](https://github.com/tonieninja/zenith-player/releases/latest). With
 [Scoop](https://scoop.sh):
 
-```
+```sh
 scoop bucket add zenith https://github.com/tonieninja/scoop-zenith
 scoop install zenith/zenith
 ```
 
 On macOS with [Homebrew](https://brew.sh):
 
-```
+```sh
 brew install --cask tonieninja/tap/zenith-player
 ```
 
@@ -147,6 +170,29 @@ The website has the steps for [Windows](https://zenithplayer.me/youtube-music-wi
 > [!NOTE]
 > The builds aren't signed yet, so the system will warn you. On Windows click More info → Run anyway. On macOS open Zenith
 > once, then System Settings → Privacy & Security → Open Anyway.
+
+<details>
+<summary>Ubuntu 22.04, Debian 12 or newer, and Mint, with apt</summary>
+<br>
+
+```sh
+sudo curl -fsSLo /etc/apt/keyrings/zenith.asc https://github.com/tonieninja/zenith-player/releases/latest/download/zenith-repo.asc
+echo 'deb [signed-by=/etc/apt/keyrings/zenith.asc] https://github.com/tonieninja/zenith-player/releases/latest/download/ /' | sudo tee /etc/apt/sources.list.d/zenith.list
+sudo apt update && sudo apt install zenith
+```
+
+</details>
+
+<details>
+<summary>Fedora 36 or newer, with dnf</summary>
+<br>
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/zenith.repo https://zenithplayer.me/rpm/zenith.repo
+sudo dnf install zenith
+```
+
+</details>
 
 <details>
 <summary>Which file do I need?</summary>
@@ -169,9 +215,7 @@ computer you start clean.
 
 `SHA256SUMS` is attached to every release, and so is a build attestation:
 `gh attestation verify <file> --repo tonieninja/zenith-player` checks that GitHub Actions built the file from this
-repository. `zenith-sbom.json` lists every library inside. Free code signing from
-[SignPath.io](https://about.signpath.io), with a certificate by [SignPath Foundation](https://signpath.org), is being set up
-([code signing policy](CODE_SIGNING.md)).
+repository. `zenith-sbom.json` lists every library inside. The [code signing policy](CODE_SIGNING.md) says what will be signed and how.
 
 </details>
 
@@ -255,7 +299,8 @@ Something broken: look in [Problems and fixes](docs/TROUBLESHOOTING.md), then
 [Discussions](https://github.com/tonieninja/zenith-player/discussions) or [Discord](https://discord.gg/b5raDnbFQY).
 
 Everything else, from the phone remote and OBS to building it yourself, is in the [documentation](docs/README.md). The
-website has [Zenith Player in facts](https://zenithplayer.me/about/).
+website has [Zenith Player in facts](https://zenithplayer.me/about/), and the short films about it are in
+[zenith-media](https://github.com/tonieninja/zenith-media), each with the name of its song.
 
 ## Thanks
 
