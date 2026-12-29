@@ -1302,8 +1302,8 @@ code {
   width: fit-content;
   margin-top: 0.4em;
 }
-#pod-glownym a + a {
-  margin-inline-start: 0.8em;
+#pod-glownym a:not(:last-child) {
+  margin-inline-end: 0.8em;
 }
 .stopka {
   position: relative;
