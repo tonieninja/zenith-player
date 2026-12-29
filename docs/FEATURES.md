@@ -6,6 +6,7 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 ## Listening
 
 - Home, Explore with charts, moods and genres, Search, and a Library with podcasts and history
+- Pin the shelves you use to the top of Home and hide the ones you don't
 - Search that puts up with typos, missing accents and words written as you hear them. Describe a song ("the one from
   the start of that film") and Zenith checks which music YouTube lists under matching videos. Songs you already know
   come first while you type
@@ -13,8 +14,8 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 - A quick search window over any program, opened with a global hotkey
 - Turn on Chorus preview, then point at a song with the left Alt key held to hear up to 15 seconds of its best part.
   The song you were playing goes quiet and picks up where it was
-- Live radio stations from all over the world, with the name of the song on air when the station sends it, and
-  concert recordings from [archive.org](https://archive.org)
+- Live radio stations from all over the world, with the name of the song on air when the station sends it, YouTube
+  streams that never end, like lofi radio, and concert recordings from [archive.org](https://archive.org)
 - Your own files on your YouTube Music account: upload them from the Library, play them and delete them
 - New releases with a shelf for the artists you follow and an optional notification on release day, and charts for
   68 countries or the whole world
@@ -22,15 +23,20 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
   remixes and sped-up copies of the song you just heard, songs you skipped or disliked, and anything played in
   the last two days. You can also start one from up to eight artists and say how far it may go from them
 - The queue can stay open next to the page, and it shows what you added and what the radio did
-- Podcasts that remember where you stopped, with their own speed, skips of a set length and shorter silences
+- Podcasts that remember where you stopped, with their own speed, skips of a set length and shorter silences, or no
+  podcasts anywhere with one switch
 - Shuffle has a third state that slips a starred suggestion in after every few songs of the list
 - Shared playlists: send an invitation link from the playlist manager, or paste one you got into the search bar to
   join
+- A link to a song on Spotify, Apple Music, Shazam, Deezer or TIDAL, pasted into the search bar, plays that song from
+  YouTube Music. Links to albums and artists look them up, and a playlist link starts moving the playlist over
 - Chapters of a mix or a concert on the progress bar, with their names and a shortcut to jump between them, and the
   most played parts of a song when you point at the bar
 - Sound quality of your choice, a lower one on a metered network and another for downloads
 - Your own HTTP, HTTPS or SOCKS5 proxy, and another version of a song when the one you picked is blocked in your country
-- Crossfade, gapless playback, loudness normalization to the level you pick (songs of one album keep their
+- Crossfade from 1 to 15 s, even with bit-perfect output on. It listens to the end of one song and the start of the next,
+  so the volume stays steady, and you can pick the blend yourself, also for skipped songs
+- Gapless playback, loudness normalization to the level you pick (songs of one album keep their
   proportions, and your files can use their ReplayGain tags) and a choice of the output device. Automix picks the
   crossfade length from the songs' energy and starts it on the beat, and the next songs can be sorted by tempo
   or genre
@@ -41,17 +47,17 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 - Bit-perfect output on Windows (WASAPI exclusive) and Linux (straight to the ALSA card, experimental),
   at the song's own sample rate and bit depth. When something gets in its way, Zenith says what
 - A waveform in the seek bar, drawn from the loudness of the whole song
-- Eight styles for the whole window (Zenith, Coral, Fjord, Pixel, Black and white, Mono, Gazette and Brut) and 43 color
-  themes that go with any of them, from Hatsune Miku and Kasane Teto to Espresso and Terminal. What you set up
-  yourself can be saved as a theme and shared as a line of text
+- Twelve styles for the whole window (Zenith, Coral, Fjord, Pixel, Black and white, Mono, Gazette, Brut, Clear Glass, Hi-Fi,
+  Mochi and Blueprint) and 43 color themes that go with any of them, from Hatsune Miku and Kasane Teto to Espresso and
+  Terminal. What you set up yourself can be saved as a theme and shared as a line of text
 - Six layouts of the player: Classic, Tabs, Poster, Just lyrics, Shelf and Cinema, which fills the window with the colors of the cover
 - A dark or light theme, or the same one as your system, in your own colors or in those of the playing cover or of
-  your wallpaper
+  your wallpaper. One button keeps the colors of the playing song for good
 - Your own font, interface size (Ctrl and +/-) and app icon, and a see-through window (Mica or Acrylic) on Windows 11
 - The music video in place of the cover (up to 360p), or just a short silent loop from it, and a full screen view
-  (F11) with the lyrics, a clock and bars that move with the music
-- A night mode that evens out loud and quiet parts, mono, a left and right balance, and a start, an end and
-  a volume of its own for any song
+  (F11) with the lyrics, a clock, the next song near the end and bars that move with the music
+- A night mode that evens out loud and quiet parts, mono, a left and right balance, and a start, an end,
+  a volume, a speed, a key and effects of its own for any song
 - Speed with the pitch kept, or the key moved up or down by semitones, plus an A-B loop, a sleep timer and a
   bass boost, with a limiter so loud presets don't clip
 - One click for Slowed + reverb, Nightcore, Sped up or Vaporwave, and four sounds that go with any speed: 8D, Party
@@ -76,26 +82,37 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
   asked
 - Word by word lyrics (off until you turn them on, because many sources have loose timing), duets on two sides and
   backing vocals
-- A translation or a line in Latin letters under the original, and furigana over kanji. Tell Zenith which languages you
-  know and it leaves them alone
+- A translation or a line in Latin letters under the original, for Japanese, Korean, Chinese, Cyrillic, Arabic, Greek,
+  Georgian and nine Indian scripts, and furigana over kanji. Tell Zenith which languages you know and it leaves them
+  alone
 - A see-through overlay over other programs, a window for the second screen and the size, font and shift you like
+- Drop an LRC or TTML file on the window and the playing song gets those lyrics
+- Right-click a line to copy it, the whole lyrics or a link that starts the song there, or to put the line on a share
+  card
 - Lyrics Studio: write the words or load a file, tap Space along with the song to time them, line by line or word by word,
-  and save them as LRC. Sending them to LRCLIB, where other players find them too, is up to you
+  and save them as LRC. Sending them to LRCLIB, with the time of every word, is up to you
 
 ## Your music
 
 - Playlists you can edit, merge and reorder, with a cover of your own, synced back to YouTube Music, plus local
   folders for the sidebar
+- A heart in every song row shows what you like and likes a song with one click. Artists and albums in a row open their
+  pages, and a song by several artists asks which one
+- Album and playlist pages with their author, year and description, and other versions of an album under its songs. One
+  button takes you to the song that's playing, however long the list is
+- Undo for a deleted playlist, a deleted collection and a removed heart
 - Select songs with Ctrl and Shift in search, the Library, playlists and the queue, then queue them, add them to
   a playlist or remove them together. One song can be dragged onto a playlist in the sidebar
 - A library on your computer: collections in folders and tags for any song, sorted by title, artist, plays or
-  last played
+  last played. In a collection or your own playlist, a song's menu moves it up, down, to the top or to the bottom
 - Pin up to six playlists, albums or artists to the top of the sidebar, move your playlists up and down in the
   list and hide the ones you never open
 - Suggestions under your own playlists, each with an Add button
-- Play counts in lists: YouTube's total and how many times you played the song yourself
-- Your earlier YouTube Music plays from Google Takeout, so the Recap starts with years of listening; single songs
-  can be removed from the history on your account
+- Play counts in lists: YouTube's total and how many times you played the song yourself. An artist's page says how many
+  times you played them and how long ago it started
+- Playlists and your earlier plays from a Google Takeout file, so the Recap starts with years of listening. Single
+  songs can be removed from the history on your account
+- A long playlist or album remembers the song you stopped at and has a button to go on from there
 - Smart playlists that fill themselves by a rule: the songs you spent the most time on this month, the ones you
   haven't heard in a while or the newest in your library, also by tempo, genre, year or a word in the title
 - Your own server: Plex, Jellyfin, Navidrome or another one that speaks OpenSubsonic, played in the original files
@@ -103,14 +120,14 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
   plays from there. You choose which goes first
 - Your own files (FLAC, ALAC, WavPack, APE, DSD, WAV, MP3, Opus, Ogg and M4A, also a whole album in one file with a CUE
   sheet): any YouTube Music song that matches a file by artist, title and length plays
-  from the disk, with the same playlists and covers. The files also get their own category in the Library,
-  with covers from their tags or from the album folder, and lyrics from an `.lrc` file next to the song or from
-  its tags come before any lyrics from the internet
+  from the disk, with the same playlists and covers. The files also get their own category in the Library, by song,
+  album, artist or folder, with covers from their tags or from the album folder. Lyrics from an `.lrc` file next to
+  the song or from its tags come before any lyrics from the internet
 - Tags of those files edited from the song's menu: title, artist, album, genre, year and track number
 - Open a song or an M3U list straight from Explorer, Finder or your file manager. On Windows, tick the box at the
   end of the installer: Zenith shows up in Open with and Default apps, and your default player stays as it is
-- Downloads for offline play, and copies of them in any folder as MP3 320 kb/s, FLAC, WAV or the original file,
-  with title, artist and cover. Your favorites and a daily mix of songs like the ones you play can download by
+- Downloads for offline play, on any drive you pick, and copies of them as MP3 320 kb/s, FLAC, WAV or the original
+  file, with title, artist and cover. Your favorites and a daily mix of songs like the ones you play can download by
   themselves, off metered networks
 - For you starts with shelves worked out from what you play, and a listening recap shows your minutes, top
   artists and songs, streaks, a calendar and the hours you listen, for a year, a month or any dates, with a receipt you
@@ -121,7 +138,8 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 - Liked songs and playlists move over from Spotify in the same order, from its data file, a link or your account;
   you decide about unsure matches. Playlists also go to Spotify, or out to CSV and JSON. A public link from
   Spotify, Apple Music, Deezer or TIDAL, or a pasted list of songs, becomes a playlist
-- Playlists, history and settings from Aeri, limusic, Pear Desktop and YTMDesktop on the same computer
+- Playlists, history and settings from Aeri and limusic on the same computer, and the settings of Pear Desktop and
+  YTMDesktop, whose playlists are on your Google account
 - Connect Spotify and its catalog shows up in search, with your playlists and liked songs in the library. Each
   song plays from its YouTube Music version, or, if you turn it on, straight from your own Premium account at up to
   320 kb/s. That breaks Spotify's terms, it doesn't work for every account, and the YouTube Music version steps in
@@ -129,10 +147,13 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 ## Around the player
 
 - Last.fm, Libre.fm and ListenBrainz scrobbling (also to Maloja, Koito or another ListenBrainz-compatible server), Discord
-  presence, DualSense, global hotkeys you can rebind
+  presence, DualSense, global hotkeys you can rebind, also one that shows and hides the window
 - Your music in a Discord voice channel, through your own bot
 - Lights that pulse to the music in the color of the cover, through OpenRGB
-- A small window with the player, the next songs and search next to the clock, and a mini player that stays on top
+- A window that fits half of a small laptop screen. On Windows it takes your text size and high contrast on the
+  first start
+- A small window with the player, the next songs and search next to the clock, and a mini player that stays on top.
+  The main window can stay on top too
 - A bell on Home for releases from artists you follow, finished downloads and updates
 - A private session: until you end it, nothing goes into the history, to Last.fm or to Discord
 - Scrobbles with the album and the right artist also for uploads titled “Artist - Title”, a correction for any song, and
@@ -143,8 +164,8 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 - Optional Google sign-in for your library, the session stays on your machine; you can also take it from Firefox
   or a Chromium browser, and switch between several accounts and their channels from the title bar
 - A local REST API and an MCP server for scripts and automation, off until you turn it on
-- Starting Zenith again with `--toggle`, `--next`, `--prev` or `--like` controls the running app, handy for scripts
-  and window manager key bindings
+- Starting Zenith again with `--toggle`, `--next`, `--prev` or `--like` controls the running app, and `--window` shows
+  or hides its window. Handy for scripts and window manager key bindings
 - A browser extension for Chromium and Firefox puts Open in Zenith on YouTube and YouTube Music and on YouTube
   links ([extension](../extension/README.md))
 - Settings (Ctrl+,) start with the things people change most and have a search that shows the switch right away
@@ -154,5 +175,6 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 - Updates download in the background and install when you close Zenith; with the .msi, .deb and .rpm Zenith
   offers the update and you install it yourself
 - Beta versions, if you turn them on in Settings, come a few days before everyone else gets the update
-- 20 languages: Arabic, Brazilian Portuguese, Chinese (Simplified and Traditional), Dutch, English, French, German,
-  Hindi, Indonesian, Italian, Japanese, Korean, Polish, Russian, Spanish, Thai, Turkish, Ukrainian and Vietnamese
+- 28 languages: Arabic, Brazilian Portuguese, Chinese (Simplified and Traditional), Czech, Danish, Dutch, English,
+  Finnish, French, German, Greek, Hindi, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Romanian,
+  Russian, Spanish, Swedish, Thai, Turkish, Ukrainian and Vietnamese
