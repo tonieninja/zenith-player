@@ -20,6 +20,18 @@ const crossfade = `<div class="przejscie">${row('5.0.2', 'the old song ends, sil
 
 const RELEASES = [
   {
+    version: '5.1.1',
+    date: '2026-12-29',
+    lead: 'A portable version you can put on a USB stick.',
+    body: `<ul>
+<li>the portable version keeps your settings, playlists, sign-in and downloads in a folder next to the .exe</li>
+<li>music videos in 720p, if you turn it on in Settings</li>
+<li>several servers of your own at once, and music you bought on Bandcamp</li>
+<li>songs from your server download as the original file, FLAC included</li>
+<li>long playlists no longer end early</li>
+</ul>`,
+  },
+  {
     version: '5.1.0',
     date: '2026-12-29',
     lead: 'Four new styles, a crossfade that works and smoother scrolling.',
