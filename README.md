@@ -7,7 +7,7 @@
 <p align="center">
   <b>Zenith Player is a free, open source desktop app for YouTube Music on Windows, Linux and macOS, with no ads.</b><br>
   It's written in Rust, draws its own window and has its own audio engine, so there is no Electron inside.<br>
-  It takes 9 MB of RAM with the window open and about 7 MB when it plays from the tray.
+  On Windows it takes 9 MB of RAM with the window open and about 7 MB when it plays from the tray.
 </p>
 
 <p align="center">
@@ -217,7 +217,8 @@ token and closes after a few seconds ([privacy](PRIVACY.md)).
 <br>
 
 Not yet. I want to make one, but it comes after the desktop app and has no date. Until then your phone works as
-[a remote](docs/REMOTE.md) for Zenith on the computer, at home and away.
+[a remote](docs/REMOTE.md) for Zenith on the computer, at home and away. The Android app that's also called Zenith is
+a different project by other people.
 
 </details>
 
@@ -236,7 +237,7 @@ Not yet. I want to make one, but it comes after the desktop app and has no date.
   how it went.
 - Flatpak and AUR packages are prepared in [packaging](packaging/README.md) but not published. If you want to
   maintain one, open an issue and it gets a link here.
-- When YouTube changes something, songs can stop playing until I catch up. A daily check plays a few songs and tells me first:
+- When YouTube changes something, songs can stop playing until I catch up. A daily check tries search, the home page and the player script, and a few songs when YouTube lets GitHub's servers play them:
   <a href="https://github.com/tonieninja/zenith-player/actions/workflows/youtube.yml"><img src="https://github.com/tonieninja/zenith-player/actions/workflows/youtube.yml/badge.svg" alt="result of the last daily check"></a>
 
 </details>
