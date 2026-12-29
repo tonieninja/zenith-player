@@ -210,8 +210,9 @@ sudo dnf install zenith
 | Linux on ARM64       | `Zenith_<version>_arm64.deb`, `Zenith-<version>-1.aarch64.rpm` or `_aarch64.AppImage`  |
 | macOS 11 or newer    | `Zenith_<version>_universal.dmg`                                                       |
 
-The portable file needs no installation, but your settings and sign-in stay in your Windows profile, so on another
-computer you start clean.
+The portable file needs no installation and keeps everything in a `Zenith data` folder next to itself: settings,
+playlists, sign-in and downloads. Move the two together. Windows ties a sign-in to one computer, so on a new one you
+sign in once, and the first one stays signed in.
 
 `SHA256SUMS` is attached to every release, and so is a build attestation:
 `gh attestation verify <file> --repo tonieninja/zenith-player` checks that GitHub Actions built the file from this

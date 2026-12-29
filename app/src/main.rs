@@ -248,13 +248,13 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     #[cfg(windows)]
     zenith::harden::read_ahead();
-    zenith_player_lib::prepare(engine::ID);
     if let Some(pid) = std::env::var("ZENITH_WAIT_PID")
         .ok()
         .and_then(|p| p.parse().ok())
     {
         zenith_player_lib::single::wait_exit(pid);
     }
+    zenith_player_lib::prepare(engine::ID);
     zenith_player_lib::safe_mode_begin(engine::ID);
     let window = AppWindow::new()?;
     let first = zenith_player_lib::single::claim(

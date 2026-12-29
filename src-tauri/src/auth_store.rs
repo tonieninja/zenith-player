@@ -795,6 +795,7 @@ pub fn logout_native(persist: bool) {
     }
     forget_session();
     let _ = forget_ytm_session_file();
+    crate::portable::forget_old_sign_in();
     if let Ok(dir) = crate::host::data_dir() {
         let _ = fs::remove_dir_all(dir.join(LOGIN_PROFILE_DIR));
     }

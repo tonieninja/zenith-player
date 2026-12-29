@@ -18,8 +18,9 @@ data goes, and how to get rid of it. The source code is public, so every line be
 
 Zenith keeps its data in folders named after the app:
 
-- Windows: `%APPDATA%\com.zenithplayer.desktop` and `%LOCALAPPDATA%\com.zenithplayer.desktop` (the portable
-  build uses the same ones)
+- Windows: `%APPDATA%\com.zenithplayer.desktop` and `%LOCALAPPDATA%\com.zenithplayer.desktop`
+- Windows, portable: `Zenith data` next to the .exe, or the two folders above when it can't write there or the .exe is
+  in a OneDrive folder
 - Linux: `~/.local/share/com.zenithplayer.desktop`, `~/.config/com.zenithplayer.desktop` and
   `~/.cache/com.zenithplayer.desktop`
 - macOS: `~/Library/Application Support/com.zenithplayer.desktop`, `~/Library/Caches/com.zenithplayer.desktop`,

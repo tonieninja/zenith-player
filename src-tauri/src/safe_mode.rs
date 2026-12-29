@@ -17,7 +17,7 @@ pub fn on() -> bool {
 }
 
 pub fn begin(identifier: &str) {
-    let file = data_dir().map(|d| d.join(identifier).join("failed-starts"));
+    let file = dir(identifier).map(|d| d.join("failed-starts"));
     let failed = file.as_deref().map_or(0, failed_starts);
     let env = std::env::var(ENV).ok();
     std::env::remove_var(ENV);
@@ -84,18 +84,25 @@ pub fn closed() {
     }
 }
 
+pub(crate) fn dir(identifier: &str) -> Option<PathBuf> {
+    match crate::portable::root(identifier) {
+        Some(dir) => Some(dir.into()),
+        None => data_dir().map(|d| d.join(identifier)),
+    }
+}
+
 #[cfg(windows)]
-pub(crate) fn data_dir() -> Option<PathBuf> {
+fn data_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn data_dir() -> Option<PathBuf> {
+fn data_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn data_dir() -> Option<PathBuf> {
+fn data_dir() -> Option<PathBuf> {
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())

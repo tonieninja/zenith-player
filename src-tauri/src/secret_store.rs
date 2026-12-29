@@ -99,6 +99,13 @@ fn unprotect(blob: &[u8]) -> Result<Vec<u8>, String> {
     Ok(blob.to_vec())
 }
 
+pub(crate) fn is_sealed(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; MAGIC.len()];
+    let read = fs::File::open(path).and_then(|mut f| f.read_exact(&mut head));
+    read.is_ok() && head == MAGIC
+}
+
 fn lock_down(path: &Path) {
     #[cfg(unix)]
     {

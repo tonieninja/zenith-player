@@ -13,6 +13,23 @@ pub struct Dirs {
 
 impl Dirs {
     pub fn for_id(id: &str) -> Option<Self> {
+        match crate::portable::root(id) {
+            Some(dir) => Some(Self::inside(dir)),
+            None => Self::profile(id),
+        }
+    }
+
+    fn inside(dir: &std::path::Path) -> Self {
+        Self {
+            data: dir.into(),
+            local_data: dir.into(),
+            cache: dir.into(),
+            config: dir.into(),
+            log: dir.join("logs"),
+        }
+    }
+
+    pub(crate) fn profile(id: &str) -> Option<Self> {
         let log = if cfg!(target_os = "macos") {
             ::dirs::home_dir()?.join("Library/Logs").join(id)
         } else {

@@ -37,4 +37,4 @@ Yes. There are deb, rpm, Arch and AppImage packages for Linux, on x64 and ARM64,
 
 ## Is there a version I don’t have to install?
 
-On Windows, yes: [one portable .exe](/youtube-music-windows/) for 64-bit, 32-bit or ARM computers. Your settings still stay in your Windows profile, so on another computer you start clean. On Linux the AppImage does the same.
+On Windows, yes: [one portable .exe](/youtube-music-windows/) for 64-bit, 32-bit or ARM computers. It keeps your settings, playlists and downloads in a folder next to itself, so you can carry both on a USB stick and only sign in again on another computer. On Linux take the AppImage. That one keeps its settings in your home folder.
