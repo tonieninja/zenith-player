@@ -1,0 +1,452 @@
+{
+  "name": "Dansk",
+  "tytul": "Zenith Player, en let skrivebordsapp til YouTube Music",
+  "opis": "Gratis afspiller til YouTube Music med åben kildekode, til Windows, Linux og macOS. Eget vindue og egen lydmotor, cirka {ram} MB hukommelse med vinduet åbent, synkroniserede sangtekster og ingen reklamer.",
+  "pomin": "Spring til indholdet",
+  "menu": "Menu",
+  "nawig": {
+    "funkcje": "Funktioner",
+    "porownanie": "Sammenlign",
+    "spotify": "Fra Spotify",
+    "pomoc": "Hjælp",
+    "pobierz": "Hent"
+  },
+  "jezyk": "Sprog",
+  "hero": {
+    "h1": "YouTube&nbsp;Music på&nbsp;{ram}&nbsp;MB",
+    "lead": "En gratis afspiller til Windows, Linux og macOS. Ingen reklamer, og du behøver ingen konto.",
+    "okno": "Zenith afspiller den opdigtede sang ”Halfway to Noon”: coveret til venstre og til højre en synkroniseret sangtekst, der udfyldes ord for ord",
+    "pobierz": "Hent Zenith",
+    "inne": "Andre systemer, ARM og bærbar udgave",
+    "podpis": "Ikke signeret endnu, så forvent en advarsel. <a>Hvad du skal klikke på</a>"
+  },
+  "systemy": {
+    "windows-x64": ["Hent til Windows", "Til 64-bit Windows 10 og 11, version {wersja}"],
+    "windows-arm64": ["Hent til Windows på ARM", "Til Windows på ARM64, version {wersja}"],
+    "windows-x86": ["Hent til 32-bit Windows", "Til 32-bit Windows 10, version {wersja}"],
+    "mac": ["Hent til macOS", "Én .dmg til Apple silicon og Intel, version {wersja}"],
+    "linux": ["Hent til Linux", "Vælg deb, rpm, Arch eller AppImage, version {wersja}"],
+    "telefon": ["Hent den på din computer", "Del eller kopiér linket"]
+  },
+  "skopiowano": "Linket er kopieret",
+  "waga": {
+    "bloki": {
+      "przegladarka": "YouTube Music i en browser",
+      "zenith": "Zenith 5"
+    },
+    "skala": "Rektangler så store som den hukommelse, hver afspiller bruger",
+    "jak": "Sådan målte jeg",
+    "pomiar": "Windows 11, vinduet åbent, én sang spiller med teksten på skærmen, alle appens processer lagt sammen. Browseren var Chromium 159 med én fane, en ny profil og ingen udvidelser. Tallene kommer fra kolonnen Hukommelse i Jobliste.",
+    "robocze": "Tallet for Zenith 5 kommer fra en testudgave. Jeg måler igen på den udgivne version."
+  },
+  "muzyka": {
+    "h2": "Al din musik ét sted",
+    "p": "Dit bibliotek i YouTube Music, de playlister du <a>tager med fra Spotify</a>, og FLAC- og MP3-filerne på din disk.",
+    "okno": "Albumcovers i et gitter, og køen ved siden af, hvis du fastgør den."
+  },
+  "tekst": {
+    "p": "Ord for ord, hvis du vil, med en oversættelse nedenunder. Et lille vindue holder teksten over alt andet.",
+    "okna": ["Miniafspiller", "Kvadratisk cover"]
+  },
+  "wyglad": {
+    "h2": "Tolv vinduesstile",
+    "wybor": "Vinduesstil",
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Sort-hvid", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
+    "alt": "Zeniths afspiller i den valgte stil: coveret og køen til venstre, synkroniseret sangtekst til højre",
+    "pora": ["Lys", "Mørk"],
+    "pokaz": "Vinduets tema"
+  },
+  "dzwiek": {
+    "p": "Træk i soludbruddene, mens melodien spiller.",
+    "graj": "Afspil",
+    "pauza": "Pause",
+    "ustawienia": "Forudindstillinger til equalizeren",
+    "presety": ["Varm", "Flad", "Mere bas", "Stemmen forrest", "Gammel radio"],
+    "pasmo": "{hz}, forstærkning i decibel"
+  },
+  "pudelko": "Hvad den ellers har",
+  "lista": {
+    "h2": "Kan den også det?",
+    "podpis": "Skriv et ord eller to",
+    "przyklad": "flac, sleep, discord",
+    "brak": "Intet her passer. <a>Spørg i diskussionerne</a>, måske hedder det noget andet.",
+    "reszta": "{dodatki} funktioner har deres egen kontakt, og de fleste er slået fra til at begynde med. <a>Alle funktioner i detaljer</a>",
+    "grupy": [
+      [
+        "Lytning",
+        [
+          ["Radio, der bliver ved", "lignende sange efter den sidste i køen"],
+          ["Tilgivende søgning", "slåfejl, manglende accenter og ord skrevet, som de lyder"],
+          ["Sanggenkendelse", "fortæller, hvad der spiller i en anden app, på Windows og Linux"],
+          ["Hitlister", "efter land, plus stemninger, genrer og nye udgivelser"],
+          ["Podcasts", "afsnittene husker, hvor du slap"],
+          ["Direkte radio", "stationer fra hele verden, med den sang der spiller nu"],
+          ["Koncerter", "liveoptagelser fra archive.org"],
+          ["Kapitler", "i lange mix og koncerter"],
+          ["Statuslinje med bølgeform", "hele sangens form"],
+          ["Musikvideoer", "i stedet for coveret, eller et kort loop uden lyd"],
+          ["Sleeptimer", "5 til 120 minutter, efter denne sang eller når køen er slut"],
+          ["A-B-loop", "mellem to vilkårlige steder i en sang"],
+          ["Kommentarer", "fra YouTube, ved siden af køen"],
+          ["Lytterum", "den samme sang på samme tid med venner, med en rumkode"]
+        ]
+      ],
+      [
+        "Sangtekster",
+        [
+          ["Synkroniserede sangtekster", "linje for linje eller ord for ord"],
+          ["Oversættelse", "under hver linje"],
+          ["Latinske bogstaver og furigana", "så du kan synge med i et andet skriftsystem"],
+          ["Teksteditor", "ret timingen, eller skriv din egen"],
+          ["Svævende sangtekst", "over dine andre vinduer"],
+          ["Skærm nummer to", "stor sangtekst i sit eget vindue"]
+        ]
+      ],
+      [
+        "Fred og ro",
+        [
+          ["Ingen reklamer", "og ingen Zenith-konto"],
+          ["SponsorBlock", "springer snak og sponsorer over i musikvideoer"],
+          ["Bloker kunstnere", "de spiller aldrig, heller ikke i radioen"],
+          ["Spring AI-musik over", "efter en liste over kunstnere fra fællesskabet"],
+          ["Sange med stødende indhold", "skjult, eller YouTubes begrænsede tilstand"],
+          ["Privat session", "intet havner i historikken"]
+        ]
+      ],
+      [
+        "Din musik",
+        [
+          ["Biblioteket i YouTube Music", "likes, playlister og uploads, når du er logget ind"],
+          ["Virker uden konto", "det, du gemmer, bliver på din computer"],
+          ["FLAC-, MP3- og Opus-filer", "fra din disk, med .lrc-tekster"],
+          ["Downloads", "til afspilning offline, eller kopier som MP3, FLAC og WAV"],
+          ["Smarte playlister", "fylder sig selv efter en regel, også efter tempo og genre"],
+          ["Samlinger og tags", "dine egne mapper til enhver sang"],
+          ["Spotify", "sange, du synes godt om, og playlister flytter hertil, og tilbage igen"],
+          ["Apple Music, Deezer og TIDAL", "links bliver til playlister"],
+          ["Aeri og limusic", "playlister og historik flytter over på samme computer"],
+          ["Plex, Jellyfin og Navidrome", "sange fra din egen server"],
+          ["Tilbageblik", "minutter, topkunstnere og stimer pr. måned, pr. år eller for hele tiden"],
+          ["Antal afspilninger", "dine ved siden af YouTubes"]
+        ]
+      ],
+      [
+        "Lyd",
+        [
+          ["Equalizer med 15 bånd", "med forudindstillinger, AutoEq- og Equalizer APO-profiler"],
+          ["Crossfade og uden pauser", "1 til 15 sekunder, eller slet ingen pause"],
+          ["Lydstyrkeudjævning", "hver sang på det niveau, du vælger"],
+          ["Karaoke", "fjerner sangen på din egen computer"],
+          ["Øvetilstand", "skruer ned for sangen, trommerne, bassen eller resten"],
+          ["VST3-effekter", "op til fire af dine egne, på Windows"],
+          ["Hastighed og toneart", "hver for sig, plus rumklang, Slowed og Nightcore"],
+          ["Bitnøjagtig lydudgang", "i sangens egen samplingsfrekvens, på Windows, på forsøg på Linux"],
+          ["Nattilstand", "de stille steder op, de høje ned"],
+          ["Spring stilhed over", "længere end 0,3 sekunder"],
+          ["Mono og balance", "den samme lyd i begge ører, eller mere til den ene side"],
+          ["Dæmp, når du taler", "musikken skrues ned, mens du taler"],
+          ["Lydudgang", "den enhed du vælger, og en reserve, når den tages ud"]
+        ]
+      ],
+      [
+        "Andre enheder og apps",
+        [
+          ["Fjernbetjening på telefonen", "i telefonens browser, hjemme eller over internettet"],
+          ["Chromecast, DLNA og AirPlay", "til et tv eller en højttaler"],
+          ["Cast fra YouTube Music", "fra appen på din telefon til Zenith"],
+          ["Fortsæt et andet sted", "giver sangen videre til Zenith på din anden computer"],
+          ["Discord", "viser, hvad du lytter til, med coveret"],
+          ["Last.fm, Libre.fm og ListenBrainz", "scrobbling, også for andre apps"],
+          ["OBS og Stream Deck", "et kort med den aktuelle sang til din stream, og taster"],
+          ["Home Assistant", "via en webhook"],
+          ["Lokalt API og MCP-server", "til dine scripts, slået fra, indtil du slår det til"],
+          ["Browserudvidelse", "åbner YouTube-links i Zenith"],
+          ["DualSense og OpenRGB", "stryg for at springe videre, lys i coverets farve"]
+        ]
+      ],
+      [
+        "Udseende og betjening",
+        [
+          ["12 stile og 6 layouts", "lyse og mørke"],
+          ["{motywy} farvetemaer", "eller farver fra coveret eller skrivebordsbaggrunden"],
+          ["Visualisering", "bevæger sig med lyden"],
+          ["Miniafspiller", "altid øverst"],
+          ["Kommandopalet", "Ctrl+K finder sange, kommandoer og indstillinger"],
+          ["Globale genvejstaster", "virker i alle vinduer, og du kan ændre dem"],
+          ["Dine egne plugins", "scripts i en sandkasse, og en butik med færdige"],
+          ["{jezyki} sprog", "blandt andet arabisk fra højre mod venstre"],
+          ["Opdateringer", "hentes af sig selv og installeres, når du lukker Zenith"]
+        ]
+      ],
+      [
+        "Ikke endnu",
+        [
+          ["Android og iOS", "der er ingen udgave til telefonen"],
+          ["Flathub og AUR", "pakkerne er klar, men ikke udgivet"],
+          ["Et signeret installationsprogram", "Windows og macOS vil advare dig"]
+        ]
+      ]
+    ]
+  },
+  "pytania": {
+    "h2": "Spørgsmål",
+    "lista": [
+      [
+        "Skal jeg bruge Premium eller en Google-konto?",
+        [
+          "Nej. Uden login bliver de album, playlister og sange, du gemmer, på din computer. Logger du ind, får du dit bibliotek og dine likes fra YouTube Music med.",
+          "Zenith afspiller den bedste gratis stream, der findes, Opus med omkring 130 kb/s. Med Premium vælger den 256 kb/s, når YouTube tilbyder det, men ingen har bekræftet det på en Premium-konto endnu."
+        ]
+      ],
+      [
+        "Er der virkelig ingen browser indeni?",
+        [
+          "Vinduet og lyden er Zeniths egen kode. Systemets webvisning (WebView2 på Windows) åbner i to tilfælde. Du ser den et øjeblik, når du logger ind på Google. Den kører også skjult i nogle sekunder efter starten, med nogle timers mellemrum og nogle gange før en sang, for at hente et token, som YouTube kan bede om. Så lukker den."
+        ]
+      ],
+      [
+        "Er det tilladt? Kan min konto blive spærret?",
+        [
+          "YouTubes vilkår tillader ikke uofficielle klienter, så du bruger Zenith på eget ansvar. Den taler med YouTube Music på samme måde som hjemmesiden, og dine cookies går kun til Google. Vil du ikke risikere din hovedkonto, så lad være med at logge ind."
+        ]
+      ],
+      [
+        "Hvad forlader min computer?",
+        [
+          "Forespørgsler om musik til YouTube Music, sangens titel, kunstner og længde til de tekstkilder, du lader være slået til, og et spørgsmål til GitHub om, hvorvidt der er en nyere version eller en rettelse til noget, YouTube har ændret. Efter et nedbrud sender Zenith en rapport uden dit navn eller din konto, og én gang pr. version tæller den installationen. Én kontakt slår begge dele fra. Resten sker først, når du selv slår det til. <a>Privatlivspolitik</a>"
+        ]
+      ],
+      [
+        "Hvad virker ikke endnu?",
+        [
+          "At sende musik til et tv eller en højttaler, AirPlay med PIN-kode og at caste fra YouTube Music på telefonen er kun testet på simulerede enheder. På en rigtig kan det slå fejl.",
+          "Jeg har ikke en Mac, så macOS-udgaven bygges og kontrolleres af GitHub, ikke af mig. Pakkerne til Flatpak og AUR er klar, men ikke udgivet."
+        ]
+      ],
+      [
+        "Hvem laver den?",
+        [
+          "Én person, tonieninja, med hjælp fra dem, der tester. Hele kildekoden ligger på <a>GitHub</a> under AGPL-3.0. Den er gratis, og der findes ingen betalt udgave.",
+          "Spørgsmål, fejl og idéer er velkomne på <a>Discord</a> og i <a>issues på GitHub</a>."
+        ]
+      ]
+    ]
+  },
+  "pobierz": {
+    "h2": "Hent",
+    "grupy": {
+      "windows": [
+        "Windows 10 og 11",
+        {
+          "win-x64": "Installationsprogram",
+          "win-x64-p": "Bærbar, én .exe",
+          "win-arm": "Installationsprogram til ARM",
+          "win-arm-p": "Bærbar til ARM",
+          "win-x86": "Installationsprogram, 32-bit",
+          "win-x86-p": "Bærbar, 32-bit"
+        }
+      ],
+      "linux": [
+        "Linux",
+        {
+          "deb": "Debian, Ubuntu, Mint (.deb)",
+          "rpm": "Fedora, openSUSE (.rpm)",
+          "arch": "Arch (.pkg.tar.zst)",
+          "appimage": "Alle andre (AppImage)",
+          "deb-arm": "ARM64 .deb",
+          "rpm-arm": "ARM64 .rpm",
+          "appimage-arm": "ARM64 AppImage"
+        }
+      ],
+      "mac": [
+        "macOS 11 eller nyere",
+        {
+          "dmg": "Apple silicon og Intel (.dmg)"
+        }
+      ]
+    },
+    "ostrzezenie": {
+      "p": "Zenith er endnu ikke signeret med et certifikat, så Windows og macOS kan ikke se, hvem der har lavet den. Gratis signering gennem SignPath er på vej.",
+      "lista": [
+        ["Windows", "Klik på Flere oplysninger i det blå vindue og derefter på Kør alligevel."],
+        [
+          "macOS",
+          "Åbn den én gang, gå så til Systemindstillinger, Anonymitet og sikkerhed, og klik på Åbn alligevel."
+        ]
+      ],
+      "sprawdz": "Sammenlign en fil med <code>SHA256SUMS</code> fra samme udgivelse for at kontrollere den, eller kør <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Det viser, om GitHub har bygget filen fra denne kildekode."
+    },
+    "scoop": "På Windows også med Scoop:",
+    "brew": "På macOS også med Homebrew:",
+    "wszystkie": "Alle filer og ældre versioner",
+    "wydano": "Udgivet {data}. <a>Hvad er nyt</a>",
+    "sprawdzone": "Sangene spillede fint ved den automatiske kontrol {data}."
+  },
+  "stopka": {
+    "zastrzezenie": "Zenith er et uafhængigt projekt uden tilknytning til Google eller YouTube, som hverken har godkendt eller sponsoreret det. YouTube, YouTube Music og Google er varemærker tilhørende Google LLC.",
+    "zmyslone": "Sangene, coverne og teksterne på dette websted er opdigtede. Melodien laves i din browser.",
+    "kod": "Kildekode",
+    "rozmowy": "Diskussioner",
+    "prywatnosc": "Privatliv",
+    "kawa": "Giv mig en kop kaffe",
+    "licencja": "Licens: AGPL-3.0",
+    "zdjecie": "Solen på dette websted er fotograferet af NASA’s Solar Dynamics Observatory."
+  },
+  "porownanie": {
+    "h1": "Zenith Player sammenlignet med Aeri (ytm-rs), limusic og Pear Desktop",
+    "opis": "Zenith Player, Aeri, limusic og Pear Desktop side om side: hukommelse, sangtekster, lyd, casting, temaer, og hvad Zenith ikke har.",
+    "wstep": "Fire gratis afspillere med åben kildekode til YouTube Music på Windows, Linux og macOS. Jeg laver den ene af dem, så de rækker, hvor de andre er foran, er også med.",
+    "co": "Hvad",
+    "wiersze": [
+      [
+        "Bygget med",
+        "Eget vindue og egen lydmotor, i Rust",
+        "Eget vindue (egui) og lyd i Rust",
+        "Eget vindue (GPUI) i Rust, lyd gennem libmpv",
+        "YouTube Musics hjemmeside i Electron"
+      ],
+      [
+        "Hukommelse, mens en sang spiller",
+        "cirka {ram} MB",
+        "cirka 36 MB i 0.5.1, målt på samme måde. Udviklerne oplyser 27 MB i gennemsnit",
+        "cirka 125 MB i 2.0.1, målt på samme måde",
+        "cirka 515 MB, målt på samme måde"
+      ],
+      [
+        "Synkroniserede sangtekster",
+        "Ord for ord, når du slår det til, fra {zrodel} kilder, også over andre vinduer og på en ekstra skærm",
+        "Ord for ord, fra kilderne i Better Lyrics",
+        "Ord for ord, hvor kilden har det, 9 kilder og en editor",
+        "Et plugin"
+      ],
+      [
+        "Equalizer",
+        "15 bånd og en korrektion til dine hovedtelefoner",
+        "10 bånd med forudindstillinger",
+        "10 bånd med forudindstillinger og korrektioner til hovedtelefoner",
+        "Et plugin"
+      ],
+      [
+        "Mellem sangene",
+        "Crossfade, uden pauser, start på taktslaget",
+        "Crossfade og uden pauser",
+        "Crossfade og uden pauser",
+        "Crossfade som plugin"
+      ],
+      [
+        "Fjernelse af sangen",
+        "Ja, på din computer",
+        "Ja, på din computer",
+        "Ja, på din computer",
+        "Nej"
+      ],
+      [
+        "Tv og højttalere",
+        "Chromecast, DLNA og AirPlay, kun testet på simulerede enheder",
+        "AirPlay- og Chromecast-højttalere",
+        "Nej",
+        "Nej"
+      ],
+      [
+        "Din telefon",
+        "Fjernbetjening i telefonens browser, med sangtekst",
+        "Gennem sin egen Android-app, i alfaudgave",
+        "Dens egen Android-app kan overtage musikken",
+        "Et API til dine egne værktøjer"
+      ],
+      [
+        "Lyt sammen",
+        "Ja, med en rumkode",
+        "Ja, op til 16 personer, og gæster kan tilføje sange, hvis værten tillader det",
+        "Ja",
+        "Ja, et plugin"
+      ],
+      [
+        "Flytning fra Spotify",
+        "Sange, du synes godt om, og playlister",
+        "Sange, du synes godt om, og playlister",
+        "Playlister, fra et link eller din datafil",
+        "Nej"
+      ],
+      [
+        "Dine egne filer",
+        "Afspiller dem fra disken og uploader dem",
+        "Uploader dem til YouTube Music",
+        "Afspiller dem fra disken",
+        "Uploader dem, ligesom hjemmesiden"
+      ],
+      [
+        "Udseende",
+        "12 vinduesstile, 6 afspillerlayouts, {motywy} farvetemaer",
+        "30 temaer og et websted, hvor folk deler flere",
+        "Farvepaletter, skrifttyper, farver fra coveret",
+        "Din egen CSS"
+      ],
+      [
+        "Plugins",
+        "{dodatki} funktioner med kontakt, en butik og dine egne i en sandkasse",
+        "Nej",
+        "Nej",
+        "Omkring 40 indbyggede"
+      ],
+      ["Sprog i brugerfladen", "{jezyki}", "23", "27", "Over 60"],
+      ["Signeret på Windows", "Nej, systemet advarer dig", "Nej", "Nej", "Nej"],
+      ["Licens", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
+    ],
+    "data": "Kontrolleret {data} ud fra hvert programs README, kildekode og udgivelsesnoter.",
+    "ktory": "Hvilken du skal vælge",
+    "wybor": [
+      [
+        "Pear Desktop",
+        "Selve YouTube Musics hjemmeside, med alt det Google lægger i den, og plugins ovenpå."
+      ],
+      [
+        "Aeri",
+        "Mange temaer, som folk deler, eller et rum, hvor venner også tilføjer sange."
+      ],
+      [
+        "limusic",
+        "Hvis du også lytter på Android og vil flytte musikken mellem telefonen og computeren."
+      ],
+      [
+        "Zenith",
+        "Hvis afspilleren skal bruge lidt hukommelse hele dagen, styres fra din telefon eller tilpasse lyden til dine hovedtelefoner."
+      ]
+    ],
+    "jak": "Hvor tallene kommer fra",
+    "blad": "Er noget her forkert eller forældet? <a>Opret en issue</a>, så retter jeg det."
+  },
+  "spotify": {
+    "h1": "Fra Spotify til YouTube Music",
+    "opis": "Flyt gratis dine sange og playlister fra Spotify til YouTube Music: i samme rækkefølge, og usikre match kontrollerer du selv.",
+    "wstep": "Åbn Indstillinger, Bibliotek og filtre, Flyt din musik. Det er gratis, der er ingen grænse for antallet af sange, og arbejdet sker på din computer.",
+    "drogi": "Tre veje ind",
+    "sposoby": [
+      [
+        "Din datafil",
+        "Bed om ”Kontodata” på <a>Spotifys side om privatliv</a>. Inden for få dage får du en ZIP på e-mail med de sange, du synes godt om, og alle playlister. Vælg den i Zenith. CSV-filer fra Exportify og TuneMyMusic virker også."
+      ],
+      [
+        "Et link",
+        "Indsæt linket til en offentlig playliste eller et album. Uden en tilsluttet konto viser Spotify kun de første 100 sange på en liste."
+      ],
+      [
+        "Din konto",
+        "Tilslut Spotify med client ID’et fra en gratis app, som du opretter på developer.spotify.com. Zenith læser derefter dine sange og playlister direkte."
+      ]
+    ],
+    "dalej": "Hvad der så sker",
+    "kroki": [
+      "Zenith finder hver sang på YouTube Music. En sang, der ligger på fem playlister, bliver kun søgt én gang.",
+      "Når intet resultat passer klart, ser du de nærmeste og vælger den rigtige sang eller springer den over. Til sidst får du en liste over de sange, YouTube Music ikke har.",
+      "Du kan lukke vinduet eller hele appen. Arbejdet fortsætter fra den sang, hvor det stoppede.",
+      "Er du logget ind, lander sangene blandt dine likes og playlister på YouTube Music. Uden konto bliver de i Zenith på din computer."
+    ],
+    "inne": "Fra andre steder",
+    "zrodla": "Det samme vindue tager imod links fra Apple Music, Deezer og TIDAL, en indsat liste med sange, dine playlister og din historik i YouTube Music fra Google Takeout og mapper med dine egne filer."
+  },
+  "zgubiona": {
+    "h1": "Her er det nat",
+    "p": "Der er ingen side på denne adresse. <a>Gå til forsiden</a>."
+  }
+}

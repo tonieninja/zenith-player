@@ -1,6 +1,6 @@
 {
   "name": "Nederlands",
-  "tytul": "Zenith, een kleine YouTube Music-speler voor je computer",
+  "tytul": "Zenith Player, een kleine YouTube Music-speler voor je computer",
   "opis": "Gratis opensourcespeler voor YouTube Music op Windows, Linux en macOS. Eigen venster en eigen geluidsmotor, ongeveer {ram} MB geheugen met open venster, meelopende songteksten en geen reclame.",
   "pomin": "Naar de inhoud",
   "menu": "Menu",
@@ -49,9 +49,9 @@
     "okna": ["Minispeler", "Vierkante hoes"]
   },
   "wyglad": {
-    "h2": "Acht vensterstijlen",
+    "h2": "Twaalf vensterstijlen",
     "wybor": "Vensterstijl",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Zwart-wit", "Mono", "Gazette", "Brut"],
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Zwart-wit", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
     "alt": "De speler van Zenith in de gekozen stijl: links de hoes en de wachtrij, rechts de meelopende songtekst",
     "pora": ["Licht", "Donker"],
     "pokaz": "Thema van het venster"
@@ -88,7 +88,7 @@
           ["Hoofdstukken", "van lange mixen en concerten"],
           ["Voortgangsbalk met golfvorm", "de vorm van het hele nummer"],
           ["Muziekvideo’s", "in plaats van de hoes, of als korte lus zonder geluid"],
-          ["Slaaptimer", "15 tot 90 minuten, na dit nummer of aan het eind van de wachtrij"],
+          ["Slaaptimer", "5 tot 120 minuten, na dit nummer of aan het eind van de wachtrij"],
           ["A-B-herhaling", "tussen twee punten in een nummer"],
           ["Reacties", "van YouTube, naast de wachtrij"],
           ["Luisterkamer", "hetzelfde nummer op hetzelfde moment met vrienden, met een kamercode"]
@@ -137,7 +137,7 @@
         "Geluid",
         [
           ["15-bands equalizer", "met voorinstellingen, AutoEq- en Equalizer APO-profielen"],
-          ["Crossfade en zonder stilte", "2 tot 12 seconden, of helemaal geen stilte"],
+          ["Crossfade en zonder stilte", "1 tot 15 seconden, of helemaal geen stilte"],
           ["Volumenormalisatie", "elk nummer op het niveau dat jij kiest"],
           ["Karaoke", "haalt de zang eruit op je eigen computer"],
           ["Oefenmodus", "zet de zang, de drums, de bas of de rest zachter"],
@@ -173,7 +173,7 @@
       [
         "Uiterlijk en bediening",
         [
-          ["8 stijlen en 6 indelingen", "licht en donker"],
+          ["12 stijlen en 6 indelingen", "licht en donker"],
           ["{motywy} kleurthema’s", "of kleuren van de hoes of de achtergrond"],
           ["Visualizer", "beweegt mee met het geluid"],
           ["Minispeler", "altijd bovenop"],
@@ -299,8 +299,8 @@
     "zdjecie": "De zon op deze site is gefotografeerd door het Solar Dynamics Observatory van NASA."
   },
   "porownanie": {
-    "h1": "Zenith naast de andere",
-    "opis": "Zenith, Aeri, limusic en Pear Desktop naast elkaar: geheugen, songteksten, geluid, casten, thema’s en wat Zenith niet heeft.",
+    "h1": "Zenith Player naast Aeri (ytm-rs), limusic en Pear Desktop",
+    "opis": "Zenith Player, Aeri, limusic en Pear Desktop naast elkaar: geheugen, songteksten, geluid, casten, thema’s en wat Zenith niet heeft.",
     "wstep": "Vier gratis opensourcespelers voor YouTube Music op Windows, Linux en macOS. Een ervan maak ik zelf, dus de rijen waarin de andere voorlopen staan er ook bij.",
     "co": "Wat",
     "wiersze": [
@@ -308,14 +308,14 @@
         "Gemaakt met",
         "Eigen venster en eigen geluidsmotor, in Rust",
         "Eigen venster (egui) en geluid in Rust",
-        "De webview van het systeem (Tauri), geluid via libmpv. Een native versie is in bèta",
+        "Eigen venster (GPUI) in Rust, geluid via libmpv",
         "De website van YouTube Music in Electron"
       ],
       [
         "Geheugen terwijl er een nummer speelt",
         "ongeveer {ram} MB",
-        "ongeveer 80 MB, op dezelfde manier gemeten",
-        "geen getal gepubliceerd",
+        "ongeveer 36 MB in 0.5.1, op dezelfde manier gemeten. De makers noemen gemiddeld 27 MB",
+        "ongeveer 125 MB in 2.0.1, op dezelfde manier gemeten",
         "ongeveer 515 MB, op dezelfde manier gemeten"
       ],
       [
@@ -329,7 +329,7 @@
         "Equalizer",
         "15 banden en een correctie voor je koptelefoon",
         "10 banden met voorinstellingen",
-        "Niet in de README en niet in de code",
+        "10 banden met voorinstellingen en correcties voor koptelefoons",
         "Een plug-in"
       ],
       [
@@ -356,7 +356,7 @@
       [
         "Je telefoon",
         "Afstandsbediening in de browser van je telefoon, met songtekst",
-        "Geen afstandsbediening",
+        "Via de eigen Android-app, nog in alfa",
         "De eigen Android-app kan de muziek overnemen",
         "Een API voor je eigen tools"
       ],
@@ -383,9 +383,9 @@
       ],
       [
         "Uiterlijk",
-        "8 vensterstijlen, 6 indelingen, {motywy} kleurthema’s",
+        "12 vensterstijlen, 6 indelingen, {motywy} kleurthema’s",
         "30 thema’s en een site waar mensen er meer delen",
-        "Kleurpaletten, lettertypen, kleuren van de achtergrond",
+        "Kleurpaletten, lettertypen, kleuren van de hoes",
         "Je eigen CSS"
       ],
       [
@@ -395,8 +395,8 @@
         "Nee",
         "Ongeveer 40 ingebouwd"
       ],
-      ["Talen van de interface", "{jezyki}", "23", "26", "Meer dan 60"],
-      ["Ondertekend op Windows", "Nee, het systeem waarschuwt je", "Ja", "Nee", "Nee"],
+      ["Talen van de interface", "{jezyki}", "23", "27", "Meer dan 60"],
+      ["Ondertekend op Windows", "Nee, het systeem waarschuwt je", "Nee", "Nee", "Nee"],
       ["Licentie", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
     ],
     "data": "Gecontroleerd op {data}, in de README’s, de broncode en de release-opmerkingen van elk programma.",
@@ -408,7 +408,7 @@
       ],
       [
         "Aeri",
-        "Een ondertekend installatieprogramma, veel kant-en-klare thema’s, of een kamer waarin vrienden ook nummers toevoegen."
+        "Veel thema’s van de community, of een kamer waarin vrienden ook nummers toevoegen."
       ],
       [
         "limusic",
@@ -449,7 +449,7 @@
       "Ben je ingelogd, dan komen de nummers in je vind-ik-leuks en playlists op YouTube Music. Zonder account blijven ze in Zenith op je computer."
     ],
     "inne": "Van andere plekken",
-    "zrodla": "Hetzelfde venster neemt links van Apple Music, Deezer en TIDAL aan, een geplakte lijst met nummers, je YouTube Music-geschiedenis uit Google Takeout en mappen met je eigen bestanden."
+    "zrodla": "Hetzelfde venster neemt links van Apple Music, Deezer en TIDAL aan, een geplakte lijst met nummers, je YouTube Music-playlists en -geschiedenis uit Google Takeout en mappen met je eigen bestanden."
   },
   "zgubiona": {
     "h1": "Hier is het nacht",

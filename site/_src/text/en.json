@@ -1,6 +1,6 @@
 {
   "name": "English",
-  "tytul": "Zenith, a lightweight desktop player for YouTube Music",
+  "tytul": "Zenith Player, a lightweight desktop app for YouTube Music",
   "opis": "Free, open source player for YouTube Music on Windows, Linux and macOS. Its own window and its own sound engine, about {ram} MB of memory with the window open, synced lyrics and no ads.",
   "pomin": "Skip to the content",
   "menu": "Menu",
@@ -49,9 +49,9 @@
     "okna": ["Mini player", "Square cover"]
   },
   "wyglad": {
-    "h2": "Eight window styles",
+    "h2": "Twelve window styles",
     "wybor": "Window style",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Black and white", "Mono", "Gazette", "Brut"],
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Black and white", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
     "alt": "Zenith’s player in the chosen style: the cover and the queue on the left, synced lyrics on the right",
     "pora": ["Light", "Dark"],
     "pokaz": "Theme of the window"
@@ -85,7 +85,7 @@
           ["Chapters", "of long mixes and concerts"],
           ["Waveform seek bar", "the shape of the whole song"],
           ["Music videos", "in place of the cover, or a short silent loop"],
-          ["Sleep timer", "15 to 90 minutes, after this song or when the queue ends"],
+          ["Sleep timer", "5 to 120 minutes, after this song or when the queue ends"],
           ["A-B loop", "between any two points of a song"],
           ["Comments", "from YouTube, next to the queue"],
           ["Listening room", "the same song at the same time with friends, by a room code"]
@@ -134,7 +134,7 @@
         "Sound",
         [
           ["15-band equalizer", "with presets, AutoEq and Equalizer APO profiles"],
-          ["Crossfade and gapless", "2 to 12 seconds, or no gap at all"],
+          ["Crossfade and gapless", "1 to 15 seconds, or no gap at all"],
           ["Loudness normalization", "every song at the level you pick"],
           ["Karaoke", "takes the vocals out on your computer"],
           ["Practice mode", "turns down the vocals, the drums, the bass or the rest"],
@@ -167,7 +167,7 @@
       [
         "Looks and control",
         [
-          ["8 styles and 6 layouts", "light and dark"],
+          ["12 styles and 6 layouts", "light and dark"],
           ["{motywy} color themes", "or colors from the cover or the wallpaper"],
           ["Visualizer", "moves with the sound"],
           ["Mini player", "always on top"],
@@ -293,8 +293,8 @@
     "zdjecie": "The Sun on this site was photographed by NASA’s Solar Dynamics Observatory."
   },
   "porownanie": {
-    "h1": "Zenith next to the others",
-    "opis": "Zenith, Aeri, limusic and Pear Desktop side by side: memory, lyrics, sound, casting, themes, and what Zenith doesn’t have.",
+    "h1": "Zenith Player vs Aeri (ytm-rs), limusic and Pear Desktop",
+    "opis": "Zenith Player, Aeri, limusic and Pear Desktop side by side: memory, lyrics, sound, casting, themes, and what Zenith doesn’t have.",
     "wstep": "Four free, open source players for YouTube Music on Windows, Linux and macOS. I make one of them, so the rows where the others are ahead are here too.",
     "co": "What",
     "wiersze": [
@@ -302,14 +302,14 @@
         "Built with",
         "Its own window and its own sound engine, in Rust",
         "Its own window (egui) and sound in Rust",
-        "The system web view (Tauri), sound through libmpv. A native version is in beta",
+        "Its own window (GPUI) in Rust, sound through libmpv",
         "The YouTube Music website in Electron"
       ],
       [
         "Memory with a song playing",
         "about {ram} MB",
-        "about 80 MB, measured the same way",
-        "no number published",
+        "about 36 MB in 0.5.1, measured the same way. Its authors say 27 MB on average",
+        "about 125 MB in 2.0.1, measured the same way",
         "about 515 MB, measured the same way"
       ],
       [
@@ -323,7 +323,7 @@
         "Equalizer",
         "15 bands and a correction for your headphones",
         "10 bands with presets",
-        "Not in its README or its code",
+        "10 bands with presets and corrections for headphones",
         "A plugin"
       ],
       [
@@ -350,7 +350,7 @@
       [
         "Your phone",
         "Remote control in the phone’s browser, with lyrics",
-        "No remote",
+        "Through its own Android app, in alpha",
         "Its own Android app can take over the music",
         "An API for your own tools"
       ],
@@ -377,9 +377,9 @@
       ],
       [
         "Looks",
-        "8 window styles, 6 player layouts, {motywy} color themes",
+        "12 window styles, 6 player layouts, {motywy} color themes",
         "30 themes and a site where people share more",
-        "Color palettes, fonts, colors from the wallpaper",
+        "Color palettes, fonts, colors from the cover",
         "Your own CSS"
       ],
       [
@@ -389,8 +389,8 @@
         "No",
         "About 40 built in"
       ],
-      ["Interface languages", "{jezyki}", "23", "26", "Over 60"],
-      ["Signed on Windows", "No, the system warns you", "Yes", "No", "No"],
+      ["Interface languages", "{jezyki}", "23", "27", "Over 60"],
+      ["Signed on Windows", "No, the system warns you", "No", "No", "No"],
       ["License", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
     ],
     "data": "Checked on {data}, from the READMEs, the source code and the release notes of each program.",
@@ -402,7 +402,7 @@
       ],
       [
         "Aeri",
-        "A signed installer, a large set of ready themes, or a room where friends add songs too."
+        "A large set of themes that people share, or a room where friends add songs too."
       ],
       [
         "limusic",
@@ -443,7 +443,7 @@
       "If you’re signed in, the songs land in your YouTube Music likes and playlists. Without an account they stay in Zenith on your computer."
     ],
     "inne": "From other places",
-    "zrodla": "The same window takes links from Apple Music, Deezer and TIDAL, a pasted list of songs, your YouTube Music history from Google Takeout and folders with your own files."
+    "zrodla": "The same window takes links from Apple Music, Deezer and TIDAL, a pasted list of songs, your YouTube Music playlists and history from Google Takeout and folders with your own files."
   },
   "zgubiona": {
     "h1": "It’s night here",

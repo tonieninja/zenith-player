@@ -1,0 +1,452 @@
+{
+  "name": "Suomi",
+  "tytul": "Zenith Player, kevyt työpöytäsovellus YouTube Musicille",
+  "opis": "Ilmainen avoimen lähdekoodin soitin YouTube Musicille Windowsiin, Linuxiin ja macOS:ään. Oma ikkuna ja oma äänimoottori, noin {ram} Mt muistia ikkuna auki, synkronoidut sanoitukset eikä mainoksia.",
+  "pomin": "Siirry sisältöön",
+  "menu": "Valikko",
+  "nawig": {
+    "funkcje": "Ominaisuudet",
+    "porownanie": "Vertailu",
+    "spotify": "Spotifysta",
+    "pomoc": "Ohje",
+    "pobierz": "Lataa"
+  },
+  "jezyk": "Kieli",
+  "hero": {
+    "h1": "YouTube&nbsp;Music, vain&nbsp;{ram}&nbsp;Mt",
+    "lead": "Ilmainen soitin Windowsiin, Linuxiin ja macOS:ään. Ei mainoksia, eikä tiliä tarvita.",
+    "okno": "Zenith soittaa keksittyä kappaletta ”Halfway to Noon”: vasemmalla kansi, oikealla sana sanalta täyttyvä synkronoitu sanoitus",
+    "pobierz": "Lataa Zenith",
+    "inne": "Muut järjestelmät, ARM ja kannettava versio",
+    "podpis": "Ei vielä allekirjoitettu, joten näet varoituksen. <a>Mitä napsautetaan</a>"
+  },
+  "systemy": {
+    "windows-x64": ["Lataa Windowsille", "64-bittiselle Windows 10:lle ja 11:lle, versio {wersja}"],
+    "windows-arm64": ["Lataa ARM-Windowsille", "ARM64-Windowsille, versio {wersja}"],
+    "windows-x86": ["Lataa 32-bittiselle Windowsille", "32-bittiselle Windows 10:lle, versio {wersja}"],
+    "mac": ["Lataa macOS:lle", "Yksi .dmg Apple siliconille ja Intelille, versio {wersja}"],
+    "linux": ["Lataa Linuxille", "Valitse deb, rpm, Arch tai AppImage, versio {wersja}"],
+    "telefon": ["Hae se tietokoneellesi", "Jaa tai kopioi linkki"]
+  },
+  "skopiowano": "Linkki kopioitu",
+  "waga": {
+    "bloki": {
+      "przegladarka": "YouTube Music selaimessa",
+      "zenith": "Zenith 5"
+    },
+    "skala": "Suorakulmiot ovat yhtä suuria kuin kunkin soittimen viemä muisti",
+    "jak": "Miten mittasin",
+    "pomiar": "Windows 11, ikkuna auki, yksi kappale soi sanoitus näkyvissä, sovelluksen kaikki prosessit laskettu yhteen. Selain oli Chromium 159, yksi välilehti, uusi profiili eikä laajennuksia. Luvut ovat Tehtävienhallinnan Muisti-sarakkeesta.",
+    "robocze": "Zenith 5:n luku on testiversiosta. Mittaan sen uudelleen julkaistusta versiosta."
+  },
+  "muzyka": {
+    "h2": "Kaikki musiikkisi yhdessä paikassa",
+    "p": "YouTube Music -kirjastosi, soittolistat, jotka <a>tuot Spotifysta</a>, sekä levylläsi olevat FLAC- ja MP3-tiedostot.",
+    "okno": "Albumien kannet ruudukossa ja jono niiden vieressä, jos kiinnität sen."
+  },
+  "tekst": {
+    "p": "Halutessasi sana sanalta ja käännös alla. Pieni ikkuna pitää sanat kaiken muun päällä.",
+    "okna": ["Minisoitin", "Neliökansi"]
+  },
+  "wyglad": {
+    "h2": "Kaksitoista ikkunatyyliä",
+    "wybor": "Ikkunan tyyli",
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Mustavalkoinen", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
+    "alt": "Zenithin soitin valitussa tyylissä: vasemmalla kansi ja jono, oikealla synkronoitu sanoitus",
+    "pora": ["Vaalea", "Tumma"],
+    "pokaz": "Ikkunan teema"
+  },
+  "dzwiek": {
+    "p": "Vedä auringonpurkauksia sävelmän soidessa.",
+    "graj": "Toista",
+    "pauza": "Tauko",
+    "ustawienia": "Taajuuskorjaimen esiasetukset",
+    "presety": ["Lämmin", "Tasainen", "Lisää bassoa", "Ääni edessä", "Vanha radio"],
+    "pasmo": "{hz}, vahvistus desibeleinä"
+  },
+  "pudelko": "Mitä muuta siinä on",
+  "lista": {
+    "h2": "Osaako se tämänkin?",
+    "podpis": "Kirjoita sana tai kaksi",
+    "przyklad": "flac, uni, discord",
+    "brak": "Mikään ei täsmää. <a>Kysy keskusteluissa</a>, ehkä sillä on toinen nimi.",
+    "reszta": "{dodatki} ominaisuudella on oma kytkin, ja useimmat ovat aluksi pois päältä. <a>Kaikki ominaisuudet tarkemmin</a>",
+    "grupy": [
+      [
+        "Kuuntelu",
+        [
+          ["Radio, joka jatkuu", "samankaltaisia kappaleita jonon viimeisen jälkeen"],
+          ["Anteeksiantava haku", "kirjoitusvirheet, puuttuvat tarkkeet ja korvakuulolta kirjoitetut sanat"],
+          ["Kappaleen tunnistus", "kertoo, mitä toisessa sovelluksessa soi, Windowsissa ja Linuxissa"],
+          ["Listat", "maittain, lisäksi tunnelmat, tyylilajit ja uutuudet"],
+          ["Podcastit", "jaksot muistavat, mihin jäit"],
+          ["Suora radio", "asemia kaikkialta maailmasta ja nyt soiva kappale"],
+          ["Konsertit", "livetallenteita archive.orgista"],
+          ["Luvut", "pitkiin mikseihin ja konsertteihin"],
+          ["Edistymispalkki aaltomuotona", "koko kappaleen muoto"],
+          ["Musiikkivideot", "kannen paikalla tai lyhyenä äänettömänä silmukkana"],
+          ["Uniajastin", "5–120 minuuttia, tämän kappaleen jälkeen tai jonon lopussa"],
+          ["A-B-toisto", "minkä tahansa kahden kohdan välillä"],
+          ["Kommentit", "YouTubesta, jonon vieressä"],
+          ["Kuunteluhuone", "sama kappale samaan aikaan ystävien kanssa huonekoodilla"]
+        ]
+      ],
+      [
+        "Sanoitukset",
+        [
+          ["Synkronoidut sanoitukset", "rivi riviltä tai sana sanalta"],
+          ["Käännös", "jokaisen rivin alla"],
+          ["Latinalaiset kirjaimet ja furigana", "jotta voit laulaa mukana toisellakin kirjoituksella"],
+          ["Sanoituseditori", "korjaa ajoitus tai kirjoita omat sanat"],
+          ["Kelluva sanoitus", "muiden ikkunoiden päällä"],
+          ["Toinen näyttö", "suuri sanoitus omassa ikkunassaan"]
+        ]
+      ],
+      [
+        "Rauha",
+        [
+          ["Ei mainoksia", "eikä Zenith-tiliä"],
+          ["SponsorBlock", "ohittaa puheet ja sponsorit musiikkivideoissa"],
+          ["Estä artisteja", "he eivät soi koskaan, eivät radiossakaan"],
+          ["Ohita tekoälymusiikki", "yhteisön ylläpitämän artistilistan mukaan"],
+          ["Kappaleet, joissa on sopimatonta sisältöä", "piilotettuna tai YouTuben rajoitetussa tilassa"],
+          ["Yksityinen istunto", "mitään ei tallennu historiaan"]
+        ]
+      ],
+      [
+        "Oma musiikkisi",
+        [
+          ["YouTube Music -kirjasto", "tykkäykset, soittolistat ja lataukset, kun olet kirjautunut"],
+          ["Toimii ilman tiliä", "tallentamasi pysyy omalla tietokoneellasi"],
+          ["FLAC-, MP3- ja Opus-tiedostot", "omalta levyltäsi, .lrc-sanoituksineen"],
+          ["Lataukset", "kuunteluun ilman verkkoa tai kopioina MP3-, FLAC- ja WAV-muodossa"],
+          ["Älykkäät soittolistat", "täyttyvät itsestään säännön mukaan, myös tempon ja tyylilajin"],
+          ["Kokoelmat ja tunnisteet", "omat kansiot mille tahansa kappaleelle"],
+          ["Spotify", "tykätyt kappaleet ja soittolistat siirtyvät tänne ja takaisinkin"],
+          ["Apple Music, Deezer ja TIDAL", "linkeistä tulee soittolistoja"],
+          ["Aeri ja limusic", "soittolistat ja historia siirtyvät samalla tietokoneella"],
+          ["Plex, Jellyfin ja Navidrome", "kappaleita omalta palvelimeltasi"],
+          ["Kooste", "minuutit, suosituimmat artistit ja putket kuukaudelta, vuodelta tai koko ajalta"],
+          ["Toistokerrat", "omasi YouTuben lukujen vieressä"]
+        ]
+      ],
+      [
+        "Ääni",
+        [
+          ["15-alueinen taajuuskorjain", "esiasetuksilla sekä AutoEq- ja Equalizer APO -profiileilla"],
+          ["Ristihäivytys ja tauoton toisto", "1–15 sekuntia tai ei taukoa lainkaan"],
+          ["Äänekkyyden tasaus", "jokainen kappale valitsemallasi tasolla"],
+          ["Karaoke", "poistaa laulun omalla tietokoneellasi"],
+          ["Harjoittelutila", "vaimentaa laulun, rummut, basson tai loput"],
+          ["VST3-efektit", "enintään neljä omaasi, Windowsissa"],
+          ["Nopeus ja sävellaji", "kumpikin erikseen, lisäksi kaiku, Slowed ja Nightcore"],
+          ["Bittitarkka ulostulo", "kappaleen omalla näytteenottotaajuudella, Windowsissa, Linuxissa kokeellisesti"],
+          ["Yötila", "hiljaiset kohdat kovemmalle, kovat hiljemmalle"],
+          ["Ohita hiljaisuus", "kun se kestää yli 0,3 sekuntia"],
+          ["Mono ja tasapaino", "sama ääni molempiin korviin tai enemmän toiselle puolelle"],
+          ["Vaimennus puhuessa", "musiikki hiljenee, kun puhut"],
+          ["Äänen ulostulo", "valitsemasi laite ja varalaite, kun se irrotetaan"]
+        ]
+      ],
+      [
+        "Muut laitteet ja sovellukset",
+        [
+          ["Kaukosäädin puhelimessa", "puhelimen selaimessa, kotona tai netin yli"],
+          ["Chromecast, DLNA ja AirPlay", "televisioon tai kaiuttimeen"],
+          ["Lähetä YouTube Musicista", "puhelimen sovelluksesta Zenithiin"],
+          ["Jatka muualla", "antaa kappaleen toisen tietokoneesi Zenithille"],
+          ["Discord", "näyttää, mitä kuuntelet, kannen kera"],
+          ["Last.fm, Libre.fm ja ListenBrainz", "scrobblaus, myös muille sovelluksille"],
+          ["OBS ja Stream Deck", "kortti soivasta kappaleesta lähetykseesi sekä näppäimet"],
+          ["Home Assistant", "webhookin kautta"],
+          ["Paikallinen API ja MCP-palvelin", "omille skripteillesi, pois päältä, kunnes otat sen käyttöön"],
+          ["Selainlaajennus", "avaa YouTube-linkit Zenithissä"],
+          ["DualSense ja OpenRGB", "pyyhkäise seuraavaan, valot kannen värissä"]
+        ]
+      ],
+      [
+        "Ulkoasu ja ohjaus",
+        [
+          ["12 tyyliä ja 6 asettelua", "vaaleina ja tummina"],
+          ["{motywy} väriteemaa", "tai värit kannesta tai taustakuvasta"],
+          ["Visualisointi", "liikkuu äänen mukana"],
+          ["Minisoitin", "aina päällimmäisenä"],
+          ["Komentopaletti", "Ctrl+K löytää kappaleet, komennot ja asetukset"],
+          ["Yleiset pikanäppäimet", "toimivat kaikissa ikkunoissa, ja voit vaihtaa ne"],
+          ["Omat lisäosat", "skriptejä hiekkalaatikossa ja kauppa valmiille"],
+          ["{jezyki} kieltä", "myös arabia oikealta vasemmalle"],
+          ["Päivitykset", "latautuvat itsestään ja asentuvat, kun suljet Zenithin"]
+        ]
+      ],
+      [
+        "Ei vielä",
+        [
+          ["Android ja iOS", "puhelinversiota ei ole"],
+          ["Flathub ja AUR", "paketit ovat valmiina, mutta niitä ei ole julkaistu"],
+          ["Allekirjoitettu asennusohjelma", "Windows ja macOS varoittavat sinua"]
+        ]
+      ]
+    ]
+  },
+  "pytania": {
+    "h2": "Kysymyksiä",
+    "lista": [
+      [
+        "Tarvitsenko Premiumin tai Google-tilin?",
+        [
+          "Et. Ilman kirjautumista tallentamasi albumit, soittolistat ja kappaleet pysyvät tietokoneellasi. Kun kirjaudut, saat mukaan YouTube Music -kirjastosi ja tykkäyksesi.",
+          "Zenith soittaa parasta ilmaista virtaa, noin 130 kb/s:n Opusta. Premium-tilillä se valitsee 256 kb/s, kun YouTube tarjoaa sitä, mutta kukaan ei ole vielä vahvistanut tätä Premium-tilillä."
+        ]
+      ],
+      [
+        "Eikö sisällä tosiaan ole selainta?",
+        [
+          "Ikkuna ja ääni ovat Zenithin omaa koodia. Järjestelmän verkkonäkymä (Windowsissa WebView2) avautuu kahdessa tapauksessa. Näet sen hetken, kun kirjaudut Googleen. Se toimii myös piilossa muutaman sekunnin käynnistyksen jälkeen, muutaman tunnin välein ja joskus ennen kappaletta hakeakseen tunnisteen, jota YouTube voi pyytää. Sitten se sulkeutuu."
+        ]
+      ],
+      [
+        "Onko tämä sallittua? Voiko tilini joutua estoon?",
+        [
+          "YouTuben ehdot eivät salli epävirallisia asiakasohjelmia, joten käytät Zenithiä omalla vastuullasi. Se keskustelee YouTube Musicin kanssa samoin kuin verkkosivusto, ja evästeesi menevät vain Googlelle. Jos et halua vaarantaa päätiliäsi, älä kirjaudu."
+        ]
+      ],
+      [
+        "Mitä tietokoneeltani lähtee?",
+        [
+          "Musiikkipyynnöt YouTube Musiciin, kappaleen nimi, artisti ja pituus niihin sanoituslähteisiin, jotka jätät päälle, sekä kysely GitHubiin, onko uudempaa versiota tai korjausta johonkin YouTuben muuttamaan. Kaatumisen jälkeen Zenith lähettää raportin ilman nimeäsi tai tiliäsi, ja kerran versiota kohden se laskee asennuksen. Yksi kytkin sammuttaa molemmat. Kaikki muu tapahtuu vasta, kun otat sen käyttöön. <a>Tietosuojakäytäntö</a>"
+        ]
+      ],
+      [
+        "Mikä ei vielä toimi?",
+        [
+          "Musiikin lähettämistä televisioon tai kaiuttimeen, AirPlayta PIN-koodilla ja lähettämistä puhelimen YouTube Musicista on kokeiltu vain simuloiduilla laitteilla. Oikealla laitteella ne voivat epäonnistua.",
+          "Minulla ei ole Macia, joten macOS-version kääntää ja tarkistaa GitHub, en minä. Flatpak- ja AUR-paketit ovat valmiina, mutta niitä ei ole julkaistu."
+        ]
+      ],
+      [
+        "Kuka tätä tekee?",
+        [
+          "Yksi ihminen, tonieninja, testaajien avulla. Koko lähdekoodi on <a>GitHubissa</a> AGPL-3.0-lisenssillä. Se on ilmainen, eikä maksullista versiota ole.",
+          "Kysymykset, virheet ja ideat ovat tervetulleita <a>Discordiin</a> ja <a>GitHubin issueihin</a>."
+        ]
+      ]
+    ]
+  },
+  "pobierz": {
+    "h2": "Lataa",
+    "grupy": {
+      "windows": [
+        "Windows 10 ja 11",
+        {
+          "win-x64": "Asennusohjelma",
+          "win-x64-p": "Kannettava, yksi .exe",
+          "win-arm": "Asennusohjelma ARM:lle",
+          "win-arm-p": "Kannettava ARM:lle",
+          "win-x86": "Asennusohjelma, 32-bittinen",
+          "win-x86-p": "Kannettava, 32-bittinen"
+        }
+      ],
+      "linux": [
+        "Linux",
+        {
+          "deb": "Debian, Ubuntu, Mint (.deb)",
+          "rpm": "Fedora, openSUSE (.rpm)",
+          "arch": "Arch (.pkg.tar.zst)",
+          "appimage": "Kaikki muut (AppImage)",
+          "deb-arm": "ARM64 .deb",
+          "rpm-arm": "ARM64 .rpm",
+          "appimage-arm": "ARM64 AppImage"
+        }
+      ],
+      "mac": [
+        "macOS 11 tai uudempi",
+        {
+          "dmg": "Apple silicon ja Intel (.dmg)"
+        }
+      ]
+    },
+    "ostrzezenie": {
+      "p": "Zenithiä ei ole vielä allekirjoitettu varmenteella, joten Windows ja macOS eivät tiedä, kuka sen on tehnyt. Ilmainen allekirjoitus SignPathin kautta on tulossa.",
+      "lista": [
+        ["Windows", "Napsauta sinisessä ikkunassa Lisätietoja ja sitten Suorita silti."],
+        [
+          "macOS",
+          "Avaa se kerran, siirry sitten Järjestelmäasetuksiin kohtaan Tietosuoja ja suojaus ja napsauta Avaa silti."
+        ]
+      ],
+      "sprawdz": "Tarkista tiedosto vertaamalla sitä saman julkaisun <code>SHA256SUMS</code>-tiedostoon tai suorittamalla <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Se näyttää, onko GitHub kääntänyt tiedoston tästä lähdekoodista."
+    },
+    "scoop": "Windowsissa myös Scoopilla:",
+    "brew": "macOS:ssä myös Homebrew’lla:",
+    "wszystkie": "Kaikki tiedostot ja vanhemmat versiot",
+    "wydano": "Julkaistu {data}. <a>Mitä uutta</a>",
+    "sprawdzone": "Kappaleet soivat hyvin automaattisessa tarkistuksessa {data}."
+  },
+  "stopka": {
+    "zastrzezenie": "Zenith on itsenäinen projekti, jolla ei ole yhteyttä Googleen tai YouTubeen ja jota ne eivät ole hyväksyneet tai sponsoroineet. YouTube, YouTube Music ja Google ovat Google LLC:n tavaramerkkejä.",
+    "zmyslone": "Tämän sivuston kappaleet, kannet ja sanoitukset ovat keksittyjä. Sävelmä syntetisoidaan selaimessasi.",
+    "kod": "Lähdekoodi",
+    "rozmowy": "Keskustelut",
+    "prywatnosc": "Tietosuoja",
+    "kawa": "Tarjoa minulle kahvi",
+    "licencja": "Lisenssi: AGPL-3.0",
+    "zdjecie": "Tämän sivuston Auringon on kuvannut NASAn Solar Dynamics Observatory."
+  },
+  "porownanie": {
+    "h1": "Zenith Player, Aeri (ytm-rs), limusic ja Pear Desktop vertailussa",
+    "opis": "Zenith Player, Aeri, limusic ja Pear Desktop rinnakkain: muisti, sanoitukset, ääni, lähettäminen laitteisiin, teemat ja se, mitä Zenithistä puuttuu.",
+    "wstep": "Neljä ilmaista avoimen lähdekoodin soitinta YouTube Musicille Windowsiin, Linuxiin ja macOS:ään. Teen niistä yhtä, joten mukana ovat myös rivit, joilla muut ovat edellä.",
+    "co": "Mitä",
+    "wiersze": [
+      [
+        "Millä se on tehty",
+        "Oma ikkuna ja oma äänimoottori, Rustilla",
+        "Oma ikkuna (egui) ja ääni Rustilla",
+        "Oma ikkuna (GPUI) Rustilla, ääni libmpv:n kautta",
+        "YouTube Musicin verkkosivusto Electronissa"
+      ],
+      [
+        "Muisti kappaleen soidessa",
+        "noin {ram} Mt",
+        "noin 36 Mt versiossa 0.5.1, mitattu samalla tavalla. Tekijät ilmoittavat keskimäärin 27 Mt",
+        "noin 125 Mt versiossa 2.0.1, mitattu samalla tavalla",
+        "noin 515 Mt, mitattu samalla tavalla"
+      ],
+      [
+        "Synkronoidut sanoitukset",
+        "Sana sanalta, kun otat sen käyttöön, {zrodel} lähteestä, myös muiden ikkunoiden päällä ja toisella näytöllä",
+        "Sana sanalta, Better Lyricsin lähteistä",
+        "Sana sanalta, jos lähteessä on, 9 lähdettä ja editori",
+        "Lisäosa"
+      ],
+      [
+        "Taajuuskorjain",
+        "15 aluetta ja korjaus kuulokkeillesi",
+        "10 aluetta ja esiasetukset",
+        "10 aluetta, esiasetukset ja kuulokekorjaukset",
+        "Lisäosa"
+      ],
+      [
+        "Kappaleiden välissä",
+        "Ristihäivytys, tauoton toisto, aloitus tahdissa",
+        "Ristihäivytys ja tauoton toisto",
+        "Ristihäivytys ja tauoton toisto",
+        "Ristihäivytys lisäosana"
+      ],
+      [
+        "Laulun poistaminen",
+        "Kyllä, tietokoneellasi",
+        "Kyllä, tietokoneellasi",
+        "Kyllä, tietokoneellasi",
+        "Ei"
+      ],
+      [
+        "Televisiot ja kaiuttimet",
+        "Chromecast, DLNA ja AirPlay, kokeiltu vain simuloiduilla laitteilla",
+        "AirPlay- ja Chromecast-kaiuttimet",
+        "Ei",
+        "Ei"
+      ],
+      [
+        "Puhelimesi",
+        "Kaukosäädin puhelimen selaimessa, sanoituksineen",
+        "Oman Android-sovelluksen kautta, alfaversio",
+        "Oma Android-sovellus voi ottaa musiikin haltuunsa",
+        "API omille työkaluillesi"
+      ],
+      [
+        "Kuuntelu yhdessä",
+        "Kyllä, huonekoodilla",
+        "Kyllä, enintään 16 henkeä, ja vieraat voivat lisätä kappaleita, jos isäntä sallii",
+        "Kyllä",
+        "Kyllä, lisäosa"
+      ],
+      [
+        "Siirtyminen Spotifysta",
+        "Tykätyt kappaleet ja soittolistat",
+        "Tykätyt kappaleet ja soittolistat",
+        "Soittolistat, linkistä tai datatiedostostasi",
+        "Ei"
+      ],
+      [
+        "Omat tiedostosi",
+        "Soittaa ne levyltä ja lataa ne palveluun",
+        "Lataa ne YouTube Musiciin",
+        "Soittaa ne levyltä",
+        "Lataa ne palveluun kuten verkkosivusto"
+      ],
+      [
+        "Ulkoasu",
+        "12 ikkunatyyliä, 6 soittimen asettelua, {motywy} väriteemaa",
+        "30 teemaa ja sivusto, jolla ihmiset jakavat lisää",
+        "Väripaletit, fontit, värit kannesta",
+        "Oma CSS"
+      ],
+      [
+        "Lisäosat",
+        "{dodatki} ominaisuutta kytkimellä, kauppa ja omat lisäosat hiekkalaatikossa",
+        "Ei",
+        "Ei",
+        "Noin 40 sisäänrakennettua"
+      ],
+      ["Käyttöliittymän kielet", "{jezyki}", "23", "27", "Yli 60"],
+      ["Allekirjoitettu Windowsissa", "Ei, järjestelmä varoittaa sinua", "Ei", "Ei", "Ei"],
+      ["Lisenssi", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
+    ],
+    "data": "Tarkistettu {data} kunkin ohjelman README:stä, lähdekoodista ja julkaisutiedoista.",
+    "ktory": "Minkä valitset",
+    "wybor": [
+      [
+        "Pear Desktop",
+        "Itse YouTube Musicin verkkosivusto kaikkine Googlen sisältöineen ja lisäosat päälle."
+      ],
+      [
+        "Aeri",
+        "Paljon ihmisten jakamia teemoja tai huone, johon ystävätkin lisäävät kappaleita."
+      ],
+      [
+        "limusic",
+        "Jos kuuntelet myös Androidilla ja haluat musiikin siirtyvän puhelimen ja tietokoneen välillä."
+      ],
+      [
+        "Zenith",
+        "Jos soittimen pitää viedä vähän muistia koko päivän, totella puhelintasi tai sovittaa ääni kuulokkeillesi."
+      ]
+    ],
+    "jak": "Mistä luvut tulevat",
+    "blad": "Onko jokin väärin tai vanhentunut? <a>Avaa issue</a>, niin korjaan sen."
+  },
+  "spotify": {
+    "h1": "Spotifysta YouTube Musiciin",
+    "opis": "Siirrä tykätyt kappaleet ja soittolistat Spotifysta YouTube Musiciin ilmaiseksi: samassa järjestyksessä, ja epävarmat osumat tarkistat itse.",
+    "wstep": "Avaa Asetukset, Kirjasto ja suodattimet, Siirrä musiikkisi. Se on ilmaista, kappaleiden määrää ei ole rajattu, ja kaikki tapahtuu omalla tietokoneellasi.",
+    "drogi": "Kolme tapaa",
+    "sposoby": [
+      [
+        "Datatiedostosi",
+        "Pyydä ”Tilitiedot” <a>Spotifyn tietosuojasivulla</a>. Muutamassa päivässä saat sähköpostiin ZIP-tiedoston, jossa ovat tykätyt kappaleesi ja kaikki soittolistat. Valitse se Zenithissä. Myös Exportifyn ja TuneMyMusicin CSV-tiedostot käyvät."
+      ],
+      [
+        "Linkki",
+        "Liitä julkisen soittolistan tai albumin linkki. Ilman yhdistettyä tiliä Spotify näyttää listasta vain 100 ensimmäistä kappaletta."
+      ],
+      [
+        "Tilisi",
+        "Yhdistä Spotify ilmaisen sovelluksen client ID:llä, jonka luot osoitteessa developer.spotify.com. Sen jälkeen Zenith lukee tykätyt kappaleesi ja soittolistasi suoraan."
+      ]
+    ],
+    "dalej": "Mitä sitten tapahtuu",
+    "kroki": [
+      "Zenith etsii jokaisen kappaleen YouTube Musicista. Viidellä soittolistalla oleva kappale haetaan vain kerran.",
+      "Kun mikään tulos ei selvästi täsmää, näet lähimmät ja valitset oikean tai jätät kappaleen pois. Lopuksi saat luettelon kappaleista, joita YouTube Musicissa ei ole.",
+      "Voit sulkea ikkunan tai koko sovelluksen. Työ jatkuu siitä kappaleesta, johon se jäi.",
+      "Jos olet kirjautunut, kappaleet menevät YouTube Musicin tykkäyksiisi ja soittolistoihisi. Ilman tiliä ne pysyvät Zenithissä tietokoneellasi."
+    ],
+    "inne": "Muualta",
+    "zrodla": "Sama ikkuna ottaa vastaan Apple Musicin, Deezerin ja TIDALin linkit, liitetyn kappaleluettelon, YouTube Musicin soittolistasi ja historiasi Google Takeoutista sekä kansiot, joissa on omia tiedostojasi."
+  },
+  "zgubiona": {
+    "h1": "Täällä on yö",
+    "p": "Tässä osoitteessa ei ole sivua. <a>Siirry etusivulle</a>."
+  }
+}

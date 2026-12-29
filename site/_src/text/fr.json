@@ -1,6 +1,6 @@
 {
   "name": "Français",
-  "tytul": "Zenith, un petit lecteur YouTube Music pour ordinateur",
+  "tytul": "Zenith Player, un petit lecteur YouTube Music pour ordinateur",
   "opis": "Lecteur YouTube Music gratuit et open source pour Windows, Linux et macOS. Sa propre fenêtre et son propre moteur audio, environ {ram} Mo de mémoire fenêtre ouverte, paroles synchronisées et aucune publicité.",
   "pomin": "Aller au contenu",
   "menu": "Menu",
@@ -52,9 +52,9 @@
     "okna": ["Mini-lecteur", "Pochette carrée"]
   },
   "wyglad": {
-    "h2": "Huit styles de fenêtre",
+    "h2": "Douze styles de fenêtre",
     "wybor": "Style de la fenêtre",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Noir et blanc", "Mono", "Gazette", "Brut"],
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Noir et blanc", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
     "alt": "Le lecteur de Zenith dans le style choisi : à gauche la pochette et la file d’attente, à droite les paroles synchronisées",
     "pora": ["Clair", "Sombre"],
     "pokaz": "Thème de la fenêtre"
@@ -93,7 +93,7 @@
           ["Clips", "à la place de la pochette, ou en courte boucle muette"],
           [
             "Minuteur de mise en veille",
-            "de 15 à 90 minutes, après ce morceau ou à la fin de la file"
+            "de 5 à 120 minutes, après ce morceau ou à la fin de la file"
           ],
           ["Boucle A-B", "entre deux points au choix du morceau"],
           ["Commentaires", "de YouTube, à côté de la file d’attente"],
@@ -152,7 +152,7 @@
         "Son",
         [
           ["Égaliseur 15 bandes", "avec préréglages, profils AutoEq et Equalizer APO"],
-          ["Fondu enchaîné et sans blanc", "de 2 à 12 secondes, ou aucun blanc"],
+          ["Fondu enchaîné et sans blanc", "de 1 à 15 secondes, ou aucun blanc"],
           ["Normalisation du volume", "chaque morceau au niveau que vous choisissez"],
           ["Karaoké", "retire la voix sur votre ordinateur"],
           ["Mode entraînement", "baisse la voix, la batterie, la basse ou le reste"],
@@ -197,7 +197,7 @@
       [
         "Apparence et commandes",
         [
-          ["8 styles et 6 dispositions", "clairs et sombres"],
+          ["12 styles et 6 dispositions", "clairs et sombres"],
           ["{motywy} thèmes de couleur", "ou les couleurs de la pochette ou du fond d’écran"],
           ["Visualiseur", "bouge avec le son"],
           ["Mini-lecteur", "toujours au premier plan"],
@@ -329,8 +329,8 @@
     "zdjecie": "Le Soleil de ce site a été photographié par l’observatoire SDO de la NASA."
   },
   "porownanie": {
-    "h1": "Zenith à côté des autres",
-    "opis": "Zenith, Aeri, limusic et Pear Desktop côte à côte : mémoire, paroles, son, diffusion, thèmes, et ce que Zenith n’a pas.",
+    "h1": "Zenith Player à côté d’Aeri (ytm-rs), limusic et Pear Desktop",
+    "opis": "Zenith Player, Aeri, limusic et Pear Desktop côte à côte : mémoire, paroles, son, diffusion, thèmes, et ce que Zenith n’a pas.",
     "wstep": "Quatre lecteurs YouTube Music gratuits et open source pour Windows, Linux et macOS. J’en fais un, alors les lignes où les autres sont devant sont là aussi.",
     "co": "Quoi",
     "wiersze": [
@@ -338,14 +338,14 @@
         "Fait avec",
         "Sa propre fenêtre et son propre moteur audio, en Rust",
         "Sa propre fenêtre (egui) et le son en Rust",
-        "La WebView du système (Tauri), le son par libmpv. Une version native est en bêta",
+        "Sa propre fenêtre (GPUI) en Rust, le son par libmpv",
         "Le site YouTube Music dans Electron"
       ],
       [
         "Mémoire pendant la lecture",
         "environ {ram} Mo",
-        "environ 80 Mo, mesuré de la même façon",
-        "aucun chiffre publié",
+        "environ 36 Mo en 0.5.1, mesuré de la même façon. Ses auteurs annoncent 27 Mo en moyenne",
+        "environ 125 Mo en 2.0.1, mesuré de la même façon",
         "environ 515 Mo, mesuré de la même façon"
       ],
       [
@@ -359,7 +359,7 @@
         "Égaliseur",
         "15 bandes et une correction pour votre casque",
         "10 bandes avec préréglages",
-        "Ni dans son README ni dans son code",
+        "10 bandes avec préréglages et corrections pour casques",
         "Un plugin"
       ],
       [
@@ -386,7 +386,7 @@
       [
         "Votre téléphone",
         "Télécommande dans le navigateur du téléphone, avec les paroles",
-        "Pas de télécommande",
+        "Par sa propre application Android, en alpha",
         "Sa propre application Android peut prendre le relais",
         "Une API pour vos outils"
       ],
@@ -413,9 +413,9 @@
       ],
       [
         "Apparence",
-        "8 styles de fenêtre, 6 dispositions, {motywy} thèmes de couleur",
+        "12 styles de fenêtre, 6 dispositions, {motywy} thèmes de couleur",
         "30 thèmes et un site où les gens en partagent d’autres",
-        "Palettes, polices, couleurs du fond d’écran",
+        "Palettes, polices, couleurs de la pochette",
         "Votre propre CSS"
       ],
       [
@@ -425,8 +425,8 @@
         "Non",
         "Une quarantaine intégrés"
       ],
-      ["Langues de l’interface", "{jezyki}", "23", "26", "Plus de 60"],
-      ["Signé sous Windows", "Non, le système vous avertit", "Oui", "Non", "Non"],
+      ["Langues de l’interface", "{jezyki}", "23", "27", "Plus de 60"],
+      ["Signé sous Windows", "Non, le système vous avertit", "Non", "Non", "Non"],
       ["Licence", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
     ],
     "data": "Vérifié le {data} dans les README, le code source et les notes de version de chaque programme.",
@@ -438,7 +438,7 @@
       ],
       [
         "Aeri",
-        "Un installateur signé, beaucoup de thèmes prêts, ou un salon où les amis ajoutent aussi des morceaux."
+        "Beaucoup de thèmes partagés par la communauté, ou un salon où les amis ajoutent aussi des morceaux."
       ],
       [
         "limusic",
@@ -479,7 +479,7 @@
       "Si vous êtes connecté, les morceaux arrivent dans vos titres aimés et vos playlists YouTube Music. Sans compte, ils restent dans Zenith sur votre ordinateur."
     ],
     "inne": "Depuis ailleurs",
-    "zrodla": "La même fenêtre accepte des liens Apple Music, Deezer et TIDAL, une liste de morceaux collée, votre historique YouTube Music de Google Takeout et des dossiers avec vos fichiers."
+    "zrodla": "La même fenêtre accepte des liens Apple Music, Deezer et TIDAL, une liste de morceaux collée, vos playlists et votre historique YouTube Music de Google Takeout et des dossiers avec vos fichiers."
   },
   "zgubiona": {
     "h1": "Ici, il fait nuit",

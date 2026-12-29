@@ -1,6 +1,6 @@
 {
   "name": "Tiếng Việt",
-  "tytul": "Zenith, trình phát YouTube Music nhỏ gọn cho máy tính",
+  "tytul": "Zenith Player, trình phát YouTube Music nhỏ gọn cho máy tính",
   "opis": "Trình phát YouTube Music miễn phí, mã nguồn mở cho Windows, Linux và macOS. Cửa sổ riêng và bộ xử lý âm thanh riêng, khoảng {ram} MB bộ nhớ khi mở cửa sổ, lời bài hát đồng bộ và không quảng cáo.",
   "pomin": "Đến phần nội dung",
   "menu": "Menu",
@@ -49,9 +49,9 @@
     "okna": ["Trình phát thu nhỏ", "Ảnh bìa vuông"]
   },
   "wyglad": {
-    "h2": "Tám phong cách cửa sổ",
+    "h2": "Mười hai phong cách cửa sổ",
     "wybor": "Phong cách cửa sổ",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Đen và trắng", "Mono", "Gazette", "Brut"],
+    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Đen và trắng", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
     "alt": "Trình phát Zenith theo phong cách đã chọn: bên trái là ảnh bìa và danh sách chờ, bên phải là lời đồng bộ",
     "pora": ["Sáng", "Tối"],
     "pokaz": "Chủ đề của cửa sổ"
@@ -85,7 +85,7 @@
           ["Chương", "của các bản mix dài và buổi hòa nhạc"],
           ["Thanh tua dạng sóng", "hình dạng của cả bài hát"],
           ["Video ca nhạc", "thay cho ảnh bìa, hoặc vòng lặp ngắn không tiếng"],
-          ["Hẹn giờ tắt nhạc", "15 đến 90 phút, sau bài này hoặc khi hết danh sách chờ"],
+          ["Hẹn giờ tắt nhạc", "5 đến 120 phút, sau bài này hoặc khi hết danh sách chờ"],
           ["Vòng lặp A-B", "giữa hai điểm bất kỳ trong bài"],
           ["Bình luận", "từ YouTube, cạnh danh sách chờ"],
           ["Phòng nghe chung", "cùng một bài cùng một lúc với bạn bè, qua mã phòng"]
@@ -137,7 +137,7 @@
         "Âm thanh",
         [
           ["Bộ chỉnh âm 15 dải", "có thiết lập sẵn, cấu hình AutoEq và Equalizer APO"],
-          ["Chuyển tiếp và liền mạch", "từ 2 đến 12 giây, hoặc không có khoảng lặng nào"],
+          ["Chuyển tiếp và liền mạch", "từ 1 đến 15 giây, hoặc không có khoảng lặng nào"],
           ["Cân bằng độ to", "mọi bài ở mức bạn chọn"],
           ["Karaoke", "tách giọng hát ngay trên máy của bạn"],
           ["Chế độ luyện tập", "giảm giọng hát, trống, bass hoặc phần còn lại"],
@@ -170,7 +170,7 @@
       [
         "Giao diện và điều khiển",
         [
-          ["8 phong cách và 6 bố cục", "sáng và tối"],
+          ["12 phong cách và 6 bố cục", "sáng và tối"],
           ["{motywy} chủ đề màu", "hoặc màu từ ảnh bìa hay hình nền"],
           ["Sóng nhạc", "chuyển động theo âm thanh"],
           ["Trình phát thu nhỏ", "luôn nằm trên cùng"],
@@ -293,8 +293,8 @@
     "zdjecie": "Mặt Trời trên trang này do Đài quan sát SDO của NASA chụp."
   },
   "porownanie": {
-    "h1": "Zenith bên cạnh các trình phát khác",
-    "opis": "Zenith, Aeri, limusic và Pear Desktop đặt cạnh nhau: bộ nhớ, lời, âm thanh, truyền phát, chủ đề và những gì Zenith không có.",
+    "h1": "Zenith Player bên cạnh Aeri (ytm-rs), limusic và Pear Desktop",
+    "opis": "Zenith Player, Aeri, limusic và Pear Desktop đặt cạnh nhau: bộ nhớ, lời, âm thanh, truyền phát, chủ đề và những gì Zenith không có.",
     "wstep": "Bốn trình phát YouTube Music miễn phí, mã nguồn mở cho Windows, Linux và macOS. Tôi làm một trong số đó, nên ở đây có cả những dòng mà các trình phát kia dẫn trước.",
     "co": "Mục",
     "wiersze": [
@@ -302,14 +302,14 @@
         "Xây bằng",
         "Cửa sổ riêng và bộ xử lý âm thanh riêng, bằng Rust",
         "Cửa sổ riêng (egui) và âm thanh bằng Rust",
-        "WebView của hệ thống (Tauri), âm thanh qua libmpv. Bản native đang ở giai đoạn beta",
+        "Cửa sổ riêng (GPUI) bằng Rust, âm thanh qua libmpv",
         "Trang web YouTube Music trong Electron"
       ],
       [
         "Bộ nhớ khi đang phát một bài",
         "khoảng {ram} MB",
-        "khoảng 80 MB, đo theo cùng cách",
-        "không công bố con số",
+        "khoảng 36 MB ở 0.5.1, đo theo cùng cách. Tác giả nêu trung bình 27 MB",
+        "khoảng 125 MB ở 2.0.1, đo theo cùng cách",
         "khoảng 515 MB, đo theo cùng cách"
       ],
       [
@@ -323,7 +323,7 @@
         "Bộ chỉnh âm",
         "15 dải và bản hiệu chỉnh cho tai nghe của bạn",
         "10 dải với thiết lập sẵn",
-        "Không có trong README lẫn mã nguồn",
+        "10 dải với thiết lập sẵn và bản hiệu chỉnh cho tai nghe",
         "Một plugin"
       ],
       [
@@ -350,7 +350,7 @@
       [
         "Điện thoại của bạn",
         "Điều khiển trong trình duyệt điện thoại, có lời bài hát",
-        "Không có điều khiển từ xa",
+        "Qua ứng dụng Android riêng, còn ở bản alpha",
         "Ứng dụng Android riêng của nó có thể tiếp nhận nhạc",
         "API cho công cụ của bạn"
       ],
@@ -377,9 +377,9 @@
       ],
       [
         "Giao diện",
-        "8 phong cách cửa sổ, 6 bố cục, {motywy} chủ đề màu",
+        "12 phong cách cửa sổ, 6 bố cục, {motywy} chủ đề màu",
         "30 chủ đề và một trang để mọi người chia sẻ thêm",
-        "Bảng màu, phông chữ, màu từ hình nền",
+        "Bảng màu, phông chữ, màu từ ảnh bìa",
         "CSS của riêng bạn"
       ],
       [
@@ -389,8 +389,8 @@
         "Không",
         "Khoảng 40 plugin có sẵn"
       ],
-      ["Ngôn ngữ giao diện", "{jezyki}", "23", "26", "Hơn 60"],
-      ["Được ký số trên Windows", "Không, hệ thống sẽ cảnh báo bạn", "Có", "Không", "Không"],
+      ["Ngôn ngữ giao diện", "{jezyki}", "23", "27", "Hơn 60"],
+      ["Được ký số trên Windows", "Không, hệ thống sẽ cảnh báo bạn", "Không", "Không", "Không"],
       ["Giấy phép", "AGPL-3.0", "GPL-3.0", "GPL-3.0", "MIT"]
     ],
     "data": "Kiểm tra ngày {data}, theo README, mã nguồn và ghi chú phát hành của từng chương trình.",
@@ -402,7 +402,7 @@
       ],
       [
         "Aeri",
-        "Bộ cài được ký số, nhiều chủ đề có sẵn, hoặc một phòng mà bạn bè cũng thêm bài được."
+        "Nhiều chủ đề do cộng đồng chia sẻ, hoặc một phòng mà bạn bè cũng thêm bài được."
       ],
       [
         "limusic",
@@ -443,7 +443,7 @@
       "Nếu bạn đã đăng nhập, bài hát sẽ vào mục đã thích và playlist trên YouTube Music. Không có tài khoản, chúng ở lại trong Zenith trên máy của bạn."
     ],
     "inne": "Từ nơi khác",
-    "zrodla": "Cũng cửa sổ này nhận liên kết Apple Music, Deezer và TIDAL, danh sách bài hát dán vào, lịch sử YouTube Music từ Google Takeout và thư mục chứa tệp của bạn."
+    "zrodla": "Cũng cửa sổ này nhận liên kết Apple Music, Deezer và TIDAL, danh sách bài hát dán vào, playlist và lịch sử YouTube Music từ Google Takeout và thư mục chứa tệp của bạn."
   },
   "zgubiona": {
     "h1": "Ở đây đang là đêm",
