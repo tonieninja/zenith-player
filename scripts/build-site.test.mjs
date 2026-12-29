@@ -239,6 +239,7 @@ describe('markdown', () => {
     );
     // długie ścieżki łamią się po ukośniku, żeby nie rozpychały telefonu
     expect(md('`src/a`')).toContain('<code>src/<wbr>a</code>');
+    expect(md('# ![Two words](../assets/docs/a.webp)')).toBe('<h1 id="two-words">Two words</h1>');
     expect(md('- one\n  more\n- two')).toBe('<ul><li>one more</li><li>two</li></ul>');
     expect(md('1. one\n   more\n2. two')).toBe('<ol><li>one more</li><li>two</li></ol>');
     expect(md('| A | B |\n| - | - |\n| 1 | 2 |')).toContain('<tbody><tr><td>1</td><td>2</td></tr>');

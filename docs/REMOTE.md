@@ -1,4 +1,4 @@
-# Phone remote
+# ![Phone remote](../assets/docs/remote.webp)
 
 Turn on _Settings → Devices and controls → Phone remote_. You get an address like `http://192.168.x.x:8765/`
 (or `http://zenith.local:8765/`) and a QR code. Open it on your phone on the same network and pair it once.

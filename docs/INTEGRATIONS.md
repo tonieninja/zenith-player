@@ -1,4 +1,4 @@
-# Using Zenith with other apps
+# ![Using Zenith with other apps](../assets/docs/integrations.webp)
 
 Two things need no setup at all. On Windows, Zenith reports the song to the system (SMTC), and on Linux over MPRIS, so
 anything that reads those already sees it. The rest uses the [Webhook plugin](PLUGINS.md) or the

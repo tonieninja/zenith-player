@@ -45,6 +45,8 @@ export function markdown(source, file, pages = {}) {
   const out = [];
   for (const block of source
     .replace(/\r/g, '')
+    // nagłówek-obrazek jest tylko dla GitHuba, strona ma własny
+    .replace(/^# !\[([^\]]+)\]\([^)]+\)/, '# $1')
     .trim()
     .split(/\n{2,}/)) {
     const lines = block.split('\n');
