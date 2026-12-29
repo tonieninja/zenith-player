@@ -1,6 +1,6 @@
 [package]
 name = "zenith-ui"
-version = "5.1.0"
+version = "5.1.1"
 authors = ["tonieninja"]
 edition = "2021"
 license = "AGPL-3.0-only"

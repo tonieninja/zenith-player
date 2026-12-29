@@ -1,5 +1,19 @@
 # ![Changelog](assets/docs/changelog.webp)
 
+## 5.1.1 (2026-12-29)
+
+- the portable version keeps everything in a `Zenith data` folder next to the .exe: settings, playlists, sign-in and downloads. The first start copies what you had in the Windows profile and leaves the old folders alone. Songs you downloaded earlier stay there and still play ([#26](https://github.com/tonieninja/zenith-player/issues/26))
+- music videos can load in 720p, in _Settings → Language and look → Player → Picture quality_. 360p stays the default, because it needs the least memory. When 720p doesn't load, the video plays in 360p ([#23](https://github.com/tonieninja/zenith-player/issues/23))
+- several servers of your own at once, each with its own part of the Library. Music you bought on Bandcamp plays too, in MP3: the Bandcamp button fills in the address and opens the page where you make the login
+- songs from your server and concerts from archive.org download as the original file, FLAC included, and the Library shows the format of every download
+- a long playlist no longer ends early at a page where every song is unavailable, and its header says how many are missing
+- a heart given without internet is sent when the connection comes back
+- when autostart, a backup or moving your likes fails, Zenith says so
+- Windows: a router without internet counts as being offline, so downloaded songs and saved lists show up right away
+- Windows: the 32-bit version moves to the 64-bit one with the next update, where the system allows it
+- Windows: both installers link to the privacy policy and let you turn off crash reports and the install count before the first start
+- when GitHub doesn't answer, updates, YouTube fixes and the plugin store come from zenithplayer.me
+
 ## 5.1.0 (2026-12-29)
 
 - crossfade is rebuilt. It starts where the old song gets quiet, matches how loud both songs are and works with bit-perfect output. In 5.0.2 it often didn't start and left a second or more of silence. An album played in order still has no gap
