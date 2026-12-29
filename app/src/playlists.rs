@@ -60,6 +60,7 @@ impl Details {
 #[derive(Default)]
 struct State {
     lists: Option<Vec<Summary>>,
+    lists_failed: bool,
     shown: Vec<usize>,
     sort: u8,
     kind: u8,
@@ -327,9 +328,13 @@ fn render(w: &AppWindow) {
             .map(|l| filter_sort(l, &query, st.sort, st.kind))
             .unwrap_or_default();
         pm.set_lists_ready(st.lists.is_some());
-        pm.set_lists_empty(
-            tr(if st.lists.as_ref().is_some_and(|l| !l.is_empty()) { "pmNoMatch" } else { "pmEmptyList" }).into(),
-        );
+        let empty = match st.lists.as_ref().is_some_and(|l| !l.is_empty()) {
+            true => "pmNoMatch",
+            false if st.lists_failed => "libraryLoadError",
+            false => "pmEmptyList",
+        };
+        pm.set_lists_empty(tr(empty).into());
+        pm.set_lists_failed(empty == "libraryLoadError");
         pm.set_sort_label(sort_name(st.sort).into());
         pm.set_kind(st.kind as i32);
         pm.set_busy(st.busy);
@@ -604,6 +609,7 @@ fn load_lists(then: Option<Then>) {
                 return;
             }
             let owner = owner();
+            let failed = got.is_err();
             let fresh = match got {
                 Ok(v) => summaries(&v, owner.as_deref()),
                 Err(_) => ST.with(|st| st.borrow().lists.clone()).unwrap_or_default(),
@@ -618,6 +624,7 @@ fn load_lists(then: Option<Then>) {
                     .collect();
                 st.checked.extend(todo.iter().cloned());
                 st.lists = Some(merged);
+                st.lists_failed = failed;
                 todo
             });
             with_window(|w| {
@@ -1737,7 +1744,13 @@ pub fn install(w: &AppWindow) {
     });
     let weak = w.as_weak();
     pm.on_retry(move || {
-        let id = ST.with(|st| st.borrow().active.clone());
+        let (lists, id) = ST.with(|st| {
+            let st = st.borrow();
+            (st.lists_failed, st.active.clone().filter(|_| st.state == 2))
+        });
+        if lists {
+            load_lists(None);
+        }
         if let (Some(w), Some(id)) = (weak.upgrade(), id) {
             open_list(&w, id);
         }

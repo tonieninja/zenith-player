@@ -522,6 +522,7 @@ pub struct PlaylistLoad {
     status: &'static str,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     cut: bool,
+    greyed: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -576,6 +577,7 @@ pub(super) async fn load_items(
             }
             let PlaylistPage {
                 tracks,
+                greyed,
                 next,
                 album_artist,
                 title,
@@ -588,6 +590,7 @@ pub(super) async fn load_items(
             } = head;
             let mut load = PlaylistLoad {
                 status: "ok",
+                greyed,
                 title: non_empty(&title),
                 playlist_id,
                 saved,
@@ -621,7 +624,8 @@ pub(super) async fn load_items(
                     load.cut = true;
                     break;
                 };
-                if add(&mut load, cont.tracks) == 0 {
+                load.greyed += cont.greyed;
+                if add(&mut load, cont.tracks) == 0 && cont.greyed == 0 {
                     break;
                 }
                 on_page(&load);
@@ -909,6 +913,8 @@ const LIBRARY: [(&str, &str); 10] = [
 const LIBRARY_PAGE_LIMIT: usize = 4000;
 const DRY_PAGES: usize = 3;
 const SHOW_EVERY: usize = 10;
+const PAGE_RETRIES: u32 = 2;
+const PAGE_PAUSE: Duration = Duration::from_millis(700);
 const OVERRIDE_FOR: Duration = Duration::from_secs(600);
 
 static OVERRIDES: Mutex<BTreeMap<String, (Option<String>, Instant)>> = Mutex::new(BTreeMap::new());
@@ -1013,15 +1019,23 @@ async fn read_library(
         return Ok(Vec::new());
     }
     let _ = append_page(ctx, l, &mut shelf).await;
-    let mut dry = 0;
+    let (mut dry, mut failed) = (0, 0);
     for i in 1..=LIBRARY_PAGE_LIMIT {
         if !whole || shelf.next.is_none() || dry >= DRY_PAGES {
             break;
         }
         match append_page(ctx, l, &mut shelf).await {
-            Ok(true) => dry = 0,
-            Ok(false) => dry += 1,
-            Err(_) => break,
+            Ok(true) => (dry, failed) = (0, 0),
+            Ok(false) => (dry, failed) = (dry + 1, 0),
+            Err(_) if failed < PAGE_RETRIES => {
+                failed += 1;
+                tokio::time::sleep(PAGE_PAUSE * failed).await;
+                continue;
+            }
+            Err(e) => {
+                show(&overridden(shelf.sections.clone()));
+                return Err(e);
+            }
         }
         if i % SHOW_EVERY == 0 {
             show(&overridden(shelf.sections.clone()));
@@ -1098,8 +1112,8 @@ pub(super) async fn user_playlists(ctx: &Ctx, l: &Labels) -> Result<Vec<Track>, 
     )
     .await;
     let (playlists, landing) = match (playlists, landing) {
-        (Err(e), Err(_)) => return Err(e),
-        (a, b) => (a.unwrap_or_default(), b.unwrap_or_default()),
+        (Err(e), _) => return Err(e),
+        (Ok(a), b) => (a, b.unwrap_or_default()),
     };
     let mut seen = HashSet::new();
     let mut out: Vec<Track> = playlists

@@ -2419,3 +2419,28 @@ fn the_charts_page_lists_countries_and_the_one_it_shows() {
     assert_eq!(chosen.as_deref(), Some("PL"));
     assert_eq!(parse::chart_countries(&json!({})), (vec![], None));
 }
+
+#[test]
+fn a_heart_without_an_answer_waits_for_the_same_account() {
+    let late = [
+        "error sending request",
+        "like/like timed out",
+        "like/like HTTP 503",
+        "like/like HTTP 429",
+    ];
+    assert!(late.iter().all(|e| no_answer("like/like", e)));
+    let refused = ["like/like HTTP 400", "like/like: nope", SESSION_EXPIRED];
+    assert!(!refused.iter().any(|e| no_answer("like/like", e)));
+
+    let mut u = Unsent::default();
+    u.keep("a", "x", "LIKE");
+    u.keep("a", "x", "INDIFFERENT");
+    u.keep("a", "y", "LIKE");
+    let back: Unsent = serde_json::from_str(&serde_json::to_string(&u).unwrap()).unwrap();
+    let want = [("x", "INDIFFERENT"), ("y", "LIKE")].map(|(i, s)| (i.into(), s.into()));
+    assert_eq!(back.of("a"), want);
+    assert!(back.of("b").is_empty() && back.of("").is_empty());
+    u.keep("b", "z", "LIKE");
+    assert_eq!(u.of("b").len(), 1);
+    assert!(u.of("a").is_empty());
+}

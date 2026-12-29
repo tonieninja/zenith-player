@@ -28,12 +28,12 @@ pub mod uploads;
 use parse::{
     about_text, account_profile, arr, artist_header, artist_names, artist_photo, chart_countries,
     continuation_token, correction, created_playlist_id, episode_about, extract_all_tracks,
-    find_renderer, header_covers, home_chips, like_status, list_info, mood_groups, page_library,
-    parse_shelves, playlist_entries, playlist_head, playlist_root, radio_chips, related_browse_id,
-    says_logged_in, says_logged_out, search_chips, song_credits, suggested_songs, suggestions,
-    suggestions_token, taste_picks, AccountProfile, ArtistHeader, Chip, Correction, Credits,
-    Labels, ListInfo, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip, Section, TastePick, Track,
-    UPLOADED_ALBUM,
+    find_renderer, greyed_count, header_covers, home_chips, like_status, list_info, mood_groups,
+    page_library, parse_shelves, playlist_entries, playlist_head, playlist_root, radio_chips,
+    related_browse_id, says_logged_in, says_logged_out, search_chips, song_credits,
+    suggested_songs, suggestions, suggestions_token, taste_picks, AccountProfile, ArtistHeader,
+    Chip, Correction, Credits, Labels, ListInfo, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip,
+    Section, TastePick, Track, UPLOADED_ALBUM,
 };
 
 pub use find::{
@@ -467,6 +467,7 @@ async fn mood_groups_of(ctx: &Ctx) -> Result<Vec<MoodGroup>, String> {
 #[serde(rename_all = "camelCase")]
 pub struct PlaylistPage {
     tracks: Vec<Track>,
+    greyed: usize,
     next: Option<String>,
     empty: bool,
     album_artist: String,
@@ -488,6 +489,7 @@ async fn playlist_page(
         let data = post_json(ctx, "browse", json!({ "continuation": token }), 14).await?;
         return Ok(PlaylistPage {
             tracks: extract_all_tracks(&data, l),
+            greyed: greyed_count(&data),
             next: continuation_token(&data),
             ..Default::default()
         });
@@ -536,6 +538,7 @@ async fn playlist_page(
         },
         covers: header_covers(&data).filter(|_| browse_id.starts_with("MPRE")),
         tracks: extract_all_tracks(root, l),
+        greyed: greyed_count(root),
         next: continuation_token(root),
         empty: false,
         album_artist,
@@ -1011,6 +1014,82 @@ fn on_youtube(id: &str) -> bool {
 
 static RATE_WANT: Mutex<BTreeMap<String, &'static str>> = Mutex::new(BTreeMap::new());
 static RATE_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static UNSENT: LazyLock<Mutex<Unsent>> = LazyLock::new(|| {
+    let saved = unsent_file().and_then(|p| crate::secret_store::load_json(&p).ok().flatten());
+    Mutex::new(saved.unwrap_or_default())
+});
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Unsent {
+    owner: String,
+    rates: BTreeMap<String, String>,
+}
+
+impl Unsent {
+    fn keep(&mut self, owner: &str, id: &str, status: &str) {
+        if self.owner != owner {
+            self.rates.clear();
+            self.owner = owner.into();
+        }
+        self.rates.insert(id.into(), status.into());
+    }
+
+    fn of(&self, owner: &str) -> Vec<(String, String)> {
+        let mine = !owner.is_empty() && self.owner == owner;
+        let rates = self.rates.iter().filter(|_| mine);
+        rates.map(|(id, s)| (id.clone(), s.clone())).collect()
+    }
+}
+
+fn unsent_file() -> Option<std::path::PathBuf> {
+    Some(crate::host::data_dir().ok()?.join("unsent_rates.json"))
+}
+
+fn unsent<R>(change: impl FnOnce(&mut Unsent) -> (bool, R)) -> R {
+    let mut all = UNSENT.lock().unwrap_or_else(|e| e.into_inner());
+    let (save, out) = change(&mut all);
+    if let Some(path) = unsent_file().filter(|_| save) {
+        let json = serde_json::to_string(&*all).unwrap_or_default();
+        if let Err(e) = crate::secret_store::write_private(&path, &json) {
+            crate::diag::warn(format!("[zenith] unsent ratings not saved: {e}"));
+        }
+    }
+    out
+}
+
+fn rate_owner() -> String {
+    let cookie = crate::ytm_api::resolve_cookies_public();
+    match crate::ytm_api::sapisid_authorization(&cookie, ORIGIN, 0) {
+        sign if sign.is_empty() => sign,
+        sign => sign + &crate::auth_store::identity().page_id,
+    }
+}
+
+fn no_answer(endpoint: &str, e: &str) -> bool {
+    let Some(said) = e.strip_prefix(endpoint) else {
+        return e != SESSION_EXPIRED;
+    };
+    match said.strip_prefix(" HTTP ") {
+        Some(code) => code.starts_with('5') || code.starts_with("429"),
+        None => !said.starts_with(':'),
+    }
+}
+
+pub async fn rates_resend() {
+    while let Some((id, status)) = unsent(|u| (false, u.of(&rate_owner()).into_iter().next())) {
+        let status = match status.as_str() {
+            "LIKE" => "LIKE",
+            "DISLIKE" => "DISLIKE",
+            _ => "INDIFFERENT",
+        };
+        if let Err(e) = rate_status_native(id.clone(), status).await {
+            crate::diag::warn(format!("[zenith] waiting rating refused: {e}"));
+        }
+        if unsent(|u| (false, u.rates.contains_key(&id))) {
+            return;
+        }
+    }
+}
 
 pub fn rate_native(
     video_id: String,
@@ -1023,6 +1102,21 @@ pub fn rate_status_native(
     video_id: String,
     status: &'static str,
 ) -> impl std::future::Future<Output = Result<(), String>> {
+    rate(video_id, status, true)
+}
+
+pub fn rate_now_native(
+    video_id: String,
+    status: &'static str,
+) -> impl std::future::Future<Output = Result<(), String>> {
+    rate(video_id, status, false)
+}
+
+fn rate(
+    video_id: String,
+    status: &'static str,
+    keep: bool,
+) -> impl std::future::Future<Output = Result<(), String>> {
     let real = on_youtube(&video_id) && native_signed_in();
     let wants = move |id: &str| {
         RATE_WANT.lock().unwrap_or_else(|e| e.into_inner()).get(id) == Some(&status)
@@ -1032,7 +1126,9 @@ pub fn rate_status_native(
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(video_id.clone(), status);
+        unsent(|u| (u.rates.remove(&video_id).is_some(), ()));
     }
+    let owner = rate_owner();
     async move {
         if !real {
             return Ok(());
@@ -1053,6 +1149,10 @@ pub fn rate_status_native(
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(&video_id);
+            if keep && matches!(&res, Err(e) if no_answer(endpoint, e)) {
+                unsent(|u| (true, u.keep(&owner, &video_id, status)));
+                return Ok(());
+            }
         }
         res.map(|_| ())
     }
