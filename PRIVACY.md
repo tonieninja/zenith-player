@@ -55,6 +55,8 @@ To delete everything: sign out in the app, then remove the folders above.
 | GitHub                                         | a request for a signed file with YouTube fixes, 90 seconds after the start and every 4 hours; _YouTube fixes between updates_ in Settings turns it off                                                           | playing songs again without waiting for a new version                        |
 | GitHub                                         | the download of yt-dlp (about 20 MB), only when YouTube refused every built-in way of playing a song; it then asks YouTube for the song without your account. _yt-dlp as a last resort_ in Settings turns it off | playing a song that would be skipped                                         |
 
+When GitHub doesn't give the update file or the YouTube fixes, Zenith asks zenithplayer.me for a copy.
+
 A few seconds after the start, about every 6 hours while you listen, and sometimes before a song, Zenith opens YouTube's
 empty embedded player in a hidden window, for 25 seconds at most. YouTube may want a token made by a real web page before
 it streams music, and that page makes it. The page gets an identifier of your guest session or account, or the id of that

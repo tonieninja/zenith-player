@@ -319,6 +319,16 @@ async function main() {
   if (!feed.ok) throw new Error(`latest.json ${beta.tag_name}: ${feed.status}`);
   mkdirSync(join(out, 'beta'));
   writeFileSync(join(out, 'beta', 'latest.json'), await feed.text());
+  // kopia dla programów, którym GitHub nie odpowiada; podpis sprawdza program
+  mkdirSync(join(out, 'feed'));
+  for (const file of ['youtube-rules/rules.json', 'plugin-store/store.json'])
+    for (const end of ['', '.sig']) {
+      const res = await fetch(
+        `https://github.com/tonieninja/zenith-player/releases/download/${file}${end}`
+      );
+      if (res.ok) writeFileSync(join(out, 'feed', file.split('/')[1] + end), await res.text());
+      else process.stdout.write(`::warning::${file}${end}: ${res.status}\n`);
+    }
   await rpmRepo(release, out);
   const security = join(out, '.well-known', 'security.txt');
   writeFileSync(security, fillSecurityTxt(readFileSync(security, 'utf8'), Date.now()));

@@ -153,6 +153,18 @@ pub(crate) async fn get(url: &str) -> Result<Vec<u8>, String> {
     body(res, MAX).await
 }
 
+/// Plik z wydania, a bez GitHuba kopia ze strony, bo domenę da się przepiąć; podpis sprawdza wołający.
+pub(crate) async fn feed(url: &str) -> Result<Vec<u8>, String> {
+    let main = get(url).await;
+    if main.is_ok() {
+        return main;
+    }
+    let name = url.rsplit('/').next().unwrap_or_default();
+    get(&format!("https://zenithplayer.me/feed/{name}"))
+        .await
+        .or(main)
+}
+
 /// Treść odpowiedzi do `max` bajtów; cudzy serwer nie może zapełnić pamięci.
 pub(crate) async fn body(mut res: reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
@@ -168,7 +180,7 @@ pub(crate) async fn body(mut res: reqwest::Response, max: usize) -> Result<Vec<u
 async fn refresh() -> Result<(), String> {
     let (json, sig_file) = files().ok_or("no folder")?;
     // sam podpis ma 400 bajtów, więc bez zmian nie ma czego pobierać
-    let sig = String::from_utf8(get(&format!("{FEED}.sig")).await?).map_err(|e| e.to_string())?;
+    let sig = String::from_utf8(feed(&format!("{FEED}.sig")).await?).map_err(|e| e.to_string())?;
     if std::fs::read_to_string(&sig_file).is_ok_and(|old| old == sig) {
         return Ok(());
     }
@@ -177,7 +189,7 @@ async fn refresh() -> Result<(), String> {
     if std::fs::read_to_string(&seen).is_ok_and(|old| old == sig) {
         return Ok(());
     }
-    let body = get(FEED).await?;
+    let body = feed(FEED).await?;
     crate::updater::verify(&body, &sig)?;
     let rules = parse(&body, oldest().max(rev().unwrap_or(0))).inspect_err(|_| {
         let _ = std::fs::write(&seen, &sig);

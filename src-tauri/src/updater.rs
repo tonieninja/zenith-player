@@ -174,6 +174,25 @@ fn key(kind: Kind, arch: &str) -> Option<String> {
     Some(format!("{os}-{arch}{suffix}"))
 }
 
+/// 32-bitowy Zenith na 64-bitowym Windowsie przechodzi na x64; folder i dane zostają te same.
+/// Zostaje przy swoim, gdy ma wtyczki VST, bo 32-bitowych nie wczytałaby żadna inna wersja.
+fn arch_for(kind: Kind, own: &'static str, system: Option<&str>, vst: bool) -> &'static str {
+    let moves = own == "x86" && system == Some("AMD64") && !vst;
+    if moves && matches!(kind, Kind::Nsis | Kind::Portable) {
+        "x86_64"
+    } else {
+        own
+    }
+}
+
+fn arch(kind: Kind) -> &'static str {
+    let own = std::env::consts::ARCH;
+    // Windows ustawia tę zmienną tylko programom 32-bitowym na 64-bitowym systemie
+    let system = std::env::var("PROCESSOR_ARCHITEW6432").ok();
+    let vst = crate::prefs::value("zenith_vst").is_some_and(|v| v.len() > 2);
+    arch_for(kind, own, system.as_deref(), vst)
+}
+
 #[derive(Deserialize)]
 struct Asset {
     url: String,
@@ -247,14 +266,23 @@ fn newest(a: Found, b: Found) -> Found {
     }
 }
 
+fn finished(p: Option<Package>) -> Option<Package> {
+    p.filter(|p| !p.version.contains('-'))
+}
+
 /// Nowsza paczka dla tej instalacji; `beta` patrzy też na wydania próbne.
 pub async fn find(current: &str, beta: bool) -> Found {
-    let Some(key) = key(kind(), std::env::consts::ARCH) else {
+    let kind = kind();
+    let Some(key) = key(kind, arch(kind)) else {
         return Ok(None);
     };
     let stable = ask(FEED, current, &key).await;
     if !beta {
-        return stable;
+        return match stable {
+            // bez konta na GitHubie zostaje domena, którą da się przepiąć na inny serwer
+            Err(e) => ask(BETA_FEED, current, &key).await.map(finished).or(Err(e)),
+            found => found,
+        };
     }
     newest(stable, ask(BETA_FEED, current, &key).await)
 }
@@ -772,6 +800,9 @@ mod tests {
         assert_eq!(v(newest(Err("x".into()), Ok(p("5.0.1")))), some("5.0.1"));
         assert_eq!(v(newest(Ok(None), Err("x".into()))), Err("x".into()));
         assert_eq!(v(newest(Ok(None), Ok(None))), Ok(None));
+        let kept = |s: &str| finished(p(s)).map(|p| p.version);
+        assert_eq!(kept("5.1.0-rc.1"), None);
+        assert_eq!(kept("5.1.0").as_deref(), Some("5.1.0"));
     }
 
     #[test]
@@ -783,6 +814,18 @@ mod tests {
         assert_eq!(k(Kind::AppImage, "x86_64"), "linux-x86_64-appimage");
         assert_eq!(k(Kind::Mac, "aarch64"), "darwin-aarch64");
         assert!(key(Kind::Managed, "x86_64").is_none());
+    }
+
+    #[test]
+    fn a_32_bit_copy_moves_to_x64_only_where_it_can() {
+        let x64 = Some("AMD64");
+        assert_eq!(arch_for(Kind::Nsis, "x86", x64, false), "x86_64");
+        assert_eq!(arch_for(Kind::Portable, "x86", x64, false), "x86_64");
+        assert_eq!(arch_for(Kind::Nsis, "x86", x64, true), "x86");
+        assert_eq!(arch_for(Kind::Msi, "x86", x64, false), "x86");
+        assert_eq!(arch_for(Kind::Nsis, "x86", None, false), "x86");
+        assert_eq!(arch_for(Kind::Nsis, "x86", Some("ARM64"), false), "x86");
+        assert_eq!(arch_for(Kind::Nsis, "aarch64", x64, false), "aarch64");
     }
 
     #[test]
