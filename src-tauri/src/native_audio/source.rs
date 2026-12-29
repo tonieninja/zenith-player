@@ -296,7 +296,8 @@ impl Buf {
                 return Err(e.clone());
             }
             // strumień bez długości to radio na żywo: 64 kB przy 48 kb/s przychodziłoby 10 s
-            let enough = if d.total.is_none() { 16 } else { 64 } * 1024;
+            // serwer wysyła na raz ok. 50 kB, a dalsze czekają na potwierdzenie, czyli jeszcze jedną podróż do niego
+            let enough = if d.total.is_none() { 16 } else { 32 } * 1024;
             if d.done || d.has(0).is_some_and(|e| e >= enough) {
                 return Ok(());
             }

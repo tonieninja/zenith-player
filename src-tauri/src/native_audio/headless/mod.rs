@@ -646,7 +646,8 @@ pub fn press(id: String) {
         return;
     }
     super::output::soon();
-    crate::rt::spawn(async move { resolve(&id).await });
+    // znany adres bez początku w pamięci pytałby serwer dopiero po puszczeniu przycisku
+    crate::rt::spawn(async move { prepare(&id).await });
 }
 
 /// Kursor stanął na utworze albo karcie: do kliknięcia zostaje zwykle kilkaset ms, tyle co adres albo strona.
@@ -720,6 +721,17 @@ fn drop_explicit() {
             save_state();
         }
     });
+}
+
+/// Pobrane i wszystkie bajty grającego utworu.
+fn loaded(st: &mut State) -> (u64, Option<u64>) {
+    let buf = st.decks[st.active].buf.as_ref();
+    buf.map(|b| b.progress()).unwrap_or_default()
+}
+
+/// Pierwsze sekundy łącza należą do grającego utworu, chyba że jest już pobrany: wtedy szybkie „dalej” też gra od razu.
+pub(super) fn link_free(t: f64, (have, total): (u64, Option<u64>)) -> bool {
+    t > 3.0 || total.is_some_and(|total| have >= total)
 }
 
 /// Adresy następnych utworów z wyprzedzeniem, więc „dalej” gra od razu, zamiast dopiero pytać YouTube.
@@ -847,8 +859,7 @@ pub fn on_tick(s: &Snapshot) {
     if s.paused || with(|st| st.ab.is_some()).unwrap_or(false) {
         return;
     }
-    // pierwsze sekundy należą do grającego utworu: łącze ma napełnić jego bufor
-    if is_headless() && s.t > 3.0 {
+    if is_headless() && link_free(s.t, with(loaded).unwrap_or_default()) {
         warm_next();
     }
     // stop po tym utworze: przejście nie może zacząć następnego przed końcem
@@ -1156,6 +1167,7 @@ pub fn action(action: &str) {
                     if h(|h| queue_len(&h.plan)) == 0 {
                         return;
                     }
+                    super::output::soon();
                     let (i, at) = h(|h| (index(&h.plan), h.resume.take()));
                     manual();
                     let manual = MANUAL.load(Ordering::SeqCst);
@@ -1457,6 +1469,7 @@ fn play_at(i: usize) {
         cast_at(i);
         return;
     }
+    super::output::soon();
     let old = super::snapshot();
     let fade = if old.has_source && !old.paused {
         h(|h| skip_fade(&h.plan))
