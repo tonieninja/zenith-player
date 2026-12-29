@@ -120,7 +120,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { toolchain: 1.100.0 }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: '${{ matrix.dir }}', key: '${{ matrix.cmd }}', save-if: '${{ env.SAVE_CACHE }}' }
+        with:
+          {
+            workspaces: '${{ matrix.dir }}',
+            key: '${{ matrix.cmd }}',
+            save-if: '${{ env.SAVE_CACHE }}',
+          }
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: cargo ${{ matrix.cmd }}
@@ -223,7 +228,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { toolchain: 1.100.0, targets: '${{ matrix.target }}' }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: 'app -> ../src-tauri/target', key: '${{ matrix.target }}', save-if: '${{ env.SAVE_CACHE }}' }
+        with:
+          {
+            workspaces: 'app -> ../src-tauri/target',
+            key: '${{ matrix.target }}',
+            save-if: '${{ env.SAVE_CACHE }}',
+          }
       - name: build
         env:
           ZENITH_APP_ID: com.zenithplayer.desktop
@@ -275,6 +285,8 @@ jobs:
           for f in src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg; do
             if hdiutil convert "$f" -format ULMO -o "$RUNNER_TEMP/small.dmg"; then mv "$RUNNER_TEMP/small.dmg" "$f"; fi
           done
+      - name: start on both processors
+        run: bash scripts/macos-smoke.sh src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundle-macos
@@ -302,7 +314,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { toolchain: 1.100.0, targets: '${{ matrix.target }}' }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: 'app -> ../src-tauri/target', key: '${{ matrix.target }}', save-if: '${{ env.SAVE_CACHE }}' }
+        with:
+          {
+            workspaces: 'app -> ../src-tauri/target',
+            key: '${{ matrix.target }}',
+            save-if: '${{ env.SAVE_CACHE }}',
+          }
       - run: pnpm install --frozen-lockfile
       - name: MSI version of a release candidate
         run: node scripts/msi-version.mjs src-tauri/tauri.conf.json
@@ -316,7 +333,7 @@ jobs:
       - name: memory and CPU limits
         if: matrix.arch == 'x64'
         run: |
-          node scripts/bench/frames.mjs "$env:REL/zenith-player.exe" "--db=$env:APPDATA/com.zenithplayer.desktop/zenith.db" --slack=3
+          node scripts/bench/frames.mjs "$env:REL/zenith-player.exe" "--db=$env:REL/Zenith data/zenith.db" --slack=3
           if ($LASTEXITCODE -eq 2) { echo '::warning::frames.mjs got no result, the limits were not checked'; exit 0 }
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -422,8 +439,8 @@ jobs:
             for f in out/nsis/* out/msi/* out/portable/*; do pnpm tauri signer sign --app-version "$V" "$f"; done
           fi
       - name: install, start and uninstall
-        if: matrix.arch == 'x64'
-        run: scripts/installer-smoke.ps1 (Get-Item out/nsis/*-setup.exe, out/msi/*.msi).FullName
+        if: matrix.arch != 'arm64'
+        run: scripts/installer-smoke.ps1 (Get-Item out/portable/*.exe, out/nsis/*-setup.exe, out/msi/*.msi).FullName
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: env.BUNDLE == 'true'
         with:
@@ -432,6 +449,18 @@ jobs:
             out/nsis/*-setup.exe*
             out/msi/*.msi*
             out/portable/*
+
+  windows-arm-smoke:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: windows
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: bundle-windows-arm64, path: dl }
+      - run: scripts/installer-smoke.ps1 (Get-ChildItem dl -Recurse -Include *_portable.exe, *-setup.exe, *.msi).FullName
 
   update-smoke:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
@@ -478,7 +507,18 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: [linux, linux-bundle, linux-appimage, linux-appimage-smoke, macos, windows, windows-app, update-smoke]
+    needs:
+      [
+        linux,
+        linux-bundle,
+        linux-appimage,
+        linux-appimage-smoke,
+        macos,
+        windows,
+        windows-app,
+        windows-arm-smoke,
+        update-smoke,
+      ]
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     permissions:

@@ -225,7 +225,10 @@ async function profile(exe, db) {
   const { DatabaseSync } = await import('node:sqlite');
   const pid = hidden(exe, { ...process.env, ZENITH_MUTE: '1', ZENITH_AUDIO_SINK: 'fake' });
   for (let s = 0, ready = false; !ready; s++) {
-    if (s > 60 || !alive(pid)) throw new Error('the first start made no profile');
+    if (s > 60 || !alive(pid)) {
+      if (alive(pid)) process.kill(pid);
+      throw new Error('the first start made no profile');
+    }
     await sleep(1000);
     if (!existsSync(db)) continue;
     const d = new DatabaseSync(db, { readOnly: true });
