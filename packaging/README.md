@@ -8,7 +8,7 @@ APT and RPM repository.
 Once the GitHub release is published (draft assets can't be downloaded without a login):
 
 ```
-node scripts/update-packaging.mjs 4.10.0
+node scripts/update-packaging.mjs X.Y.Z
 ```
 
 It downloads both `.deb` files (amd64 and arm64), the universal `.dmg` and the x64 and x86 `-setup.exe`, then writes
@@ -103,7 +103,7 @@ A manual run of `build` makes the repositories too, without publishing them. Aft
 `linux-packages-smoke` installs the packages from them in Ubuntu, Debian, Fedora and Arch containers
 (`scripts/linux-packages-smoke.sh`), together with the `tar.xz`. A red one means: don't publish the draft.
 
-The addresses below work once a release with the key is out. Try both, then put them in the main README.
+The same commands are in the main [README](../README.md#download). Try both after a release that changes this step.
 
 ```
 sudo curl -fsSLo /etc/apt/keyrings/zenith.asc https://github.com/tonieninja/zenith-player/releases/latest/download/zenith-repo.asc
