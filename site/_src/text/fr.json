@@ -21,13 +21,13 @@
     "podpis": "Pas encore signé, attendez-vous à un avertissement. <a>Où cliquer</a>"
   },
   "systemy": {
-    "windows-x64": ["Télécharger pour Windows", "Pour Windows 10 et 11 64 bits, version {wersja}"],
+    "windows-x64": ["Télécharger pour Windows", "Pour Windows 10 et 11 64 bits, version {wersja}, {exe} Mo"],
     "windows-arm64": ["Télécharger pour Windows ARM", "Pour Windows sur ARM64, version {wersja}"],
     "windows-x86": [
       "Télécharger pour Windows 32 bits",
       "Pour Windows 10 32 bits, version {wersja}"
     ],
-    "mac": ["Télécharger pour macOS", "Un seul .dmg pour Apple silicon et Intel, version {wersja}"],
+    "mac": ["Télécharger pour macOS", "Un seul .dmg pour Apple silicon et Intel, version {wersja}, {dmg} Mo"],
     "linux": ["Télécharger pour Linux", "deb, rpm, Arch ou AppImage, version {wersja}"],
     "telefon": ["L’envoyer sur l’ordinateur", "Partagez ou copiez le lien"]
   },
@@ -232,7 +232,7 @@
         ]
       ],
       [
-        "Il n’y a vraiment pas de navigateur dedans ?",
+        "Avec quoi Zenith est-il fait ?",
         [
           "La fenêtre et le son sont du code propre à Zenith. La WebView du système (WebView2 sous Windows) s’ouvre dans deux cas. Vous la voyez un instant quand vous vous connectez à Google. Elle tourne aussi cachée quelques secondes après le démarrage, toutes les quelques heures et parfois avant un morceau, pour obtenir un jeton que YouTube peut exiger. Ensuite elle se ferme."
         ]
@@ -299,7 +299,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith n’est pas encore signé par un certificat, donc Windows et macOS ne savent pas qui l’a fait. La signature gratuite avec SignPath est en cours.",
+      "p": "Zenith n’est pas encore signé par un certificat, donc Windows et macOS ne savent pas qui l’a fait.",
       "lista": [
         [
           "Windows",

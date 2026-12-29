@@ -21,10 +21,10 @@
     "podpis": "Chưa được ký số nên sẽ có cảnh báo. <a>Bấm vào đâu</a>"
   },
   "systemy": {
-    "windows-x64": ["Tải cho Windows", "Cho Windows 10 và 11 64 bit, phiên bản {wersja}"],
+    "windows-x64": ["Tải cho Windows", "Cho Windows 10 và 11 64 bit, phiên bản {wersja}, {exe} MB"],
     "windows-arm64": ["Tải cho Windows ARM", "Cho Windows trên ARM64, phiên bản {wersja}"],
     "windows-x86": ["Tải cho Windows 32 bit", "Cho Windows 10 32 bit, phiên bản {wersja}"],
-    "mac": ["Tải cho macOS", "Một tệp .dmg cho Apple silicon và Intel, phiên bản {wersja}"],
+    "mac": ["Tải cho macOS", "Một tệp .dmg cho Apple silicon và Intel, phiên bản {wersja}, {dmg} MB"],
     "linux": ["Tải cho Linux", "deb, rpm, Arch hoặc AppImage, phiên bản {wersja}"],
     "telefon": ["Gửi sang máy tính", "Chia sẻ hoặc sao chép liên kết"]
   },
@@ -202,7 +202,7 @@
         ]
       ],
       [
-        "Bên trong thật sự không có trình duyệt?",
+        "Zenith được làm bằng gì?",
         [
           "Cửa sổ và âm thanh là mã của riêng Zenith. WebView của hệ thống (WebView2 trên Windows) mở ra trong hai trường hợp. Bạn thấy nó một lúc khi đăng nhập Google. Nó cũng chạy ẩn vài giây sau khi khởi động, cứ vài giờ một lần và đôi khi trước một bài hát, để lấy mã token mà YouTube có thể đòi. Sau đó nó đóng lại."
         ]
@@ -269,7 +269,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith chưa được ký bằng chứng chỉ, nên Windows và macOS không biết ai làm ra nó. Chữ ký miễn phí qua SignPath đang được chuẩn bị.",
+      "p": "Zenith chưa được ký bằng chứng chỉ, nên Windows và macOS không biết ai làm ra nó.",
       "lista": [
         ["Windows", "Trong cửa sổ màu xanh, bấm Thông tin thêm rồi bấm Vẫn chạy."],
         ["macOS", "Mở một lần, rồi vào Cài đặt hệ thống, Quyền riêng tư & Bảo mật, và bấm Vẫn mở."]

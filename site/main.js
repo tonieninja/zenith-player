@@ -58,6 +58,11 @@ async function dobierzPlik() {
     plik.closest('li').classList.add('twoj');
     plik.closest('details')?.setAttribute('open', '');
   }
+  // system ostrzega przed niepodpisanym plikiem zaraz po pobraniu, więc rada zjawia się w tej chwili
+  if (plik)
+    glowny.addEventListener('click', () => {
+      $('#pod-glownym').textContent = dane.poKliknieciu[co === 'mac' ? 1 : 0];
+    });
   if (co === 'linux') glowny.href = '#linux';
   if (co === 'telefon') {
     $('.ikona', glowny).remove();
@@ -71,6 +76,11 @@ async function dobierzPlik() {
   }
 }
 dobierzPlik();
+$$('.pliki a').forEach((a) =>
+  a.addEventListener('click', () => {
+    $('#ostrzezenie').open = true;
+  })
+);
 
 /* melodia: gra ją strona, a filmy z okna i korona Słońca idą z nią w jednym czasie */
 const okno = $('.okno'),
@@ -262,7 +272,7 @@ const mierz = () => {
   strona.style.setProperty('--rabek', `${rabek}px`);
   const k = parseFloat(getComputedStyle(ramka).top),
     pole = (W - 2 * k) * (H - 2 * k);
-  // okno zajmuje 15/410 pola ramki, niezależnie od kształtu ekranu
+  // okno zajmuje 9/410 pola ramki, niezależnie od kształtu ekranu
   const w = Math.sqrt(((pole * MB[1]) / MB[0]) * (16 / 9)),
     d = Math.min(W * 0.88, (H * 0.86 * 16) / 9),
     [duzy, maly] = [d, w].map((x) => ({ x: (W - x) / 2, y: (H - (x * 9) / 16) / 2, w: x }));
@@ -363,7 +373,7 @@ const cel = () => {
   return { rozmycie: 1, jasnosc: 0.82, barwy: OGIEN };
 };
 
-/** Otwarcie: Słońce maleje do okładki w oknie, a okno maleje do 15 MB na ekranie o 410 MB. */
+/** Otwarcie: Słońce maleje do okładki w oknie, a okno maleje do 9 MB na ekranie o 410 MB. */
 const otworz = () => {
   const start = heroS(),
     a = etap(0.04, 0.42, q),
@@ -503,6 +513,18 @@ new ResizeObserver(() => {
   rusz();
 }).observe(document.body);
 if (spokoj) addEventListener('scroll', rusz, { passive: true });
+// nagłówek wraca po otwarciu, a przy plikach do pobrania ustępuje miejsca
+let poOtwarciu = false,
+  przyPlikach = false;
+const naglowek = () => $('.gora').classList.toggle('przyklejona', poOtwarciu && !przyPlikach);
+new IntersectionObserver(([e]) => {
+  poOtwarciu = !e.isIntersecting;
+  naglowek();
+}).observe(otwarcie);
+new IntersectionObserver(([e]) => {
+  przyPlikach = e.isIntersecting;
+  naglowek();
+}).observe($('#pobierz'));
 requestAnimationFrame(klatka);
 
 const obraz = new Image();
@@ -553,3 +575,31 @@ szafa.addEventListener('change', async (e) => {
   ).finished;
   stare.remove();
 });
+
+/* style pokazują się same, dopóki ktoś nie sięgnie do listy */
+const POKAZ = ['hifi', 'mochi', 'blueprint', 'zenith', 'glass'];
+let reka = spokoj,
+  ktory = 0;
+for (const z of ['pointerover', 'focusin'])
+  $('.szafa').addEventListener(z, () => (reka = true), { once: true });
+const naEkranie = (el) => {
+  const r = el.getBoundingClientRect();
+  return !document.hidden && r.top < H / 2 && r.bottom > H / 2;
+};
+setInterval(() => {
+  if (reka || !naEkranie(lustro)) return;
+  const styl = $(`[name="styl"][value="${POKAZ[ktory++ % POKAZ.length]}"]`);
+  styl.checked = true;
+  styl.dispatchEvent(new Event('change', { bubbles: true }));
+}, 6000);
+
+/* układy okna zmieniają się w jednym kafelku */
+const uklady = $$('.uklady img');
+uklady[0].classList.add('widac');
+if (!spokoj)
+  setInterval(() => {
+    if (!naEkranie(uklady[0].parentElement)) return;
+    const i = uklady.findIndex((u) => u.classList.contains('widac'));
+    uklady[i].classList.remove('widac');
+    uklady[(i + 1) % uklady.length].classList.add('widac');
+  }, 4000);

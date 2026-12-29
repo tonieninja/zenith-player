@@ -21,10 +21,10 @@
     "podpis": "Jeszcze bez podpisu, więc system ostrzeże. <a>Co kliknąć</a>"
   },
   "systemy": {
-    "windows-x64": ["Pobierz na Windows", "64-bitowy Windows 10 i 11, wersja {wersja}"],
+    "windows-x64": ["Pobierz na Windows", "64-bitowy Windows 10 i 11, wersja {wersja}, {exe} MB"],
     "windows-arm64": ["Pobierz na Windows ARM", "Windows na ARM64, wersja {wersja}"],
     "windows-x86": ["Pobierz na 32-bitowy Windows", "32-bitowy Windows 10, wersja {wersja}"],
-    "mac": ["Pobierz na macOS", "Jeden plik .dmg dla Apple silicon i Intela, wersja {wersja}"],
+    "mac": ["Pobierz na macOS", "Jeden plik .dmg dla Apple silicon i Intela, wersja {wersja}, {dmg} MB"],
     "linux": ["Pobierz na Linuksa", "Do wyboru deb, rpm, Arch albo AppImage, wersja {wersja}"],
     "telefon": ["Wyślij na komputer", "Udostępnij albo skopiuj link"]
   },
@@ -214,7 +214,7 @@
         ]
       ],
       [
-        "Naprawdę nie ma w środku przeglądarki?",
+        "Z czego zrobiony jest Zenith?",
         [
           "Okno i dźwięk to własny kod Zenitha. Systemowy WebView (na Windows WebView2) otwiera się w dwóch sytuacjach. Widzisz go przez chwilę, gdy logujesz się do Google. Działa też w ukryciu przez kilka sekund po starcie, co kilka godzin, a czasem przed piosenką, żeby pobrać token, którego YouTube może zażądać. Potem się zamyka."
         ]
@@ -281,7 +281,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith nie jest jeszcze podpisany certyfikatem, więc Windows i macOS nie wiedzą, kto go zrobił. Darmowy podpis przez SignPath jest w trakcie załatwiania.",
+      "p": "Zenith nie jest jeszcze podpisany certyfikatem, więc Windows i macOS nie wiedzą, kto go zrobił.",
       "lista": [
         ["Windows", "W niebieskim oknie kliknij Więcej informacji, a potem Uruchom mimo to."],
         [

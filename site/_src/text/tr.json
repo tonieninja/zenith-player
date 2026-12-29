@@ -21,10 +21,10 @@
     "podpis": "Henüz imzalı değil, o yüzden bir uyarı çıkacak. <a>Neye tıklamalı</a>"
   },
   "systemy": {
-    "windows-x64": ["Windows için indir", "64 bit Windows 10 ve 11 için, sürüm {wersja}"],
+    "windows-x64": ["Windows için indir", "64 bit Windows 10 ve 11 için, sürüm {wersja}, {exe} MB"],
     "windows-arm64": ["ARM’li Windows için indir", "ARM64 üzerinde Windows için, sürüm {wersja}"],
     "windows-x86": ["32 bit Windows için indir", "32 bit Windows 10 için, sürüm {wersja}"],
-    "mac": ["macOS için indir", "Apple silicon ve Intel için tek .dmg, sürüm {wersja}"],
+    "mac": ["macOS için indir", "Apple silicon ve Intel için tek .dmg, sürüm {wersja}, {dmg} MB"],
     "linux": ["Linux için indir", "deb, rpm, Arch veya AppImage, sürüm {wersja}"],
     "telefon": ["Bilgisayarına gönder", "Bağlantıyı paylaş ya da kopyala"]
   },
@@ -202,7 +202,7 @@
         ]
       ],
       [
-        "İçinde gerçekten tarayıcı yok mu?",
+        "Zenith neyle yapıldı?",
         [
           "Pencere ve ses Zenith’in kendi kodu. Sistemin WebView’ü (Windows’ta WebView2) iki durumda açılır. Google’da oturum açarken onu kısa süre görürsün. Ayrıca başlangıçtan sonra, birkaç saatte bir ve bazen bir şarkıdan önce birkaç saniye gizlice çalışır; YouTube’un isteyebileceği bir belirteci alır. Ardından kapanır."
         ]
@@ -269,7 +269,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith henüz bir sertifikayla imzalı değil, bu yüzden Windows ve macOS onu kimin yaptığını bilemez. SignPath ile ücretsiz imza hazırlanıyor.",
+      "p": "Zenith henüz bir sertifikayla imzalı değil, bu yüzden Windows ve macOS onu kimin yaptığını bilemez.",
       "lista": [
         ["Windows", "Mavi pencerede önce Ek bilgi’ye, sonra Yine de çalıştır’a tıkla."],
         [

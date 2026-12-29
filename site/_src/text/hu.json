@@ -21,10 +21,10 @@
     "podpis": "Még nincs aláírva, ezért figyelmeztetés jelenik meg. <a>Hova kattints</a>"
   },
   "systemy": {
-    "windows-x64": ["Letöltés Windowsra", "64 bites Windows 10-hez és 11-hez, {wersja} verzió"],
+    "windows-x64": ["Letöltés Windowsra", "64 bites Windows 10-hez és 11-hez, {wersja} verzió, {exe} MB"],
     "windows-arm64": ["Letöltés ARM-os Windowsra", "ARM64-es Windowshoz, {wersja} verzió"],
     "windows-x86": ["Letöltés 32 bites Windowsra", "32 bites Windows 10-hez, {wersja} verzió"],
-    "mac": ["Letöltés macOS⁠-⁠re", "Egyetlen .dmg Apple siliconhoz és Intelhez, {wersja} verzió"],
+    "mac": ["Letöltés macOS⁠-⁠re", "Egyetlen .dmg Apple siliconhoz és Intelhez, {wersja} verzió, {dmg} MB"],
     "linux": ["Letöltés Linuxra", "Válassz: deb, rpm, Arch vagy AppImage, {wersja} verzió"],
     "telefon": ["Töltsd le a számítógépedre", "Oszd meg vagy másold ki a linket"]
   },
@@ -199,7 +199,7 @@
         ]
       ],
       [
-        "Tényleg nincs benne böngésző?",
+        "Miből készült a Zenith?",
         [
           "Az ablak és a hang a Zenith saját kódja. A rendszer webes nézete (Windowson a WebView2) két esetben nyílik meg. Egy pillanatra látod, amikor bejelentkezel a Google-fiókodba. Rejtve is fut néhány másodpercig indítás után, néhány óránként, és néha egy dal előtt, hogy megszerezze azt a tokent, amelyet a YouTube kérhet. Utána bezárul."
         ]
@@ -266,7 +266,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "A Zenith még nincs tanúsítvánnyal aláírva, ezért a Windows és a macOS nem tudja megmondani, ki készítette. Az ingyenes aláírás a SignPathon keresztül készül.",
+      "p": "A Zenith még nincs tanúsítvánnyal aláírva, ezért a Windows és a macOS nem tudja megmondani, ki készítette.",
       "lista": [
         ["Windows", "A kék ablakban kattints a További információ, majd a Futtatás mindenképpen gombra."],
         [

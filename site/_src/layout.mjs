@@ -118,7 +118,7 @@ export function layout({
     [`${root}compare/`, nawig.porownanie, 'compare/'],
     [`${root}spotify/`, nawig.spotify, 'spotify/'],
     ['/help/', nawig.pomoc, 'help/', english],
-    ['/changelog/', changes, 'changelog/', english],
+    [DISCORD, 'Discord'],
     [REPO, 'GitHub'],
   ]
     .map(
@@ -136,6 +136,24 @@ export function layout({
     .filter(([, names]) => names[lang])
     .map(([slug, names]) => `<li><a href="${root}${slug}/">${names[lang]}</a></li>`)
     .join('');
+  const karta = {
+    component: {
+      type: 17,
+      accent_color: 0xee3d12,
+      components: [
+        { type: 12, items: [{ media: { url: ORIGIN + image } }] },
+        { type: 10, content: `## [${plain(title)}](${url(lang)})\n${plain(description)}` },
+        {
+          type: 1,
+          components: [
+            [nawig.pobierz, `${ORIGIN}${root}#pobierz`],
+            [changes, `${ORIGIN}/changelog/`],
+            [stopka.kod, REPO],
+          ].map(([label, cel]) => ({ type: 2, style: 5, label: plain(label), url: cel })),
+        },
+      ],
+    },
+  };
   return `<!doctype html>
 <html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}">
 <head>
@@ -159,6 +177,7 @@ ${langs.map((l) => `<link rel="alternate" hreflang="${l}" href="${url(l)}">`).jo
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
+<script id="discord:component-embed" type="application/json">${JSON.stringify(karta).replace(/</g, '\\u003c')}</script>
 <link rel="icon" href="/img/icon.png" type="image/png">
 <link rel="preload" href="/fonts/tiktok-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/img/slonce.webp" as="image" type="image/webp">
@@ -175,8 +194,8 @@ ${head}</head>
 </header>
 ${body}
 <footer class="stopka">
-<ul><li><a href="${REPO}">${stopka.kod}</a></li><li><a href="${REPO}/discussions">${stopka.rozmowy}</a></li><li><a href="${DISCORD}">Discord</a></li><li><a href="/privacy/"${english}>${stopka.prywatnosc}</a></li><li><a href="/help/"${english}>${nawig.pomoc}</a></li><li><a href="https://buymeacoffee.com/tonieninja">${stopka.kawa}</a></li><li><a href="${REPO}/blob/main/LICENSE">${stopka.licencja}</a></li><li><a href="${REPO}/blob/main/CODE_SIGNING.md"${english}>Code signing policy</a></li></ul>
-${guides && `<ul>${guides}</ul>\n`}<p>${stopka.zastrzezenie}</p>
+<ul><li><a href="${REPO}">${stopka.kod}</a></li><li><a href="${REPO}/discussions">${stopka.rozmowy}</a></li><li><a href="${DISCORD}">Discord</a></li><li><a href="/privacy/"${english}>${stopka.prywatnosc}</a></li><li><a href="/changelog/"${english}>${changes}</a></li><li><a href="https://buymeacoffee.com/tonieninja">${stopka.kawa}</a></li><li><a href="${REPO}/blob/main/LICENSE">${stopka.licencja}</a></li><li><a href="${REPO}/blob/main/CODE_SIGNING.md"${english}>Code signing policy</a></li></ul>
+${guides && `<ul class="poradniki">${guides}</ul>\n`}<p>${stopka.zastrzezenie}</p>
 <p>${stopka.zmyslone} ${stopka.zdjecie}</p>
 </footer>
 ${script}</body>

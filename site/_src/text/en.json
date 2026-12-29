@@ -21,10 +21,10 @@
     "podpis": "Not signed yet, so expect a warning. <a>What to click</a>"
   },
   "systemy": {
-    "windows-x64": ["Download for Windows", "For 64-bit Windows 10 and 11, version {wersja}"],
+    "windows-x64": ["Download for Windows", "For 64-bit Windows 10 and 11, version {wersja}, {exe} MB"],
     "windows-arm64": ["Download for Windows on ARM", "For Windows on ARM64, version {wersja}"],
     "windows-x86": ["Download for 32-bit Windows", "For 32-bit Windows 10, version {wersja}"],
-    "mac": ["Download for macOS", "One .dmg for Apple silicon and Intel, version {wersja}"],
+    "mac": ["Download for macOS", "One .dmg for Apple silicon and Intel, version {wersja}, {dmg} MB"],
     "linux": ["Download for Linux", "Pick deb, rpm, Arch or AppImage, version {wersja}"],
     "telefon": ["Get it on your computer", "Share or copy the link"]
   },
@@ -199,7 +199,7 @@
         ]
       ],
       [
-        "Is there really no browser inside?",
+        "What is Zenith built with?",
         [
           "The window and the sound are Zenith’s own code. The system’s web view (WebView2 on Windows) opens in two cases. You see it for a moment when you sign in to Google. It also runs hidden for a few seconds after the start, every few hours, and sometimes before a song, to get a token YouTube may ask for. Then it closes."
         ]
@@ -266,7 +266,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith isn’t signed with a certificate yet, so Windows and macOS can’t tell who made it. Free signing through SignPath is being set up.",
+      "p": "Zenith isn’t signed with a certificate yet, so Windows and macOS can’t tell who made it.",
       "lista": [
         ["Windows", "In the blue window click More info, then Run anyway."],
         [

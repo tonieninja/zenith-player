@@ -23,14 +23,14 @@
   "systemy": {
     "windows-x64": [
       "Für Windows herunterladen",
-      "Für Windows 10 und 11 mit 64 Bit, Version {wersja}"
+      "Für Windows 10 und 11 mit 64 Bit, Version {wersja}, {exe} MB"
     ],
     "windows-arm64": ["Für Windows ARM herunterladen", "Für Windows auf ARM64, Version {wersja}"],
     "windows-x86": [
       "Für 32-Bit-Windows herunterladen",
       "Für Windows 10 mit 32 Bit, Version {wersja}"
     ],
-    "mac": ["Für macOS herunterladen", "Eine .dmg für Apple Silicon und Intel, Version {wersja}"],
+    "mac": ["Für macOS herunterladen", "Eine .dmg für Apple Silicon und Intel, Version {wersja}, {dmg} MB"],
     "linux": ["Für Linux herunterladen", "deb, rpm, Arch oder AppImage, Version {wersja}"],
     "telefon": ["Auf den Computer holen", "Teile oder kopiere den Link"]
   },
@@ -205,7 +205,7 @@
         ]
       ],
       [
-        "Steckt wirklich kein Browser drin?",
+        "Womit ist Zenith gebaut?",
         [
           "Fenster und Ton sind eigener Code von Zenith. Die WebView des Systems (unter Windows WebView2) öffnet sich in zwei Fällen. Du siehst sie kurz, wenn du dich bei Google anmeldest. Außerdem läuft sie unsichtbar ein paar Sekunden nach dem Start, alle paar Stunden und manchmal vor einem Song, um ein Token zu holen, das YouTube verlangen kann. Danach schließt sie sich."
         ]
@@ -272,7 +272,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith ist noch nicht mit einem Zertifikat signiert, deshalb können Windows und macOS nicht sagen, wer es gemacht hat. Die kostenlose Signatur über SignPath ist in Arbeit.",
+      "p": "Zenith ist noch nicht mit einem Zertifikat signiert, deshalb können Windows und macOS nicht sagen, wer es gemacht hat.",
       "lista": [
         [
           "Windows",

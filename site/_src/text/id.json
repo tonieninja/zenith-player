@@ -21,10 +21,10 @@
     "podpis": "Belum ditandatangani, jadi akan muncul peringatan. <a>Apa yang diklik</a>"
   },
   "systemy": {
-    "windows-x64": ["Unduh untuk Windows", "Untuk Windows 10 dan 11 64-bit, versi {wersja}"],
+    "windows-x64": ["Unduh untuk Windows", "Untuk Windows 10 dan 11 64-bit, versi {wersja}, {exe} MB"],
     "windows-arm64": ["Unduh untuk Windows ARM", "Untuk Windows di ARM64, versi {wersja}"],
     "windows-x86": ["Unduh untuk Windows 32-bit", "Untuk Windows 10 32-bit, versi {wersja}"],
-    "mac": ["Unduh untuk macOS", "Satu .dmg untuk Apple silicon dan Intel, versi {wersja}"],
+    "mac": ["Unduh untuk macOS", "Satu .dmg untuk Apple silicon dan Intel, versi {wersja}, {dmg} MB"],
     "linux": ["Unduh untuk Linux", "deb, rpm, Arch, atau AppImage, versi {wersja}"],
     "telefon": ["Kirim ke komputer", "Bagikan atau salin tautannya"]
   },
@@ -205,7 +205,7 @@
         ]
       ],
       [
-        "Benar tidak ada peramban di dalamnya?",
+        "Zenith dibuat dengan apa?",
         [
           "Jendela dan suaranya kode Zenith sendiri. WebView sistem (WebView2 di Windows) terbuka dalam dua keadaan. Anda melihatnya sebentar saat masuk ke Google. Ia juga berjalan tersembunyi beberapa detik setelah aplikasi dibuka, setiap beberapa jam, dan kadang sebelum sebuah lagu, untuk mengambil token yang mungkin diminta YouTube. Setelah itu ia menutup."
         ]
@@ -272,7 +272,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith belum ditandatangani dengan sertifikat, jadi Windows dan macOS tidak tahu siapa pembuatnya. Tanda tangan gratis lewat SignPath sedang diurus.",
+      "p": "Zenith belum ditandatangani dengan sertifikat, jadi Windows dan macOS tidak tahu siapa pembuatnya.",
       "lista": [
         ["Windows", "Di jendela biru, klik Info selengkapnya, lalu Tetap jalankan."],
         [

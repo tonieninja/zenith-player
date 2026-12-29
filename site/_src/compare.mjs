@@ -7,6 +7,15 @@ export function compare({ t, lang }) {
     (v, i) => `<a href="https://github.com/${repos[i]}">${v.join(' ')}</a>`
   );
   const head = [p.co, 'Zenith', ...others];
+  // na telefonie widać jednego rywala naraz
+  const wybor = `<fieldset class="rywale"><legend class="tylko-czytnik">${p.h1}</legend>${Object.keys(
+    versions
+  )
+    .map(
+      (v, i) =>
+        `<label class="preset"><input class="tylko-czytnik" type="radio" name="rywal" id="rywal-${i + 3}"${i ? '' : ' checked'}>${v}</label>`
+    )
+    .join('')}</fieldset>`;
   const table = `<div class="przewin" tabindex="0" role="region" aria-label="${p.h1}"><table><thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${p.wiersze
     .map(
       ([name, ...cells]) =>
@@ -22,6 +31,7 @@ export function compare({ t, lang }) {
     description: p.opis,
     inside: 'porownanie',
     content: `
+${wybor}
 ${table}
 <p>${p.data.replace('{data}', day(lang, checked))}</p>
 <h2>${p.ktory}</h2>

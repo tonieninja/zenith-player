@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   day,
   DISCORD,
@@ -33,27 +31,28 @@ const STYLES = [
 ];
 const BANDS = [25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000];
 
-/** Funkcje pokazane ikoną i nazwą: [ikona z programu, grupa, miejsce w spisie z podstrony]. */
+/** Funkcje wymienione z nazwy: [grupa, miejsce w spisie z podstrony]. */
 const NAMES = [
-  ['mic-vocal', 4, 3],
-  ['smartphone', 5, 0],
-  ['radio', 0, 5],
-  ['disc-3', 4, 1],
-  ['download', 3, 3],
-  ['headphones', 0, 4],
-  ['chart-column', 3, 10],
-  ['moon', 0, 10],
-  ['skip-forward', 2, 1],
-  ['user-plus', 0, 13],
-  ['audio-lines', 4, 7],
-  ['puzzle', 6, 6],
-].map(([id, ...gdzie]) => [
-  readFileSync(join(import.meta.dirname, `../../app/ui/icons/${id}.svg`), 'utf8').replace(
-    /<svg[^>]*>/,
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-  ),
-  ...gdzie,
-]);
+  [4, 3],
+  [5, 0],
+  [0, 5],
+  [4, 1],
+  [3, 3],
+  [0, 4],
+  [0, 10],
+  [2, 1],
+  [0, 13],
+  [4, 7],
+  [6, 6],
+];
+/** Funkcje pokazane oknem programu: [klasa, grupa, miejsce w spisie, zrzuty]. */
+const SHOTS = [
+  ['uklady', 6, 0, 'layout/poster', 'layout/shelf', 'layout/text'],
+  ['szukanie', 0, 1, 'rooms/search'],
+  ['nakladka', 1, 4, 'layout/overlay'],
+  ['podsumowanie', 3, 10, 'rooms/recap'],
+  ['barwy', 6, 1, 'layout/cinema'],
+];
 
 /** Pliki z tekstów „pobierz.grupy” i końcówki ich nazw w wydaniu. */
 export const FILES = {
@@ -90,7 +89,9 @@ export const app = ({ t, release }) => ({
   softwareVersion: t.version,
   datePublished: release.published_at,
   description: t.opis,
-  featureList: NAMES.map(([, g, i]) => plain(t.lista.grupy[g][1][i][0])),
+  featureList: [...SHOTS.map(([, g, i]) => [g, i]), ...NAMES].map(([g, i]) =>
+    plain(t.lista.grupy[g][1][i][0])
+  ),
   inLanguage: Object.keys(LANGS),
   url: `${ORIGIN}/`,
   downloadUrl: `${REPO}/releases/tag/${release.tag_name}`,
@@ -136,9 +137,9 @@ export function home({ t, lang, release, checked }) {
         : '';
     return `<div id="${g}"><h3>${name}</h3><ul>${zwykle.map(file).join('')}</ul>${
       rzadkie.length
-        ? `<details><summary>${scoop ? 'ARM, 32-bit, Scoop' : 'ARM64'}</summary><ul>${rzadkie.map(file).join('')}</ul>${scoop}</details>`
+        ? `<details><summary>${scoop ? 'ARM, 32-bit' : 'ARM64'}</summary><ul>${rzadkie.map(file).join('')}</ul></details>`
         : ''
-    }${brew}</div>`;
+    }${scoop}${brew}</div>`;
   };
 
   const kropka = { ja: '。', 'zh-CN': '。', 'zh-TW': '。', hi: '। ', th: ' ' }[lang] ?? '. ';
@@ -154,8 +155,9 @@ export function home({ t, lang, release, checked }) {
 <p class="lead">${hero.lead}</p>
 <div class="oferta">
 <a class="przycisk" id="glowny" href="#pobierz">${icon('pobierz')}<span>${hero.pobierz}</span></a>
-<p id="pod-glownym"><a href="#pobierz">${hero.inne}</a></p>
+<p id="pod-glownym" role="status"><a href="/changelog/"${lang === 'en' ? '' : ' hreflang="en"'}>${/<a>(.+?)<\/a>/.exec(pobierz.wydano)[1]}</a> <a href="#pobierz">${hero.inne}</a></p>
 </div>
+<figure class="podglad"><img src="/img/layout/mini-lyrics.webp" width="836" height="340" alt="${tekst.okna[0]}"></figure>
 </section>
 <section class="skala" aria-label="${waga.skala}">
 <div class="ramka">${ramka('przegladarka')}<a href="${root}compare/#pomiar">${waga.jak}</a></div>
@@ -186,13 +188,17 @@ ${ramka('zenith')}
 <section class="wyglad" id="wyglad">
 <h2>${wyglad.h2}</h2>
 <div class="lustro" role="img" aria-label="${wyglad.alt}"></div>
-<div class="szafa"><fieldset class="style"><legend class="tylko-czytnik">${wyglad.wybor}</legend>${STYLES.map((s, i) => `<label><input type="radio" name="styl" value="${s}"${i ? '' : ' checked'}><i style="--i:${i}"></i><span>${wyglad.style[i]}</span></label>`).join('')}</fieldset>
+<div class="szafa"><fieldset class="style"><legend class="tylko-czytnik">${wyglad.wybor}</legend>${STYLES.map((s, i) => `<label><input type="radio" name="styl" value="${s}"${s === 'glass' ? ' checked' : ''}><i style="--i:${i}"></i><span>${wyglad.style[i]}</span></label>`).join('')}</fieldset>
 <fieldset class="pora"><legend class="tylko-czytnik">${wyglad.pokaz}</legend>${['light', 'dark'].map((p, i) => `<label><input type="radio" name="pora" value="${p}"${i ? ' checked' : ''}><span>${wyglad.pora[i]}</span></label>`).join('')}</fieldset></div>
 </section>
 
 <section class="pudelko" id="pudelko">
 <h2>${pudelko}</h2>
-<ul>${NAMES.map(([svg, g, i]) => `<li>${svg}${lista.grupy[g][1][i][0]}</li>`).join('')}</ul>
+<div class="okna">${SHOTS.map(([klasa, g, i, ...zrzuty]) => {
+    const [nazwa, opis] = lista.grupy[g][1][i];
+    return `<figure class="${klasa}"><div>${zrzuty.map((z) => shot(z, 1280, klasa === 'nakladka' ? 320 : 800, '')).join('')}</div><figcaption><h3>${nazwa}</h3><p>${opis}</p></figcaption></figure>`;
+  }).join('')}</div>
+<ul>${NAMES.map(([g, i]) => `<li>${lista.grupy[g][1][i][0]}</li>`).join('')}</ul>
 <p>${links(lista.reszta, `${root}features/`)}</p>
 </section>
 
@@ -212,6 +218,7 @@ ${ramka('zenith')}
   )}</div>
 </section>
 
+<div id="download"></div>
 <section class="pobierz" id="pobierz">
 <div class="horyzont">
 <div class="slowa"><h2>${pobierz.h2}</h2>
@@ -244,7 +251,7 @@ ${checked ? `<p class="also">${pobierz.sprawdzone.replace('{data}', day(lang, ch
     head: ld({
       '@graph': [site, app({ t, release }), faq(pytania.lista.map(([q, a]) => [q, a.join(' ')]))],
     }),
-    script: `<script type="application/json" id="dane">${JSON.stringify({ systemy: t.systemy, skopiowano: t.skopiowano, kropka }).replace(/</g, '\\u003c')}</script>
+    script: `<script type="application/json" id="dane">${JSON.stringify({ systemy: t.systemy, skopiowano: t.skopiowano, kropka, poKliknieciu: pobierz.ostrzezenie.lista.map(([, b]) => plain(b)) }).replace(/</g, '\\u003c')}</script>
 <link rel="modulepreload" href="/slonce.js">
 <script type="module" src="/main.js"></script>
 `,

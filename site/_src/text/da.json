@@ -21,10 +21,10 @@
     "podpis": "Ikke signeret endnu, så forvent en advarsel. <a>Hvad du skal klikke på</a>"
   },
   "systemy": {
-    "windows-x64": ["Hent til Windows", "Til 64-bit Windows 10 og 11, version {wersja}"],
+    "windows-x64": ["Hent til Windows", "Til 64-bit Windows 10 og 11, version {wersja}, {exe} MB"],
     "windows-arm64": ["Hent til Windows på ARM", "Til Windows på ARM64, version {wersja}"],
     "windows-x86": ["Hent til 32-bit Windows", "Til 32-bit Windows 10, version {wersja}"],
-    "mac": ["Hent til macOS", "Én .dmg til Apple silicon og Intel, version {wersja}"],
+    "mac": ["Hent til macOS", "Én .dmg til Apple silicon og Intel, version {wersja}, {dmg} MB"],
     "linux": ["Hent til Linux", "Vælg deb, rpm, Arch eller AppImage, version {wersja}"],
     "telefon": ["Hent den på din computer", "Del eller kopiér linket"]
   },
@@ -199,7 +199,7 @@
         ]
       ],
       [
-        "Er der virkelig ingen browser indeni?",
+        "Hvad er Zenith bygget med?",
         [
           "Vinduet og lyden er Zeniths egen kode. Systemets webvisning (WebView2 på Windows) åbner i to tilfælde. Du ser den et øjeblik, når du logger ind på Google. Den kører også skjult i nogle sekunder efter starten, med nogle timers mellemrum og nogle gange før en sang, for at hente et token, som YouTube kan bede om. Så lukker den."
         ]
@@ -266,7 +266,7 @@
       ]
     },
     "ostrzezenie": {
-      "p": "Zenith er endnu ikke signeret med et certifikat, så Windows og macOS kan ikke se, hvem der har lavet den. Gratis signering gennem SignPath er på vej.",
+      "p": "Zenith er endnu ikke signeret med et certifikat, så Windows og macOS kan ikke se, hvem der har lavet den.",
       "lista": [
         ["Windows", "Klik på Flere oplysninger i det blå vindue og derefter på Kør alligevel."],
         [
