@@ -175,7 +175,7 @@ fn refresh(w: &AppWindow) -> Duration {
         now.set_episode(episode);
         crate::effects::song(w, &id, episode);
         now.set_explicit(track["explicit"].as_bool().unwrap_or(false));
-        now.set_can_save(crate::playerview::video_id(&id));
+        now.set_can_save(crate::playerview::can_download(&id));
         let url = covers::url(&track, covers::Size::Small);
         let px = if w.window().scale_factor() * 56.0 > 120.0 {
             240

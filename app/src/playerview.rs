@@ -121,6 +121,10 @@ pub(crate) fn video_id(id: &str) -> bool {
     track_id(id) && !id.ends_with(['L', 'S', 'R'])
 }
 
+pub(crate) fn can_download(id: &str) -> bool {
+    video_id(id) || zp::media_server::is_server_id(id)
+}
+
 pub fn format_badge(format: Option<(&str, u32, u32)>, lang: &str) -> String {
     let Some((codec, rate, bits)) = format.filter(|f| f.2 > 0) else {
         return String::new();

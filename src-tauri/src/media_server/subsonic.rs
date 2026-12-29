@@ -60,6 +60,7 @@ pub(super) async fn login(url: &str, user: &str, pass: &str) -> Result<Conn, Str
         salt,
         user_id: String::new(),
         name: String::new(),
+        extra: false,
     };
     c.name = ping(&c).await?;
     Ok(c)
@@ -68,6 +69,12 @@ pub(super) async fn login(url: &str, user: &str, pass: &str) -> Result<Conn, Str
 pub(super) async fn ping(c: &Conn) -> Result<String, String> {
     let r = call(c, "ping", &[], 12).await?;
     let kind = r["type"].as_str().unwrap_or("Subsonic");
+    if kind == "BandcampServer" {
+        let q = [("type", "newest"), ("size", "1")];
+        let r = call(c, "getAlbumList2", &q, API_SECS).await;
+        r.map_err(|e| if e == "http 500" { "login".into() } else { e })?;
+        return Ok("Bandcamp".into());
+    }
     let version = r["serverVersion"].as_str().unwrap_or("");
     let version = version.split([' ', '(']).next().unwrap_or("");
     let mut name: String = kind.chars().take(1).flat_map(char::to_uppercase).collect();

@@ -295,7 +295,7 @@ fn load(w: &AppWindow, id: String) {
         crate::favorites::seen(&items[sent..]);
         let fresh: Vec<Row> = items[sent..].iter().map(Row::of).collect();
         sent = items.len();
-        let keys = ["title", "playlistId", "saved", "suggest", "by", "byId", "year", "about", "shelves"];
+        let keys = ["title", "playlistId", "saved", "suggest", "by", "byId", "year", "about", "shelves", "greyed"];
         let info: Value = keys.iter().map(|k| (k.to_string(), page[*k].clone())).collect::<serde_json::Map<_, _>>().into();
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|st| st.borrow().seq) == seq {
@@ -350,8 +350,8 @@ fn finished(w: &AppWindow, res: Result<Value, String>, all: Vec<Row>) {
     }
     let tail = ST.with(|st| rest(&mut st.borrow_mut().rows, all, cut));
     arrived(w, tail, &res, false);
-    let yt = ST.with(|st| st.borrow().rows.iter().any(|r| crate::playerview::video_id(&r.id)));
-    w.global::<Coll>().set_can_download(yt);
+    let can = ST.with(|st| st.borrow().rows.iter().any(|r| crate::playerview::can_download(&r.id)));
+    w.global::<Coll>().set_can_download(can);
     if ST.with(|st| st.borrow().rows.is_empty()) {
         reshow(w, false);
         set_state(w, if failed { 4 } else { empty });
@@ -432,6 +432,9 @@ fn arrived(w: &AppWindow, fresh: Vec<Row>, info: &Value, partial: bool) {
     let mut meta = vec![s(&card, "year"), count];
     if timed {
         meta.push(crate::queue::total(total));
+    }
+    if let Some(gone) = info["greyed"].as_u64().filter(|n| *n > 0) {
+        meta.push(tr("listUnavailable").replace("{count}", &gone.to_string()));
     }
     meta.retain(|m| !m.is_empty());
     c.set_title(s(&card, "title").into());

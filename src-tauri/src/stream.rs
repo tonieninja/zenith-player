@@ -590,7 +590,8 @@ pub fn upstream_on_demand(video_id: String) -> UpstreamFuture {
 
 pub async fn file_url(video_id: String) -> Result<Option<String>, String> {
     let tier = quality::file_tier();
-    if tier == quality::tier() || crate::downloads::has_file(&video_id) {
+    let own = crate::media_server::is_server_id(&video_id);
+    if own || tier == quality::tier() || crate::downloads::has_file(&video_id) {
         return get_stream_url(video_id, None).await;
     }
     validate_video_id(&video_id)?;
@@ -646,8 +647,10 @@ async fn resolve(
     if fresh == Some(true) {
         crate::media_server::lossless::give_up(&video_id);
     }
-    if let Some(u) = crate::media_server::stream_url(&video_id).await {
-        return Ok(Some(u));
+    if !crate::downloads::has_file(&video_id) {
+        if let Some(u) = crate::media_server::stream_url(&video_id).await {
+            return Ok(Some(u));
+        }
     }
     if crate::live::is_id(&video_id) {
         return Ok(crate::live::stream_url(&video_id).await);

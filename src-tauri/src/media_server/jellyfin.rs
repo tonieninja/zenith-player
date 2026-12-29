@@ -38,6 +38,7 @@ pub(super) async fn login(url: &str, user: &str, pass: &str) -> Result<Conn, Str
         token: String::new(),
         user_id: String::new(),
         name: String::new(),
+        extra: false,
     };
     let about = get(&c, "/System/Info/Public", &[])?;
     let about = match json_of(about, 12).await {

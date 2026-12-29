@@ -142,6 +142,7 @@ const HOSTS = [
   ['buymeacoffee.com', null],
   ['microsoft.com', null],
   ['aka.ms', null],
+  ['bandcamp.com', 'bandcamp.com'],
   ['reddit.com', null],
 ];
 

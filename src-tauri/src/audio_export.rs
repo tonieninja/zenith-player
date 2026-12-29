@@ -366,6 +366,10 @@ pub fn export(
         Format::Flac => "flac",
         Format::Wav => "wav",
     };
+    let format = match src.extension().is_some_and(|e| e == ext) {
+        true => Format::Original,
+        false => format,
+    };
     let out = free_path(dir, base, ext);
     let part = out.with_extension(format!("{ext}.part"));
     let r = match format {
@@ -452,6 +456,16 @@ mod tests {
             n += x.len() / 2;
         }
         n as f64 / sr
+    }
+
+    #[test]
+    fn a_lossless_file_is_copied_as_it_is() {
+        let dir = std::env::temp_dir().join(format!("zenith-export-flac-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = tone().with_file_name("surround51.flac");
+        let out = export(&src, &dir, "x", Format::Flac, &tags()).unwrap();
+        assert_eq!(std::fs::read(out).unwrap(), std::fs::read(&src).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

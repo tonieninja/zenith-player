@@ -87,7 +87,11 @@ fn keep(ids: &[String]) {
 
 pub fn request(t: &Value) -> Option<impl Future<Output = Result<zp::DownloadMeta, String>> + Send + 'static> {
     let id = s(t, "id");
-    let cover = [s(t, "coverLarge"), s(t, "cover")].into_iter().find(|c| !c.is_empty()).unwrap_or_default();
+    let cover = [s(t, "coverLarge"), s(t, "cover")].into_iter().find(|c| !c.is_empty());
+    let cover = cover.unwrap_or_else(|| match zp::media_server::is_server_id(&id) {
+        true => crate::covers::url(t, crate::covers::Size::Big),
+        false => String::new(),
+    });
     let meta = json!({
         "id": id,
         "title": s(t, "title"),
@@ -224,7 +228,7 @@ fn queue(list: String, tracks: Vec<Value>, mut have: HashSet<String>) {
     WAITING.with(|w| have.extend(w.borrow().iter().map(|t| s(t, "id"))));
     let add: Vec<Value> = tracks
         .into_iter()
-        .filter(|t| crate::playerview::video_id(&s(t, "id")) && have.insert(s(t, "id")))
+        .filter(|t| crate::playerview::can_download(&s(t, "id")) && have.insert(s(t, "id")))
         .collect();
     let running = BULK.with(|b| {
         let mut b = b.borrow_mut();

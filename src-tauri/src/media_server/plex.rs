@@ -48,6 +48,7 @@ pub(super) async fn login(
         token: pass.into(),
         user_id: String::new(),
         name: format!("Plex {version}").trim().to_string(),
+        extra: false,
     };
     if !user.is_empty() {
         c.token = account_token(&c.salt, user, pass, &machine).await?;
