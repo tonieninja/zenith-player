@@ -279,7 +279,7 @@ fn main() -> Result<(), slint::PlatformError> {
     engine::start(on_event);
     zenith_player_lib::potoken::start();
     zenith_player_lib::ytdlp::start();
-    zenith_player_lib::backup_start();
+    zenith_player_lib::backup_start(zenith::settings::daily_backup_failed);
     zenith::account::boot();
     zenith::update::boot();
     zenith::settings::from_system();
