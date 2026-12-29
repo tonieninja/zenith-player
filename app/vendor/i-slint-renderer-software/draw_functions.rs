@@ -1820,21 +1820,29 @@ fn blend_gradient_slice(
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 fn blend_slice_avx2(slice: &mut [u32], argb: u32, inverse: u32) {
+    if inverse == 0 {
+        return slice.fill(argb);
+    }
     slice.iter_mut().for_each(|p| *p = blend_argb(*p, argb, inverse));
 }
 
 #[cfg(target_arch = "x86_64")]
+#[allow(unsafe_code)]
 #[target_feature(enable = "avx2")]
 fn blend_over_avx2(slice: &mut [u32], over: &[u32]) {
+    use core::arch::x86_64::*;
     let blend = |p: &mut u32, o: &u32| *p = blend_argb(*p, *o, 255 - (*o >> 24));
     let (chunks, rest) = slice.as_chunks_mut::<16>();
     let (from, last) = over.as_chunks::<16>();
     for (chunk, from) in chunks.iter_mut().zip(from) {
-        // większość treści to puste tło między kartami albo środek okładki
-        if from.iter().fold(0, |all, o| all | o) == 0 {
+        // SAFETY: kawałek ma dokładnie 64 bajty, czytane bez wyrównania
+        let [a, b] = unsafe { from.as_ptr().cast::<[__m256i; 2]>().read_unaligned() };
+        // większość treści to puste tło między kartami albo środek okładki; ze zwykłej pętli wychodziły tu 32 osobne
+        // odczyty na kawałek
+        if _mm256_testz_si256(_mm256_or_si256(a, b), _mm256_set1_epi8(-1)) == 1 {
             continue;
         }
-        if from.iter().fold(u32::MAX, |all, o| all & o) >> 24 == 255 {
+        if _mm256_testc_si256(_mm256_and_si256(a, b), _mm256_set1_epi32(255 << 24)) == 1 {
             *chunk = *from;
             continue;
         }
@@ -1903,15 +1911,16 @@ fn a_ramp_drawn_at_once_matches_the_pixels() {
 pub fn blend_argb_slice(slice: &mut [u32], color: PremultipliedRgbaColor) {
     let argb = u32::from_be_bytes([color.alpha, color.red, color.green, color.blue]);
     let inverse = (u8::MAX - color.alpha) as u32;
-    match color.alpha {
-        0 if argb == 0 => return,
-        u8::MAX => return slice.fill(argb),
-        _ => {}
+    if argb == 0 {
+        return;
     }
     #[cfg(all(target_arch = "x86_64", feature = "std"))]
     if std::arch::is_x86_feature_detected!("avx2") {
         // SAFETY: procesor ma AVX2
         return unsafe { blend_slice_avx2(slice, argb, inverse) };
+    }
+    if inverse == 0 {
+        return slice.fill(argb);
     }
     #[cfg(target_arch = "x86_64")]
     let slice = {

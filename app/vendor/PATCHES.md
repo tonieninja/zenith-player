@@ -15,6 +15,9 @@
 wątek, a po ciężkiej klatce jeden na każde 1,5 ms jej malowania ze wszystkich wątków (`needed`), najwyżej cztery. Liczą
 kolejne pasy po 64 wiersze, a jeden z nich kopiuje do okna gotowe i dolicza pas, gdy żaden nie
 czeka (który: „Malowanie obok”). Bufor ma pas na wątek i jeden zapasowy. Poza Windows części trafiają prosto do bufora okna.
+Wątek bez wolnego pasa śpi do następnej kopii (`room`, `more`). Dawniej kręcił się w miejscu, przy przewijaniu listy ponad
+jedną trzecią swojego czasu, bo kopiowanie do okna trwa tyle co malowanie. Pomiar, 1080p przy 200 Hz: przewijanie listy
+98 → 78% jednego rdzenia, czas klatki bez zmian.
 Pas z kilkoma prostokątami idzie do okna jednym `BitBlt` z obszarem przycięcia: każde wywołanie to ok. 11 µs, a prostokąt 2 µs.
 Test `a_frame_drawn_in_parts_is_the_same_frame`. Pomiar, 1080p przy 200 Hz: klatka przewijania Głównej 5,7 → 4,7 ms.
 Liczbę pasów wybiera `Bands::lanes` dla każdej klatki, a sekundę po ostatniej dużej (`CALM` w sw.rs) bufor znika i mała
@@ -177,7 +180,8 @@ Kopia bez przykładów, testów, listy zmian i platform `android`, `ios`, `orbit
   Test `radial_runs_match_every_pixel`.
 - `draw_functions.rs`, `blend_argb` i `blend_argb_slice` (SSE2, wołane z `renderer/sw.rs` backendu): cztery piksele naraz
   zamiast kanał po kanale, wynik co do bitu ten sam. Test `argb_blending_matches_the_channels`. Procesor z AVX2 dostaje
-  zwykłą pętlę skompilowaną pod AVX2 (`blend_slice_avx2`, `blend_over_avx2`), dwa razy szybszą.
+  zwykłą pętlę skompilowaną pod AVX2 (`blend_slice_avx2`, `blend_over_avx2`), dwa razy szybszą. Puste i kryjące kawałki
+  rozpoznaje jednym porównaniem (0,16 → 0,04 i 0,29 → 0,12 ns na piksel), a kryjący kolor wypełnia po 32 bajty.
 
 ## i-slint-core 1.19.1
 

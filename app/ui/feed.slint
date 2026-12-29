@@ -460,7 +460,8 @@ export component ShelfView inherits Rectangle {
     property <length> thumb: min(card-w, card-max) - 20px;
     property <bool> hover: hover-area.has-hover;
     callback reach(int, bool);
-    property <bool> in-reach: self.absolute-position.y < 1.5 * Theme.win-h && self.absolute-position.y + self.height > -0.5 * Theme.win-h;
+    in property <length> at: self.absolute-position.y;
+    property <bool> in-reach: at < 1.5 * Theme.win-h && at + self.height > -0.5 * Theme.win-h;
     init => {
         root.reach(index, in-reach);
         root.layout(index, cols, thumb);
@@ -479,7 +480,7 @@ export component ShelfView inherits Rectangle {
     ap := Appear { }
     opacity: ap.e;
     property <length> rise: (1 - ap.e) * 16px;
-    property <bool> near: self.absolute-position.y < Theme.win-h && self.absolute-position.y + self.height > 0;
+    property <bool> near: at < Theme.win-h && at + self.height > 0;
     heading := VerticalLayout {
         visible: root.near;
         x: root.gutter;

@@ -116,6 +116,7 @@ export component HomeView inherits Rectangle {
         for s[i] in Home.shelves: ShelfView {
             shelf: s;
             index: i;
+            at: self.y - scroll.top;
             gutter: scroll.gutter;
             vw: root.vw;
             layout(i, cols, thumb) => { Home.layout(i, cols, thumb); }
