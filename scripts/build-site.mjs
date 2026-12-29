@@ -5,11 +5,11 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compare } from '../site/_src/compare.mjs';
-import { doc, notFound } from '../site/_src/docs.mjs';
+import { doc, guide, notFound } from '../site/_src/docs.mjs';
 import { moving } from '../site/_src/moving.mjs';
 import { features } from '../site/_src/features.mjs';
-import { home } from '../site/_src/home.mjs';
-import { LANGS, megabytes, ORIGIN } from '../site/_src/layout.mjs';
+import { app, home } from '../site/_src/home.mjs';
+import { day, GUIDES, LANGS, ld, megabytes, ORIGIN } from '../site/_src/layout.mjs';
 import { llms } from '../site/_src/llms.mjs';
 
 const REPO = 'https://api.github.com/repos/tonieninja/zenith-player';
@@ -80,33 +80,47 @@ export async function lastPlaybackCheck(get, now) {
 const read = (file) => readFileSync(join(import.meta.dirname, '..', file), 'utf8');
 const source = (file) => JSON.parse(read(`site/_src/${file}`));
 
-export function loadTexts(release) {
-  const { ramMb, draft, heights, features, themes, sources, compared } = source('facts.json');
+const glue = (text) => text.replace(/(?<![\p{L}&;])([awziou]) /giu, '$1\u00a0');
+
+function filler(release) {
+  const { ramMb, features, themes, sources } = source('facts.json');
   const version = release.tag_name.replace(/^v/, '');
   const values = {
     ram: ramMb[1],
+    oba: ramMb[0],
+    zasobnik: ramMb[3],
     wersja: version,
+    wydano: day('en', release.published_at),
+    exe: sizeMb(release, 'x64-setup.exe'),
+    deb: sizeMb(release, 'amd64.deb'),
+    dmg: sizeMb(release, 'universal.dmg'),
     zrodel: sources.length,
     zrodla: sources.join(', '),
     dodatki: features,
     motywy: themes,
     jezyki: Object.keys(LANGS).length,
   };
-  const fill = (v) =>
-    typeof v === 'string'
+  return function fill(v) {
+    return typeof v === 'string'
       ? v
           .replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all)
           .replace(/(\d) (?=(?:MB|Mo|МБ)(?!\p{L}))/gu, '$1\u00a0')
       : Array.isArray(v)
         ? v.map(fill)
         : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)]));
+  };
+}
+
+export function loadTexts(release) {
+  const { ramMb, draft, heights, sources, compared } = source('facts.json');
+  const fill = filler(release);
   const raw = Object.fromEntries(Object.keys(LANGS).map((l) => [l, source(`text/${l}.json`)]));
-  raw.pl = JSON.parse(JSON.stringify(raw.pl).replace(/(?<![\p{L}&;])([awziou]) /giu, '$1\u00a0'));
+  raw.pl = JSON.parse(glue(JSON.stringify(raw.pl)));
   const shared = {
     names: Object.fromEntries(Object.entries(raw).map(([l, t]) => [l, t.name])),
     enItems: fill(raw.en.lista.grupy),
     heights: { ...heights, zenith: ramMb[1] },
-    version,
+    version: release.tag_name.replace(/^v/, ''),
     draft,
     compared,
     ram: ramMb,
@@ -114,6 +128,13 @@ export function loadTexts(release) {
   };
   return Object.fromEntries(Object.entries(raw).map(([l, t]) => [l, { ...fill(t), ...shared }]));
 }
+
+const guideFile = (slug, lang) => `site/_src/guides/${slug}.${lang}.md`;
+
+const loadGuide = (fill, slug, lang) => {
+  const text = fill(read(guideFile(slug, lang)));
+  return lang === 'pl' ? glue(text) : text;
+};
 
 const DOCS = [
   {
@@ -126,9 +147,9 @@ const DOCS = [
   {
     file: 'docs/TROUBLESHOOTING.md',
     page: 'help/',
-    title: 'Help and known problems, Zenith Player',
+    title: 'YouTube Music problems and fixes | Zenith Player',
     description:
-      'Fixes for common problems with Zenith Player on Windows, Linux and macOS, safe mode, logs and starting over.',
+      'Songs that don’t play, sign-in, an empty library, sound, Linux and starting over: fixes for common problems with Zenith Player, a YouTube Music app for the desktop.',
   },
 ];
 
@@ -146,13 +167,32 @@ export function renderPages(release, checked) {
   for (const d of DOCS) {
     out[`/${d.page}index.html`] = doc({ ...d, t: texts.en, source: read(d.file), pages });
   }
+  const fill = filler(release);
+  for (const [slug, names] of Object.entries(GUIDES)) {
+    const langs = Object.keys(names);
+    for (const lang of langs) {
+      out[`${LANGS[lang]}${slug}/index.html`] = guide({
+        t: texts[lang],
+        lang,
+        langs,
+        page: `${slug}/`,
+        file: guideFile(slug, lang),
+        source: loadGuide(fill, slug, lang),
+        data: slug === 'about' ? ld(app({ t: texts[lang], release })) : '',
+      });
+    }
+  }
   out['/404.html'] = notFound({ texts });
   return Object.fromEntries(
     Object.entries(out).map(([k, v]) => [k.slice(1), fillRelease(v, release)])
   );
 }
 
-export const renderTexts = (release) => llms({ t: loadTexts(release).en, release });
+export const renderTexts = (release) => {
+  const fill = filler(release);
+  const guides = Object.keys(GUIDES).map((slug) => [slug, loadGuide(fill, slug, 'en')]);
+  return llms({ t: loadTexts(release).en, release, guides });
+};
 
 export function sitemap(release, changed) {
   const released = release.published_at.slice(0, 10);
@@ -164,13 +204,20 @@ export function sitemap(release, changed) {
           `    <xhtml:link rel="alternate" hreflang="${l}" href="${ORIGIN}${href}" />\n`
       )
       .join('')}  </url>\n`;
-  const all = (page, lastmod) => {
-    const alternates = Object.entries(LANGS).map(([l, root]) => [l, root + page]);
+  const all = (page, lastmod, langs = Object.keys(LANGS)) => {
+    const alternates = langs.map((l) => [l, LANGS[l] + page]);
     return alternates.map(([, href]) => url(href, lastmod, alternates)).join('');
   };
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-${all('', last('site'))}${['compare/', 'spotify/', 'features/'].map((p) => all(p, changed('site/_src'))).join('')}${DOCS.map((d) => url(`/${d.page}`, changed(d.file))).join('')}</urlset>
+${all('', last('site'))}${['compare/', 'spotify/', 'features/'].map((p) => all(p, changed('site/_src'))).join('')}${Object.entries(
+    GUIDES
+  )
+    .map(([slug, names]) => {
+      const langs = Object.keys(names);
+      return all(`${slug}/`, changed(...langs.map((l) => guideFile(slug, l))), langs);
+    })
+    .join('')}${DOCS.map((d) => url(`/${d.page}`, changed(d.file))).join('')}</urlset>
 `;
 }
 

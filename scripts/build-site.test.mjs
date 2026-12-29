@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { markdown } from '../site/_src/docs.mjs';
-import { LANGS, ORIGIN } from '../site/_src/layout.mjs';
+import { GUIDES, LANGS, ORIGIN } from '../site/_src/layout.mjs';
 import {
   betaRelease,
   fillRelease,
@@ -65,15 +65,18 @@ const shape = (v) =>
       : typeof v;
 
 describe('pages', () => {
-  it('exist for every language, plus privacy, help and 404', () => {
+  it('exist for every language, plus guides, privacy, help and 404', () => {
     const expected = Object.values(LANGS).flatMap((r) => [
       `${r}index.html`,
       `${r}compare/index.html`,
       `${r}spotify/index.html`,
       `${r}features/index.html`,
     ]);
+    const guides = Object.entries(GUIDES).flatMap(([slug, names]) =>
+      Object.keys(names).map((l) => `${LANGS[l]}${slug}/index.html`)
+    );
     expect(Object.keys(pages).sort()).toEqual(
-      [...expected, '/privacy/index.html', '/help/index.html', '/404.html']
+      [...expected, ...guides, '/privacy/index.html', '/help/index.html', '/404.html']
         .map((p) => p.slice(1))
         .sort()
     );
@@ -160,7 +163,7 @@ describe('pages', () => {
 describe('llms.txt', () => {
   it.each(Object.entries(llms))('%s is clean text about this release', (_, text) => {
     expect(text).not.toMatch(/\{\w+\}|undefined|NaN|\[object|&\w+;|<\/?(a|p|b|code)\b|\u00a0/);
-    expect(text).toMatch(/^# Zenith\n\n> Zenith is a free, open source player for YouTube Music/);
+    expect(text).toMatch(/^# Zenith Player\n\n> Zenith Player is a free, open source desktop app/);
     expect(text).toContain('version 9.8.7, released on 2 March 2030');
     for (const s of SUFFIXES) expect(text).toContain(`(https://dl/${s})`);
   });
@@ -186,9 +189,41 @@ it('structured data names the page it stands on', () => {
   for (const [path, html] of Object.entries(pages).filter(([p]) => p !== '404.html')) {
     const data = JSON.parse(parse(html).querySelector('[type="application/ld+json"]').textContent);
     const url = `${ORIGIN}/${path.replace(/index\.html$/, '')}`;
-    if (data['@graph']) expect(data['@graph'][1].name, path).toBe('Zenith');
+    if (data['@graph']) expect(data['@graph'][1].name, path).toBe('Zenith Player');
     else expect(data.itemListElement.at(-1).item, path).toBe(url);
   }
+});
+
+it('questions in the data are the questions and answers on the page', () => {
+  const words = (s) => s.replace(/\s+/g, '');
+  let count = 0;
+  for (const [path, html] of Object.entries(pages)) {
+    const dom = parse(html);
+    const seen = words(dom.querySelector('main').textContent);
+    for (const script of dom.querySelectorAll('[type="application/ld+json"]')) {
+      const data = JSON.parse(script.textContent);
+      const faq = (data['@graph'] ?? [data]).find((x) => x['@type'] === 'FAQPage');
+      if (!faq) continue;
+      count++;
+      expect(faq.mainEntity.length, path).toBeGreaterThan(2);
+      for (const { name, acceptedAnswer } of faq.mainEntity) {
+        expect(seen, path).toContain(words(name));
+        expect(seen, path).toContain(words(acceptedAnswer.text));
+      }
+    }
+  }
+  const guides = Object.values(GUIDES).flatMap(Object.keys).length;
+  expect(count).toBe(Object.keys(LANGS).length + guides);
+});
+
+it('a guide offers only the languages it is written in', () => {
+  for (const [slug, names] of Object.entries(GUIDES))
+    for (const lang of Object.keys(names)) {
+      const dom = parse(pages[`${LANGS[lang].slice(1)}${slug}/index.html`]);
+      const alternates = [...dom.querySelectorAll('link[rel="alternate"][hreflang]')];
+      expect(alternates.map((l) => l.hreflang)).toEqual([...Object.keys(names), 'x-default']);
+      expect(dom.querySelector('[name="description"]').content.length).toBeLessThan(230);
+    }
 });
 
 describe('markdown', () => {
@@ -206,6 +241,7 @@ describe('markdown', () => {
   });
 
   it('keeps links to pages of the site on the site and sends the rest to GitHub', () => {
+    expect(md('[c](/compare/)')).toContain('href="/compare/"');
     expect(md('[p](../PRIVACY.md#contact)')).toContain('href="/privacy/#contact"');
     expect(md('[b](B.md)')).toContain('/blob/main/docs/B.md"');
   });

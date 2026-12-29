@@ -21,12 +21,12 @@
     "lyrics.ovh"
   ],
   "compared": {
-    "checked": "2026-12-22",
+    "checked": "2026-12-28",
     "versions": {
-      "Aeri (ytm-rs)": "0.5.0",
-      "limusic": "1.5.0",
+      "Aeri (ytm-rs)": "0.5.1",
+      "limusic": "2.0.1",
       "Pear Desktop": "3.12.1"
     },
-    "repos": ["grapedjuice/ytm-rs", "SimoHypers/limusic", "pear-devs/pear-desktop"]
+    "repos": ["grapedjuice/aeri", "SimoHypers/limusic", "pear-devs/pear-desktop"]
   }
 }

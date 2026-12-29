@@ -7,9 +7,15 @@ const md = (html) =>
     .replaceAll('&gt;', '>')
     .replaceAll('\u00a0', ' ');
 const page = (path, name, about) => `- [${name}](${ORIGIN}/${path}): ${md(about)}`;
+const about = ([slug, text]) => {
+  const [title, lead] = text.split('\n\n');
+  return page(`${slug}/`, title.replace('# ', ''), lead);
+};
+const whole = ([, text]) =>
+  text.replace(/^#/gm, '##').replaceAll('](/', `](${ORIGIN}/`).replaceAll('\u00a0', ' ');
 const doc = (file, name, about) => `- [${name}](${REPO}/blob/main/docs/${file}.md): ${about}`;
 
-export function llms({ t, release }) {
+export function llms({ t, release, guides }) {
   const {
     porownanie: p,
     pobierz,
@@ -25,9 +31,9 @@ export function llms({ t, release }) {
   const released = day('en', release.published_at);
   const asset = (id) => release.assets.find((a) => a.name.endsWith(FILES[id])).browser_download_url;
 
-  const intro = `# Zenith
+  const intro = `# Zenith Player
 
-> Zenith is a free, open source player for YouTube Music on Windows, Linux and macOS, written in Rust. It draws its own window and plays through its own audio engine instead of wrapping the website in Electron. It takes about ${ram[1]} MB of memory with the window open and a song playing. There are no ads and you don’t need an account.
+> Zenith Player is a free, open source desktop app for YouTube Music on Windows, Linux and macOS, written in Rust. It draws its own window and plays through its own audio engine instead of wrapping the website in Electron. It takes about ${ram[1]} MB of memory with the window open and a song playing. There are no ads and you don’t need an account.
 
 These facts are for version ${t.version}, released on ${released}:
 
@@ -41,7 +47,7 @@ These facts are for version ${t.version}, released on ${released}:
 - Also: remote control from a phone’s browser, Last.fm and ListenBrainz scrobbling, Discord status, downloads, moving playlists over from Spotify, a local API and an MCP server.
 - The interface is in ${Object.keys(LANGS).length} languages.
 - What it lacks: there is no phone version, the installers are not signed yet, so Windows and macOS show a warning, and casting was tested only on simulated devices.
-- Zenith is an unofficial client. YouTube’s terms don’t allow those, so people use it at their own risk. It is not affiliated with Google or YouTube, or with other products named Zenith.
+- Zenith Player is an unofficial client. YouTube’s terms don’t allow those, so people use it at their own risk. It is not affiliated with Google or YouTube, or with other products named Zenith.
 - One person makes it: [tonieninja](https://github.com/tonieninja).
 `;
 
@@ -67,7 +73,8 @@ scoop install zenith/zenith
   const short = `${intro}
 ## Pages
 
-${page('compare/', 'Zenith next to Pear Desktop, Aeri (ytm-rs) and limusic', p.opis)}
+${page('compare/', p.h1, p.opis)}
+${guides.map(about).join('\n')}
 ${page('features/', 'Every feature in one list', 'Listening, lyrics, sound, other devices, looks, and what isn’t there yet.')}
 ${page('spotify/', spotify.h1, spotify.opis)}
 ${page('help/', 'Help', 'Fixes for common problems on Windows, Linux and macOS.')}
@@ -135,6 +142,7 @@ ${spotify.kroki.map(md).join('\n\n')}
 
 ${md(spotify.zrodla)}
 
+${guides.map(whole).join('\n')}
 ## Download
 
 ${download}

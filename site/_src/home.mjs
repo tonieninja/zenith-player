@@ -3,19 +3,34 @@ import { join } from 'node:path';
 import {
   day,
   DISCORD,
+  faq,
   icon,
   LANGS,
   layout,
   ld,
   links,
   megabytes,
+  NAME,
   number,
   ORIGIN,
   plain,
   REPO,
 } from './layout.mjs';
 
-const STYLES = ['zenith', 'coral', 'fjord', 'pixel', 'contrast', 'mono', 'gazette', 'brut'];
+const STYLES = [
+  'zenith',
+  'coral',
+  'fjord',
+  'pixel',
+  'contrast',
+  'mono',
+  'gazette',
+  'brut',
+  'glass',
+  'hifi',
+  'mochi',
+  'blueprint',
+];
 const BANDS = [25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000];
 
 const NAMES = [
@@ -61,6 +76,35 @@ const file = ([id, name]) =>
 const shot = (name, w, h, alt) =>
   `<img src="/img/${name}.webp" width="${w}" height="${h}" alt="${alt}" loading="lazy" decoding="async">`;
 
+export const app = ({ t, release }) => ({
+  '@type': 'SoftwareApplication',
+  '@id': `${ORIGIN}/#app`,
+  name: NAME,
+  alternateName: ['Zenith', 'zenith-player'],
+  applicationCategory: 'MultimediaApplication',
+  applicationSubCategory: 'YouTube Music player',
+  operatingSystem: 'Windows 10, Windows 11, Linux, macOS 11',
+  softwareVersion: t.version,
+  datePublished: release.published_at,
+  description: t.opis,
+  featureList: NAMES.map(([, g, i]) => plain(t.lista.grupy[g][1][i][0])),
+  inLanguage: Object.keys(LANGS),
+  url: `${ORIGIN}/`,
+  downloadUrl: `${REPO}/releases/tag/${release.tag_name}`,
+  image: `${ORIGIN}/img/social.jpg`,
+  screenshot: `${ORIGIN}/img/window.webp`,
+  sameAs: [REPO, DISCORD],
+  author: {
+    '@type': 'Person',
+    name: 'tonieninja',
+    url: 'https://github.com/tonieninja',
+    sameAs: ['https://www.tiktok.com/@tonieninja', 'https://buymeacoffee.com/tonieninja'],
+  },
+  license: 'https://www.gnu.org/licenses/agpl-3.0.html',
+  isAccessibleForFree: true,
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+});
+
 export function home({ t, lang, release, checked }) {
   const { hero, waga, muzyka, tekst, wyglad, dzwiek, pudelko, lista, pytania, pobierz } = t;
   const root = LANGS[lang];
@@ -80,7 +124,7 @@ export function home({ t, lang, release, checked }) {
         ? `<p>${pobierz.scoop} <code>scoop bucket add zenith https://github.com/tonieninja/scoop-zenith</code> <code>scoop install zenith/zenith</code></p>`
         : '';
     const brew =
-      g === 'macos'
+      g === 'mac'
         ? `<p>${pobierz.brew} <code>brew install --cask tonieninja/tap/zenith-player</code></p>`
         : '';
     return `<div id="${g}"><h3>${name}</h3><ul>${zwykle.map(file).join('')}</ul>${
@@ -176,30 +220,12 @@ ${checked ? `<p class="also">${pobierz.sprawdzone.replace('{data}', day(lang, ch
 </section>
 </main>`;
 
-  const names = ['Zenith Player', 'zenithplayer.me'];
-  const url = `${ORIGIN}/`;
-  const app = {
-    '@type': 'SoftwareApplication',
-    name: 'Zenith',
-    alternateName: names[0],
-    applicationCategory: 'MultimediaApplication',
-    operatingSystem: 'Windows 10, Windows 11, Linux, macOS 11',
-    softwareVersion: t.version,
-    datePublished: release.published_at,
-    description: t.opis,
-    featureList: NAMES.map(([, g, i]) => plain(lista.grupy[g][1][i][0])),
-    inLanguage: Object.keys(LANGS),
-    url,
-    downloadUrl: `${REPO}/releases/tag/${release.tag_name}`,
-    image: `${ORIGIN}/img/social.jpg`,
-    screenshot: `${ORIGIN}/img/window.webp`,
-    sameAs: [REPO],
-    author: { '@type': 'Person', name: 'tonieninja', url: 'https://github.com/tonieninja' },
-    license: 'https://www.gnu.org/licenses/agpl-3.0.html',
-    isAccessibleForFree: true,
-    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+  const site = {
+    '@type': 'WebSite',
+    name: NAME,
+    alternateName: ['Zenith', 'zenithplayer.me'],
+    url: `${ORIGIN}/`,
   };
-  const site = { '@type': 'WebSite', name: 'Zenith', alternateName: names, url };
   return layout({
     t,
     lang,
@@ -208,7 +234,9 @@ ${checked ? `<p class="also">${pobierz.sprawdzone.replace('{data}', day(lang, ch
     description: t.opis,
     kind: 'glowna',
     body,
-    head: ld({ '@graph': [site, app] }),
+    head: ld({
+      '@graph': [site, app({ t, release }), faq(pytania.lista.map(([q, a]) => [q, a.join(' ')]))],
+    }),
     script: `<script type="application/json" id="dane">${JSON.stringify({ systemy: t.systemy, skopiowano: t.skopiowano, kropka }).replace(/</g, '\\u003c')}</script>
 <link rel="modulepreload" href="/slonce.js">
 <script type="module" src="/main.js"></script>

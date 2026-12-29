@@ -1,4 +1,4 @@
-import { icon, links, REPO, subpage } from './layout.mjs';
+import { icon, links, NAME, REPO, subpage } from './layout.mjs';
 
 export function features({ t, lang }) {
   const { lista } = t;
@@ -11,6 +11,7 @@ export function features({ t, lang }) {
     heading: lista.h2,
     title: `${t.nawig.funkcje} | ${t.tytul}`,
     intro: links(lista.reszta, `${REPO}/blob/main/docs/FEATURES.md`),
+    description: `${NAME}, YouTube Music: ${lista.grupy.map(([name]) => name).join(', ')}.`,
     content: `
 <div class="szukacz" role="search" hidden><label for="szukaj">${lista.podpis}</label>
 ${icon('lupa')}<input id="szukaj" type="search" placeholder="${lista.przyklad}" autocomplete="off" autocapitalize="off" spellcheck="false"><output for="szukaj"></output></div>

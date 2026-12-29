@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { layout, LANGS, links, REPO, subpage } from './layout.mjs';
+import { faq, layout, LANGS, ld, links, NAME, REPO, subpage } from './layout.mjs';
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const slug = (s) =>
@@ -10,7 +10,7 @@ const slug = (s) =>
     .replace(/\s+/g, '-');
 
 function target(href, file, pages) {
-  if (/^https?:|^#/.test(href)) return href;
+  if (/^https?:|^[#/]/.test(href)) return href;
   const [path, hash] = href.split('#');
   const full = posix.join(posix.dirname(file), path);
   return (pages[full] ?? `${REPO}/blob/main/${full}`) + (hash ? `#${hash}` : '');
@@ -86,6 +86,27 @@ export function doc({ t, page, title, description, source, file, pages }) {
   });
 }
 
+export function guide({ t, lang, page, langs, source, file, data = '' }) {
+  const [, heading, intro, content] = /^<h1[^>]*>(.+?)<\/h1>\n<p>(.+?)<\/p>\n([\s\S]+)$/.exec(
+    markdown(source, file)
+  );
+  const questions = [...content.matchAll(/<h2[^>]*>([^<]+\?)<\/h2>\n([\s\S]*?)(?=\n<h2|$)/g)].map(
+    ([, q, a]) => [q, a]
+  );
+  return subpage({
+    t,
+    lang,
+    page,
+    langs,
+    heading,
+    intro,
+    content: `${content}
+<a class="przycisk" href="${LANGS[lang]}#pobierz">${t.hero.pobierz}</a>`,
+    inside: 'dokument',
+    head: ld(faq(questions)) + data,
+  });
+}
+
 async function localize(texts) {
   const codes = Object.keys(texts);
   const match = (x) =>
@@ -101,7 +122,7 @@ async function localize(texts) {
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   [$('h1').textContent, $('.wstep').innerHTML] = texts[lang];
-  document.title = `${texts[lang][0]} | Zenith`;
+  document.title = `${texts[lang][0]} | Zenith Player`;
   const html = await (await fetch(`/${lang.toLowerCase()}/`)).text();
   const home = new DOMParser().parseFromString(html, 'text/html');
   for (const s of ['.pomin', '.gora', '.stopka']) $(s).replaceWith($(s, home));
@@ -117,7 +138,7 @@ export function notFound({ texts }) {
     lang: 'en',
     page: '404.html',
     langs: ['en'],
-    title: `${heading} | Zenith`,
+    title: `${heading} | ${NAME}`,
     description: heading,
     kind: 'pod blad',
     head: '<meta name="robots" content="noindex">\n',
