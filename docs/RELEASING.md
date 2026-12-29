@@ -23,9 +23,20 @@ goes back to the previous candidate or the latest release.
 
 1. Bump the version in `package.json`, `src-tauri/Cargo.toml` (and `Cargo.lock`), `src-tauri/tauri.conf.json`
    and `src-tauri/linux/zenith.metainfo.xml`, add a CHANGELOG entry headed `## X.Y.Z (YYYY-MM-DD)` with the same date
-   as the metainfo release, which gets a one-line description and the release link like the ones below it. Run everything CI runs first: `pnpm test`,
-   `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, and `cargo fmt --check`, `cargo clippy --all-targets -- -D
-warnings` and `cargo test` in `src-tauri` and in `app`.
+   as the metainfo release, which gets a one-line description and the release link like the ones below it.
+   Run everything CI runs first:
+
+   ```sh
+   pnpm test
+   pnpm typecheck
+   pnpm lint
+   pnpm format:check
+   # in src-tauri and in app
+   cargo fmt --check
+   cargo clippy --all-targets -- -D warnings
+   cargo test
+   ```
+
 2. Create the draft first, CI uploads the files into it:
    `gh release create vX.Y.Z --draft --title X.Y.Z --notes-file notes.md`. Start the notes with the Discord
    invite from the README, end them with thanks by name to
@@ -92,3 +103,5 @@ without the few weeks of waiting, and publish a security advisory that says whic
 
 There's one update address on purpose. The installers are on GitHub as well, so a copy of `latest.json` elsewhere
 wouldn't help when GitHub is down, and it would have to be pulled separately.
+
+[All documents](README.md)

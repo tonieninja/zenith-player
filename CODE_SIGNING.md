@@ -1,15 +1,14 @@
 # ![Code signing policy](assets/docs/signing.webp)
 
-Zenith's builds aren't signed yet. This is the policy they will follow once the project is accepted for free
-code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
+Zenith's builds aren't signed yet. This is the policy they will follow once the project has a
+certificate.
 
 ## What will be signed
 
 Only the Windows files built from this repository: `zenith-player.exe` (installed and portable), the
 NSIS setup and the MSI. They're built by GitHub Actions ([build.yml](.github/workflows/build.yml)) from a
-`v*` tag, uploaded to SignPath straight from the workflow run and signed only after a manual approval.
-Nothing built on a personal machine and no third-party binaries will be signed with this certificate.
+`v*` tag, sent for signing straight from the workflow run and signed only after a manual approval.
+Nothing built on a personal machine and no third-party binaries will be signed.
 
 Releases from before that day stay unsigned.
 
@@ -18,7 +17,7 @@ Releases from before that day stay unsigned.
 - Committers and reviewers: [tonieninja](https://github.com/tonieninja)
 - Approvers: [tonieninja](https://github.com/tonieninja)
 
-All of them use multi-factor authentication on GitHub and SignPath.
+All of them use multi-factor authentication on GitHub.
 
 ## Privacy policy
 

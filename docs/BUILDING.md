@@ -48,14 +48,22 @@ because the official Arch image is x86_64 only.
 
 ## CI
 
+### On every push and pull request
+
 `.github/workflows/build.yml` runs the tests and lint on Linux, Windows and macOS on every push to `main` and every pull
 request. It also builds the x64 setup and msi each time, installs them on the runner, starts Zenith and checks that
-uninstalling leaves nothing behind (`scripts/installer-smoke.ps1`). For a tag it also builds Windows x64, x86 and ARM64
+uninstalling leaves nothing behind (`scripts/installer-smoke.ps1`).
+
+### On a tag
+
+For a tag it also builds Windows x64, x86 and ARM64
 (setup, msi and portable), Linux deb, rpm and AppImage for x86_64 and ARM64 (on GitHub's `-arm` runners), and
 the mac dmg. The last release then updates itself to that build on a clean Windows and has to keep its library.
 
 Start the workflow by hand on a branch before you push a tag. It does everything a tag does except publishing, so a
 broken package or update shows up while it's still easy to fix.
+
+### Every Monday
 
 `dependencies.yml` runs `node scripts/dependencies.mjs audit` every Monday and whenever a lock file changes. It asks
 [OSV](https://osv.dev) about every crate and npm package. A vulnerability in something that ships, or a license
@@ -82,3 +90,5 @@ warns when there's a newer wry, Slint or QuickJS, because the first two are chan
 - `src-tauri/src/karaoke.rs` with `karaoke/`, `src-tauri/src/user_plugins.rs` and `src-tauri/src/local_api.rs`: karaoke, your own
   plugins and the local API.
 - `src-tauri/src/js_box`: the locked-down process that runs scripts we didn't write.
+
+[All documents](README.md)
