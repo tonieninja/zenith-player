@@ -1,4 +1,4 @@
-# Releasing
+# ![Releasing](../assets/docs/releasing.webp)
 
 Every release goes to the beta channel first, as a release candidate, and stays there for a few days. People who turned
 on "Beta versions" in Settings get it right away, everyone else waits for the finished version.

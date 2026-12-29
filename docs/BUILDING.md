@@ -1,4 +1,4 @@
-# Building Zenith
+# ![Building Zenith](../assets/docs/building.webp)
 
 Rust (rustup picks the version from `rust-toolchain.toml`) and Node 22.13+, which writes the list of library licenses
 during the build. pnpm 10 is only needed for the scripts and the installers.

@@ -1,4 +1,4 @@
-# Code signing policy
+# ![Code signing policy](assets/docs/signing.webp)
 
 Zenith's builds aren't signed yet. This is the policy they will follow once the project is accepted for free
 code signing provided by [SignPath.io](https://about.signpath.io), certificate by

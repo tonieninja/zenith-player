@@ -1,4 +1,4 @@
-# Contributing
+# ![Contributing](../assets/docs/contributing.webp)
 
 I don't merge pull requests. That way the rights to the whole code stay in one place, and I only ship what I can fix.
 The license lets you fork Zenith and change it as you like.

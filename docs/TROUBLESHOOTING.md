@@ -1,4 +1,4 @@
-# Zenith Player: problems and fixes
+# ![Zenith Player: problems and fixes](../assets/docs/troubleshooting.webp)
 
 ## Songs don't play
 
