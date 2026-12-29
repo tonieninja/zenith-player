@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { changelog } from '../site/_src/changelog.mjs';
 import { compare } from '../site/_src/compare.mjs';
 import { doc, guide, notFound } from '../site/_src/docs.mjs';
 import { moving } from '../site/_src/moving.mjs';
@@ -182,6 +183,7 @@ export function renderPages(release, checked) {
       });
     }
   }
+  out['/changelog/index.html'] = changelog({ t: texts.en });
   out['/404.html'] = notFound({ texts });
   return Object.fromEntries(
     Object.entries(out).map(([k, v]) => [k.slice(1), fillRelease(v, release)])
@@ -217,7 +219,9 @@ ${all('', last('site'))}${['compare/', 'spotify/', 'features/'].map((p) => all(p
       const langs = Object.keys(names);
       return all(`${slug}/`, changed(...langs.map((l) => guideFile(slug, l))), langs);
     })
-    .join('')}${DOCS.map((d) => url(`/${d.page}`, changed(d.file))).join('')}</urlset>
+    .join(
+      ''
+    )}${DOCS.map((d) => url(`/${d.page}`, changed(d.file))).join('')}${url('/changelog/', last('site/_src/changelog.mjs'))}</urlset>
 `;
 }
 

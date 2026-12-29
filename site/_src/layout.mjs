@@ -94,6 +94,7 @@ export function layout({
   body,
   kind,
   langs = Object.keys(LANGS),
+  image = '/img/social.jpg',
   head = '',
   script = '',
 }) {
@@ -101,11 +102,13 @@ export function layout({
   const url = (l) => ORIGIN + LANGS[l] + page;
   const english = lang === 'en' ? '' : ' hreflang="en"';
   const { nawig, stopka } = t;
+  const changes = /<a>(.+?)<\/a>/.exec(t.pobierz.wydano)[1];
   const menu = [
     [`${root}features/`, nawig.funkcje, 'features/'],
     [`${root}compare/`, nawig.porownanie, 'compare/'],
     [`${root}spotify/`, nawig.spotify, 'spotify/'],
     ['/help/', nawig.pomoc, 'help/', english],
+    ['/changelog/', changes, 'changelog/', english],
     [REPO, 'GitHub'],
   ]
     .map(
@@ -142,7 +145,7 @@ ${langs.map((l) => `<link rel="alternate" hreflang="${l}" href="${url(l)}">`).jo
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">
 <meta property="og:url" content="${url(lang)}">
-<meta property="og:image" content="${ORIGIN}/img/social.jpg">
+<meta property="og:image" content="${ORIGIN}${image}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">

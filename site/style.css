@@ -1318,6 +1318,120 @@ tbody th {
   min-height: 78svh;
 }
 
+.nowosci :is(.szczyt, .kartka) {
+  max-width: 1320px;
+}
+.nowosci article + article {
+  margin-top: var(--odstep);
+}
+.nowosci header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2em 1.4em;
+  margin-bottom: clamp(20px, 3vw, 40px);
+}
+.nowosci h2 {
+  margin: 0;
+  font-size: clamp(40px, 7vw, 104px);
+  font-weight: 850;
+  font-stretch: 135%;
+  line-height: 0.95;
+  letter-spacing: -0.045em;
+}
+.nowosci header p {
+  flex: 1 1 18em;
+  max-width: 44ch;
+  margin: 0;
+}
+.nowosci figure :is(img, .przejscie) {
+  border-radius: clamp(8px, 0.9vw, 16px);
+}
+.nowosci img {
+  width: 100%;
+  height: auto;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+.zmiana {
+  display: grid;
+  gap: clamp(18px, 2.4vw, 32px) clamp(24px, 6vw, 96px);
+  margin-top: clamp(56px, 9vw, 128px);
+}
+.zmiana > div {
+  display: grid;
+  gap: 0.4em clamp(24px, 6vw, 96px);
+}
+.zmiana h3,
+.zmiana > div p {
+  margin: 0;
+}
+.zmiana h3 {
+  font-size: clamp(23px, 2.6vw, 38px);
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+.zmiana > div p {
+  max-width: 52ch;
+}
+.zmiana:is(.trzy, .dwa) figure {
+  display: grid;
+  gap: var(--k);
+}
+.nowosci .calosc {
+  margin-top: 2em;
+}
+.nowosci header + .zmiana {
+  margin-top: 0;
+}
+.nowosci td {
+  white-space: nowrap;
+}
+.przejscie {
+  padding: clamp(18px, 3vw, 44px);
+  background: rgb(255 255 255 / 0.06);
+}
+.przejscie p {
+  margin: 0;
+}
+.przejscie svg {
+  width: 100%;
+  height: clamp(70px, 11vw, 150px);
+  margin-top: 0.6em;
+}
+.przejscie svg + p {
+  margin-top: 1.6em;
+}
+.przejscie path {
+  fill: none;
+  stroke: #ff9a3d;
+  stroke-width: clamp(2px, 0.42vw, 6px);
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.przejscie .nowy {
+  stroke: #9db8ff;
+}
+@media (min-width: 760px) {
+  .zmiana:not(.obok) > div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+  }
+  .zmiana.obok {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+  }
+  .zmiana.obok:nth-of-type(even) > div {
+    order: 1;
+  }
+  .zmiana.trzy figure {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .zmiana.dwa figure {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .szukacz {
   position: relative;
   display: flex;

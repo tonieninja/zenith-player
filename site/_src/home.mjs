@@ -208,7 +208,7 @@ ${ramka('zenith')}
 <section class="pobierz" id="pobierz">
 <div class="horyzont">
 <div class="slowa"><h2>${pobierz.h2}</h2>
-<p class="also">${links(pobierz.wydano.replace('{data}', day(lang, release.published_at)), `${REPO}/releases/tag/${release.tag_name}`)}</p>
+<p class="also">${links(pobierz.wydano.replace('{data}', day(lang, release.published_at)), '/changelog/')}</p>
 ${checked ? `<p class="also">${pobierz.sprawdzone.replace('{data}', day(lang, checked))}</p>` : ''}</div>
 <div class="pliki">${Object.entries(pobierz.grupy).map(pliki).join('')}</div>
 <details class="ostrzezenie" id="ostrzezenie"><summary>${plain(hero.podpis)}</summary><p>${pobierz.ostrzezenie.p}</p>
