@@ -190,7 +190,7 @@
       [
         "Todavía no",
         [
-          ["Android e iOS", "no hay versión para el teléfono"],
+          ["Android e iOS", "la versión para el teléfono llegará más adelante"],
           ["Flathub y AUR", "los paquetes están listos, pero sin publicar"],
           ["Un instalador firmado", "Windows y macOS te avisarán"]
         ]

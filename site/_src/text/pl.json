@@ -196,7 +196,7 @@
       [
         "Jeszcze nie",
         [
-          ["Android i iOS", "nie ma wersji na telefon"],
+          ["Android i iOS", "wersja na telefon będzie później"],
           ["Flathub i AUR", "paczki są gotowe, ale nieopublikowane"],
           ["Podpisany instalator", "Windows i macOS cię ostrzegą"]
         ]

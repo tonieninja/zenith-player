@@ -193,7 +193,7 @@
       [
         "Ainda não",
         [
-          ["Android e iOS", "não há versão para celular"],
+          ["Android e iOS", "a versão para celular vem depois"],
           ["Flathub e AUR", "os pacotes estão prontos, mas não publicados"],
           ["Um instalador assinado", "o Windows e o macOS vão avisar você"]
         ]

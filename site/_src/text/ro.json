@@ -181,7 +181,7 @@
       [
         "Încă nu",
         [
-          ["Android și iOS", "nu există versiune pentru telefon"],
+          ["Android și iOS", "versiunea pentru telefon vine mai târziu"],
           ["Flathub și AUR", "pachetele sunt pregătite, dar nepublicate"],
           ["Un instalator semnat", "Windows și macOS te vor avertiza"]
         ]

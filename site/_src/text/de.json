@@ -187,7 +187,7 @@
       [
         "Noch nicht",
         [
-          ["Android und iOS", "es gibt keine Version fürs Handy"],
+          ["Android und iOS", "eine Version fürs Handy kommt später"],
           ["Flathub und AUR", "Pakete sind vorbereitet, aber nicht veröffentlicht"],
           ["Ein signierter Installer", "Windows und macOS werden dich warnen"]
         ]
