@@ -167,7 +167,7 @@ const SETTINGS: &[Entry] = &[
     plug("discover", "look", &[]),
     plug("ambient-glow", "look", &[]),
     plug("animated-cover", "look", &[]),
-    plug("music-video", "look", &[]),
+    plug("music-video", "look", &["videoQuality", "videoQualityDesc"]),
     plug("visualizer", "look", &["visHeight"]),
     plug("dislike-count", "look", &[]),
     flag("wave-seek", "look", "waveSeek", "waveSeekDesc", "zenith_wave_seekbar", false),
@@ -177,7 +177,7 @@ const SETTINGS: &[Entry] = &[
     flag("on-top", "look", "onTop", "onTopDesc", ON_TOP, false),
     flag("queue-pin", "look", "queuePinned", "queuePinnedDesc", crate::queue::PINNED, false),
     own_o("local-files", "library", "localTitle", "localDesc", &["localAdd"]),
-    own_o("own-server", "library", "ownServer", "ownServerDesc", &["ownServerAddress", "losslessSwap", "losslessSwapDesc"]),
+    own_o("own-server", "library", "ownServer", "ownServerDesc", &["ownServerAddress", "ownServerBandcamp", "losslessSwap", "losslessSwapDesc"]),
     own_o("downloads", "library", "settingDownloads", "settingDownloadsDesc", &["dlFolder", "dlTags", "dlTagsDesc", "dlLyrics", "dlLiked", "dlMix", "dlMixDesc", "dlOnly", "dlOnlyDesc", "dlLimit", "heardTitle", "heardDesc", "dlExportFormat", "dlOpenFolder"]),
     plug("play-history", "library", &["historyImport", "historyImportDesc", "historyClear"]),
     own("playlist-manager", "library", "pmOpen", "settingPlaylistsDesc"),
@@ -560,6 +560,12 @@ fn backup(import: bool) {
 }
 
 /// Kopia upuszczona na okno: pyta, bo zastępuje ustawienia, a przywrócenie uruchamia aplikację od nowa.
+pub fn daily_backup_failed(e: String) {
+    let _ = slint::invoke_from_event_loop(move || {
+        crate::toast::push_for(&format!("{}: {e}", tr("autoBackup")), crate::toast::Tone::Error, 8000);
+    });
+}
+
 pub fn backup_dropped(path: std::path::PathBuf) {
     let ask = crate::library::Ask {
         title: tr("backupTitle"),
@@ -2405,9 +2411,11 @@ fn autostart(on: bool, minimized: bool) {
     if let Err(e) = zp::autostart_set(on, minimized) {
         zp::diag::warn(format!("[app] autostart: {e}"));
         // macOS uruchamia aplikację z Pobranych z losowej ścieżki, która znika po restarcie
-        if e == "translocated" {
-            crate::toast::push_for(&tr("autostartMoveApp"), crate::toast::Tone::Error, 8000);
-        }
+        let text = match e.as_str() {
+            "translocated" => tr("autostartMoveApp"),
+            _ => format!("{}: {e}", tr("autostartTitle")),
+        };
+        crate::toast::push_for(&text, crate::toast::Tone::Error, 8000);
     }
 }
 

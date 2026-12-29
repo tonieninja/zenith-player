@@ -94,6 +94,8 @@ const LIMITS_GB: &[(&str, &str)] = &[
     ("20", "20 GB"),
     ("50", "50 GB"),
 ];
+// bez 1080p: jego dekoder bierze ponad 50 MB i pod limitem pamięci okna kończy błędem
+const VIDEO_HEIGHTS: &[(&str, &str)] = &[(crate::video::TOP, "360p"), ("720", "720p")];
 const DEPTHS: &[(&str, &str)] = &[("1", "1"), ("2", "2"), ("3", "3")];
 const QUEUE_STARTS: &[(&str, &str)] = &[
     ("last", "queueStartLast"),
@@ -227,6 +229,8 @@ const SPECS: &[Spec] = &[
         opt: Opt::Flag { key: "zenith_openrgb_pulse", default: true } },
     Spec { when: None, entry: "openrgb", id: "bright", name: "rgbBright", desc: "",
         opt: Opt::Range { key: "zenith_openrgb_bright", min: 0.1, max: 1.0, step: 0.1, default: 1.0, unit: Unit::Pct } },
+    Spec { when: None, entry: "music-video", id: "top", name: "videoQuality", desc: "videoQualityDesc",
+        opt: Opt::Select { key: crate::video::TOP_KEY, values: VIDEO_HEIGHTS, default: crate::video::TOP } },
     Spec { when: None, entry: "preload-next", id: "depth", name: "preloadDepth", desc: "preloadDepthDesc",
         opt: Opt::Select { key: "zenith_preload_depth", values: DEPTHS, default: "2" } },
     Spec { when: None, entry: "loudness-normalization", id: "level", name: "normLevel", desc: "",

@@ -328,6 +328,7 @@ fn rated<'a>(tracks: impl IntoIterator<Item = &'a Value>) {
         }
         if lost > 0 {
             zp::diag::warn(format!("[app] {lost} transferred likes not saved in the database"));
+            let _ = slint::invoke_from_event_loop(|| toast::push(&tr("pmSaveFailed"), Tone::Error));
         }
     });
 }
@@ -340,7 +341,7 @@ async fn like(mine: u64, li: usize, tracks: &[Value], from: usize) -> Result<(),
         if !live(mine) {
             return Ok(());
         }
-        match zp::innertube::rate_status_native(s(t, "id"), "LIKE").await {
+        match zp::innertube::rate_now_native(s(t, "id"), "LIKE").await {
             Ok(()) => {
                 rated([*t]);
                 row = 0;
@@ -378,7 +379,7 @@ async fn like(mine: u64, li: usize, tracks: &[Value], from: usize) -> Result<(),
         if !live(mine) {
             return Ok(());
         }
-        let _ = zp::innertube::rate_status_native(s(t, "id"), "LIKE").await;
+        let _ = zp::innertube::rate_now_native(s(t, "id"), "LIKE").await;
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     Ok(())

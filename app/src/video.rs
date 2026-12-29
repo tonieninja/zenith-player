@@ -12,9 +12,9 @@ use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp};
 
 const HEIGHTS: [u32; 6] = [240, 360, 480, 720, 1080, 1440];
-// kafelek i tryb kinowy biorą najwyżej 360p, bo 480p z programowym H.264 to ~70 MB
-// przy limicie 60 MB; wyżej dopiero z dekodowaniem sprzętowym prosto do warstwy
-const CINEMA_HEIGHT: u32 = 360;
+// 360p, bo wyższy obraz dekoduje procesor i bierze dużo więcej pamięci; kto chce, zmienia w ustawieniach
+pub const TOP_KEY: &str = "zenith_video_height";
+pub const TOP: &str = "360";
 const LOOP_S: f64 = 8.0;
 
 /// Najczęściej odtwarzany moment. Początek i koniec filmu to zwykle napisy, więc odpadają.
@@ -48,6 +48,8 @@ pub(crate) struct St {
     heat: Vec<(f64, f64)>,
     // wysokość pobieranego albo pobranego obrazu; tryb kinowy pobiera lepszy
     height: u32,
+    // film, którego lepszy obraz się nie odtworzył; dla niego zostaje 360p
+    low: String,
 }
 
 thread_local! {
@@ -69,6 +71,10 @@ fn tr(key: &str) -> String {
 
 pub(crate) fn window() -> Option<AppWindow> {
     MAIN.with(|m| m.borrow().upgrade())
+}
+
+fn top_height() -> u32 {
+    zp::prefs::value(TOP_KEY).and_then(|v| v.parse().ok()).filter(|h| HEIGHTS.contains(h)).unwrap_or(360)
 }
 
 fn plugin_on() -> bool {
@@ -295,8 +301,9 @@ pub fn sync() {
     // pyta o obraz dopiero, gdy dźwięk tego utworu gra od 4 s, żeby przeskoczony utwór nic nie kosztował
     let wanted = !looping && ST.with(|s| s.borrow().wanted == id);
     let cinema = !looping && crate::cinema::on();
+    let top = if ST.with(|s| s.borrow().low == key) { 360 } else { top_height() };
     // w trybie kinowym słabszy obraz gra dalej, aż przyjdzie lepszy
-    let better = cinema && ST.with(|s| s.borrow().asked == key && s.borrow().height < CINEMA_HEIGHT);
+    let better = cinema && ST.with(|s| s.borrow().asked == key && s.borrow().height < top);
     let asked = ST.with(|s| s.borrow().asked == key) && !better;
     if !asked {
         if !better {
@@ -315,7 +322,7 @@ pub fn sync() {
             return;
         }
         let px = (w.global::<Playing>().get_video_tile_h() * w.window().scale_factor()) as f64;
-        let height = if cinema { CINEMA_HEIGHT } else { video_height(px).min(CINEMA_HEIGHT) };
+        let height = if cinema { top } else { video_height(px).min(top) };
         let gen = ST.with(|s| {
             let mut s = s.borrow_mut();
             s.asked = key.clone();
@@ -385,8 +392,20 @@ pub(crate) fn on_event(gen: u64, ev: Ev) {
         Ev::Failed => {
             imp::stop();
             set_shown(false);
-            let key = ST.with(|s| s.borrow().asked.clone());
-            none(&key);
+            let (key, height) = ST.with(|s| (s.borrow().asked.clone(), s.borrow().height));
+            if height > 360 {
+                let file = ST.with(|s| {
+                    let mut s = s.borrow_mut();
+                    s.asked.clear();
+                    s.low = key;
+                    s.file.take()
+                });
+                if let Some((_, path)) = file {
+                    discard(path);
+                }
+            } else {
+                none(&key);
+            }
             paint();
         }
     }
@@ -717,6 +736,11 @@ mod imp {
         V.with(|v| *v.borrow_mut() = Some(Live { gen, stop, size, comp, node: None, to, last, frame: (0, 0), on: false, placed: None }));
     }
 
+    /// Krok przed treścią błędu: Windows na wszystkie odpowiada tym samym „za mało pamięci”.
+    fn at(step: &'static str) -> impl Fn(windows::core::Error) -> String {
+        move |e| format!("{step}: {e}")
+    }
+
     /// Bitmapa trzymana między klatkami: strony nowej system zeruje przy każdym zapisie.
     struct Canvas {
         dc: HDC,
@@ -796,7 +820,7 @@ mod imp {
         }
         let c = match canvas {
             Some(c) => c,
-            None => canvas.insert(Canvas::new(size).map_err(|e| e.to_string())?),
+            None => canvas.insert(Canvas::new(size).map_err(at("bitmap"))?),
         };
         if !fill(c.pixels())? {
             return Ok(());
@@ -964,7 +988,7 @@ mod imp {
         to: &Mutex<Option<isize>>,
     ) -> std::result::Result<(), String> {
         // SAFETY: czytnik żyje do końca tej funkcji, na wątku, który włączył MF
-        let mut film = unsafe { Mf::open(path) }.map_err(|e| e.to_string())?;
+        let mut film = unsafe { Mf::open(path) }.map_err(at("open"))?;
         let queued = Arc::new(AtomicBool::new(false));
         let mut canvas = None;
         play(&mut film, heat, stop, size, &queued, |film: &Mf, pic: &IMFSample, part| {
@@ -1025,11 +1049,11 @@ mod imp {
         type Pic = IMFSample;
         fn next(&mut self) -> std::result::Result<Next<IMFSample>, String> {
             // SAFETY: jak w `open`
-            unsafe { self.read() }.map_err(|e| e.to_string())
+            unsafe { self.read() }.map_err(at("read"))
         }
         fn seek(&mut self, t: f64) -> std::result::Result<(), String> {
             // SAFETY: jak w `open`
-            unsafe { seek(&self.reader, t) }.map_err(|e| e.to_string())
+            unsafe { seek(&self.reader, t) }.map_err(at("seek"))
         }
         fn secs(&mut self) -> std::result::Result<f64, String> {
             // SAFETY: jak w `open`
@@ -1044,7 +1068,7 @@ mod imp {
         }
         fn pixels(&self, pic: &IMFSample, part: Part, out: &mut [u32]) -> std::result::Result<bool, String> {
             // SAFETY: próbka i czytnik są z tego wątku
-            unsafe { frame(pic, &self.fmt, part, out) }.map_err(|e| e.to_string())
+            unsafe { frame(pic, &self.fmt, part, out) }.map_err(at("frame"))
         }
     }
 

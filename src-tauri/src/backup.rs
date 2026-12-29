@@ -362,13 +362,17 @@ fn save_to(
     written.map_err(|e| e.to_string())
 }
 
-/// Raz dziennie po cichu, ostatnie siedem; pierwsza czeka, aż start się skończy.
-pub fn start() {
-    crate::rt::spawn(async {
+/// Raz dziennie po cichu, ostatnie siedem; pierwsza czeka, aż start się skończy. `failed` tylko raz.
+pub fn start(failed: fn(String)) {
+    crate::rt::spawn(async move {
         tokio::time::sleep(Duration::from_secs(5 * 60)).await;
+        let mut told = false;
         loop {
             if let Ok(Err(e)) = crate::rt::spawn_blocking(daily).await {
                 crate::diag::warn(format!("[backup] {e}"));
+                if !std::mem::replace(&mut told, true) {
+                    failed(e);
+                }
             }
             tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
         }
