@@ -379,7 +379,9 @@ impl TimerList {
             let mut timers = timers.borrow_mut();
 
             // Empty active_timers and rebuild it, to preserve insertion order across expired and not expired timers.
-            let mut active_timers = core::mem::take(&mut timers.active_timers);
+            // Zenith: miejsce od razu na wszystkie, bo zegar klatek przebudowuje tę listę w każdej klatce
+            let room = Vec::with_capacity(timers.active_timers.len());
+            let mut active_timers = core::mem::replace(&mut timers.active_timers, room);
 
             let expired_vs_remaining_timers_partition_point =
                 active_timers.partition_point(|active_timer| active_timer.timeout <= now);
