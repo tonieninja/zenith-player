@@ -6,12 +6,27 @@ computer, and every request needs the token from the settings in the header `Aut
 
 ## REST
 
-| Request                                | What it does                                                                                                                                                                                                                                                                                                                                       |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/now-playing`              | Track, position and length in seconds, playing, volume (0 to 1), muted, queue position                                                                                                                                                                                                                                                             |
-| `POST /api/v1/command`                 | Body like the phone remote sends: `{"cmd":"toggle"}`, `play`, `pause`, `next`, `prev`, `mute`, `like`, `shuffle`, `loop`, `{"cmd":"seek","value":42}`, `{"cmd":"volume","value":0.5}`, `{"cmd":"jump","index":3}`, `{"cmd":"sleep","minutes":30}` (0 turns it off), `{"cmd":"playTrack","track":{"id":"<video id>"}}`, `addTrack`, `playNextTrack` |
-| `GET /api/v1/search?q=<text>&limit=10` | YouTube search; ids work with `playTrack`                                                                                                                                                                                                                                                                                                          |
-| `GET /api/v1/events`                   | Server-sent events, see below                                                                                                                                                                                                                                                                                                                      |
+| Request                                | What it does                                                                           |
+| -------------------------------------- | -------------------------------------------------------------------------------------- |
+| `GET /api/v1/now-playing`              | Track, position and length in seconds, playing, volume (0 to 1), muted, queue position |
+| `POST /api/v1/command`                 | Runs one of the [commands](#commands)                                                  |
+| `GET /api/v1/search?q=<text>&limit=10` | YouTube search; ids work with `playTrack`                                              |
+| `GET /api/v1/events`                   | Server-sent events, see below                                                          |
+
+### Commands
+
+The body is the same JSON the phone remote sends, for example `{"cmd":"toggle"}`.
+
+| `cmd`                                    | Extra field                    | What it does                                     |
+| ---------------------------------------- | ------------------------------ | ------------------------------------------------ |
+| `toggle`, `play`, `pause`                |                                | plays and pauses                                 |
+| `next`, `prev`                           |                                | moves through the queue                          |
+| `mute`, `like`, `shuffle`, `loop`        |                                | the same as the buttons in the player            |
+| `seek`                                   | `"value": 42`                  | goes to that second                              |
+| `volume`                                 | `"value": 0.5`                 | 0 to 1                                           |
+| `jump`                                   | `"index": 3`                   | plays that place in the queue                    |
+| `sleep`                                  | `"minutes": 30`                | sleep timer, 0 turns it off                      |
+| `playTrack`, `playNextTrack`, `addTrack` | `"track": {"id":"<video id>"}` | plays now, puts it next, or adds it to the queue |
 
 A command answers `204`, or `409` with `{"error": "..."}`. Every command also works with the window
 closed to the tray.
@@ -38,3 +53,5 @@ stops working together with the token it was made from. Pages from other sites a
 `http://127.0.0.1:47815/mcp` speaks MCP over Streamable HTTP (plain JSON answers, no event stream). "Copy MCP
 config" puts a ready `mcpServers` entry with the token on the clipboard. Tools: `now_playing`, `play_pause`,
 `next_track`, `previous_track`, `set_volume`, `seek`, `search`, `play_track`, `add_to_queue`.
+
+[All documents](README.md)

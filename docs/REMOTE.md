@@ -6,19 +6,35 @@ Turn on _Settings → Devices and controls → Phone remote_. You get an address
 From the phone you can play, skip, like, seek and change the volume, and see the queue, live lyrics and search.
 Add the page to your home screen and it opens like an app.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="../assets/docs/remote-still.webp">
+    <source type="image/avif" srcset="../assets/docs/remote-loop.avif">
+    <img src="../assets/docs/remote-still.webp" width="838" alt="A phone in front of the Zenith window. A tap on the phone pauses the song in the window, another one plays it, and a drag changes the volume">
+  </picture>
+</p>
+
+## Pairing
+
 - Only local addresses get an answer, and a phone has to be paired with the QR code or know the PIN before it
   can do anything. Without a PIN the one-time QR link stays on.
-- The page runs over plain HTTP, because browsers don't accept a certificate for a home address. The PIN, the QR
-  code and the phone's key are never sent: the phone signs a one-time number from Zenith with them, so someone
-  listening on the same Wi-Fi gets nothing to log in with. What's playing and the commands are encrypted too. A short
-  PIN can be worked out from a recording of that traffic, so on a network you don't trust keep the QR link on.
 - With the QR link on only paired phones get in; with it off only the PIN counts, so changing the PIN cuts everyone
   off. A phone you haven't used for 90 days has to pair again.
+
+## On your own network
+
 - On Windows tick the firewall option at the end of the installer or use the button in its options. On Linux
   Zenith shows the command to open the port when ufw or firewalld is on, for example `sudo ufw allow 8765/tcp`.
-- With the remote off there's no server at all.
 - At school or in a hotel the network is often marked Public or blocks devices from seeing each other, see
   [Problems](TROUBLESHOOTING.md).
+- With the remote off there's no server at all.
+
+## What is encrypted
+
+The page runs over plain HTTP, because browsers don't accept a certificate for a home address. The PIN, the QR
+code and the phone's key are never sent: the phone signs a one-time number from Zenith with them, so someone
+listening on the same Wi-Fi gets nothing to log in with. What's playing and the commands are encrypted too. A short
+PIN can be worked out from a recording of that traffic, so on a network you don't trust keep the QR link on.
 
 ## Over the internet
 
@@ -48,3 +64,5 @@ Every computer with the code is trusted the same: it can see the current song an
 others. So link only your own computers. If you sell one or lose it, press _New code_ and paste the new code in the
 ones you keep; the old code stops working. A code from someone with their own ntfy server changes the server only
 for Play Anywhere, not for the phone remote.
+
+[All documents](README.md)

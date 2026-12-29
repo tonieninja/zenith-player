@@ -98,3 +98,5 @@ A client whose SABR streams can't be opened is skipped, and the reason is in the
 
 References: [LuanRT/googlevideo](https://github.com/LuanRT/googlevideo) (MIT) and the yt-dlp downloader in
 [#13515](https://github.com/yt-dlp/yt-dlp/pull/13515).
+
+[All documents](README.md)

@@ -3,6 +3,8 @@
 The short version is in the [README](../README.md#what-it-does). Features you turn on and off are described one by one in
 [PLUGINS.md](PLUGINS.md).
 
+[Finding something](#finding-something-to-play) · [What plays next](#what-plays-next) · [Sound](#sound) · [Karaoke](#karaoke-and-practice) · [Lyrics](#lyrics) · [Looks](#looks) · [Library](#your-library) · [Files and servers](#your-files-and-your-server) · [Downloads](#downloads-backups-and-other-computers) · [Moving in](#moving-in-from-another-app) · [Listening stats](#your-listening-counted) · [Small windows](#small-windows-and-other-screens) · [Connections](#connections) · [Account](#account-settings-and-updates)
+
 ## Finding something to play
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../assets/card-palette-dark.webp"><img src="../assets/card-palette-light.webp" width="415" align="right" alt="Ctrl+K puts up with typos: songs, settings and commands from one box"></picture>
@@ -69,6 +71,14 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 
 ## Karaoke and practice
 
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="../assets/karaoke-still.webp">
+    <source type="image/avif" srcset="../assets/karaoke-loop.avif">
+    <img src="../assets/karaoke-still.webp" width="838" alt="Karaoke: the slider goes left, the orange wave of the singer goes flat and the band plays on. Then the slider goes back and so does the voice">
+  </picture>
+</p>
+
 - Karaoke: the vocals come out on your own computer, on the graphics card or the processor, with one of three models
   from [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) and Kimberley Jensen. A slider
   brings back as much of the voice as you want. Nothing is uploaded, and the next songs in the queue are ready before
@@ -79,10 +89,8 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: no-preference) and (prefers-color-scheme: dark)" srcset="../assets/lyrics-dark.webp">
-    <source media="(prefers-reduced-motion: no-preference) and (prefers-color-scheme: light)" srcset="../assets/lyrics-light.webp">
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="../assets/lyrics-dark-still.webp">
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="../assets/lyrics-light-still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="../assets/lyrics-dark-still.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/lyrics-dark.webp">
     <img src="../assets/lyrics-light.webp" width="838" alt="Lyrics that light up word by word">
   </picture>
 </p>
@@ -237,3 +245,5 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 - 28 languages: Arabic, Brazilian Portuguese, Chinese (Simplified and Traditional), Czech, Danish, Dutch, English,
   Finnish, French, German, Greek, Hindi, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Romanian,
   Russian, Spanish, Swedish, Thai, Turkish, Ukrainian and Vietnamese
+
+[All documents](README.md)

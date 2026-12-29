@@ -28,3 +28,5 @@ see it and how you would say it.
    language of shelf titles) and `gl`, the country used when the system doesn't tell one.
 3. Translate the four texts of the browser extension, and the website: `site/_src/text/<code>.json` with the code added
    to `LANGS` in `site/_src/layout.mjs`.
+
+[All documents](README.md)

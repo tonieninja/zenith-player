@@ -4,6 +4,8 @@ Two things need no setup at all. On Windows, Zenith reports the song to the syst
 anything that reads those already sees it. The rest uses the [Webhook plugin](PLUGINS.md) or the
 [local API](LOCAL-API.md), both off until you turn them on.
 
+[OBS](#obs-now-playing-on-stream) · [Stream Deck](#stream-deck) · [Home Assistant](#home-assistant) · [Rainmeter](#rainmeter) · [Windows flyouts](#windows-media-flyouts-and-widgets) · [Your own script](#your-own-script) · [Wallpaper colors](#colors-from-your-wallpaper)
+
 ## OBS: "now playing" on stream
 
 1. In Zenith, turn on _Settings → Devices and controls → Local API and MCP server_ and press "Copy OBS widget address".
@@ -163,3 +165,5 @@ For wallust, save `{ "accent": "{{ color4 }}" }` as `~/.config/wallust/templates
 [templates]
 zenith = { template = "zenith.json", target = "~/.config/com.zenithplayer.desktop/colors.json" }
 ```
+
+[All documents](README.md)
