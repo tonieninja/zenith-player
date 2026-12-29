@@ -1,13 +1,13 @@
 <p align="center">
   <a href="https://zenithplayer.me">
-    <img src="assets/zenith.webp" width="838" alt="Zenith Player: YouTube Music in 15 MB of RAM">
+    <img src="assets/zenith.webp" width="838" alt="Zenith Player: YouTube Music in 9 MB of RAM">
   </a>
 </p>
 
 <p align="center">
   <b>Zenith Player is a free, open source desktop app for YouTube Music on Windows, Linux and macOS, with no ads.</b><br>
   It's written in Rust, draws its own window and has its own audio engine, so there is no Electron inside.<br>
-  It takes 15 MB of RAM with the window open and about 11 MB when it plays from the tray.
+  It takes 9 MB of RAM with the window open and about 7 MB when it plays from the tray.
 </p>
 
 <p align="center">
@@ -96,10 +96,10 @@ come from the cover. The player itself has six layouts.
 
 |                                      | Zenith    | YouTube Music in a browser |
 | ------------------------------------ | --------- | -------------------------- |
-| RAM, window open, lyrics on screen   | **15 MB** | 410 MB                     |
-| RAM, playing from the tray           | **11 MB** | the tab has to stay open   |
+| RAM, window open, lyrics on screen   | **9 MB**  | 410 MB                     |
+| RAM, playing from the tray           | **7 MB**  | the tab has to stay open   |
 | From a click to a window you can use | **0.6 s** | not measured               |
-| Windows download                     | **29 MB** | a browser                  |
+| Windows download                     | **24 MB** | a browser                  |
 
 Up to 4.10 the window was a web page. In 5.0 it's native, drawn with [Slint](https://slint.dev).
 
@@ -108,10 +108,11 @@ Up to 4.10 the window was a web page. In 5.0 it's native, drawn with [Slint](htt
 <br>
 
 Windows 11, the same song playing for a minute, the Memory column in Task Manager for every process of the app added up.
-After 30 seconds without a click Zenith gives the memory it isn't using back to Windows and drops to about 8 MB.
+A window you just opened takes about 15 MB. After 30 seconds without a click Zenith gives the memory it isn't using back to
+Windows, and the column stays between 7 and 10 MB.
 The browser has one tab, a new profile and no extensions. The start is the median of 20.
 
-With the mini player open Zenith takes about 18 MB, and about 17 MB when only the mini player is left on
+With the mini player open Zenith takes about 10 MB, and about 7 MB when only the mini player is left on
 screen. Karaoke, practice mode and VST3 effects take more while they work.
 
 Closing to the tray drops the window with its covers, and the engine plays on. Scrobbling, Discord, the phone remote,

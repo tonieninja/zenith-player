@@ -27,7 +27,7 @@ When you like the YouTube Music website and want it next to your other programs.
 
 ## Does YTMDesktop take more memory?
 
-Yes. It brings a whole browser along, Electron 45. In [my test](/lightweight-youtube-music-player/) with one song playing YTMDesktop 2.1.0 took 475 to 486 MB in nine processes, and Zenith took 15 to 16 MB.
+Yes. It brings a whole browser along, Electron 45. In [my test](/lightweight-youtube-music-player/) with one song playing YTMDesktop 2.1.0 took 475 to 486 MB in nine processes, and Zenith took 7 to 10 MB.
 
 ## Will I lose my playlists?
 

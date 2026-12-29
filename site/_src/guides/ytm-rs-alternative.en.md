@@ -30,7 +30,7 @@ Yes. ytm-rs was renamed to Aeri in December 2026. Some of its files and the comm
 
 ## Which one takes less memory?
 
-I ran both on the same Windows 11 computer, with the same song and lyrics on screen. Zenith 5.0.2 took 15 to 16 MB. Aeri 0.5.1, measured on 28 December 2026, took 36 MB, a lot less than the 80 MB of 0.5.0. Its release notes say about 27 MB on average. Its README still says about 130 MB, a number from version 0.3.0.
+I ran both on the same Windows 11 computer, with the same song and lyrics on screen. Zenith 5.1.0 took 7 to 10 MB. Aeri 0.5.1, measured on 28 December 2026, took 36 MB, a lot less than the 80 MB of 0.5.0. Its release notes say about 27 MB on average. Its README still says about 130 MB, a number from version 0.3.0.
 
 ## Can I move from Aeri to Zenith?
 

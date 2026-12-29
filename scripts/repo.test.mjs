@@ -200,7 +200,7 @@ describe('numbers in the README, docs and website', () => {
   const facts = json('site/_src/facts.json');
   const [both, main, mini, tray] = facts.ramMb;
   // instalator x64 wydania 5.0.0 w zapisie GitHuba; strona bierze liczbę z wydania przy wdrożeniu
-  const installer = 29;
+  const installer = 24;
 
   it('docs/PLUGINS.md describes every optional feature', () => {
     const doc = read('docs/PLUGINS.md');
