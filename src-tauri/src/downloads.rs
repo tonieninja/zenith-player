@@ -158,6 +158,24 @@ fn scan(dir: &std::path::Path) -> BTreeMap<String, DownloadMeta> {
     map
 }
 
+/// Spis dla danych skopiowanych do `new`: same pliki zostają w starym folderze, więc wpisy dostają całą ścieżkę.
+pub(crate) fn link_index(old: &Path, new: &Path) -> std::io::Result<()> {
+    // plik zajęty przez antywirusa to nie pusty spis; opisy utworów przepadłyby na dobre
+    let raw = match std::fs::read_to_string(old.join("index.json")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        read => read.unwrap_or_default(),
+    };
+    let mut map = load_index(old, &raw, None);
+    for m in map.values_mut() {
+        if let Some(p) = place(old, m) {
+            m.file = p.to_string_lossy().into_owned();
+        }
+    }
+    std::fs::create_dir_all(new)?;
+    let list: Vec<_> = map.values().collect();
+    std::fs::write(new.join("index.json"), serde_json::to_vec(&list)?)
+}
+
 fn write_index(dir: &std::path::Path, body: &[u8]) -> bool {
     let saved = crate::fsx::write_atomic(&dir.join("index.json"), body);
     if let Err(e) = &saved {

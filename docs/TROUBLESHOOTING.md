@@ -153,12 +153,33 @@ Downloaded tracks are plain files on your disk, so you can copy them to a USB st
 you picked another _Downloads folder_ in Settings, they're here:
 
 - Windows: `%LOCALAPPDATA%\com.zenithplayer.desktop\downloads`
+- Windows, portable: `Zenith data\downloads` next to the .exe
 - Linux: `~/.local/share/com.zenithplayer.desktop/downloads`
 - macOS: `~/Library/Application Support/com.zenithplayer.desktop/downloads`
 
 Files are named `Artist - Title [video id].webm` (sometimes `.m4a`), the same audio YouTube Music streams, and
 most players and phones open them as they are. For an MP3 player, _Library → Downloads_ saves copies
 into a folder you pick: MP3 320 kb/s, FLAC, WAV or the original file, with title, artist and cover.
+
+## The portable version
+
+It keeps settings, playlists, sign-in and downloads in `Zenith data`, a folder next to the .exe. To take Zenith to
+another place or computer, quit it, also from the icon next to the clock, and move the .exe and the folder together.
+
+Windows encrypts sign-ins for your account on one PC. On a new computer you sign in once: to Google, and to Last.fm,
+Spotify and your own servers if you use them. The paired phone and the proxy are kept per computer too. Sign-ins of the
+other PCs wait in the folder until you're back there.
+
+Portable 5.1.0 and older used the Windows profile. The first start of a newer one copies your data from there and leaves
+the old folders alone. Songs you downloaded earlier play from the old place, so don't delete it if you want to keep them.
+
+When Zenith can't write next to the .exe, for example in Program Files or on a write-protected stick, it uses the Windows
+profile like the installed version. The same goes for an .exe in a OneDrive folder, and on many PCs the Desktop is one:
+your library and the songs you play would keep uploading. To have the data there anyway, make an empty `Zenith data`
+folder next to the .exe before you start it.
+
+Autostart, `zenith://` links, notifications and the firewall rule for the phone
+remote are kept by Windows itself in both versions.
 
 ## Reporting a problem
 
@@ -168,6 +189,7 @@ log to your clipboard. The log has no cookies, tokens, user names or stream addr
 When Zenith doesn't start at all, attach `zenith.log` (and `zenith.old.log`, if it's there) from:
 
 - Windows: `%LOCALAPPDATA%\com.zenithplayer.desktop\logs`
+- Windows, portable: `Zenith data\logs` next to the .exe
 - Linux: `~/.local/share/com.zenithplayer.desktop/logs`
 - macOS: `~/Library/Logs/com.zenithplayer.desktop`
 
@@ -189,6 +211,8 @@ Try safe mode first, it keeps everything. _Settings → Library and filters → 
 Then close Zenith and delete these folders:
 
 - Windows: `%LOCALAPPDATA%\com.zenithplayer.desktop` and `%APPDATA%\com.zenithplayer.desktop`
+- Windows, portable: `Zenith data` next to the .exe. If you used a portable version older than 5.1.1, delete the two
+  folders above as well, or the next start copies them again
 - Linux: `~/.local/share/com.zenithplayer.desktop`, `~/.config/com.zenithplayer.desktop` and
   `~/.cache/com.zenithplayer.desktop`
 - macOS: `~/Library/Application Support/com.zenithplayer.desktop`, `~/Library/Caches/com.zenithplayer.desktop` and

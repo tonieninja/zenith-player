@@ -51,6 +51,24 @@ pub fn wait_exit(pid: u32) {
     }
 }
 
+/// Działa inna kopia: muteks o tej nazwie trzyma i 4.x, i każda nowsza wersja.
+pub(crate) fn running(id: &str) -> bool {
+    #[cfg(windows)]
+    // SAFETY: nazwa kończy się zerem i żyje przez wywołanie, a uchwyt sprawdzony na null zamykamy raz
+    unsafe {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
+        let name: Vec<u16> = format!("{id}-sim\0").encode_utf16().collect();
+        let h = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, name.as_ptr());
+        !h.is_null() && CloseHandle(h) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = id;
+        false
+    }
+}
+
 /// true: ta instancja jest pierwsza i od teraz słucha; false: argumenty poszły do pierwszej, trzeba wyjść.
 pub fn claim(id: &str, on_second: Handler) -> bool {
     imp::claim(id, on_second)

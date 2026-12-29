@@ -14,7 +14,6 @@ Yes. ytm-rs was renamed to Aeri in December 2026. Some of its files and the comm
 - It has an [Android app](https://github.com/grapedjuice/aeri-mobile), still in alpha, that pairs with the computer and takes over the song.
 - You can write, answer and like YouTube comments in it. Zenith only shows them.
 - Up to 16 people can listen in one room, and the host can let guests add songs.
-- The portable version keeps its settings in a folder next to the program. Zenith’s portable file uses your Windows profile.
 - It sends no crash reports at all. Zenith sends one after a crash until you turn that off.
 - The Windows installer is 17 MB. Zenith’s is {exe} MB.
 - It’s the bigger project, with about 6,800 stars on GitHub against about 50 for Zenith.

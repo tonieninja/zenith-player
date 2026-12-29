@@ -37,4 +37,4 @@ Ja. Für Linux gibt es Pakete als deb, rpm, für Arch und als AppImage, für x64
 
 ## Gibt es eine Version ohne Installation?
 
-Unter Windows ja: eine portable .exe für 64-Bit, 32-Bit oder ARM. Deine Einstellungen bleiben trotzdem in deinem Windows-Profil, auf einem anderen Computer fängst du also neu an. Unter Linux ist es das AppImage.
+Unter Windows ja: eine portable .exe für 64-Bit, 32-Bit oder ARM. Einstellungen, Playlists und Downloads liegen in einem Ordner daneben. Nimm beides auf einem USB-Stick mit, auf einem anderen Computer musst du dich nur neu anmelden. Unter Linux ist es das AppImage, dessen Einstellungen in deinem Home-Ordner bleiben.

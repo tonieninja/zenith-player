@@ -46,7 +46,7 @@ No, it needs Windows 10 or 11. On an old computer with 32-bit Windows 10 take th
 
 ## How do I remove it?
 
-Uninstall Zenith in Windows Settings, Apps, Installed apps. Your settings and downloads stay unless you tick the box for deleting them. With the portable file, delete the .exe and [these folders](/help/#starting-over).
+Uninstall Zenith in Windows Settings, Apps, Installed apps. Your settings and downloads stay unless you tick the box for deleting them. With the portable file, delete the .exe and the `Zenith data` folder next to it. If you used one older than 5.1.1, delete [these folders](/help/#starting-over) too.
 
 ## The sign-in window doesn’t open. What now?
 

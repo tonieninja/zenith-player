@@ -143,7 +143,8 @@ Set _Settings → Language and look → Colors → Colors of the window_ to _Fro
 of these it finds, and looks again each time you come back to its window:
 
 1. `colors.json` in its own settings folder: `~/.config/com.zenithplayer.desktop` on Linux,
-   `%APPDATA%\com.zenithplayer.desktop` on Windows, `~/Library/Application Support/com.zenithplayer.desktop` on macOS.
+   `%APPDATA%\com.zenithplayer.desktop` on Windows (`Zenith data` next to the .exe in the portable version),
+   `~/Library/Application Support/com.zenithplayer.desktop` on macOS.
    One field is enough: `{ "accent": "#7aa2f7" }`.
 2. `~/.cache/wal/colors.json`, which pywal writes. The strongest of its colors 1 to 6 becomes the accent.
 3. The accent color of the system. Windows can pick it from the wallpaper: _Settings → Personalization → Colors →

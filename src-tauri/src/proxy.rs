@@ -325,8 +325,7 @@ fn listen() -> io::Result<u16> {
 
 /// Przed pierwszym klientem HTTP i pierwszym oknem, bo obaj biorą proxy tylko raz.
 pub fn init(identifier: &str) {
-    let Some(file) = crate::safe_mode::data_dir().map(|d| d.join(identifier).join("proxy.json"))
-    else {
+    let Some(file) = crate::safe_mode::dir(identifier).map(|d| d.join("proxy.json")) else {
         return;
     };
     let _ = FILE.set(file);

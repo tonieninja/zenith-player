@@ -37,4 +37,4 @@ Tak. Na Linuksa są paczki deb, rpm, Arch i AppImage, na x64 i ARM64. Na macOS 1
 
 ## Czy jest wersja bez instalacji?
 
-Na Windows tak: jeden przenośny plik .exe na komputery 64-bitowe, 32-bitowe albo ARM. Ustawienia i tak zostają w twoim profilu Windows, więc na innym komputerze zaczynasz od zera. Na Linuksie tak samo działa AppImage.
+Na Windows tak: jeden przenośny plik .exe na komputery 64-bitowe, 32-bitowe albo ARM. Ustawienia, playlisty i pobrane utwory leżą w folderze obok niego, więc bierzesz jedno i drugie na pendrive, a na innym komputerze tylko logujesz się od nowa. Na Linuksie weź AppImage, który trzyma ustawienia w katalogu domowym.

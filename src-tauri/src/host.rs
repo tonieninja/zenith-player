@@ -13,8 +13,26 @@ pub struct Dirs {
 }
 
 impl Dirs {
-    /// Te same katalogi co w 4.x (`app.path()` z Tauri 2), żeby 5.0 czytało dotychczasowe dane.
     pub fn for_id(id: &str) -> Option<Self> {
+        match crate::portable::root(id) {
+            Some(dir) => Some(Self::inside(dir)),
+            None => Self::profile(id),
+        }
+    }
+
+    /// Wszystko w jednym folderze; nazwy z `data` i `local_data` się nie pokrywają, bo na macOS to też jedno miejsce.
+    fn inside(dir: &std::path::Path) -> Self {
+        Self {
+            data: dir.into(),
+            local_data: dir.into(),
+            cache: dir.into(),
+            config: dir.into(),
+            log: dir.join("logs"),
+        }
+    }
+
+    /// Te same katalogi co w 4.x (`app.path()` z Tauri 2), żeby 5.0 czytało dotychczasowe dane.
+    pub(crate) fn profile(id: &str) -> Option<Self> {
         let log = if cfg!(target_os = "macos") {
             ::dirs::home_dir()?.join("Library/Logs").join(id)
         } else {
