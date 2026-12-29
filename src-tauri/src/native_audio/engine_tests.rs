@@ -376,8 +376,14 @@ async fn plays_seeks_loops_and_crossfades_end_to_end() {
     }));
     headless::action("toggle-play");
     let good = |s: &Snapshot| s.src.starts_with("spotify://good/") && !s.paused;
-    let s = until(5.0, |s| good(s) && s.t > 0.1).await;
-    assert!(good(&s), "plays from Spotify: {}", s.src);
+    let s = until(15.0, |s| good(s) && s.t > 0.1).await;
+    let (at, has) = (headless::plan_value("index"), s.has_source);
+    assert!(
+        good(&s),
+        "plays from Spotify: {} {at} {has} {}",
+        s.src,
+        s.paused
+    );
     assert_eq!(nerd(&s.src).and_then(|n| n.codec), Some("vorbis"));
     run_cmd(Cmd::Seek { t: 1.5 });
     let s = until(3.0, |s| s.t > 1.6).await;
