@@ -79,11 +79,12 @@ ${change(
 )}
 ${change(
   'Faster',
-  '<p>Measured on one PC with a 200 Hz screen and a fast connection. A slower computer can still lose a frame.</p>',
+  '<p>Measured on one PC with a 200 Hz screen and a fast connection. A slower computer can still lose a frame. The MacBook row comes from <a href="https://github.com/tonieninja/zenith-player/issues/17">a user who measured both versions</a>. The Mac itself drew less that day too, so the player’s own share went from about 9 W to 3 W.</p>',
   `<table><thead><tr><th></th><th scope="col">5.0.2</th><th scope="col">5.1.0</th></tr></thead><tbody>
 <tr><th scope="row">Lost frames, two minutes around the app</th><td>6</td><td>0</td></tr>
 <tr><th scope="row">From <i>Next</i> to sound</th><td>0.2 to 0.5 s</td><td>0.01 s</td></tr>
 <tr><th scope="row">Memory after 30 seconds of nothing</th><td>5 MB</td><td>2 MB</td></tr>
+<tr><th scope="row">MacBook Pro M2 with live lyrics, whole computer</th><td>12 W</td><td>4.2 W</td></tr>
 <tr><th scope="row">Installer, 64-bit Windows</th><td>29 MB</td><td>24 MB</td></tr></tbody></table>`,
   'obok'
 )}
