@@ -1,6 +1,6 @@
 # ![Privacy policy](assets/docs/privacy.webp)
 
-Last updated: 24 December 2026
+Last updated: 28 December 2026
 
 Zenith is a free, open source desktop player for YouTube Music, made by one person
 ([tonieninja](https://github.com/tonieninja)). This page says what data the app and its website touch, where that

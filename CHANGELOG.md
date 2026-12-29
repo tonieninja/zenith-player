@@ -433,7 +433,7 @@ Changed and fixed:
 - the pause icon's bars no longer melt into one, text fields use the app font
 - lots of smaller fixes in the library cache, likes, the playlist manager, downloads and the mini player position
 
-## 4.2.1 (2026-11-08)
+## 4.2.1 (2026-11-15)
 
 - "Open Zenith" at the end of the installer actually opens Zenith now
 - the Windows installer has a dark look that matches the app, with a dark title bar
@@ -443,7 +443,7 @@ Changed and fixed:
 - picking Uninstall on the "already installed" page closes the installer when it's done
 - the Next button in the welcome tour sits in the middle until there's a Back button next to it
 
-## 4.2.0 (2026-11-05)
+## 4.2.0 (2026-11-15)
 
 - six more places to get lyrics from: LyricsPlus, Boidu (Apple Music timing), Unison, NetEase, QQ Music and Kugou
 - the last four only get asked when the usual ones have no synced lyrics, credit lines get dropped
@@ -454,19 +454,19 @@ Changed and fixed:
 - import a Spotify playlist into YouTube Music from the playlist manager
 - CI checks Rust formatting and clippy
 
-## 4.1.3 (2026-10-29)
+## 4.1.3 (2026-11-14)
 
 - phone remote refuses to pair if Windows can't give it a random code, instead of making a weak one
 - playlists without a cover get their letter tile drawn by the app, the name no longer goes to ui-avatars.com
 - the system media panel only gets real cover links
 
-## 4.1.2 (2026-10-28)
+## 4.1.2 (2026-11-14)
 
 - the lyrics view uses way less CPU and GPU while a song plays, looks exactly the same
 - new look for the Windows installers (setup.exe and msi) and the macOS dmg
 - installer pages reworded in English and Polish
 
-## 4.1.1 (2026-10-22)
+## 4.1.1 (2026-11-14)
 
 - EQ no longer turns the whole song down, a limiter keeps it from clipping instead
 - bass boost has its own slider and hits the bass you can actually hear, changes glide without clicks
@@ -480,7 +480,7 @@ Changed and fixed:
 - the cover in the player no longer shows a resize cursor
 - karaoke mode plugin is gone, it did nothing the lyrics don't already do
 
-## 4.1.0 (2026-10-20)
+## 4.1.0 (2026-11-14)
 
 - DualSense works over Bluetooth, not only on a cable
 - the lightbar takes its colour from the cover, dims on pause and flashes on next, previous and play
@@ -492,7 +492,7 @@ Changed and fixed:
 - support link in Settings, About
 - new update signing key, older builds have to grab 4.1.0 by hand once
 
-## 4.0.1 (2026-10-19)
+## 4.0.1 (2026-11-13)
 
 - audio plays from a Rust engine now (symphonia + cpal), EQ and loudness normalization went with it.
   HTML audio is still there as a fallback
@@ -509,7 +509,7 @@ Changed and fixed:
   clipboard shortcuts crashing the app, AppImage stuck at 0:00, Musixmatch picking the wrong song,
   duration stuck at 0:00 after a track change, new playlists losing their name
 
-## 4.0.0 (2026-10-15)
+## 4.0.0 (2026-10-30)
 
 - first public version: Home, Explore, Search, Library, playlists, queue, crossfade, A-B loop,
   sleep timer, speed
