@@ -297,3 +297,9 @@ Zenith is free and stays free. If you like it and want to say thanks,
     YouTube, YouTube Music and Google are trademarks of Google LLC. The music and lyrics belong to whoever owns them.
   </sub>
 </p>
+
+<br>
+
+<p align="center">
+  <a href="https://fmhy.net/audio#streaming-apps"><img src="assets/fmhy.svg" width="230" alt="Featured on FMHY"></a>
+</p>
