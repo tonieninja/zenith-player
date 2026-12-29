@@ -66,7 +66,7 @@
 
 ### Speed and size
 
-- scrolling Home and long lists takes about half the processor time it did in 5.0.2, pointing at covers about 35% less, and music videos, karaoke and playing with lyrics on screen about 25% less
+- scrolling Home and long lists takes about half the processor time it did in 5.0.2, pointing at covers about 35% less, music videos about 20% less, and playing with lyrics on screen about 15% less
 - Zenith gets the next songs ready as soon as the playing one has downloaded, starts with a smaller piece of a song, and opens the sound output while the song is still loading
 - resizing the window no longer stutters. Zenith fits the covers and wraps the lyrics once, when you let go of the edge, instead of at every step, and that takes about 45% less processor time
 - the installer for 64-bit Windows is 24 MB instead of 29, and the portable version 91 MB instead of 131. The archive for other Linux systems is a .tar.xz now
