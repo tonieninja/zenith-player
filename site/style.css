@@ -912,6 +912,22 @@ h1 {
   --ciemny: url(/img/style/brut-dark.webp);
   --jasny: url(/img/style/brut-light.webp);
 }
+.wyglad:has([value='glass']:checked) {
+  --ciemny: url(/img/style/glass-dark.webp);
+  --jasny: url(/img/style/glass-light.webp);
+}
+.wyglad:has([value='hifi']:checked) {
+  --ciemny: url(/img/style/hifi-dark.webp);
+  --jasny: url(/img/style/hifi-light.webp);
+}
+.wyglad:has([value='mochi']:checked) {
+  --ciemny: url(/img/style/mochi-dark.webp);
+  --jasny: url(/img/style/mochi-light.webp);
+}
+.wyglad:has([value='blueprint']:checked) {
+  --ciemny: url(/img/style/blueprint-dark.webp);
+  --jasny: url(/img/style/blueprint-light.webp);
+}
 .szafa {
   display: flex;
   flex-wrap: wrap;
@@ -945,7 +961,7 @@ h1 {
 .style i {
   width: clamp(60px, 5vw, 92px);
   aspect-ratio: 1;
-  background: url(/img/style/slonca.webp) calc(var(--i) / 7 * 100%) 0 / 800% 100%;
+  background: url(/img/style/slonca.webp) calc(var(--i) / 11 * 100%) 0 / 1200% 100%;
   mask-image: radial-gradient(#000 58%, transparent 71%);
   transition:
     transform 0.6s var(--hamuj),
@@ -1009,6 +1025,9 @@ h1 {
   font-weight: 600;
   line-height: 1.3;
   text-wrap: balance;
+  hyphens: auto;
+  hyphenate-limit-chars: 14;
+  overflow-wrap: break-word;
 }
 .pudelko svg {
   width: 2.1em;
@@ -1136,7 +1155,7 @@ summary::-webkit-details-marker {
 .pliki details :is(a, code) {
   color: #fff;
 }
-.pliki details p {
+.pliki p {
   margin-top: 1em;
 }
 
@@ -1208,6 +1227,9 @@ code {
   max-width: max(1200px, 58em);
   margin-inline: auto;
   padding: max(26svh, 170px) var(--m) 0;
+}
+.szczyt h1 .cale {
+  white-space: nowrap;
 }
 .szczyt h1 {
   font-size: clamp(32px, 4.6vw, max(84px, 5.8svh));
@@ -1405,8 +1427,9 @@ tbody th {
     grid-template-columns: repeat(4, 1fr);
   }
   .pudelko ul {
-    grid-template-columns: repeat(3, 1fr);
-    font-size: 0.92em;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 0.5em;
+    font-size: 0.88em;
   }
   .style label {
     min-width: 0;
@@ -1457,7 +1480,7 @@ tbody th {
     display: none;
   }
   .pudelko ul {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .hero {
     padding-bottom: 14px;
