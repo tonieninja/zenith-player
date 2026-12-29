@@ -214,7 +214,7 @@
       [
         "Pas encore",
         [
-          ["Android et iOS", "il n’y a pas de version pour téléphone"],
+          ["Android et iOS", "la version pour téléphone viendra plus tard"],
           ["Flathub et AUR", "les paquets sont prêts, mais pas publiés"],
           ["Un installateur signé", "Windows et macOS vous avertiront"]
         ]

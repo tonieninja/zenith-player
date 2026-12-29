@@ -181,7 +181,7 @@
       [
         "Zatím ne",
         [
-          ["Android a iOS", "verze pro telefon není"],
+          ["Android a iOS", "verze pro telefon přijde později"],
           ["Flathub a AUR", "balíčky jsou připravené, ale nezveřejněné"],
           ["Podepsaný instalátor", "Windows a macOS vás budou varovat"]
         ]

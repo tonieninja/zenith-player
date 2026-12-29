@@ -193,7 +193,7 @@
       [
         "Non ancora",
         [
-          ["Android e iOS", "non c’è una versione per telefono"],
+          ["Android e iOS", "la versione per telefono arriverà più avanti"],
           ["Flathub e AUR", "i pacchetti sono pronti, ma non pubblicati"],
           ["Un programma di installazione firmato", "Windows e macOS ti avviseranno"]
         ]

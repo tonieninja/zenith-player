@@ -181,7 +181,7 @@
       [
         "Még nincs",
         [
-          ["Android és iOS", "nincs telefonos változat"],
+          ["Android és iOS", "a telefonos változat később jön"],
           ["Flathub és AUR", "a csomagok készen állnak, de még nincsenek közzétéve"],
           ["Aláírt telepítő", "a Windows és a macOS figyelmeztetni fog"]
         ]
