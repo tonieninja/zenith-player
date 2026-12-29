@@ -9,6 +9,8 @@ with the reason. _Restore defaults_ in each section resets its switches and opti
 blocked artists, addresses and keys stay. _Reset all settings_ in _About_ does it for everything at once. An update
 keeps whatever you had.
 
+[Optional features](#optional-features) · [Built into the player](#built-into-the-player) · [Without the window](#when-the-window-is-closed) · [Your own plugins](#your-own-plugins) · [Plugin store](#the-plugin-store) · [Adding a built-in feature](#adding-a-built-in-feature)
+
 ## Optional features
 
 ### Account and services
@@ -23,36 +25,36 @@ keeps whatever you had.
 
 ### Playback and sound
 
-| Name                       | Id                       | On by default | What it does                                                                                                                                                                                                              |
-| -------------------------- | ------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Loudness normalization     | `loudness-normalization` | yes           | Evens out volume between songs. Pick the level: Quiet, Normal or Loud, which also brings quiet songs up.                                                                                                                  |
-| Equalizer                  | `equalizer`              | no            | 15-band graphic equalizer with presets (Bass Boost, treble, vocal, rock, electronic...).                                                                                                                                  |
-| Night mode                 | -                        | no            | Makes loud parts quieter and quiet parts louder, so you can listen at a low volume.                                                                                                                                       |
-| Mono audio                 | -                        | no            | Plays both channels on both sides. A slider below it moves the sound to the left or right.                                                                                                                                |
-| Voice ducking              | `duck-on-voice`          | no            | Lowers music volume when your microphone detects speech (Discord, calls).                                                                                                                                                 |
+| Name                       | Id                       | On by default | What it does                                                                                                                                                                                                                   |
+| -------------------------- | ------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Loudness normalization     | `loudness-normalization` | yes           | Evens out volume between songs. Pick the level: Quiet, Normal or Loud, which also brings quiet songs up.                                                                                                                       |
+| Equalizer                  | `equalizer`              | no            | 15-band graphic equalizer with presets (Bass Boost, treble, vocal, rock, electronic...).                                                                                                                                       |
+| Night mode                 | -                        | no            | Makes loud parts quieter and quiet parts louder, so you can listen at a low volume.                                                                                                                                            |
+| Mono audio                 | -                        | no            | Plays both channels on both sides. A slider below it moves the sound to the left or right.                                                                                                                                     |
+| Voice ducking              | `duck-on-voice`          | no            | Lowers music volume when your microphone detects speech (Discord, calls).                                                                                                                                                      |
 | Crossfade                  | `crossfade`              | no            | Blends the end of a song into the next one for 1 to 15 s, by how loud both really are, also on manual skips and with bit-perfect output. The blend style and the skip have settings below it. With it off, songs play gapless. |
-| Gapless playback           | -                        | yes           | Album tracks always flow into each other with no fade or silence. With crossfade off, every song does.                                                                                                                    |
-| Keep playing similar music | -                        | yes           | When the queue ends, songs from the radio of the last one follow.                                                                                                                                                         |
-| Skip silence               | -                        | no            | Cuts quiet stretches longer than a third of a second, including at the start and end of a track.                                                                                                                          |
-| Trim quiet endings         | -                        | no            | Moves on to the next track when the end fades into a long, very quiet tail (under -45 dB for at least 1.5 s).                                                                                                             |
-| Preload next               | `preload-next`           | always        | Prefetches stream URLs for the next 1-3 tracks in the queue.                                                                                                                                                              |
-| Remember player state      | `remember-session`       | always        | Brings back what you had when you closed Zenith, each part with its own switch: queue and position (plays right away or waits paused, your pick), shuffle, repeat, volume (or a start level you set), mute and time left. |
-| Fade on pause              | `fade-on-pause`          | yes           | Fades the volume out on pause and back in on resume, each for as long as you set (up to 2 s).                                                                                                                             |
-| Smooth volume              | `smooth-volume`          | yes           | Ramps volume changes smoothly instead of jumping instantly.                                                                                                                                                               |
-| Pause when unfocused       | `auto-pause-blur`        | no            | Pauses playback when you switch to another app or minimize Zenith, after a wait if you want one, and can play again when you come back.                                                                                   |
-| Keep the screen on         | -                        | no            | While music plays and the Zenith window is visible, the screen doesn't dim or go to sleep.                                                                                                                                |
+| Gapless playback           | -                        | yes           | Album tracks always flow into each other with no fade or silence. With crossfade off, every song does.                                                                                                                         |
+| Keep playing similar music | -                        | yes           | When the queue ends, songs from the radio of the last one follow.                                                                                                                                                              |
+| Skip silence               | -                        | no            | Cuts quiet stretches longer than a third of a second, including at the start and end of a track.                                                                                                                               |
+| Trim quiet endings         | -                        | no            | Moves on to the next track when the end fades into a long, very quiet tail (under -45 dB for at least 1.5 s).                                                                                                                  |
+| Preload next               | `preload-next`           | always        | Prefetches stream URLs for the next 1-3 tracks in the queue.                                                                                                                                                                   |
+| Remember player state      | `remember-session`       | always        | Brings back what you had when you closed Zenith, each part with its own switch: queue and position (plays right away or waits paused, your pick), shuffle, repeat, volume (or a start level you set), mute and time left.      |
+| Fade on pause              | `fade-on-pause`          | yes           | Fades the volume out on pause and back in on resume, each for as long as you set (up to 2 s).                                                                                                                                  |
+| Smooth volume              | `smooth-volume`          | yes           | Ramps volume changes smoothly instead of jumping instantly.                                                                                                                                                                    |
+| Pause when unfocused       | `auto-pause-blur`        | no            | Pauses playback when you switch to another app or minimize Zenith, after a wait if you want one, and can play again when you come back.                                                                                        |
+| Keep the screen on         | -                        | no            | While music plays and the Zenith window is visible, the screen doesn't dim or go to sleep.                                                                                                                                     |
 
 ### Lyrics
 
-| Name                 | Id                     | On by default | What it does                                                                                                                                                                                  |
-| -------------------- | ---------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Translated lyrics    | -                      | no            | Adds a translation into the app language under each line in another language. Lines go to Google Translate.                                                                                   |
+| Name                 | Id                     | On by default | What it does                                                                                                                                                                                                                             |
+| -------------------- | ---------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Translated lyrics    | -                      | no            | Adds a translation into the app language under each line in another language. Lines go to Google Translate.                                                                                                                              |
 | Romanized lyrics     | -                      | no            | Adds a Latin-letter line under lyrics in other scripts, from Japanese, Korean and Chinese to Cyrillic, Arabic, Hindi, Tamil and Greek, and fills it with the karaoke. Done on your computer; Japanese downloads a 17 MB dictionary once. |
-| Light lyrics mode    | -                      | no            | Lyrics scroll and the current line gets highlighted, minus the karaoke animation. Easier on the CPU.                                                                                          |
-| Furigana             | -                      | no            | Small kana above the kanji in Japanese lyrics, in the window, on the second screen and in the overlay. Uses the same 17 MB dictionary as the romanization.                                    |
-| Smart lyrics search  | `smart-lyrics`         | yes           | Cleans track titles before lyrics lookup (drops Artist - prefix and feat. credits). Turn off if a match is wrong.                                                                             |
-| Lyrics overlay       | `lyrics-overlay`       | no            | Always-on-top transparent overlay with synced lyrics and automatic font size.                                                                                                                 |
-| Second screen lyrics | `second-screen-lyrics` | no            | Fullscreen lyrics on your second monitor with large, centered text.                                                                                                                           |
+| Light lyrics mode    | -                      | no            | Lyrics scroll and the current line gets highlighted, minus the karaoke animation. Easier on the CPU.                                                                                                                                     |
+| Furigana             | -                      | no            | Small kana above the kanji in Japanese lyrics, in the window, on the second screen and in the overlay. Uses the same 17 MB dictionary as the romanization.                                                                               |
+| Smart lyrics search  | `smart-lyrics`         | yes           | Cleans track titles before lyrics lookup (drops Artist - prefix and feat. credits). Turn off if a match is wrong.                                                                                                                        |
+| Lyrics overlay       | `lyrics-overlay`       | no            | Always-on-top transparent overlay with synced lyrics and automatic font size.                                                                                                                                                            |
+| Second screen lyrics | `second-screen-lyrics` | no            | Fullscreen lyrics on your second monitor with large, centered text.                                                                                                                                                                      |
 
 ### Language and look
 
@@ -110,17 +112,36 @@ keeps whatever you had.
 
 No switch, because nothing happens until you use them.
 
-| Name               | Where                                                     | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------ | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Downloads          | Right-click a cover or a song; the list is in the Library | Saves tracks to disk (local app data folder, `downloads/`; _Open downloads folder_ in the settings shows it) and plays them with no connection. Long mixes resume after a dropped connection. Play, delete or save copies to any folder as MP3 320 kb/s, FLAC, WAV or the original file, with title, artist and cover.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| A-B loop           | The sliders button in the player bar                      | Marks two points in a song and plays what's between them in a loop.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Sleep timer        | The moon button in the player bar                         | Fades the music out and stops it after 5-120 minutes, or stops it after this track or when the queue ends, with the time left on the button and in the tray.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Effects            | The sliders button in the player bar                      | Faster or slower with the pitch kept, the key up or down by 6 semitones with the tempo kept, reverb. Presets: Slowed, Nightcore, Sped up, Vaporwave, and sounds that go with any of them: 8D, Party next door, Old radio, Bass boosted.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Karaoke            | The microphone button above the lyrics                    | Removes the vocals on this computer. Three qualities to pick from in Settings, Lyrics, Karaoke: Light ([UVR-MDX-NET Karaoke 2](https://github.com/Anjok07/ultimatevocalremovergui), leaves the backing vocals), Balanced (UVR-MDX-NET Voc FT) and Best ([Mel-Band RoFormer](https://huggingface.co/KimberleyJSN/melbandroformer) by Kimberley Jensen), all MIT, run by ONNX Runtime on the graphics card (Windows and Linux) or the processor. On a Radeon RX 6600 XT a minute of music takes 3, 4 and 14 seconds, on a Ryzen 5 3600 alone 19, 28 and 120. Everything downloads once with checked SHA-256: about 74, 88 or 486 MB. The current song and the next two in the queue are prepared ahead and stay in the cache up to a limit you set. The slider next to the button brings back as much of the voice as you want. Needs the built-in audio engine. |
-| Share card         | Song menu of the song that's playing                      | Makes a 1080x1080 card with the cover, the title and your own text. Copy it, or save it as a PNG or a moving GIF.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Link with the time | Right-click the cover in the player                       | Copies a YouTube Music link that starts at the current second.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Name               | Where                                                     | What it does                                                                                                                                                                                                                                                                                                           |
+| ------------------ | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Downloads          | Right-click a cover or a song; the list is in the Library | Saves tracks to disk (local app data folder, `downloads/`; _Open downloads folder_ in the settings shows it) and plays them with no connection. Long mixes resume after a dropped connection. Play, delete or save copies to any folder as MP3 320 kb/s, FLAC, WAV or the original file, with title, artist and cover. |
+| A-B loop           | The sliders button in the player bar                      | Marks two points in a song and plays what's between them in a loop.                                                                                                                                                                                                                                                    |
+| Sleep timer        | The moon button in the player bar                         | Fades the music out and stops it after 5-120 minutes, or stops it after this track or when the queue ends, with the time left on the button and in the tray.                                                                                                                                                           |
+| Effects            | The sliders button in the player bar                      | Faster or slower with the pitch kept, the key up or down by 6 semitones with the tempo kept, reverb. Presets: Slowed, Nightcore, Sped up, Vaporwave, and sounds that go with any of them: 8D, Party next door, Old radio, Bass boosted.                                                                                |
+| Karaoke            | The microphone button above the lyrics                    | Removes the vocals on this computer. The slider next to the button brings back as much of the voice as you want. There are [three models](#karaoke-models), and the next two songs in the queue are prepared ahead. Needs the built-in audio engine.                                                                   |
+| Share card         | Song menu of the song that's playing                      | Makes a 1080x1080 card with the cover, the title and your own text. Copy it, or save it as a PNG or a moving GIF.                                                                                                                                                                                                      |
+| Link with the time | Right-click the cover in the player                       | Copies a YouTube Music link that starts at the current second.                                                                                                                                                                                                                                                         |
+
+### Karaoke models
+
+Pick one in _Settings → Lyrics → Karaoke_. The times are for one minute of music.
+
+| Quality  | Model                                                                                                  | Radeon RX 6600 XT | Ryzen 5 3600 alone | Download |
+| -------- | ------------------------------------------------------------------------------------------------------ | ----------------- | ------------------ | -------- |
+| Light    | [UVR-MDX-NET Karaoke 2](https://github.com/Anjok07/ultimatevocalremovergui), leaves the backing vocals | 3 s               | 19 s               | 74 MB    |
+| Balanced | UVR-MDX-NET Voc FT                                                                                     | 4 s               | 28 s               | 88 MB    |
+| Best     | [Mel-Band RoFormer](https://huggingface.co/KimberleyJSN/melbandroformer) by Kimberley Jensen           | 14 s              | 120 s              | 486 MB   |
+
+All three are MIT and run on ONNX Runtime, on the graphics card (Windows and Linux) or the processor. Each downloads once,
+with its SHA-256 checked. Prepared songs stay in the cache up to a limit you set.
 
 ## Phone remote
+
+How to pair a phone is in [REMOTE.md](REMOTE.md). Below is the protocol, for anyone who wants to write their own page.
+
+<details>
+<summary>Routes, signing and commands</summary>
+<br>
 
 When enabled, `app/src/remote.rs` starts the server in `src-tauri/src/remote.rs`,
 which binds `0.0.0.0:<port>` (default 8765, set in its options) and answers only peers with
@@ -155,7 +176,13 @@ lyrics are pushed once per track as `{"type":"lyrics",synced:[{t,x}],plain}`. Th
 Tests: `cargo test --lib remote` (routes, PIN, pairing, manifest) and `pnpm e2e` (Playwright on a
 phone viewport against the real server: PIN gate, controls, hold-to-scrub, sleep sheet, lyrics).
 
+</details>
+
 ## Equalizer and loudness normalization
+
+<details>
+<summary>Filters, levels and limits</summary>
+<br>
 
 - All platforms play through the Rust engine (`src-tauri/src/native_audio`): peaking biquads
   (Q 1.4) in `dsp.rs` with a preamp that keeps boosted bands from clipping.
@@ -169,6 +196,8 @@ phone viewport against the real server: PIN gate, controls, hold-to-scrub, sleep
 - Night mode is a 2.5:1 compressor above -32 dBFS with the gain given back, so music at the usual -16 dBFS
   stays where it was. It sits after the equalizer, then mono and balance, then the limiter.
 
+</details>
+
 ## Last.fm Scrobbler
 
 Bring your own API account (<https://www.last.fm/api/account/create>; Last.fm gives new keys only to Pro
@@ -176,6 +205,13 @@ subscribers, so without one use Libre.fm or ListenBrainz). The key, shared secre
 and session key are stored encrypted (`lastfm.bin` in the app data folder: DPAPI on Windows, AES-256-GCM with a
 key from the Keychain or the Secret Service elsewhere, a plain 0600 file on Linux without one) and every request is signed in `src-tauri/src/lastfm.rs`. Scrobble rule: track longer than 30 s, listened (real playback, not seeks) for half its
 length or 4 minutes. Failed scrobbles wait in the `zenith.lastfm.queue` key (max 50).
+
+## When the window is closed
+
+The engine owns the queue, so closing to the tray only drops the window with its covers and textures. Everything that
+follows the music keeps working there: media keys, global hotkeys, crossfade, Discord, Last.fm, ListenBrainz, YouTube
+Music history, the webhook, listening history, SponsorBlock, the sleep timer, Block artists, Skip AI music, the phone
+remote, casting and the listening room.
 
 ## Your own plugins
 
@@ -259,9 +295,4 @@ optional third one, `tint`, colors the panels. They show up in **Settings → La
 5. Keep it cheap: what runs once a second runs all day. A feature must not download media or send data anywhere
    unless that is its stated purpose.
 
-### When the window is closed
-
-The engine owns the queue, so closing to the tray only drops the window with its covers and textures. Everything that
-follows the music keeps working there: media keys, global hotkeys, crossfade, Discord, Last.fm, ListenBrainz, YouTube
-Music history, the webhook, listening history, SponsorBlock, the sleep timer, Block artists, Skip AI music, the phone
-remote, casting and the listening room.
+[All documents](README.md)

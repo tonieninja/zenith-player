@@ -100,11 +100,15 @@ top of the window.
 
 ## Linux
 
+### The DualSense isn't found
+
 The deb and rpm packages add a udev rule, `/usr/lib/udev/rules.d/70-zenith-dualsense.rules`, so the DualSense
 plugin can read the pad without root. It matches only the DualSense and DualSense Edge (Sony `054C:0CE6` and
 `054C:0DF2`) and gives access to whoever is logged in at the screen; without a pad it does nothing. The AppImage
 can't install it: copy [the rule](../src-tauri/linux/70-zenith-dualsense.rules) to `/etc/udev/rules.d/` and
 plug the pad in again.
+
+### The mini player goes under other windows
 
 On Wayland an app can't keep its own window on top. On KDE Plasma Zenith asks KWin to do it for the mini player
 and the lyrics window; elsewhere you set it yourself:
@@ -115,20 +119,30 @@ and the lyrics window; elsewhere you set it yourself:
 - Hyprland 0.55 or newer, `hyprland.lua`:
   `hl.window_rule({ match = { title = "^Zenith (Mini|Lyrics).*" }, float = true, pin = true })`
 
+### Global hotkeys do nothing on Wayland
+
 Global hotkeys on Wayland need a desktop with the GlobalShortcuts portal (KDE Plasma 6, GNOME 48, Hyprland). Without
 it, bind keys in the compositor to `playerctl -p zenith play-pause`, `next` or `previous`.
+
+### Picking an audio output
 
 _Settings → Playback and sound → Audio output_ lists the outputs of PipeWire or PulseAudio, Bluetooth included, through `pactl`
 (`pulseaudio-utils`, or `libpulse` on Arch). Without `pactl` it falls back to raw ALSA names; picking an `hw:` one
 there takes the card away from other apps.
 
+### Zenith starts signed out
+
 The sign-in is encrypted with a key from the system keyring: GNOME Keyring, KWallet (KDE Frameworks 5.97 or newer)
 or KeePassXC. If the keyring is locked and you close its question, Zenith starts signed out and leaves the file
 alone: unlock the keyring and restart. Without any keyring the sign-in stays in a file only your user can read.
 
+### Letters or emoji are missing
+
 Missing Chinese, Japanese or Korean letters, or empty boxes instead of emoji, mean the system has no font for them:
 install `fonts-noto-cjk` and `fonts-noto-color-emoji` (Debian, Ubuntu) or `noto-fonts-cjk` and `noto-fonts-emoji`
 (Arch).
+
+### Flatpak and AUR
 
 The Flatpak and AUR packages aren't published yet. Once they are, they update through `flatpak update` and your
 AUR helper, and Zenith shows a link to the new release instead of installing it over the package.
@@ -171,10 +185,13 @@ Set before starting Zenith, mostly for finding problems:
 
 ## Starting over
 
-Try safe mode first, it keeps everything. Otherwise delete
-`%LOCALAPPDATA%\com.zenithplayer.desktop` and `%APPDATA%\com.zenithplayer.desktop` on Windows;
-`~/.local/share/com.zenithplayer.desktop`, `~/.config/com.zenithplayer.desktop` and
-`~/.cache/com.zenithplayer.desktop` on Linux; or `~/Library/Application Support/com.zenithplayer.desktop`,
-`~/Library/Caches/com.zenithplayer.desktop` and `~/Library/WebKit/com.zenithplayer.desktop` on macOS. Settings → Library and filters → Backup can save your settings to one file first.
+Try safe mode first, it keeps everything. _Settings → Library and filters → Backup_ can save your settings to one file.
+Then close Zenith and delete these folders:
+
+- Windows: `%LOCALAPPDATA%\com.zenithplayer.desktop` and `%APPDATA%\com.zenithplayer.desktop`
+- Linux: `~/.local/share/com.zenithplayer.desktop`, `~/.config/com.zenithplayer.desktop` and
+  `~/.cache/com.zenithplayer.desktop`
+- macOS: `~/Library/Application Support/com.zenithplayer.desktop`, `~/Library/Caches/com.zenithplayer.desktop` and
+  `~/Library/WebKit/com.zenithplayer.desktop`
 
 Still stuck? [Open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose).
