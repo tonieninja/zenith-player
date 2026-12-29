@@ -13,7 +13,26 @@ pub enum Size {
     Big,
 }
 
+const VIDEO: &str = "https://i.ytimg.com/vi/";
+
+fn faceless(card: &Value) -> Option<String> {
+    if !matches!(card["type"].as_str(), Some("artist" | "profile")) {
+        return None;
+    }
+    let video = card["video"].as_str();
+    let photo = |u: &str| !u.is_empty() && !u.starts_with("data:") && !u.contains("ytimg.com/vi/");
+    if video.is_none() && ["cover", "coverLarge", "coverSmall"].iter().any(|k| card[k].as_str().is_some_and(photo)) {
+        return None;
+    }
+    let channel = ["artistId", "id"].iter().find_map(|k| card[k].as_str().filter(|i| i.starts_with("UC")));
+    let of = channel.or(video.filter(|v| !v.is_empty()))?;
+    Some(format!("{}{of}", cover_cache::ARTIST))
+}
+
 pub fn url(track: &Value, size: Size) -> String {
+    if let Some(of) = faceless(track) {
+        return of;
+    }
     let order: [&str; 3] = match size {
         Size::Big => ["coverLarge", "cover", "coverSmall"],
         Size::Medium => ["cover", "coverLarge", "coverSmall"],
@@ -34,17 +53,16 @@ pub fn url(track: &Value, size: Size) -> String {
             } else {
                 "mqdefault"
             };
-            format!("https://i.ytimg.com/vi/{id}/{file}.jpg")
+            format!("{VIDEO}{id}/{file}.jpg")
         }
         _ => String::new(),
     };
     if let Some((base, _)) = url.split_once("=w120-h120").filter(|_| size != Size::Small) {
         return format!("{base}=w544-h544-l90-rj");
     }
-    if size == Size::Big && url.starts_with("https://i.ytimg.com/vi/") {
-        if let Some(base) = url.strip_suffix("/hqdefault.jpg") {
-            return format!("{base}/hq720.jpg");
-        }
+    if let Some(rest) = url.strip_prefix(VIDEO).filter(|_| size == Size::Big) {
+        let id = rest.split('/').next().unwrap_or_default();
+        return format!("{VIDEO}{id}/hq720.jpg");
     }
     url
 }
@@ -72,11 +90,15 @@ pub async fn get(px: u32, url: String) -> (Option<Vec<u8>>, bool) {
 }
 
 pub fn thumb(url: String, px: u32, then: impl FnOnce(slint::Image, bool) + Send + 'static) {
+    thumb_or(url, px, true, move |img, lost| then(img.unwrap_or_default(), lost));
+}
+
+pub fn thumb_or(url: String, px: u32, note: bool, then: impl FnOnce(Option<slint::Image>, bool) + Send + 'static) {
     zenith_player_lib::rt::spawn(async move {
         let (bytes, lost) = get(cache_px(px), url).await;
-        let fitted = move || bytes.and_then(|b| fit(&b, px, px, 1.0)).unwrap_or_else(|| stub(px, px));
+        let fitted = move || bytes.and_then(|b| fit(&b, px, px, 1.0)).or_else(|| note.then(|| stub(px, px)));
         let Ok(buf) = zenith_player_lib::rt::heavy(fitted).await else { return };
-        let _ = slint::invoke_from_event_loop(move || then(slint::Image::from_rgb8(buf), lost));
+        let _ = slint::invoke_from_event_loop(move || then(buf.map(slint::Image::from_rgb8), lost));
     });
 }
 
@@ -156,12 +178,27 @@ pub fn square(img: &RgbImage, px: u32) -> Option<slint::Image> {
     Some(slint::Image::from_rgb8(SharedPixelBuffer::clone_from_slice(out.as_raw(), px, px)))
 }
 
+static EMPTY: std::sync::Mutex<(u32, u32)> = std::sync::Mutex::new((0x161821, 0x6b7280));
+type Stub = (u32, u32, SharedPixelBuffer<Rgb8Pixel>);
+static STUBS: std::sync::Mutex<Vec<Stub>> = std::sync::Mutex::new(Vec::new());
+
+pub fn dress_empty(own: Option<(u32, u32)>) {
+    let own = own.unwrap_or((0x161821, 0x6b7280));
+    let mut now = EMPTY.lock().unwrap_or_else(|e| e.into_inner());
+    if *now != own {
+        *now = own;
+        STUBS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
 pub fn placeholder(px: u32) -> RgbImage {
     use resvg::{tiny_skia, usvg};
-    const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#161821"/><g transform="translate(32 32) scale(1.5)" fill="none" stroke="#6b7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></g></svg>"##;
+    const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#TLO"/><g transform="translate(32 32) scale(1.5)" fill="none" stroke="#NUTA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></g></svg>"##;
+    let (back, note) = *EMPTY.lock().unwrap_or_else(|e| e.into_inner());
+    let svg = SVG.replace("TLO", &format!("{back:06x}")).replace("NUTA", &format!("{note:06x}"));
     let px = px.max(1);
     let mut map = tiny_skia::Pixmap::new(px, px).expect("bok > 0");
-    if let Ok(tree) = usvg::Tree::from_str(SVG, &usvg::Options::default()) {
+    if let Ok(tree) = usvg::Tree::from_str(&svg, &usvg::Options::default()) {
         let k = px as f32 / 100.0;
         resvg::render(
             &tree,
@@ -171,15 +208,14 @@ pub fn placeholder(px: u32) -> RgbImage {
     }
     RgbImage::from_fn(px, px, |x, y| {
         let p = map.pixel(x, y).map(|p| p.demultiply());
-        p.map_or(image::Rgb([0x16, 0x18, 0x21]), |p| {
+        p.map_or(image::Rgb([(back >> 16) as u8, (back >> 8) as u8, back as u8]), |p| {
             image::Rgb([p.red(), p.green(), p.blue()])
         })
     })
 }
 
 pub fn stub(w: u32, h: u32) -> SharedPixelBuffer<Rgb8Pixel> {
-    static LAST: std::sync::Mutex<Vec<(u32, u32, SharedPixelBuffer<Rgb8Pixel>)>> = std::sync::Mutex::new(Vec::new());
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let mut last = STUBS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, _, px)) = last.iter().find(|s| (s.0, s.1) == (w, h)) {
         return px.clone();
     }
@@ -383,13 +419,40 @@ mod tests {
             url(&bare, Size::Big),
             "https://i.ytimg.com/vi/abcdefghijk/hq720.jpg"
         );
-        let hq = serde_json::json!({ "cover": "https://i.ytimg.com/vi/x/hqdefault.jpg" });
-        assert_eq!(url(&hq, Size::Big), "https://i.ytimg.com/vi/x/hq720.jpg");
+        for file in ["hqdefault.jpg", "hqdefault.jpg?sqp=-oaymwEWCJADEOEB&rs=AOn4", "sddefault.jpg", "maxresdefault.jpg?v=1"] {
+            let hq = serde_json::json!({ "cover": format!("https://i.ytimg.com/vi/x/{file}") });
+            assert_eq!(url(&hq, Size::Big), "https://i.ytimg.com/vi/x/hq720.jpg", "{file}");
+            assert!(url(&hq, Size::Medium).ends_with(file));
+        }
+        let own = serde_json::json!({ "cover": "https://i.ytimg.com/vi_locker/x/1.jpg?sqp=a" });
+        assert_eq!(url(&own, Size::Big), "https://i.ytimg.com/vi_locker/x/1.jpg?sqp=a");
         let own = serde_json::json!({ "cover": "https://lh3.googleusercontent.com/x=w120-h120-l90-rj" });
         assert_eq!(url(&own, Size::Big), "https://lh3.googleusercontent.com/x=w544-h544-l90-rj");
         assert!(url(&own, Size::Small).contains("w120"));
         assert_eq!(cache_px(173), 240);
         assert_eq!(cache_px(346), 480);
+    }
+
+    #[test]
+    fn an_artist_without_a_photo_is_looked_up_by_the_channel_or_the_song() {
+        let at = |v: serde_json::Value| url(&v, Size::Medium);
+        let pin = serde_json::json!({ "id": "UC9lana", "type": "artist", "title": "9Lana", "cover": "" });
+        assert_eq!(at(pin.clone()), "artist:UC9lana");
+        let with = |k: &str, v: &str| {
+            let mut card = pin.clone();
+            card[k] = v.into();
+            at(card)
+        };
+        assert_eq!(with("cover", "https://yt3.ggpht.com/a=w226-h226"), "https://yt3.ggpht.com/a=w226-h226");
+        assert_eq!(with("cover", "artist:UC9lana"), "artist:UC9lana");
+        for cover in ["data:image/svg+xml;charset=utf-8,x", "https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg"] {
+            assert_eq!(with("cover", cover), "artist:UC9lana", "{cover}");
+        }
+        let song = serde_json::json!({ "id": "", "type": "artist", "cover": "https://x/album", "video": "abcdefghijk" });
+        assert_eq!(at(song), "artist:abcdefghijk");
+        assert_eq!(with("artistId", "UCinna"), "artist:UCinna");
+        assert_eq!(with("id", "local:x"), "");
+        assert_eq!(with("type", "playlist"), "");
     }
 
     #[test]
