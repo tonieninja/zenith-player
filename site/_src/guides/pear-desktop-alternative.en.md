@@ -24,7 +24,7 @@ Memory is the Memory column in Task Manager on Windows 11, all processes added u
 
 ## What do I lose when I switch from Pear Desktop?
 
-The website itself. Google’s newest buttons show up in Pear Desktop right away, and in Zenith only after I write them. Pear’s plugins and your CSS don’t work in Zenith either. Music videos stop at 360p. Pear Desktop has been around since 2019 and many people work on it, while Zenith is younger and made by one person.
+The website itself. Google’s newest buttons show up in Pear Desktop right away, and in Zenith only after I write them. Pear’s plugins and your CSS don’t work in Zenith either. On macOS and Linux music videos stop at 720p. Pear Desktop has been around since 2019 and many people work on it, while Zenith is younger and made by one person.
 
 ## Can I bring my playlists and settings along?
 

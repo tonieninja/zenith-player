@@ -48,7 +48,7 @@ After a crash it sends a report without your name or account, and once per versi
 ## What can’t it do yet?
 
 - There’s no version for Android or iOS yet. One will come after the desktop app. Until then a phone can only be the remote. The Android app that is also called Zenith is a different project by other people.
-- Music videos stop at 360p.
+- Music videos stop at 720p on macOS and Linux. On Windows they go up to 8K, if your graphics card can decode it.
 - Casting to Chromecast, DLNA and AirPlay was tested only on simulated devices.
 - The macOS version is built and tested by GitHub. I don’t have a Mac to try it on.
 - It isn’t on Flathub or in the AUR.

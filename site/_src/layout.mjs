@@ -27,6 +27,7 @@ export const GUIDES = {
   'spotify-alternative': { en: 'Spotify alternative' },
   android: { en: 'Android and iPhone' },
   'youtube-music-karaoke': { en: 'Karaoke and lyrics' },
+  'youtube-music-videos-4k': { en: 'Videos in 1080p and 4K' },
   'lossless-music-player': { en: 'FLAC and lossless' },
 };
 
