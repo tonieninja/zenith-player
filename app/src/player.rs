@@ -1,7 +1,7 @@
 use crate::covers;
 use crate::ui::{AppWindow, Lyrics, Nav, Now};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::Duration;
 use zenith_player_lib::native_audio::{self as na, headless};
 use zenith_player_lib::{self as zp, prefs};
@@ -14,6 +14,7 @@ struct Shown {
 
 thread_local! {
     static TICK: Timer = Timer::default();
+    static STILL: Cell<u32> = const { Cell::new(0) };
     static SHOWN: RefCell<Shown> = RefCell::new(Shown::default());
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
 }
@@ -316,17 +317,37 @@ fn set_if(changed: bool, set: impl FnOnce()) {
     }
 }
 
+const LONG: u32 = 20;
+
 fn tick() {
     let mut wait = Duration::from_millis(500);
-    with_window(|w| wait = refresh(w));
+    let mut still = 0;
+    with_window(|w| {
+        wait = refresh(w);
+        let now = w.global::<Now>();
+        if !now.get_playing() && !now.get_buffering() {
+            still = STILL.get().saturating_add(1);
+        }
+    });
+    STILL.set(still);
     if !crate::engine::visible() && !crate::mini::shown() && !crate::quick::shown() {
         wait = Duration::from_secs(1);
+    }
+    if still > LONG {
+        wait = Duration::from_secs(2);
     }
     TICK.with(|t| t.start(TimerMode::SingleShot, wait, tick));
 }
 
 pub fn poke() {
+    STILL.set(0);
     TICK.with(|t| t.start(TimerMode::SingleShot, Duration::ZERO, tick));
+}
+
+pub fn stir() {
+    if STILL.replace(0) > LONG {
+        poke();
+    }
 }
 
 fn length(snap: &na::Snapshot, track: &serde_json::Value) -> Option<f64> {

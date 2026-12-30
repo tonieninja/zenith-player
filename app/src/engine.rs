@@ -241,6 +241,7 @@ pub fn used(ev: &winit::event::WindowEvent) {
 
 pub fn touched() {
     USED.store(true, Ordering::Relaxed);
+    crate::player::stir();
 }
 
 #[cfg(any(windows, test))]
