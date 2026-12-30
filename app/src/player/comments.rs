@@ -80,7 +80,8 @@ pub fn install(w: &AppWindow) {
     c.on_more(|| {
         let next = ST.with(|s| {
             let s = s.borrow();
-            (!s.busy && !s.failed).then(|| s.next.clone()).flatten()
+            let whole = ROWS.with(|m| m.row_count()) == s.row_urls.len();
+            (whole && !s.busy && !s.failed).then(|| s.next.clone()).flatten()
         });
         if next.is_some() {
             load(next, true);
