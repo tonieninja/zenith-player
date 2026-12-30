@@ -590,7 +590,7 @@ mod tests {
     }
 
     #[test]
-    fn names_and_words_match_whole() {
+    fn whole_word_match() {
         assert!(
             by_artist("Air", "air")
                 && by_artist("Moby feat. Air", "AIR")

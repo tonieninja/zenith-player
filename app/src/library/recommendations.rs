@@ -491,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn artist_names_match_without_marks() {
+    fn artist_names_without_marks() {
         let items = [t("a", "album", "Björk & Friends"), t("b", "track", "Bjork"), t("c", "album", "Other")];
         assert_eq!(ids(&by_artist(&items, "bjork", "album")), ["a"]);
         assert_eq!(ids(&by_artist(&items, "Björk", "track")), ["b"]);

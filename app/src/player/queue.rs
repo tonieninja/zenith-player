@@ -1495,7 +1495,7 @@ mod tests {
     }
 
     #[test]
-    fn sections_follow_queue_flags() {
+    fn queue_sections() {
         let q = vec![
             json!({}),
             json!({}),
@@ -1587,7 +1587,7 @@ mod tests {
     }
 
     #[test]
-    fn crescent_hugs_top_edge() {
+    fn crescent_shape() {
         let (a, h) = crescent(40, 10.0, 2.0);
         assert_eq!(h, 12);
         assert_eq!((a[20], a[40 + 20], a[2 * 40 + 20]), (255, 255, 0));

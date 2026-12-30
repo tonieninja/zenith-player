@@ -548,7 +548,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clock_matches_the_web_player() {
+    fn clock_format() {
         assert_eq!(clock(0.0), "0:00");
         assert_eq!(clock(59.9), "0:59");
         assert_eq!(clock(125.0), "2:05");

@@ -754,7 +754,7 @@ mod tests {
     }
 
     #[test]
-    fn sent_values_are_plain_text() {
+    fn plain_text_values() {
         let f = form_of(
             &[("onVolumeChanged", json!({ "volume": 40, "muted": false }))],
             3,

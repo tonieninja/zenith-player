@@ -1018,7 +1018,7 @@ mod tests {
     }
 
     #[test]
-    fn video_map_leaves_audio_alone() {
+    fn separate_video_map() {
         let up = |u: &str| Upstream {
             url: u.into(),
             user_agent: "ua".into(),

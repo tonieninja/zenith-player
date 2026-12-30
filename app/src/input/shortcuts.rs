@@ -761,7 +761,7 @@ mod tests {
     }
 
     #[test]
-    fn combos_match_the_browser_names() {
+    fn combo_names() {
         assert_eq!(combo(" ", false, false, false).as_deref(), Some("Space"));
         assert_eq!(combo("l", false, false, false).as_deref(), Some("L"));
         assert_eq!(combo("L", false, false, true).as_deref(), Some("Shift+L"));

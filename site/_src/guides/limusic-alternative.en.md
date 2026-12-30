@@ -1,8 +1,8 @@
 # Zenith Player or limusic?
 
-Both are free YouTube Music players written in Rust. limusic has an Android app and community lyrics. Zenith has a phone remote and builds for more systems.
+Two free YouTube Music players in Rust. limusic has an Android app and community lyrics, Zenith a phone remote and builds for more systems.
 
-I make Zenith. Info about limusic is from 28 December 2026, version 2.0.1: [README](https://github.com/SimoHypers/limusic#readme), [release notes](https://github.com/SimoHypers/limusic/releases/tag/v2.0.1), [notes on the new app](https://github.com/SimoHypers/limusic/blob/master/native/README.md).
+Zenith is mine. For limusic I went through version 2.0.1 on 28 December 2026: [README](https://github.com/SimoHypers/limusic#readme), [release notes](https://github.com/SimoHypers/limusic/releases/tag/v2.0.1), [notes on the new app](https://github.com/SimoHypers/limusic/blob/master/native/README.md).
 
 ## Which one runs on my computer?
 
@@ -17,7 +17,7 @@ I make Zenith. Info about limusic is from 28 December 2026, version 2.0.1: [READ
 | Macs with Intel | Build it yourself | Yes |
 | Android | Separate app | No |
 
-## What does limusic do better than Zenith?
+## Better in limusic
 
 - [Android app](https://github.com/SimoHypers/limusic-android) that links with the computer, music can move between them. Zenith has no phone app.
 - [Its own lyrics service](https://limusic.app/lyrics/), people time songs word by word and vote on them.
@@ -26,7 +26,7 @@ I make Zenith. Info about limusic is from 28 December 2026, version 2.0.1: [READ
 - You can host your own server for listening rooms.
 - 27 languages, translated on Weblate. Zenith has {jezyki} and takes fixes through GitHub issues.
 
-## What does Zenith do better than limusic?
+## Better in Zenith
 
 - Casting to Chromecast, DLNA and AirPlay (only tested on simulated devices). Not in limusic’s README.
 - Phone remote in the browser.

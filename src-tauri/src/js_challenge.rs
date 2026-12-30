@@ -449,7 +449,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_runaway_script_is_interrupted() {
+    fn script_time_limit() {
         let mut js = engine(&[RUN]).expect("engine");
         assert!(js.eval("for(;;){}", 200, &no_native).is_err());
     }
@@ -540,7 +540,7 @@ g.foo=function(a,b,c){a=new g.Xy(a);a.set("alr","yes");if(c)a.set(b,c);return a}
     }
 
     #[test]
-    fn cache_names_are_sanitised() {
+    fn cache_file_name() {
         set_cache_dir(std::env::temp_dir().join("zenith-jsc-test"));
         let p = pp_path("../../etc/passwd").unwrap();
         assert!(!p.to_string_lossy().contains(".."));

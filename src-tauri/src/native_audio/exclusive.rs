@@ -548,7 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn learned_substitutes_follow_each_other() {
+    fn substitute_chain() {
         use_device("test dac");
         learned(44100, 48000);
         learned(48000, 96000);

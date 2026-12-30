@@ -296,7 +296,7 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_device_never_panics() {
+    fn broken_device() {
         crate::malformed_input_tests::bytes(&[device()], |b| drop(lamp(0, b)));
     }
 
@@ -318,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn a_beat_flashes_and_fades() {
+    fn beat_flash() {
         let quiet = pulse(0.0, &[0; 48]);
         let beat = pulse(quiet, &[255; 48]);
         assert_eq!((quiet, beat), (0.25, 1.0));
@@ -327,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn talks_to_a_fake_server() {
+    fn fake_server() {
         let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = srv.local_addr().unwrap().port();
         let t = std::thread::spawn(move || {

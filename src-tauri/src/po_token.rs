@@ -270,7 +270,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn junk_tokens_are_refused() {
+    fn junk_token() {
         assert!(!valid_token("short"));
         assert!(!valid_token(&"a<b".repeat(20)));
         assert!(valid_token(&"Mn0_-=".repeat(10)));

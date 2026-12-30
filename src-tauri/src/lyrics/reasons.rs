@@ -131,7 +131,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reasons_read_like_the_web() {
+    fn reason_wording() {
         let t = |k: &str| format!("{k}[{{n}}{{code}}]");
         assert_eq!(localize("", &t), "");
         assert_eq!(

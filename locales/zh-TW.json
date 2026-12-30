@@ -104,7 +104,7 @@
   "spotifyForbidden": "Spotify 拒絕了存取。請在 developer.spotify.com 檢查你的帳號是否在應用程式的使用者清單中。",
   "spotifyLimit": "Spotify 正在限制請求次數。請過幾分鐘再試。",
   "spotifyPlay": "直接從 Spotify 播放",
-  "spotifyPlayDesc": "Spotify 歌曲會透過你的 Premium 帳號播放，最高 320 kb/s）。如果 Spotify 拒絕，就播放 YouTube Music 上的版本。",
+  "spotifyPlayDesc": "Spotify 歌曲會透過你的 Premium 帳號播放，最高 320 kb/s。如果 Spotify 拒絕，就播放 YouTube Music 上的版本。",
   "spotifyPlayRisk": "這違反 Spotify 的使用條款，Spotify 可能會封鎖你的帳號。需要 Premium 帳號，而且 Spotify 已不再允許部分帳號在官方應用程式之外播放。關閉此選項會刪除已儲存的登入資訊。",
   "spotifyPlayOk": "我了解，前往登入",
   "spotifyPlayPremium": "這個 Spotify 帳號沒有 Premium，所以歌曲從 YouTube Music 播放。",

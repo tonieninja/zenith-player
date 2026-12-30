@@ -1200,7 +1200,7 @@ mod tests {
     }
 
     #[test]
-    fn stream_urls_for_the_tv() {
+    fn tv_stream_urls() {
         assert!(bound_to_v6(
             "https://r1.googlevideo.com/videoplayback?ip=2a02%3A1%3A%3A5&mime=audio%2Fwebm"
         ));

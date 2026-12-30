@@ -104,7 +104,7 @@
   "spotifyForbidden": "Spotifyがアクセスを拒否しました。developer.spotify.comで、アプリのユーザー一覧に自分のアカウントがあるか確認してください。",
   "spotifyLimit": "Spotifyがリクエストを制限しています。数分後にもう一度お試しください。",
   "spotifyPlay": "Spotifyから直接再生",
-  "spotifyPlayDesc": "Spotifyの曲をあなたのPremiumアカウントから最大320 kb/s）で再生します。Spotifyに拒否された場合はYouTube Music版を再生します。",
+  "spotifyPlayDesc": "Spotifyの曲をあなたのPremiumアカウントから最大320 kb/s で再生します。Spotifyに拒否された場合はYouTube Music版を再生します。",
   "spotifyPlayRisk": "これはSpotifyの利用規約に違反するため、アカウントが停止される可能性があります。Premiumアカウントが必要です。また、一部のアカウントはSpotifyの公式アプリ以外では再生できなくなっています。オフにすると、保存されたログイン情報は削除されます。",
   "spotifyPlayOk": "理解してログイン",
   "spotifyPlayPremium": "このSpotifyアカウントはPremiumではないため、曲はYouTube Musicから再生されます。",

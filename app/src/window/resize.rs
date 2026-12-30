@@ -36,7 +36,7 @@ pub fn settle(key: Key, f: impl FnOnce() + 'static) {
 }
 
 #[test]
-fn a_stretched_window_counts_once() {
+fn resize_counted_once() {
     use std::{cell::Cell, rc::Rc};
     let ran = Rc::new(Cell::new(0));
     let job = |n: i32| {

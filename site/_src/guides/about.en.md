@@ -37,15 +37,15 @@ GitHub builds every file on the download page from the public source. You can ch
 
 Only download it from this website, GitHub releases or the package sources at the bottom of this page.
 
-## Does it use a web view?
+## Web view
 
-Not for the interface or for playing music. The system’s web view opens for Google sign-in. It also loads an empty YouTube page, hidden, for up to 25 seconds shortly after the start and about every 6 hours, to get a token YouTube may ask for.
+Not used for the interface or for playing music. The system’s web view opens for Google sign-in. It also loads an empty YouTube page, hidden, for up to 25 seconds shortly after the start and about every 6 hours, to get a token YouTube may ask for.
 
-## What data does Zenith send?
+## Data it sends
 
 A crash report after a crash, without your name or account, and an install count once per version. Both are on by default. One switch on the first screen turns them off. All services it connects to are in the [privacy policy](/privacy/).
 
-## What’s missing?
+## Not there yet
 
 - Android and iOS. Planned after the desktop app, for now a phone can only be a remote. The Android app also called Zenith is a different project by other people.
 - Music videos above 720p on macOS and Linux. Windows goes up to 8K if the graphics card can decode it.
@@ -53,11 +53,11 @@ A crash report after a crash, without your name or account, and an install count
 - I don’t have a Mac. That version is built and tested on GitHub.
 - No Flathub or AUR package.
 
-## Is it related to other things called Zenith?
+## Other things called Zenith
 
-No. Not to the browser add-on “Zenith – upgrade for YouTube”, the streamer Zenith DirectStream, or the watch and TV companies.
+Not related: the browser add-on “Zenith – upgrade for YouTube”, the streamer Zenith DirectStream, the watch and TV companies.
 
-## Where are the official pages?
+## Official pages
 
 - Website: [zenithplayer.me](/)
 - Source and downloads: [github.com/tonieninja/zenith-player](https://github.com/tonieninja/zenith-player)

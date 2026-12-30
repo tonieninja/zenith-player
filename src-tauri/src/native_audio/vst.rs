@@ -1387,7 +1387,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_survive_the_settings_file() {
+    fn id_roundtrip() {
         let id: TUID = std::array::from_fn(|i| (i as i16 * 17 - 128) as c_char);
         assert_eq!(unhex(&hex(&id)), Some(id));
         assert!(unhex("zz").is_none() && unhex(&"ż".repeat(16)).is_none());

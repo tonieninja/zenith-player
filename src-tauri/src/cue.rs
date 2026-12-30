@@ -175,7 +175,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_broken_sheet_never_panics() {
+    fn broken_sheet() {
         let sheet = "TITLE \"P\"\nFILE \"a.wav\" WAVE\nTRACK 01 AUDIO\nTITLE \"ż\"\nINDEX 01 03:12:37\nFILE b.wav WAVE";
         crate::malformed_input_tests::bytes(&[sheet.into()], |b| {
             parse(&String::from_utf8_lossy(b));

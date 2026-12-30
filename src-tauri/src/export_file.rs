@@ -199,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn names_are_safe() {
+    fn safe_file_names() {
         assert_eq!(super::safe_name("Gym / Run: 2026?"), "Gym _ Run_ 2026_");
         assert_eq!(super::safe_name("Live   in  Rio "), "Live in Rio");
         assert_eq!(super::safe_name("..."), "playlist");

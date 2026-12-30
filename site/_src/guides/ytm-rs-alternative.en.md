@@ -8,7 +8,7 @@ I make Zenith. Info about Aeri is from 28 December 2026, version 0.5.1: [README]
 
 Yes, renamed in December 2026. Some files and the command still use the old name, and 0.5.1 has every download under both.
 
-## What does Aeri do better than Zenith?
+## What Aeri does better
 
 - [Theme site](https://themes.aerimusic.app) where people publish, rate and remix themes. Zenith has {motywy} color themes and 12 window styles, no gallery like that.
 - [Android app](https://github.com/grapedjuice/aeri-mobile), in alpha, pairs with the computer and takes over the song.
@@ -18,7 +18,7 @@ Yes, renamed in December 2026. Some files and the command still use the old name
 - 17 MB Windows installer. Zenith’s is {exe} MB.
 - Bigger project: about 6,800 stars on GitHub, Zenith has about 50.
 
-## What does Zenith do better than Aeri?
+## What Zenith does better
 
 - Plays FLAC, MP3 and other files from your disk, Plex, Jellyfin, Navidrome and OpenSubsonic servers. Aeri uploads your files to YouTube Music or plays from sources you add yourself.
 - Phone remote in the browser, iPhone too.

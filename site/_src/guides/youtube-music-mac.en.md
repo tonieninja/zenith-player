@@ -16,7 +16,7 @@ Google has no YouTube Music app for the Mac. You can add the website to the Dock
 
 Kaset’s column is from its README, 28 December 2026. I make Zenith and don’t own a Mac. GitHub builds and tests the Mac version, I have never run it on a real one. If your macOS is new enough, try Kaset first. Zenith is for older Macs, or if you use it on Windows or Linux too.
 
-## How do I install Zenith Player on a Mac?
+## Installing Zenith Player
 
 [Homebrew](https://brew.sh): `brew install --cask tonieninja/tap/zenith-player`. Without it:
 
@@ -33,10 +33,10 @@ Apple only checks apps from paid developer accounts, and I don’t have one. Sam
 
 Safari on macOS 14 or newer: open music.youtube.com, then File, Add to Dock. Chrome: Install in the browser’s menu. It’s the same website with the same ads, in its own window.
 
-## What doesn’t work on a Mac?
+## What doesn’t work on a Mac
 
-Song recognition and scrobbling for other apps (macOS doesn’t let programs see what others play), VST3 effects, bit-perfect output. Synced lyrics, karaoke, equalizer, downloads and the phone remote are there.
+Song recognition and scrobbling for other apps (macOS doesn’t let programs see what others play), VST3 effects, bit-perfect output, videos above 720p. Synced lyrics, karaoke, equalizer, downloads and the phone remote are there.
 
-## Something is broken. Where do I report it?
+## Bugs
 
 [GitHub issues](https://github.com/tonieninja/zenith-player/issues/new/choose). Mac reports help a lot, I can’t see those problems myself.

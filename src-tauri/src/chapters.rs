@@ -145,7 +145,7 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "sieć"]
-    async fn a_real_mix_has_chapters() {
+    async fn live_mix_chapters() {
         let got = super::track_marks("cu_vihKMWeA".into()).await.unwrap();
         assert!(got.chapters.len() > 10 && got.heat.len() > 50, "{got:?}");
     }

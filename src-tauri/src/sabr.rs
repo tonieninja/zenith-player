@@ -579,7 +579,7 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_reply_never_panics() {
+    fn broken_reply() {
         let mut raw = Vec::new();
         part(&mut raw, 20, &head(1, 3, false, 0, 6));
         part(&mut raw, 21, &[1, 1, 2, 3, 4, 5, 6]);

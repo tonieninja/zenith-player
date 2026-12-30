@@ -438,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_fields_are_left_out() {
+    fn empty_fields_skipped() {
         let mut n = Named {
             artist: "Rammstein".into(),
             track: "Sonne".into(),

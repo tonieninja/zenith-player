@@ -1506,7 +1506,7 @@ mod tests {
     }
 
     #[test]
-    fn flat_eq_is_bypassed() {
+    fn flat_eq_bypass() {
         assert!(Eq::new(&[0.0; 15], 48000.0).is_flat());
         assert!(Eq::new(&[], 48000.0).is_flat());
         assert!(!Eq::new(&[3.0], 48000.0).is_flat());
@@ -1802,7 +1802,7 @@ mod tests {
     }
 
     #[test]
-    fn switching_effects_does_not_click() {
+    fn effect_switch_no_click() {
         let mut eq = Eq::new(&[0.0; 15], 48000.0);
         let eq_jump = jump(|b, i| {
             match i {

@@ -33,10 +33,10 @@ Zenith has no ads and needs no Premium or account. YouTube’s terms don’t all
 
 No. Without an account, songs, albums and playlists you save stay on your computer. Google sign-in adds your YouTube Music library, likes and playlists.
 
-## Does it work on Linux and on a Mac?
+## Linux and Mac
 
-Yes. Linux: deb, rpm, Arch and AppImage, x64 and ARM64, [how to install](/youtube-music-linux/). macOS 11 or newer: [one .dmg for Apple silicon and Intel](/youtube-music-mac/). I don’t own a Mac. GitHub builds and tests that version, I have never run it myself.
+Linux: deb, rpm, Arch and AppImage, x64 and ARM64, [how to install](/youtube-music-linux/). macOS 11 or newer: [one .dmg for Apple silicon and Intel](/youtube-music-mac/). I don’t own a Mac. GitHub builds and tests that version, I have never run it myself.
 
-## Is there a portable version?
+## Portable version
 
-On Windows, yes: [one .exe](/youtube-music-windows/) for 64-bit, 32-bit or ARM. Settings, playlists and downloads are in a folder next to it, so both fit on a USB stick. You only have to sign in again on another computer. On Linux use the AppImage, its settings stay in your home folder.
+On Windows it’s [one .exe](/youtube-music-windows/), for 64-bit, 32-bit or ARM. Settings, playlists and downloads are in a folder next to it, so both fit on a USB stick. You only have to sign in again on another computer. On Linux use the AppImage, its settings stay in your home folder.

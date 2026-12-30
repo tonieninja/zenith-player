@@ -33,10 +33,10 @@ W Zenith tak, bez Premium i bez konta. Regulamin YouTube nie pozwala na nieoficj
 
 Nie. Bez konta zapisane piosenki, albumy i playlisty zostają na komputerze. Po zalogowaniu do Google dochodzi biblioteka, polubienia i playlisty z YouTube Music.
 
-## Czy działa na Linuksie i na Macu?
+## Linux i Mac
 
-Tak. Linux: deb, rpm, Arch i AppImage, x64 i ARM64. macOS 11 i nowsze: jeden .dmg na Apple silicon i Intela. Nie mam Maca. Tę wersję buduje i testuje GitHub, sam nigdy jej nie uruchomiłem.
+Linux: deb, rpm, Arch i AppImage, x64 i ARM64. macOS 11 i nowsze: jeden .dmg na Apple silicon i Intela. Nie mam Maca. Tę wersję buduje i testuje GitHub, sam nigdy jej nie uruchomiłem.
 
-## Czy jest wersja bez instalacji?
+## Wersja bez instalacji
 
-Na Windows tak, jeden plik .exe na 64 bity, 32 bity albo ARM. Ustawienia, playlisty i pobrane utwory są w folderze obok, więc jedno i drugie zmieścisz na pendrivie. Na innym komputerze trzeba się tylko zalogować od nowa. Na Linuksie weź AppImage, ustawienia trzyma w katalogu domowym.
+Na Windows to jeden plik .exe na 64 bity, 32 bity albo ARM. Ustawienia, playlisty i pobrane utwory są w folderze obok, więc jedno i drugie zmieścisz na pendrivie. Na innym komputerze trzeba się tylko zalogować od nowa. Na Linuksie weź AppImage, ustawienia trzyma w katalogu domowym.

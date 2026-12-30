@@ -1317,7 +1317,7 @@ mod tests {
     }
 
     #[test]
-    fn topics_follow_the_switches() {
+    fn topics_from_switches() {
         let mut c = Cfg {
             remote: Some(room()),
             ..Cfg::default()

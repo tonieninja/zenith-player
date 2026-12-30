@@ -836,7 +836,7 @@ mod tests {
     }
 
     #[test]
-    fn meter_spreads_the_quiet_end() {
+    fn meter_curve() {
         assert_eq!(meter_pos(0.2), 1.0);
         assert_eq!(meter_pos(9.0), 1.0);
         assert!((meter_pos(0.05) - 0.5).abs() < 1e-6);

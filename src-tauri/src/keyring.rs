@@ -291,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_keyring_asks_first() {
+    fn locked_keyring_prompt() {
         let ask = |dismiss| with(chrome(true, dismiss), |c| lookup(c, "chrome").unwrap()).0;
         assert!(matches!(ask(false), Found::Secret(_)));
         assert_eq!(ask(true), Found::Refused);

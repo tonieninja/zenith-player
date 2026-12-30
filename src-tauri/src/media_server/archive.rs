@@ -222,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn links_and_questions_are_cleaned() {
+    fn query_cleanup() {
         assert_eq!(
             item_of("https://archive.org/details/gd77-05-08.sbd/x.mp3?a=1"),
             Some("gd77-05-08.sbd")

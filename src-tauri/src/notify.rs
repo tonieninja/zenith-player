@@ -370,7 +370,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn titles_with_markup_stay_text() {
+    fn markup_in_title() {
         let doc = imp::xml("Rock & <Roll>", "A \"B\"", Some("file:///C:/a%20b.jpg")).unwrap();
         let out = doc.GetXml().unwrap().to_string();
         assert!(

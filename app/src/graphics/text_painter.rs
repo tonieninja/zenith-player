@@ -176,7 +176,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn kana_lands_over_the_base() {
+    fn ruby_position() {
         let px = |a: u32| a << 24 | 0x00ff_ffff;
         let mut base = compose(&[], 3, 2);
         over(

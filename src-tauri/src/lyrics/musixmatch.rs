@@ -1492,7 +1492,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn keeps_the_token_between_lookups() {
+    async fn token_reused() {
         let (http, log) = serve(|r| match endpoint(r) {
             "token.get" => jreply(200, token_ok()),
             "macro.subtitles.get" => jreply(200, song_macro()),
@@ -1717,7 +1717,7 @@ mod tests {
     }
 
     #[test]
-    fn signs_like_the_site() {
+    fn request_signature() {
         let url = "https://www.musixmatch.com/ws/1.1/track.search?app_id=web-desktop-app-v1.0&format=json&q_track=Get%20Lucky&q_artist=Daft+Punk";
         let signed = sign_url(url, "fixture-secret-123", 1_794_312_000_000);
         let u = url::Url::parse(&signed).unwrap();

@@ -2,7 +2,7 @@
 
 Zenith Player plays the YouTube Music catalog on a computer, without ads or an account. It can import your liked songs and playlists from Spotify. There’s no paid version.
 
-## What do I get instead of Spotify?
+## What you get
 
 - everything on YouTube Music, live recordings and covers included
 - radio after your queue ends, synced lyrics, offline downloads

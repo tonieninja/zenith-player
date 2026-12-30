@@ -1408,7 +1408,7 @@ mod tests {
     }
 
     #[test]
-    fn video_quality_follows_the_tile() {
+    fn quality_from_tile_size() {
         assert_eq!(super::video_height(226.0), 240);
         assert_eq!(super::video_height(337.0), 360);
         assert_eq!(super::video_height(700.0), 720);

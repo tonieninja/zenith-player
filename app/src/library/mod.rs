@@ -3969,7 +3969,7 @@ mod tests {
     }
 
     #[test]
-    fn pins_stop_at_six() {
+    fn pin_limit() {
         let mut sh = json!({ "folders": [], "assign": {} });
         for i in 0..MAX_PINS {
             sh = toggle_pin(&sh, &json!({ "id": format!("VLx{i}") })).unwrap();
@@ -3981,7 +3981,7 @@ mod tests {
     }
 
     #[test]
-    fn bytes_read_like_the_web() {
+    fn byte_units() {
         assert_eq!(bytes(900), "900 B");
         assert_eq!(bytes(5 * 1024 * 1024 + 1), "5.0 MB");
     }

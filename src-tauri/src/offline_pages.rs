@@ -117,7 +117,7 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     #[test]
-    fn the_oldest_pages_go_first() {
+    fn oldest_removed() {
         let dir = std::env::temp_dir().join(format!("zenith-kept-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for i in 0..5u64 {

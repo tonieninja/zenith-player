@@ -1186,7 +1186,7 @@ mod tests {
     }
 
     #[test]
-    fn heard_song_becomes_a_search() {
+    fn heard_song_query() {
         let found = json!({ "title": " Tytuł ", "artist": "Wykonawca" });
         assert_eq!(heard(&found), Some(("Wykonawca – Tytuł".into(), "Tytuł Wykonawca".into())));
         assert_eq!(heard(&json!({ "title": "Tytuł" })), Some(("Tytuł".into(), "Tytuł".into())));
@@ -1194,7 +1194,7 @@ mod tests {
     }
 
     #[test]
-    fn links_like_the_web_parser() {
+    fn parse_links() {
         let t = |s: &str| parse_link(s);
         assert_eq!(
             t("https://youtu.be/dQw4w9WgXcQ"),

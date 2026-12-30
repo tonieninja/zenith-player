@@ -424,7 +424,7 @@ fn original_formats() {
 
 #[tokio::test]
 #[ignore = "talks to demo.navidrome.org"]
-async fn the_navidrome_demo_plays() {
+async fn live_navidrome_demo() {
     let c = super::subsonic::login("https://demo.navidrome.org", "demo", "demo")
         .await
         .unwrap();
@@ -460,7 +460,7 @@ async fn the_navidrome_demo_plays() {
 
 #[tokio::test]
 #[ignore = "talks to demo.jellyfin.org"]
-async fn the_jellyfin_demo_plays() {
+async fn live_jellyfin_demo() {
     let c = super::jellyfin::login("https://demo.jellyfin.org/stable", "demo", "")
         .await
         .unwrap();

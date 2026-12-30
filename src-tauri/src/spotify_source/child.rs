@@ -190,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_names_its_reason() {
+    fn refusal_reason() {
         let no = |text: &str| why(&Error::permission_denied(text.to_string()));
         assert_eq!(no("Premium account required"), Why::Premium);
         assert_eq!(no("Bad credentials"), Why::Login);

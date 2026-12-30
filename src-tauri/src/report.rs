@@ -545,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_distribution_name() {
+    fn distribution_name() {
         let s = "NAME=Fedora\nPRETTY_NAME=\"Fedora Linux 43 (KDE)\"\nID=fedora\n";
         assert_eq!(pretty_name(s).as_deref(), Some("Fedora Linux 43 (KDE)"));
         assert_eq!(pretty_name("ID=x"), None);

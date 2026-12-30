@@ -300,7 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_end_only_between_statements() {
+    fn split_between_statements() {
         let long = "y".repeat(ROW);
         let js =
             format!("(function(){{var a='{long}';if(a)b='{long}';else c();for(;;)d();var e=1}})()");

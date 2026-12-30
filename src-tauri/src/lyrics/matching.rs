@@ -610,7 +610,7 @@ mod tests {
     }
 
     #[test]
-    fn numbered_parts_are_different_songs() {
+    fn numbered_parts() {
         let x = |t| song(t, "X", Some(200.0));
         assert!(!ok(x("Song Pt. 1"), x("Song Pt. 2")));
         assert!(!ok(x("Song (Part 1)"), x("Song (Part 2)")));

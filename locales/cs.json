@@ -678,7 +678,7 @@
   "remotePaired": "Spárovaná zařízení",
   "remoteForget": "Zapomenout všechna",
   "remotePin": "PIN (nepovinný)",
-  "remotePinDesc": "Každé zařízení se zeptá jednou, když je jednorázový QR odkaz vypnutý. Bez PINu zůstává QR odkaz zapnutý.",
+  "remotePinDesc": "Každé zařízení ho zadá jednou, když je jednorázový QR odkaz vypnutý. Bez PINu zůstává QR odkaz zapnutý.",
   "remoteClients": "Připojená zařízení",
   "remoteStarting": "Spouštění…",
   "remoteError": "Server se nepodařilo spustit",

@@ -121,7 +121,7 @@
       [
         "Filtry i prywatność",
         [
-          ["Bez reklam", "i bez konta w Zenicie"],
+          ["Bez reklam", "i bez konta w Zenith"],
           ["SponsorBlock", "pomija gadanie i wstawki sponsorów w teledyskach"],
           ["Blokowanie wykonawców", "nigdy nie zagrają, także w radiu"],
           ["Pomijanie muzyki AI", "według listy prowadzonej przez społeczność"],
@@ -188,7 +188,7 @@
           ["OBS i Stream Deck", "karta „teraz gra” na stream i przyciski"],
           ["Home Assistant", "przez webhook"],
           ["Lokalne API i serwer MCP", "dla twoich skryptów, wyłączone, dopóki ich nie włączysz"],
-          ["Rozszerzenie przeglądarki", "otwiera linki z YouTube w Zenicie"],
+          ["Rozszerzenie przeglądarki", "otwiera linki z YouTube w Zenith"],
           [
             "DualSense i OpenRGB",
             "przesunięcie palcem zmienia utwór, a światła biorą kolor z okładki"
@@ -449,7 +449,7 @@
     "sposoby": [
       [
         "Plik z danymi",
-        "Poproś o „Dane konta” na <a>stronie prywatności Spotify</a>. W ciągu kilku dni przyjdzie mailem ZIP z polubionymi utworami i wszystkimi playlistami. Wskaż go w Zenicie. Pliki CSV z Exportify i TuneMyMusic też działają."
+        "Poproś o „Dane konta” na <a>stronie prywatności Spotify</a>. W ciągu kilku dni przyjdzie mailem ZIP z polubionymi utworami i wszystkimi playlistami. Wskaż go w Zenith. Pliki CSV z Exportify i TuneMyMusic też działają."
       ],
       [
         "Link",
@@ -465,7 +465,7 @@
       "Zenith szuka każdego utworu w YouTube Music. Utwór, który jest na pięciu playlistach, wyszukuje raz.",
       "Gdy żaden wynik nie pasuje na pewno, widzisz najbliższe i wybierasz właściwy albo go pomijasz. Na końcu dostajesz listę utworów, których YouTube Music nie ma.",
       "Możesz zamknąć okno albo całą aplikację. Przenoszenie ruszy od utworu, na którym stanęło.",
-      "Po zalogowaniu utwory trafiają do polubionych i playlist w YouTube Music. Bez konta zostają w Zenicie na twoim komputerze."
+      "Po zalogowaniu utwory trafiają do polubionych i playlist w YouTube Music. Bez konta zostają w Zenith na twoim komputerze."
     ],
     "inne": "Inne źródła",
     "zrodla": "To samo okno przyjmuje linki z Apple Music, Deezera i TIDAL-a, wklejoną listę utworów, playlisty i historię YouTube Music z Google Takeout i foldery z twoimi plikami."

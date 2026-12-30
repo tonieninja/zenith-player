@@ -122,7 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn google_flow_is_allowed() {
+    fn google_flow() {
         for s in [
             "https://accounts.google.com/v3/signin/identifier",
             "https://accounts.google.com/v3/signin/challenge/pwd",
@@ -151,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn outside_links_go_to_browser() {
+    fn outside_links() {
         assert_eq!(
             decide(&u("https://example.com/")),
             NavDecision::OpenExternal

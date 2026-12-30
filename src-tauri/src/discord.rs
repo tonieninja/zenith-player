@@ -453,7 +453,7 @@ mod tests {
     }
 
     #[test]
-    fn handshake_answers_are_checked() {
+    fn handshake_reply() {
         let ready =
             json!({"evt": "READY", "data": {"user": {"username": "u", "global_name": "Ola"}}});
         assert_eq!(check_handshake(1, &ready).as_deref(), Ok("Ola"));
@@ -478,7 +478,7 @@ mod tests {
     }
 
     #[test]
-    fn the_card_follows_the_settings() {
+    fn card_settings() {
         let look = Look::of(|key| {
             let v = if key == "zenith_discord_list" {
                 "artist"

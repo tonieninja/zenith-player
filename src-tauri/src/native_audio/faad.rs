@@ -309,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn repeated_places_keep_every_channel() {
+    fn repeated_channel_positions() {
         let all = layout(&[1, 2, 3, 4, 5, 4, 5, 9]);
         let mask = all.iter().fold(Channels::empty(), |a, c| a | *c);
         assert_eq!((all.len(), mask.count()), (8, 8));

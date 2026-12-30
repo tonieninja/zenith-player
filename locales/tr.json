@@ -1753,7 +1753,7 @@
   "videoQuality": "Görüntü kalitesi",
   "videoQualityDesc": "Bir müzik videosunun yükleneceği en yüksek kalite. Kalite arttıkça daha fazla bellek kullanılır.",
   "videoHeavyAsk": "{q} daha fazla bellek ister",
-  "videoHeavyText": "Üzgünüz, {q} kalitesinde Zenith 60 MB’a sığmıyor. Video oynarken en fazla {mb} MB daha, ekran kartında da en fazla {card} kullanır. Bitince hepsini geri verir. Ekran kartın yetişemezse kalite bir kademe düşer.",
+  "videoHeavyText": "Üzgünüz, {q} kalitesinde Zenith 60 MB’a sığmıyor. Video oynarken en fazla {mb} MB daha, ekran kartında da en fazla {card} kullanır. Bitince hepsini geri verir. Ekran kartınız yetişemezse kalite bir kademe düşer.",
   "videoHeavyOk": "{q} kullan",
   "videoTooHeavy": "Bu video burada {from} kalitesinde oynamıyor, bu yüzden {to} kalitesinde yükleniyor",
   "hkMoveRows": "Satırlar ve kartlar arasında gezin, Enter çalar",

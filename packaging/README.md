@@ -53,9 +53,8 @@ The app ID is `io.github.tonieninja.zenith-player`: Flathub verifies `io.github`
 account, while `com.zenithplayer.desktop` would need the zenithplayer.com domain. The build installs the
 existing desktop file and metainfo from `src-tauri/linux` and rewrites the ID in both.
 
-Still needed in `zenith.metainfo.xml` before a submission: a `<developer id="io.github.tonieninja">` tag
-with a `<name>`, and at least one `<screenshot>` with a PNG linked to a tag, not a branch. Flathub treats
-appstream warnings as errors.
+Still needed in `zenith.metainfo.xml` before a submission: the screenshots link to `main`, Flathub wants a tag. It
+treats appstream warnings as errors.
 
 Doesn't work in the sandbox: the DualSense over hidraw (needs `--device=all`) and its udev rule, `zenith://`
 links (the app registers them outside the sandbox) and Discord presence (needs the Discord socket).
@@ -88,9 +87,8 @@ the udev rule for the DualSense. `--uninstall` takes the files out again.
 
 ## APT and RPM repository
 
-With it `apt upgrade` and `dnf upgrade` update Zenith like everything else. The packages stay on GitHub Releases:
-apt reads its index from there too, and the one for dnf is on the website (`/rpm/`), because a release can't have
-folders. The step in `build.yml` runs only when the `LINUX_REPO_KEY` secret is set:
+For updates through `apt upgrade` and `dnf upgrade`. The packages stay on GitHub Releases, the apt index too. The one for
+dnf is on the website (`/rpm/`), a release can't have folders. The step in `build.yml` runs only when the `LINUX_REPO_KEY` secret is set:
 
 ```
 gpg --batch --passphrase '' --quick-generate-key 'Zenith packages' rsa4096 sign never
@@ -101,7 +99,7 @@ Keep a copy of the key outside GitHub: with a new one everybody has to add the r
 
 A manual run of `build` makes the repositories too, without publishing them. After every such run and every tag
 `linux-packages-smoke` installs the packages from them in Ubuntu, Debian, Fedora and Arch containers
-(`scripts/linux-packages-smoke.sh`), together with the `tar.xz`. A red one means: don't publish the draft.
+(`scripts/linux-packages-smoke.sh`), together with the `tar.xz`. If it's red, don't publish the draft.
 
 The same commands are in the main [README](../README.md#download). Try both after a release that changes this step.
 
@@ -118,11 +116,10 @@ sudo dnf install zenith
 
 ## Homebrew
 
-homebrew/cask doesn't accept apps that fail Gatekeeper, and Zenith isn't signed or notarized, so the cask
-goes into a tap: repo `tonieninja/homebrew-tap`, file `Casks/zenith-player.rb`. Install with
-`brew install --cask tonieninja/tap/zenith-player`; the token isn't `zenith`, which homebrew-core uses for a system
-monitor.
-macOS is untested; the caveats explain how to open the app the first time.
+homebrew/cask doesn't accept apps that fail Gatekeeper and Zenith isn't signed or notarized. The cask goes into a tap:
+repo `tonieninja/homebrew-tap`, file `Casks/zenith-player.rb`. Install with
+`brew install --cask tonieninja/tap/zenith-player`. The name `zenith` is taken by a system monitor in homebrew-core.
+macOS is untested. The caveats say how to open the app the first time.
 
 ## Nix
 
@@ -154,6 +151,5 @@ While a version waits for review, fixes go in under the same version number.
 
 ## In-app updater
 
-The in-app updater stays out of these installs. It spots the Flatpak by `FLATPAK_ID`, the Arch package and the
-`tar.xz` by `managed-by-pacman` or `installed-by-script` in `lib/Zenith` and Nix by a binary under `/nix/store`, and
-shows a link to the release instead; updates come from `flatpak update`, the AUR helper, a new archive or Nix.
+Off in these installs, it only shows a link to the release. How it knows: `FLATPAK_ID` for the Flatpak, `managed-by-pacman`
+or `installed-by-script` in `lib/Zenith` for the Arch package and the `tar.xz`, a binary under `/nix/store` for Nix.

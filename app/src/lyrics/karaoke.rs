@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn text_helpers_follow_js() {
+    fn js_text_helpers() {
         assert_eq!(utf16_byte("żółw", 2), Some(4));
         assert_eq!(utf16_byte("a😀b", 3), Some(5));
         assert_eq!(utf16_byte("ab", 2), Some(2));

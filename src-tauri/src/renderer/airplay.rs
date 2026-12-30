@@ -545,7 +545,7 @@ mod tests {
 
     #[test]
     #[ignore]
-    fn a_receiver_pairs_and_plays() {
+    fn pair_and_play() {
         let at = std::env::var("ZENITH_AIRPLAY").unwrap();
         let at: Vec<&str> = at.split(':').collect();
         let dev = Device {

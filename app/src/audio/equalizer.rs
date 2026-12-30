@@ -649,7 +649,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn legacy_bands_spread_over_fifteen() {
+    fn legacy_bands() {
         let b = from_legacy(&[0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 4.0, 5.0, 6.0]);
         assert_eq!(b.len(), 15);
         assert_eq!((b[0], b[14]), (0.0, 6.0));
@@ -669,7 +669,7 @@ mod tests {
     }
 
     #[test]
-    fn one_model_gathers_its_measurements() {
+    fn group_by_model() {
         let hit = |name: &str, source: &str| zp::PeqHit {
             name: name.into(),
             source: source.into(),

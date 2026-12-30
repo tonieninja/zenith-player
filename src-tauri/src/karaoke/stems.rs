@@ -170,7 +170,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_newest_songs_stay() {
+    fn stem_cache_limit() {
         let all = std::env::temp_dir().join(format!("zenith-parts-{}", std::process::id()));
         for i in 0..KEPT + 2 {
             let d = all.join(i.to_string());

@@ -316,7 +316,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn surfaces_follow_the_skin_sheets() {
+    fn skin_surfaces() {
         let mut t = Tokens::dark(None);
         Skin::Coral.surfaces(&mut t);
         let c = t.bar.to_slint();

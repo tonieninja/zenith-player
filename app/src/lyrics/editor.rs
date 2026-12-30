@@ -522,7 +522,7 @@ mod tests {
     }
 
     #[test]
-    fn taps_time_every_word() {
+    fn tap_words() {
         let mut s = st(true);
         for t in [1.0, 1.5, 2.0, 3.0] {
             s.tap(t);

@@ -4,7 +4,7 @@
 all of them. If one can't work on your system or without the built-in audio engine it's grayed out, with the reason.
 
 _Restore defaults_ resets the switches and options of a section. Accounts, folders, blocked artists, addresses and keys stay.
-_Reset all settings_ in _About_ does it for everything. Updates don't change your settings.
+_Reset all settings_ in _System and updates_ does it for everything. Updates don't change your settings.
 
 Stored in `zenith.db`: enabled features in the `zenith_plugins_enabled` key, options in their own keys.
 
@@ -164,8 +164,7 @@ Commands:
 `seek {value s}`, `jump {index, id}`, `sleep {minutes 0-600}`, `search {query, req}`, `playTrack|playNextTrack|addTrack {track}`.
 
 State is pushed only when something visible changes (track, play/pause, seek,
-volume, mute, like, shuffle, queue, duration); progress is a timestamped anchor the page
-interpolates, so a connected but idle phone costs nothing. Turning the remote off stops the server
+volume, mute, like, shuffle, queue, duration). For progress the page gets a timestamp and counts by itself. Turning the remote off stops the server
 and closes every socket. Settings (port, PIN, pair mode) are the keys `zenith_remote_port`,
 `zenith_remote_pin` and `zenith_remote_pair`. The keys of paired phones are stored in
 `remote_devices.json` in the app data folder (max 32, one unused for 90 days is dropped; _Forget all_ clears it). Synced
@@ -190,26 +189,28 @@ phone viewport against the real server: PIN gate, controls, hold-to-scrub, sleep
   search, or from an EqualizerAPO `ParametricEQ.txt` you load. It's off together with the
   equalizer and needs the Rust engine.
 - Normalization starts from the `loudnessDb` YouTube sends with the stream, then measures the
-  first ~12 s of each track (RMS, gated below -50 dB), 1 dB per step. Quiet aims at -21 dBFS, Normal at
-  -16 and both only turn songs down. Loud aims at -12 and also brings songs up, by 9 dB at most.
-- Night mode is a 2.5:1 compressor above -32 dBFS with the gain given back, so music at the usual -16 dBFS
-  stays where it was. It sits after the equalizer, then mono and balance, then the limiter.
+  first ~12 s of each track (RMS, gated below -50 dB), 1 dB per step. Quiet: -21 dBFS, Normal: -16, both only turn
+  songs down. Loud aims at -12 and also brings songs up, by 9 dB at most.
+- Night mode is a 2.5:1 compressor above -32 dBFS with the gain given back, music at the usual -16 dBFS
+  stays where it was. Order: equalizer, night mode, mono and balance, limiter.
 
 </details>
 
 ## Last.fm Scrobbler
 
-Bring your own API account (<https://www.last.fm/api/account/create>; Last.fm gives new keys only to Pro
-subscribers, so without one use Libre.fm or ListenBrainz). The key, shared secret
-and session key are stored encrypted (`lastfm.bin` in the app data folder: DPAPI on Windows, AES-256-GCM with a
-key from the Keychain or the Secret Service elsewhere, a plain 0600 file on Linux without one) and every request is signed in `src-tauri/src/lastfm.rs`. Scrobble rule: track longer than 30 s, listened (real playback, not seeks) for half its
+Needs your own API account (<https://www.last.fm/api/account/create>). Last.fm gives new keys only to Pro subscribers,
+Libre.fm and ListenBrainz work without one.
+
+The key, shared secret and session key are stored encrypted in `lastfm.bin` in the app data folder: DPAPI on Windows,
+AES-256-GCM with a key from the Keychain or the Secret Service elsewhere, a plain 0600 file on Linux without one.
+Requests are signed in `src-tauri/src/lastfm.rs`. Scrobble rule: track longer than 30 s, listened (real playback, not seeks) for half its
 length or 4 minutes. Failed scrobbles wait in the `zenith.lastfm.queue` key (max 50).
 
 ## When the window is closed
 
-Closing to the tray drops the window with its covers and textures. The engine and the queue stay, and so do: media keys, global hotkeys, crossfade, Discord, Last.fm, ListenBrainz, YouTube
-Music history, the webhook, listening history, SponsorBlock, the sleep timer, Block artists, Skip AI music, the phone
-remote, casting and the listening room.
+Closing to the tray drops the window with its covers and textures. Still running: the engine and the queue, media keys,
+global hotkeys, crossfade, Discord, Last.fm, ListenBrainz, YouTube Music history, the webhook, listening history,
+SponsorBlock, the sleep timer, Block artists, Skip AI music, the phone remote, casting and the listening room.
 
 ## Your own plugins
 

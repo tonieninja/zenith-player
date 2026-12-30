@@ -14,11 +14,11 @@ Most music videos were never uploaded in 4K, older ones often stop at 1080p or l
 
 Or your graphics card can’t keep up. Zenith loads the video one step lower then and tells you.
 
-## What does my computer need?
+## Graphics card
 
-Above 1080p, a graphics card that decodes VP9 or AV1. Zenith checks which one it supports, nothing to set. With neither you still get 1080p in H.264. The card does the decoding, so CPU use is low. I tested it on a Radeon RX 6600 XT. Intel and NVIDIA cards are untested, so [open an issue](https://github.com/tonieninja/zenith-player/issues) if something’s wrong.
+Above 1080p, a graphics card that decodes VP9 or AV1. Zenith checks which one it supports. With neither you still get 1080p in H.264. The card does the decoding, so CPU use is low. I tested it on a Radeon RX 6600 XT. Intel and NVIDIA cards are untested, so [open an issue](https://github.com/tonieninja/zenith-player/issues) if something’s wrong.
 
-## How much memory does it take?
+## Memory
 
 1080p and 1440p stay under 60 MB in the Memory column of Task Manager. 4K and 8K can take more, it’s freed when the video ends. Without video a song takes about 9 MB.
 
@@ -26,6 +26,6 @@ Above 1080p, a graphics card that decodes VP9 or AV1. Zenith checks which one it
 
 No, not even for 4K.
 
-## Can I watch the video and the lyrics together?
+## Video and lyrics together
 
-In the window, yes. Full screen shows only the video. There’s also an option for a short silent loop from the video in place of the cover.
+Only in the window. Full screen shows only the video. There’s also an option for a short silent loop from the video in place of the cover.

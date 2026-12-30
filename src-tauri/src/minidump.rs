@@ -108,7 +108,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_broken_dump_never_panics() {
+    fn broken_dump() {
         let word = |v: u32| v.to_le_bytes();
         let mut dump = b"MDMP\0\0\0\0".to_vec();
         dump.extend([word(2), word(16)].concat());

@@ -793,7 +793,7 @@ mod tests {
     }
 
     #[test]
-    fn states_follow_the_rail() {
+    fn row_states() {
         assert_eq!(State::of(0, None), State::Upcoming);
         assert_eq!(State::of(1, None), State::Upcoming);
         assert_eq!(State::of(2, Some(3)), State::Past);

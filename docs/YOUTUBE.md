@@ -15,8 +15,8 @@ YouTube changes its player script every few days and its API whenever it wants. 
 player script, and 64 KB of audio from four songs, as a guest. Three tries, four minutes apart. If all fail, the repository owner
 gets an e-mail.
 
-YouTube often refuses data center addresses. The check stays green then, but `playback-works` is skipped and the website doesn't say
-that playback was checked. The README badge follows the whole run.
+YouTube often refuses data center addresses. The check stays green then, `playback-works` is skipped and the website leaves out the date
+of the last check. The README badge follows the whole run.
 
 Locally: `cargo test --lib daily_ -- --ignored --nocapture` in `src-tauri`.
 
@@ -30,22 +30,20 @@ The solver is [yt-dlp/ejs](https://github.com/yt-dlp/ejs). The daily check warns
    `THIRD_PARTY_NOTICES.md`.
 3. Run `daily_player_script` from above with the old and the new files. The answers must be the same.
 
-QuickJS has no `require` or `structuredClone`, `HOST` in `js_challenge.rs` fills them in. A new release may need more. The player script is
-code from the internet, so it runs in a separate process without files or network (`js_sandbox`), which exits 10 s after the last
-use.
+QuickJS has no `require` or `structuredClone`, `HOST` in `js_challenge.rs` fills them in. A new release may need more. The player script
+runs in a separate process without files or network (`js_sandbox`). It exits 10 s after the last use.
 
 ## Rules between releases
 
 `.github/workflows/youtube-rules.yml` looks at yt-dlp every four hours. `scripts/youtube-rules.py` reads the client
-table from yt-dlp `master` (as data, no yt-dlp code runs) and takes the last ejs release. When something changed, the
-job runs `daily_player_script` and `daily_playback` with the new package, a second job signs it with the release key
+table from yt-dlp `master` (as data, no yt-dlp code runs) and takes the last ejs release. If something changed, the
+job runs `daily_player_script` and `daily_playback` with the new package. A second job signs it with the release key
 and puts `rules.json` in the `youtube-rules` release.
 
 The app (`src-tauri/src/youtube_rules.rs`) asks for the signature 90 s after start and every four hours, and downloads
-the package only when it changed. It applies without a restart. A package has to be newer than the tables built into
-the app, so after updating those raise `BUILT_IN`. If the solver from a package fails, or four songs in a row can't be
-played for a reason that isn't the network, the app goes back to the built-in tables and skips that package for good.
-The solver still runs without files or network.
+the package only when it changed. No restart needed. A package has to be newer than the tables built into
+the app: raise `BUILT_IN` after updating those. If the solver from a package fails, or four songs in a row can't be
+played and it isn't the network, the app goes back to the built-in tables and skips that package for good.
 
 Test a package locally with `ZENITH_RULES=<path to rules.json>` and the daily tests.
 
@@ -56,8 +54,8 @@ When every client fails for a reason that isn't the network, a limit, age or reg
 also `nightly`, `stable` or off), checks the release checksums against yt-dlp's signing key and keeps it up to date.
 After two weeks without use it deletes it.
 
-yt-dlp runs without the account: it never gets cookies. For the player script it calls Zenith back as its JavaScript
-engine (`ZENITH_QJS`), so the script runs in the same sandbox as everywhere else.
+yt-dlp never gets cookies. For the player script it calls Zenith back as its JavaScript engine (`ZENITH_QJS`), same
+sandbox as above.
 
 ## PO tokens
 
@@ -67,12 +65,12 @@ engine (`ZENITH_QJS`), so the script runs in the same sandbox as everywhere else
 (guest) or the data sync ID (account). With a token for the wrong one, the start of the song plays and the rest is 403.
 
 The flag comes from the `music.youtube.com` pages that Zenith loads anyway: the guest's at start, the account's together
-with its data sync ID. When it isn't known, Zenith tries the video ID first. A refused token spoils its
-URL, so after a refusal the other identifier goes with a new one.
+with its data sync ID. Not known: the video ID goes first. A refused token spoils its URL, the other identifier
+needs a new one.
 
 `zenith --po-token` makes the tokens: a separate process with a hidden web view that opens YouTube's embedded player,
-asks it for them and ends after a few seconds. Tokens for a visitor or an account work for every song, so they are made
-shortly after start and then every six hours of listening. A token for a video is made when the song needs it.
+asks it for them and ends after a few seconds. Tokens for a visitor or an account work for every song. They are made
+shortly after start and then every six hours of listening, a token for a video when the song needs it.
 
 Faking a browser in QuickJS doesn't work. Every BotGuard challenge reads a few random properties of a real page, and if one is missing
 YouTube refuses the result.
@@ -83,13 +81,13 @@ SABR is YouTube's streaming protocol that replaces direct audio addresses. The `
 for a long time, and since September 2026 `mweb` and `web_embedded` lose their addresses in some sessions
 ([yt-dlp #17666](https://github.com/yt-dlp/yt-dlp/issues/17666)). `VISIONOS` and `tv_samsung` still give them.
 
-`sabr.rs` turns such a stream into an ordinary file with byte ranges, so the engine, downloads and casting read it
-through `stream_proxy.rs` like any other address.
+`sabr.rs` turns such a stream into an ordinary file with byte ranges. The engine, downloads and casting read it
+through `stream_proxy.rs`.
 
 - `fill` gives an address to every audio format that came without one: YouTube's SABR address, and behind `#sabr&`
-  what the request needs. That part never leaves the computer. The choice between formats stays the usual one.
+  what the request needs. That part never leaves the computer. Formats are chosen as usual.
 - An answer is a UMP stream with protobuf messages inside and holds about two pieces of the song, each with its place in
-  the file. SABR is asked by time, so after a jump the time is worked out from the byte offset and corrected.
+  the file. SABR is asked by time. After a jump the time is worked out from the byte offset and corrected.
 - When YouTube allows only a trial minute, the song gets a PO token and a check that its later part opens too.
 
 A client whose SABR streams can't be opened is skipped, and the reason is in the log after `[sabr]`. The test

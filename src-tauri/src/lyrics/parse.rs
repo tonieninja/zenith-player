@@ -848,7 +848,7 @@ mod tests {
     }
 
     #[test]
-    fn ttml_reads_every_time_format() {
+    fn ttml_time_formats() {
         assert_eq!(ttml_time(Some("27.395")), Some(27.395));
         assert_eq!(ttml_time(Some("27.395s")), Some(27.395));
         assert!((ttml_time(Some("3:21.570")).unwrap() - 201.57).abs() < 1e-9);
@@ -951,7 +951,7 @@ mod tests {
     }
 
     #[test]
-    fn entities_decode_like_the_browser() {
+    fn html_entities() {
         assert_eq!(
             decode_entities("a &amp; b &#65;&#x42; &bogus;"),
             "a & b AB &bogus;"
@@ -1021,7 +1021,7 @@ mod tests {
     }
 
     #[test]
-    fn overlapping_words_never_run_backwards() {
+    fn overlapping_word_times() {
         let mut s = Sung::default();
         s.push("one ", Some((1.0, 3.0)));
         s.push("two ", Some((2.0, 2.5)));

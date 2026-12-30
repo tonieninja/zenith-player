@@ -480,7 +480,7 @@ mod tests {
     }
 
     #[test]
-    fn several_releases_make_one_message() {
+    fn one_message_for_many() {
         let words = Words {
             one: "New from {artist}".into(),
             many: "{n} new releases".into(),

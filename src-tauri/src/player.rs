@@ -1950,7 +1950,7 @@ mod tests {
     }
 
     #[test]
-    fn ciphered_formats_are_still_candidates() {
+    fn ciphered_candidates() {
         let data = json!({
             "streamingData": {
                 "adaptiveFormats": [
@@ -2143,7 +2143,7 @@ mod tests {
     }
 
     #[test]
-    fn drm_formats_are_never_candidates() {
+    fn drm_excluded() {
         let data = json!({"streamingData": {"adaptiveFormats": [
             { "itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "url": "https://g.example/drm", "drmFamilies": ["WIDEVINE"] },
             { "itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "url": "https://g.example/m4a" }
@@ -2197,7 +2197,7 @@ mod tests {
     }
 
     #[test]
-    fn premium_opus_beats_free_formats() {
+    fn premium_opus_first() {
         let data = json!({"streamingData": {"adaptiveFormats": [
             { "itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "url": "https://g.example/251" },
             { "itag": 774, "mimeType": "audio/webm; codecs=\"opus\"", "url": "https://g.example/774" },
@@ -2356,7 +2356,7 @@ mod tests {
     }
 
     #[test]
-    fn video_picker_keeps_the_cipher() {
+    fn video_cipher() {
         let data = json!({"streamingData": {"adaptiveFormats": [
             { "itag": 136, "mimeType": "video/mp4; codecs=\"avc1.4d401f\"", "height": 720, "fps": 25,
               "signatureCipher": "s=QQ&sp=sig&url=https%3A%2F%2Fr1.googlevideo.com%2Fvideoplayback%3Fitag%3D136" },

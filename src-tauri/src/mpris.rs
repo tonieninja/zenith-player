@@ -453,7 +453,7 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn trackid_follows_the_track_id() {
+    fn trackid_path() {
         let a = |id: &str, title: &str| State {
             id: id.into(),
             title: title.into(),

@@ -390,7 +390,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_broken_reply_never_panics() {
+    fn broken_reply() {
         crate::malformed_input_tests::bytes(&[tlv(&[(6, &[2]), (3, &[7; 300])])], |b| {
             pick(b, 3);
         });

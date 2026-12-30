@@ -686,7 +686,7 @@ mod tests {
     }
 
     #[test]
-    fn oversized_replies_are_refused() {
+    fn oversized_reply() {
         let raw = format!(
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
             MAX_BODY + 1

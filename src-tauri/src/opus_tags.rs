@@ -355,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn broken_boxes_never_panic() {
+    fn broken_boxes() {
         let moof = b"\0\0\0\x24moof\0\0\0\x1ctraf\0\0\0\x14tfhd\0\0\0\x01\0\0\0\x01\0\0\0\0";
         assert!(absolute_fragment_offsets(moof));
         crate::malformed_input_tests::bytes(&[moof.to_vec()], |b| {

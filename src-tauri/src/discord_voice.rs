@@ -446,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn two_messages_make_one_connection() {
+    fn join_after_both_messages() {
         let p = Place {
             guild: "1".into(),
             id: "2".into(),
@@ -473,7 +473,7 @@ mod tests {
     }
 
     #[test]
-    fn only_voice_channels_are_offered() {
+    fn voice_channels_only() {
         let list = json!([{ "type": 0, "id": "1", "name": "text" }, { "type": 2, "id": "5", "name": "Music", "bitrate": 96000 }]);
         let got = channels("7", "Friends", &list);
         assert_eq!(got.len(), 1);

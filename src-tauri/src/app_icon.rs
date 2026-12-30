@@ -53,7 +53,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_only_a_small_png() {
+    fn png_size_limit() {
         assert!(decode(&url(128)).is_some());
         assert!(decode(&url(512)).is_none());
         let cut = url(128);

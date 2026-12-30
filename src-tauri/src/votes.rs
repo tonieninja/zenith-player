@@ -45,7 +45,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn only_two_sane_numbers_count() {
+    fn reply_validation() {
         assert_eq!(
             parse(&json!({ "likes": 10, "dislikes": 2 })),
             Some((10.0, 2.0))

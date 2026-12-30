@@ -965,7 +965,7 @@ mod tests {
     }
 
     #[test]
-    fn storage_is_capped() {
+    fn storage_limit() {
         let mut p = load(&manifest(&["storage"]), "", None).unwrap();
         let set =
             "try { zenith.storage.set('a', 'x'.repeat(70000)); 'saved' } catch (e) { String(e) }";

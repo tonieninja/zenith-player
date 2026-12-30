@@ -25,7 +25,7 @@ It’s the browser. In my test it ran 13 processes and kept the whole website in
 
 It’s a Rust program with its own window and sound engine, there’s no website in memory. Closing it to the tray drops the window and covers, the music keeps playing. Right after opening, the window takes about 15 MB. After 30 seconds without a click unused memory is freed and it stays at 7 to 10 MB.
 
-## When does Zenith take more?
+## When Zenith takes more
 
 - mini player next to the main window: about {oba} MB
 - karaoke, practice mode and VST3 effects, while they work
@@ -35,6 +35,6 @@ It’s a Rust program with its own window and sound engine, there’s no website
 
 There are builds for 32-bit Windows 10 and for Linux from 2022 or newer. Windows 8.1 and older don’t work. If lyrics use too much CPU, turn on Light lyrics mode in Settings, Lyrics.
 
-## How do I check the memory myself?
+## Checking it yourself
 
 Task Manager, Processes tab, Memory column. Count all processes, a browser or an Electron app has many. My [script](https://github.com/tonieninja/zenith-player/blob/main/scripts/bench/README.md) does that for any player on Windows.

@@ -214,14 +214,14 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "started by the_sandbox_takes_everything_away"]
+        #[ignore = "started by sandbox_permissions"]
         fn probe() {
             assert!(system::lock_down());
             println!("reach {:?}", reach());
         }
 
         #[test]
-        fn the_sandbox_takes_everything_away() {
+        fn sandbox_permissions() {
             assert_eq!(reach(), [true, true, true, !cfg!(target_os = "macos")]);
             let exe = std::env::current_exe().unwrap();
             let args = [

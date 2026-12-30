@@ -1,6 +1,6 @@
 # ![Using Zenith with other apps](../assets/docs/integrations.webp)
 
-Zenith reports the song through SMTC on Windows and MPRIS on Linux, so anything that reads those works without setup. The rest
+Zenith reports the song through SMTC on Windows and MPRIS on Linux. Anything that reads those works without setup, the rest
 needs the [Webhook plugin](PLUGINS.md) or the [local API](LOCAL-API.md), both off by default.
 
 [OBS](#obs) · [Stream Deck](#stream-deck) · [Home Assistant](#home-assistant) · [Rainmeter](#rainmeter) · [Windows flyouts](#windows-media-flyouts-and-widgets) · [Scripts](#scripts) · [Wallpaper colors](#colors-from-your-wallpaper)

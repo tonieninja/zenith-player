@@ -1450,7 +1450,7 @@ mod tests {
     }
 
     #[test]
-    fn waiting_follows_what_was_measured() {
+    fn wait_from_measurements() {
         let ms = std::time::Duration::from_millis;
         let t = super::Took::new(2500, 500, 6000);
         (0..4).for_each(|_| t.add(ms(400)));
@@ -1464,7 +1464,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn premium_and_guest_start_together() {
+    async fn premium_and_guest_race() {
         use std::time::Duration;
         async fn after(ms: u64, what: Option<&str>) -> Option<&str> {
             tokio::time::sleep(Duration::from_millis(ms)).await;
@@ -1510,7 +1510,7 @@ mod tests {
     }
 
     #[test]
-    fn premium_state_survives_cookie_rotation() {
+    fn premium_after_cookie_rotation() {
         let auth = |cookie: &str, page: &str| super::Auth {
             cookie: cookie.into(),
             data_sync_id: None,
@@ -1655,7 +1655,7 @@ mod tests {
     }
 
     #[test]
-    fn video_ids_are_checked() {
+    fn video_id_check() {
         assert!(super::validate_video_id("dQw4w9WgXcQ").is_ok());
         assert!(super::validate_video_id("../../etc").is_err());
     }
@@ -1665,7 +1665,7 @@ mod tests {
 mod search_live {
     #[tokio::test]
     #[ignore = "talks to youtube"]
-    async fn finds_a_known_song() {
+    async fn live_known_song() {
         let hits = super::yt_search("psy gangnam style", 5).await.unwrap();
         println!(
             "{:?}",

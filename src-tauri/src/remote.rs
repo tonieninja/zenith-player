@@ -1404,7 +1404,7 @@ mod tests {
     }
 
     #[test]
-    fn firewalld_ranges_are_read() {
+    fn firewalld_ranges() {
         assert!(port_open("1025-65535/udp 1025-65535/tcp", 8765));
         assert!(port_open("22/tcp 8765/tcp", 8765));
         assert!(!port_open("1025-65535/udp 22/tcp", 8765));
@@ -1746,7 +1746,7 @@ mod tests {
     }
 
     #[test]
-    fn global_limit_locks_everyone() {
+    fn global_lockout() {
         let t0 = Instant::now();
         let mut g = GlobalFails::default();
         for _ in 0..GLOBAL_LIMIT - 1 {

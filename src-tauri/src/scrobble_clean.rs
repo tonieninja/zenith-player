@@ -485,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn upload_tags_are_dropped() {
+    fn upload_tags() {
         for (raw, want) in [
             ("Sonne (Official Video)", "Sonne"),
             ("Sonne (Official Music Video)", "Sonne"),

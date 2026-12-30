@@ -246,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn waits_for_a_full_window() {
+    fn full_window_first() {
         let mut g = Gate::new(8);
         assert_eq!(g.feed([0.5f32; 7].into_iter(), 0.04), None);
         assert_eq!(g.feed([0.5f32; 1].into_iter(), 0.04), Some(true));

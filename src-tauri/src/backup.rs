@@ -555,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn a_week_of_copies_stays() {
+    fn keeps_seven_copies() {
         let day = |d: usize| format!("zenith-backup-2026-12-{d:02}.json");
         let mut names: Vec<String> = (1..=9).rev().map(day).collect();
         names.push("notes.json".into());
@@ -717,7 +717,7 @@ mod tests {
     }
 
     #[test]
-    fn favorites_merge_instead_of_replacing() {
+    fn favorites_merged() {
         let backup = json!([{"id": "b"}, {"id": "c"}, {"id": ""}]);
         let in_prefs = json!([{"id": "d"}]);
         let out = merge_favorites(
@@ -737,7 +737,7 @@ mod tests {
     }
 
     #[test]
-    fn no_secret_reaches_the_file() {
+    fn no_secrets_in_file() {
         let secret = "kanarek-9f3aB";
         let keys = [
             "zenith_lastfm_session",

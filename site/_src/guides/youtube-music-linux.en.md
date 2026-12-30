@@ -12,7 +12,7 @@ There’s an apt repository, updates come with `apt upgrade`. Ubuntu 22.04, Debi
 
 Or download the .deb from the [download section](/#pobierz).
 
-## How do I install it on Fedora or openSUSE?
+## Fedora and openSUSE
 
 Fedora 36 or newer, dnf repository:
 
@@ -21,7 +21,7 @@ Fedora 36 or newer, dnf repository:
 
 openSUSE: download the .rpm.
 
-## What about Arch and other distributions?
+## Arch and other distributions
 
 Arch: download the .pkg.tar.zst and run `sudo pacman -U` with its name. Anything else: AppImage, or the .tar.xz with an `install.sh` inside. Not on Flathub or in the AUR yet.
 
@@ -33,11 +33,11 @@ Yes. Global hotkeys need the GlobalShortcuts portal (KDE Plasma 6, GNOME 48, Hyp
 
 Yes, through MPRIS. For your own key bindings: `playerctl -p zenith play-pause`, `next`, `previous`.
 
-## How well is it tested on Linux?
+## Testing
 
 I work on Windows. Before a release GitHub installs the packages in Ubuntu, Debian, Fedora and Arch containers, and a few people run Zenith on their own machines, one of them on Fedora KDE with Wayland. The {ram} MB on this site was measured on Windows, I don’t have a Linux number. If something breaks, [open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose).
 
-## What are the other YouTube Music players for Linux?
+## Other YouTube Music players for Linux
 
 - [Pear Desktop](https://github.com/pear-devs/pear-desktop): website in Electron, in the AUR and Solus
 - [Aeri](https://github.com/grapedjuice/aeri): own window, deb and rpm

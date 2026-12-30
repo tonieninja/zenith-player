@@ -579,7 +579,7 @@ mod tests {
     }
 
     #[test]
-    fn source_follows_the_proxy_route() {
+    fn source_from_proxy_route() {
         assert_eq!(source_of("http://127.0.0.1:5/offline/t/abc"), "local");
         assert_eq!(source_of("http://127.0.0.1:5/zenith/t/abc"), "stream");
         assert_eq!(source_of(""), "other");

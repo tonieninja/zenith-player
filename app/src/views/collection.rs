@@ -1675,7 +1675,7 @@ mod tests {
     }
 
     #[test]
-    fn owner_drops_the_track_count() {
+    fn owner_without_count() {
         let card = json!({ "artist": "Someone • 2024 • 12 songs" });
         assert_eq!(owner(&card), "Someone • 2024");
         assert!(is_count("1,234 tracks"));
@@ -1746,7 +1746,7 @@ mod tests {
     }
 
     #[test]
-    fn backdrop_fades_to_the_bottom() {
+    fn backdrop_fade() {
         let src = image::RgbImage::from_pixel(40, 40, image::Rgb([200, 100, 50]));
         let b = backdrop_pixels(&src, 10, 20);
         let px = b.as_slice();

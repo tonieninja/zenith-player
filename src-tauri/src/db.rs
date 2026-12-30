@@ -1464,7 +1464,7 @@ mod tests {
     }
 
     #[test]
-    fn variant_words_need_whole_words() {
+    fn variant_whole_words() {
         assert!(is_variant("Pobij mnie (sped up)"));
         assert!(is_variant("Track - Live at Wembley"));
         assert!(!is_variant("Deliver"));
@@ -1472,7 +1472,7 @@ mod tests {
     }
 
     #[test]
-    fn first_artist_is_the_key() {
+    fn artist_key_first() {
         assert_eq!(
             artist_key("Michał Szczygieł, Ktoś & Inny"),
             "michał szczygieł"

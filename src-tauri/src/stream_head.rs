@@ -159,7 +159,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_oldest_head_goes_first() {
+    fn oldest_head_evicted() {
         let head = Head {
             last: 5,
             total: 100,

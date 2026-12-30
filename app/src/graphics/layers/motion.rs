@@ -173,14 +173,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn css_bezier_hits_known_points() {
+    fn css_bezier_points() {
         assert!((css_bezier(0.0, 0.0, 1.0, 1.0, 0.3) - 0.3).abs() < 1e-9);
         assert!(css_bezier(0.22, 1.0, 0.36, 1.0, 0.2) > 0.6);
         assert!((css_bezier(0.22, 1.0, 0.36, 1.0, 1.0) - 1.0).abs() < 1e-9);
     }
 
     #[test]
-    fn cubics_follow_the_css_curve() {
+    fn cubic_fit() {
         let step = Step {
             at: 2.0,
             secs: 0.52,

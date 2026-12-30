@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn spaces_before_punctuation_go_away() {
+    fn space_before_punctuation() {
         assert_eq!(tidy("  a  ,\u{3000}b !  c ) "), "a, b! c)");
     }
 

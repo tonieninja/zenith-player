@@ -1808,7 +1808,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_epoch_chunks_are_dropped() {
+    fn stale_epoch_dropped() {
         let out = DeckOut::default();
         let mut s = Session::open(fixture("tone.webm"), 1, 0, 1.0, 48000).unwrap();
         out.queue().flush();
@@ -1994,7 +1994,7 @@ mod tests {
     }
 
     #[test]
-    fn alac_tells_its_depth() {
+    fn alac_bit_depth() {
         let s = Session::open(fixture("tone_alac.m4a"), 1, 0, 1.0, 44100).unwrap();
         let f = s.describe();
         assert_eq!((f.codec, f.sr, f.bits), ("alac", 44100, 16));

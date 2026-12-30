@@ -226,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn only_our_names_are_read() {
+    fn foreign_files_ignored() {
         let kept = parse("dQw4w9WgXcQ.3.-7120").unwrap();
         assert_eq!(
             kept,

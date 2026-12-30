@@ -768,7 +768,7 @@ https://manifest.googlevideo.com/v/232
     }
 
     #[test]
-    fn a_broken_piece_never_panics() {
+    fn broken_segment() {
         let mut ts = vec![0xff; 2 * TS];
         ts[..5].copy_from_slice(&[0x47, 0x50, 0, 0x10, 0]);
         ts[5..13].copy_from_slice(&[2, 0xb0, 18, 0, 1, 0xc1, 0, 0]);
@@ -880,7 +880,7 @@ https://manifest.googlevideo.com/v/232
     }
 
     #[test]
-    fn video_pieces_get_a_clock() {
+    fn video_segment_times() {
         let packet = |pid: u16, head: u8, body: &[u8]| {
             let mut k = [0xff; TS];
             k[..4].copy_from_slice(&[0x47, 0x40 | (pid >> 8) as u8, pid as u8, head]);

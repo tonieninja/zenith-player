@@ -67,8 +67,8 @@ Run the workflow by hand on a branch before pushing a tag. It does everything ex
 `dependencies.yml` runs `node scripts/dependencies.mjs audit` every Monday and whenever a lock file changes. It asks
 [OSV](https://osv.dev) about every crate and npm package. A vulnerability in something that ships, or a license
 that doesn't fit AGPL-3.0, fails the run; abandoned libraries and build tools only give a warning. It also
-warns when there's a newer wry, Slint or QuickJS, because the first two are changed copies in `src-tauri/vendor` and
-`app/vendor` and the third is hidden inside a crate, so `cargo update` won't mention them.
+warns when there's a newer wry, Slint or QuickJS. `cargo update` won't mention them: the first two are changed copies in
+`src-tauri/vendor` and `app/vendor`, the third is hidden inside a crate.
 
 ## Code layout
 
@@ -81,7 +81,7 @@ warns when there's a newer wry, Slint or QuickJS, because the first two are chan
   `node scripts/locale-tables.mjs`.
 - `app/vendor`: changed copies of Slint's core, compiler, software renderer and winit backend, described in `PATCHES.md`.
 - `src-tauri/src/native_audio`: the audio engine (decoding, crossfade, EQ, limiter, output). `headless` in it owns the
-  queue, so the music doesn't depend on any window.
+  queue, not the window.
 - `src-tauri/src/innertube`: YouTube Music pages and the Google session.
 - `src-tauri/src/stream.rs`, `player.rs`, `sabr.rs`: finding and reading the audio, see [YOUTUBE.md](YOUTUBE.md).
 - `src-tauri/src/media_server`: Plex, Jellyfin, OpenSubsonic, archive.org and lossless copies.

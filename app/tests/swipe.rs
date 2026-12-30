@@ -27,7 +27,7 @@ impl Platform for One {
 }
 
 #[test]
-fn one_flick_turns_one_page() {
+fn flick_one_page() {
     slint::platform::set_platform(Box::new(One)).unwrap();
     let page = Page::new().unwrap();
     page.show().unwrap();

@@ -360,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn only_youtube_addresses_come_back() {
+    fn youtube_urls_only() {
         let said = |url: &str| {
             let v = serde_json::json!({ "url": url, "http_headers": { "User-Agent": "UA" } });
             read(v.to_string().as_bytes()).map(|a| a.user_agent)
@@ -376,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn it_runs_scripts_that_print() {
+    fn script_output() {
         assert_eq!(script("console.log(JSON.stringify({ a: 1 }))"), Ok(()));
         assert!(script("throw new Error('x')").is_err());
         let clone = "const a = { n: [1, /x/g], m: new Map([['k', { v: 2n }]]) }; a.self = a;

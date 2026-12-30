@@ -375,7 +375,7 @@ mod tests {
     }
 
     #[test]
-    fn kana_is_written_in_hepburn() {
+    fn hepburn() {
         for (kana, want) in [
             ("ガッコー", "gakkō"),
             ("マッチャ", "matcha"),
@@ -392,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn endings_join_the_verb() {
+    fn verb_endings() {
         let out = patch(vec![
             token("行こ", "動詞", "イコ", "イコ"),
             token("う", "助動詞", "ウ", "ウ"),
@@ -411,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn readings_stand_only_over_kanji() {
+    fn ruby_over_kanji() {
         let piece = |a: &str, b: Option<&str>| (a.to_string(), b.map(str::to_string));
         let line = patch(vec![
             token("食べ物", "名詞", "タベモノ", "タベモノ"),

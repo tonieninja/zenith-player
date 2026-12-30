@@ -654,7 +654,7 @@ mod tests {
 
     #[test]
     #[ignore = "minutes of decoding; ZENITH_FUZZ_SECS makes it longer"]
-    fn a_broken_picture_never_panics() {
+    fn broken_picture() {
         use image::ImageFormat::{Jpeg, Png, WebP};
         let img = image::DynamicImage::new_rgb8(40, 30);
         let seeds = [Jpeg, Png, WebP].map(|f| {

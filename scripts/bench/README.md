@@ -1,6 +1,6 @@
 # ![Measuring Zenith and other players](../../assets/docs/measuring.webp)
 
-Everything here works from the outside, so it measures any desktop player on Windows the same way.
+Windows only. `app.ps1` and `soak.ps1` measure any desktop player, `frames.mjs` only Zenith.
 
 ## Compare players
 
@@ -86,7 +86,7 @@ CSV columns, all summed over the process tree:
 - `cpu_pct`: share of the whole machine since the previous sample, as in Task Manager. Empty on the first row.
 - `handles`: handle count.
 
-Rows are written as they're taken, so a run stopped with Ctrl+C keeps its data.
+A run stopped with Ctrl+C keeps its data.
 
 ### Summary
 
@@ -100,6 +100,6 @@ For each column after the warm-up it prints min, median, max and the least-squar
 growing faster than its limit gets `LEAK?` and the script exits with 1, as it does when Zenith was gone in
 any sample. Default limits are 10 MB/h for `ws_private_mb` and 100/h for `handles`; `column=limit` changes
 one or adds another (`processes=1`).
-The slope of a run under an hour is rough, so give a real check a few hours.
+Under an hour the slope is rough. For a real check leave it for a few hours.
 
 Tests: `vitest run scripts/bench`.

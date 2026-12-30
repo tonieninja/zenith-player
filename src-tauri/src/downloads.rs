@@ -1249,7 +1249,7 @@ mod tests {
     }
 
     #[test]
-    fn readable_names_keep_the_id() {
+    fn id_in_file_name() {
         let meta = DownloadMeta {
             id: "HyHNuVaZJ-k".into(),
             title: "Feel Good Inc.".into(),

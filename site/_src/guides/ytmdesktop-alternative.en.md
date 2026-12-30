@@ -8,7 +8,7 @@ I make Zenith. YTMDesktop 2.1.0 was checked on 28 December 2026: [release notes]
 
 If you like the YouTube Music website and just want it in its own window. New Google features are there the same day and you can restyle it with CSS. It has been around since 2018. The Companion Server is a [documented API](https://ytmdesktop.github.io/developer/) for other tools. It’s also in winget, Zenith isn’t yet.
 
-## What changes when I switch to Zenith?
+## Comparison
 
 | Feature | YTMDesktop 2.1.0 | Zenith Player {wersja} |
 | - | - | - |
@@ -33,10 +33,10 @@ Yes, it ships a whole browser (Electron 45). In [my test](/lightweight-youtube-m
 
 No, they’re on your Google account. Sign in to Zenith and playlists, likes and albums are there. Move your music in Settings also finds YTMDesktop on the same computer and can turn on Discord and the tray icon if you used them.
 
-## What stops working?
+## What stops working
 
 Your CSS file and tools made for the Companion Server. Zenith has its own [Stream Deck plugin, OBS card and Home Assistant webhook](https://github.com/tonieninja/zenith-player/blob/main/docs/INTEGRATIONS.md). New things on the YouTube Music website reach Zenith only after I add them.
 
-## Is Pear Desktop a third option?
+## Pear Desktop
 
-Yes, if you want the website plus plugins. [Pear Desktop and Zenith compared](/pear-desktop-alternative/).
+Worth a look if you want the website plus plugins. [Pear Desktop and Zenith compared](/pear-desktop-alternative/).

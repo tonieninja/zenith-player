@@ -53,7 +53,7 @@ To delete everything, sign out and remove the folders above.
 | GitHub | request for a signed file with YouTube fixes, 90 seconds after start and every 4 hours. Off switch: _YouTube fixes between updates_ | playback fixes without a new version |
 | GitHub | yt-dlp (about 20 MB), only when YouTube refused every built-in way of playing a song. It asks YouTube without your account. Off switch: _yt-dlp as a last resort_ | songs that would be skipped |
 
-If GitHub doesn't return the update file or the YouTube fixes, Zenith asks zenithplayer.me for a copy.
+If GitHub doesn't return the update file, the YouTube fixes or the plugin store list, Zenith asks zenithplayer.me for a copy.
 
 Playback token: YouTube may want a token made by a real web page before it streams. To get one, Zenith opens YouTube's empty
 embedded player in a hidden window for up to 25 seconds. That happens shortly after start, about every 6 hours of listening, and

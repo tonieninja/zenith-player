@@ -105,7 +105,7 @@ pub(crate) fn bytes(seeds: &[Vec<u8>], f: impl FnMut(&[u8])) {
 }
 
 #[test]
-fn broken_lyrics_never_panic() {
+fn lyric_parsers() {
     use crate::lyrics::parse::*;
     let lrc = "[ar:X]\n[offset:-120]\n[00:12.34][01:02.5]Zażółć <00:12.40>gęślą <00:13.00>jaźń\n[00:15]v2: 歌";
     let ttml = r#"<tt><head><ttm:agent xml:id="v1" type="person"/></head><body><div><p begin="1.5s" end="00:03.250" ttm:agent="v1"><span begin="1.5" end="2">Ża</span> <span ttm:role="x-bg"><span begin="2" end="3">(oh)</span></span></p></div></body></tt>"#;
@@ -189,7 +189,7 @@ fn addresses_and_devices() {
 
 #[test]
 #[ignore = "minutes of decoding; ZENITH_FUZZ_SECS makes it longer"]
-fn broken_files_never_panic() {
+fn files() {
     let dir = std::env::temp_dir().join(format!("zenith-mangled-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let from = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");

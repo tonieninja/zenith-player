@@ -33,10 +33,10 @@ Mit Zenith ja, auch ohne Premium und ohne Konto. Die Nutzungsbedingungen von You
 
 Nein. Ohne Konto bleiben gespeicherte Songs, Alben und Playlists auf deinem Computer. Mit Google-Anmeldung kommen Mediathek, Likes und Playlists aus YouTube Music dazu.
 
-## Läuft es unter Linux und auf dem Mac?
+## Linux und Mac
 
-Ja. Linux: deb, rpm, Arch und AppImage, x64 und ARM64. macOS ab 11: eine .dmg für Apple silicon und Intel. Ich habe keinen Mac. GitHub baut und testet diese Version, selbst gestartet habe ich sie nie.
+Linux: deb, rpm, Arch und AppImage, x64 und ARM64. macOS ab 11: eine .dmg für Apple silicon und Intel. Ich habe keinen Mac. GitHub baut und testet diese Version, selbst gestartet habe ich sie nie.
 
-## Gibt es eine portable Version?
+## Portable Version
 
-Unter Windows ja, eine .exe für 64-Bit, 32-Bit oder ARM. Einstellungen, Playlists und Downloads liegen im Ordner daneben, beides passt auf einen USB-Stick. An einem anderen Computer musst du dich nur neu anmelden. Unter Linux nimmst du das AppImage, die Einstellungen bleiben im Home-Ordner.
+Unter Windows eine .exe für 64-Bit, 32-Bit oder ARM. Einstellungen, Playlists und Downloads liegen im Ordner daneben, beides passt auf einen USB-Stick. An einem anderen Computer musst du dich nur neu anmelden. Unter Linux nimmst du das AppImage, die Einstellungen bleiben im Home-Ordner.

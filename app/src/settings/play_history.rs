@@ -138,7 +138,7 @@ fn import(refresh: fn()) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn days_are_civil_dates() {
+    fn civil_dates() {
         assert!(super::iso_day(1_700_000_000_000 - 1_700_000_000_000 % 86_400_000 + 43_200_000)
             .starts_with("2023-11-1"));
     }

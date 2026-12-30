@@ -213,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn broken_frames_never_panic() {
+    fn broken_frames() {
         let two = [frame(PING, None), frame(SEEK, Some(&json!({ "time": 1 })))];
         crate::malformed_input_tests::bytes(&[two.concat()], |b| {
             drop(take_frames(&mut b.to_vec()))
@@ -243,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn plays_on_a_fake_receiver() {
+    fn fake_receiver() {
         let tv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let dev = Device {
             id: "fcast:tv".into(),

@@ -262,7 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn tapped_words_survive_saving() {
+    fn tapped_words_roundtrip() {
         let rows = vec![
             row("Raz dwa trzy", 1.5, &[1.5, 2.0, 2.75]),
             Row {

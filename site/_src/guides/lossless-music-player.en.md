@@ -10,11 +10,11 @@ No. The highest quality [Google lists](https://support.google.com/youtubemusic/a
 
 Add a folder with music, or connect Plex, Jellyfin, Navidrome or another OpenSubsonic server. If you have a YouTube Music song as FLAC, ALAC or WAV, Zenith plays your copy. You choose which source goes first.
 
-## Which formats does it play?
+## Formats
 
 FLAC, ALAC, WavPack, APE, DSD, WAV, MP3, Opus, Ogg and M4A. Whole albums in one file with a CUE sheet too. ReplayGain tags are read, albums are gapless.
 
-## What does bit-perfect mean here?
+## Bit-perfect
 
 Samples from the file go to the sound card unchanged, at the song’s own sample rate and bit depth. Windows: WASAPI exclusive mode. Linux: Zenith opens the ALSA card directly, but that’s new and nobody has tried it on a real sound card yet. An equalizer or crossfade changes the samples. If something gets in the way, Zenith tells you what.
 

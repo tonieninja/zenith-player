@@ -813,7 +813,7 @@ mod tests {
     }
 
     #[test]
-    fn pad_led_follows_the_cover() {
+    fn pad_led_color() {
         assert_eq!(led_color(true), [0, 90, 255]);
         COVER.set(Some([200, 30, 30]));
         assert_eq!(led_color(true), [255, 38, 38]);

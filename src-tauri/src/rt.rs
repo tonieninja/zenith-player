@@ -54,7 +54,7 @@ pub fn block_on<F: Future>(f: F) -> F::Output {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn spawned_work_comes_back() {
+    fn spawned_result() {
         let h = super::spawn(async { 2 + 2 });
         assert_eq!(super::block_on(h).unwrap(), 4);
         let b = super::spawn_blocking(|| "ok");

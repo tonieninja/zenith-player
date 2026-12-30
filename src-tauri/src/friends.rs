@@ -173,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn lastfm_answers_in_both_shapes() {
+    fn lastfm_reply_shapes() {
         let many = json!({ "friends": { "user": [{ "name": "a" }, { "name": "b" }] } });
         let single = json!({ "friends": { "user": { "name": "a" } } });
         assert_eq!(

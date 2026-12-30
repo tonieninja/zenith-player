@@ -557,7 +557,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn standing_toasts_keep_their_rows() {
+    fn visible_toasts_keep_rows() {
         let rows = |ids: &[i32]| ids.iter().map(|&id| ToastRow { id, ..Default::default() }).collect::<Vec<_>>();
         let m = VecModel::default();
         let now = |ids: &[i32]| {
@@ -572,7 +572,7 @@ mod tests {
     }
 
     #[test]
-    fn lifetime_like_the_web() {
+    fn toast_lifetime() {
         assert_eq!(
             lifetime("ok", Tone::Info, 3200, false),
             Duration::from_millis(3200)

@@ -95,7 +95,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_still_finger_holds() {
+    fn hold_needs_still_finger() {
         use TouchPhase::*;
         let mut f = Finger::default();
         assert_eq!(f.step(Started, 1, (50.0, 50.0)), Step::Arm);

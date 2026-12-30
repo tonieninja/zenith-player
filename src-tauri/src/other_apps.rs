@@ -391,7 +391,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_installed_finds_nothing() {
+    fn nothing_installed() {
         let (_home, d) = home("none");
         assert!(found(&d).is_empty());
     }
@@ -494,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn wrappers_only_have_settings() {
+    fn wrapper_apps() {
         let (_home, d) = home("web");
         put(
             &d,

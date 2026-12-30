@@ -252,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn every_reason_has_a_text() {
+    fn reason_texts() {
         for kind in ["network", "component", "gone", "region", "restricted", "ratelimit", "bot", "age", ""] {
             for signed in [true, false] {
                 let key = reason(kind, signed).0;

@@ -374,7 +374,7 @@ mod tests {
     }
 
     #[test]
-    fn the_cheapest_split_wins() {
+    fn cheapest_split() {
         let words: Vec<(String, String)> = dict()
             .tokens("東京は、東abc?京")
             .into_iter()

@@ -1,12 +1,14 @@
 # Łatki w skopiowanych skrzynkach
 
+Miejsca zmian w kodzie są zwykle oznaczone „Zenith:”.
+
 ## i-slint-backend-winit 1.19.1
 
 - `renderer/bands.rs` (nowy) i `renderer/sw.rs`, `lib.rs`: na Windows renderer programowy rysuje tylko zmienione
   piksele, wierszami, do pasa 64 wierszy i kopiuje go BitBlt prosto na powierzchnię okna trzymaną przez DWM.
-  Bez tego softbuffer trzyma w procesie bufor wielkości okna (4K = 33 MB). Pomiar: okno 1080p 21,7 → 14,2 MB,
-  4K 63,2 → 32,7 MB, CPU bez zmian. Skutek uboczny: tryb wierszy pomija elementy `Path`, więc ikony są obrazkami.
-- Przy aktualizacji Slinta: skopiować nową wersję, przenieść te trzy zmiany (szukać „Zenith:”), zmierzyć ponownie.
+  softbuffer trzyma w procesie bufor wielkości okna (4K = 33 MB). Okno 1080p: 21,7 → 14,2 MB, 4K: 63,2 → 32,7 MB,
+  CPU bez zmian. Tryb wierszy pomija elementy `Path`, dlatego ikony są obrazkami.
+- Przy aktualizacji Slinta: skopiować nową wersję, przenieść te trzy zmiany, zmierzyć ponownie.
 
 ## Klatka na kilku wątkach (renderer/pool.rs, bands.rs, sw.rs; renderer-software: api.rs, lib.rs, scene.rs)
 
@@ -15,13 +17,12 @@
 wątek, a po ciężkiej klatce jeden na każde 1,5 ms jej malowania ze wszystkich wątków (`needed`), najwyżej cztery. Liczą
 kolejne pasy po 64 wiersze, a jeden z nich kopiuje do okna gotowe i dolicza pas, gdy żaden nie
 czeka (który: „Malowanie obok”). Bufor ma pas na wątek i jeden zapasowy. Poza Windows części trafiają prosto do bufora okna.
-Wątek bez wolnego pasa śpi do następnej kopii (`room`, `more`). Dawniej kręcił się w miejscu, przy przewijaniu listy ponad
-jedną trzecią swojego czasu, bo kopiowanie do okna trwa tyle co malowanie. Pomiar, 1080p przy 200 Hz: przewijanie listy
-98 → 78% jednego rdzenia, czas klatki bez zmian.
+Wątek bez wolnego pasa śpi do następnej kopii (`room`, `more`), wcześniej kręcił się w miejscu, przy przewijaniu
+listy ponad jedną trzecią swojego czasu. 1080p przy 200 Hz: przewijanie listy 98 → 78% jednego rdzenia, czas klatki bez zmian.
 Pas z kilkoma prostokątami idzie do okna jednym `BitBlt` z obszarem przycięcia: każde wywołanie to ok. 11 µs, a prostokąt 2 µs.
-Test `a_frame_drawn_in_parts_is_the_same_frame`. Pomiar, 1080p przy 200 Hz: klatka przewijania Głównej 5,7 → 4,7 ms.
+Klatka przewijania Głównej (1080p, 200 Hz) 5,7 → 4,7 ms. Test `a_frame_drawn_in_parts_is_the_same_frame`.
 Liczbę pasów wybiera `Bands::lanes` dla każdej klatki, a sekundę po ostatniej dużej (`CALM` w sw.rs) bufor znika i mała
-klatka zakłada jeden pas. Pomiar, 1080p w spoczynku: 2,34 → 0,47 MB, klatki przewijania bez zmian.
+klatka zakłada jeden pas. 1080p w spoczynku: 2,34 → 0,47 MB, klatki przewijania bez zmian.
 DC okna pasy trzymają od założenia do końca, jak softbuffer: `GetDC` w każdej klatce zajmował 0,15–0,25 ms. Szerokość pasa
 jest wielokrotnością 128 pikseli (`STEP`), bo przy rozciąganiu okna każdy krok zakładał bufor od nowa.
 Puste wektory narysowanej sceny (`spare`, `keep`, `Scene::recycle`) bierze następna klatka: rosły i znikały w każdej, co
@@ -32,8 +33,8 @@ dopiero po nim. Sama trwa 5-6 ms, więc na ekranie 200 Hz ruszona po odświeżen
 
 ## Okno na macOS (renderer/strips.rs, sw.rs, winitwindowadapter.rs)
 
-softbuffer daje na każdą klatkę pusty bufor (`age` = 0) i jeden obraz wielkości okna, więc słupki przy utworze (13 × 12 px,
-30 razy na sekundę) rysowały całe okno i wysyłały je do karty: przy 4K ok. 1 GB na sekundę (#17). `Strips` dzieli okno na
+softbuffer daje na każdą klatkę pusty bufor (`age` = 0) i jeden obraz wielkości okna. Słupki przy utworze (13 × 12 px,
+30 razy na sekundę) rysowały przez to całe okno, przy 4K ok. 1 GB na sekundę do karty (#17). `Strips` dzieli okno na
 warstwy po 32 wiersze i oddaje tylko te, których dotyka zmiana. Warstwy leżą w warstwie softbuffera, bo ona pilnuje
 rozmiaru i skali okna. Pas ma do trzech buforów `IOSurface` w sRGB: pisze do tego, którego system już nie czyta. Obraz
 z pamięci (`CGImage`) system przerysowywał na kolory ekranu na procesorze, co zajmowało tyle, co całe malowanie okna.
@@ -50,8 +51,8 @@ zamiast 6,944. Postęp animacji ma ułamek milisekundy: ucięty chwiał krokiem 
 
 ## Rytm klatek (frame_throttle.rs, winitwindowadapter.rs)
 
-Klatka ruszała razem z odświeżeniem, więc każda dłuższa niż odstęp (5 ms przy 200 Hz) traciła swoje. Teraz `Pace` rusza ją
-tak, żeby piksele trafiły do okna zaraz po odświeżeniu. Pierwsza klatka po wejściu nadal idzie od razu. `drawn()` woła
+`Pace` rusza klatkę tak, żeby piksele trafiły do okna zaraz po odświeżeniu. Gdy ruszała razem z nim, każda dłuższa niż
+odstęp (5 ms przy 200 Hz) traciła swoje. Pierwsza klatka po wejściu nadal idzie od razu. `drawn()` woła
 `WinitWindowAdapter::draw` po złożeniu klatki. Siatkę odświeżeń ustawia numer właśnie wysyłanej linii (`Screen`,
 D3DKMTGetScanLine). `DwmGetCompositionTimingInfo` zna tylko główny
 ekran, a po bezruchu przez ok. 100 ms podawał odstęp do 17% za długi i fazę z błędem do 1 ms. Linię czyta co 50 ms wątek
@@ -60,11 +61,10 @@ sterownik i wątek od nowa po kilka razy na sekundę. Gdy inny program zajmuje k
 200 Hz: 427 ms przestojów w 4 minuty, próba kontrolna bez sterownika 18 ms).
 
 - `phase`: przy 200 Hz piksele mają być gotowe 1 ms po odświeżeniu, a nie w połowie odstępu, więc na dłuższą klatkę
-  zostają 4 ms zamiast 2,5. Na ekranach do 125 Hz zostaje połowa odstępu.
-- `LEAD`: składanie rusza co najmniej 4 ms przed chwilą z `phase`. Po lekkich klatkach (2 ms) średnia kazała czekać do
-  ostatniej chwili, a cięższa po nich, zwykle dwa razy dłuższa, omijała odświeżenie. W scenariuszu i na 16 stronach
-  zostaje teraz co najmniej 1 ms zapasu, wcześniej bywało 0,3. Oddanie pikseli i tak wstrzymuje `not_before`, a pierwsza
-  klatka po wejściu nadal nie czeka. Przypadek w teście `frames_near_the_usual_time_keep_every_refresh`.
+  zostają 4 ms, było 2,5. Na ekranach do 125 Hz nadal połowa odstępu.
+- `LEAD`: składanie rusza co najmniej 4 ms przed chwilą z `phase`. Cięższa klatka po kilku lekkich (2 ms) omijała
+  odświeżenie. Zapas w scenariuszu i na 16 stronach: co najmniej 1 ms, wcześniej bywało 0,3. Oddanie pikseli wstrzymuje
+  `not_before`. Pierwsza klatka po wejściu nadal nie czeka. Test `frames_near_the_usual_time_keep_every_refresh`.
 - `not_before` (bands.rs): malowanie nie zaczyna się przed swoim odświeżeniem, bo klatka gotowa za wcześnie zastąpiłaby
   poprzednią, zanim ekran ją pokaże.
 - `frame_due`: klatka jest już wezwana, a okno jej nie złożyło. Szyna tekstu rysuje wtedy kolejny wiersz dopiero po niej,
@@ -94,13 +94,13 @@ Testy w `frame_throttle.rs` liczą zgubione odświeżenia dla podanych czasów s
 
 Usługa tekstowa Windows (MSCTF.dll) potrafi wysłać oknu z fokusem `WM_GETOBJECT` z `OBJID_CLIENT`, z jego własnego
 wątku. AccessKit brał to za czytnik ekranu i włączał się na stałe, a potem przebudowywał węzły drzewa po każdej zmianie
-w oknie. `probe::skip` zakłada procedurę nad AccessKit i odrzuca tylko to jedno pytanie: z wątku okna, gdy system nie
-zgłasza czytnika (`SPI_GETSCREENREADER`). Pytania z innych procesów i `UiaRootObjectId` idą dalej jak dotąd.
-Test: `app/tests/probe.rs`. Pomiar po takiej sondzie, 1280×800: pierwszy pas po kliknięciu „Odkrywaj” 28,1 → 9,9 ms,
-procesor na jeden obrót kółka 234 → 143 ms.
+w oknie. `probe::skip` zakłada procedurę nad AccessKit i odrzuca to pytanie, gdy przychodzi z wątku okna, a system nie
+zgłasza czytnika (`SPI_GETSCREENREADER`). Pytania z innych procesów i `UiaRootObjectId` idą dalej.
+Po takiej sondzie, 1280×800: pierwszy pas po kliknięciu „Odkrywaj” 28,1 → 9,9 ms, procesor na jeden obrót kółka
+234 → 143 ms. Test: `app/tests/probe.rs`.
 
 Drzewo włącza też jedno pytanie z dowolnego programu, więc `accesskit.rs` przebudowuje je dopiero 40 ms po zmianie
-(`SETTLE`) i raz dla wszystkich zmian z tego czasu. Wcześniej robił to przed klatką. Zmiana fokusu idzie od razu.
+(`SETTLE`), raz dla wszystkich zmian z tego czasu. Zmiana fokusu idzie od razu.
 
 ## Malowanie obok (renderer/bands.rs, sw.rs, lib.rs; renderer-software: scroll.rs)
 
@@ -126,21 +126,20 @@ krawędzi ekranu), klatka idzie jako `NewBuffer`, czyli w całości.
 `mirror(id, hwnd, Some(rect))` każe pasom kopiować piksele prostokąta okna przy każdym jego przerysowaniu;
 `mirror_take` oddaje kopię, gdy się zmieniła, a `on_mirror` woła się po takiej klatce. Menu i okna nad szyną tekstu
 (app/src/menus/popup_menu.rs) pokazuje kompozytor jako taką kopię, bo szyna leży nad treścią okna. Nowe lustro brudzi raz swój
-prostokąt (`blank`), żeby kopia nie zaczynała się od pustych pikseli. Szukać „Zenith:”.
+prostokąt (`blank`), żeby kopia nie zaczynała się od pustych pikseli.
 
 ## Przezroczyste okno (renderer/bands.rs, lib.rs)
 
 Pasy wymuszają pełną alfę pikseli, bo DWM bez rozmycia za oknem i tak jej nie używa. `translucent(true)` to wyłącza:
 przy szkle Mica/Acrylic (app/src/window/native_frame.rs) piksele idą z alfą premultiplikowaną, a puste rozmycie za oknem każe
-DWM ją uwzględnić. Zmiana stanu wymusza pełne przerysowanie. Szukać „Zenith:”.
+DWM ją uwzględnić. Zmiana stanu wymusza pełne przerysowanie.
 `translucent_window(hwnd, true)` robi to samo dla jednego okna (nakładka z tekstem nad pulpitem, app/src/lyrics/desktop_overlay.rs),
 bez ruszania głównego okna.
 
 ## Ikona paska zadań (winitwindowadapter.rs)
 
-Ikona okna ustawiona, zanim winit utworzy okno, szła tylko do atrybutu `window_icon` (WM_SETICON ICON_SMALL), więc
-pasek zadań i Alt+Tab nie miały dużej ikony. Teraz trafia też do `with_taskbar_icon`, jak przy istniejącym oknie.
-Szukać „Zenith:”.
+Ikona ustawiona, zanim winit utworzy okno, trafia też do `with_taskbar_icon`. Samo `window_icon` (WM_SETICON ICON_SMALL)
+zostawiało pasek zadań i Alt+Tab bez dużej ikony.
 
 ## Komponenty poza ekranem (lib.rs)
 
@@ -153,7 +152,7 @@ Kopia bez przykładów, testów, listy zmian i platform `android`, `ios`, `orbit
 
 - `platform_impl/windows/keyboard_layout.rs`, `warm_up`, wołane w `EventLoop::new`: tablica klawiszy (16 stanów
   modyfikatorów × 256 klawiszy, po dwa wywołania systemu) powstawała na wątku okna przy pierwszym fokusie, czyli zaraz po
-  pierwszej klatce, i zatrzymywała go na 6–20 ms. Liczy ją osobny wątek od początku pętli. Szukać „Zenith:”.
+  pierwszej klatce, i zatrzymywała go na 6–20 ms. Liczy ją osobny wątek od początku pętli.
 - `platform_impl/windows/event_loop.rs`, `WM_NCCALCSIZE`: pełny ekran włączony ze zmaksymalizowanego okna kończył się nad
   paskiem zadań (1920 × 1032), bo obszar okna był przycinany do `rcWork`. Na pełnym ekranie liczy się `rcMonitor`.
 - `platform_impl/windows/event_loop.rs`, `WM_NCACTIVATE`: okno bez ramki nie maluje jej wcale, bo na pełnym ekranie
@@ -168,7 +167,7 @@ Kopia bez przykładów, testów, listy zmian i platform `android`, `ios`, `orbit
 - `draw_functions.rs`, `text_coverage`: pokrycie glifów jasnego tekstu przez krzywą ^(1/2,4) przy mieszaniu.
   swash daje pokrycie liniowe, a WebView2 miesza krawędzie liter prawie w świetle liniowym, więc ten sam napis
   był o ~29% cieńszy niż we wzorcu (wycinki „Explore” i „Library” w pasku bocznym). Ciemny tekst bez zmian, do
-  kalibracji przy jasnym motywie. Szukać „Zenith:”.
+  kalibracji przy jasnym motywie.
 - `draw_functions.rs`, `draw_texture_line`: obraz RGB/RGBA rysowany w innej skali niż 1 jest próbkowany dwuliniowo
   (środki pikseli, premultiplied alfa), jak w przeglądarce. Najbliższy sąsiad szarpał powiększenie okładki karty
   przy hover i cofanie okładki przy pauzie. Obrazy w skali 1 idą starą, szybką ścieżką. Cztery piksele miesza `bilinear` na liczbach
@@ -194,7 +193,7 @@ Kopia bez przykładów, testów, listy zmian i platform `android`, `ios`, `orbit
 - `textlayout/sharedparley/shaping.rs`: każdy napis dostaje wariację `opsz` równą rozmiarowi czcionki w pikselach
   logicznych, tak jak `font-optical-sizing: auto` w Chromium. Bez tego Segoe UI Variable zostaje na domyślnym 10,5
   i duże napisy mają inne odstępy: tytuł karty Głównej (44 px) był w jednej linii o 6,5 px szerszy, w drugiej o 4 px
-  węższy niż we wzorcu. Szukać „Zenith:”.
+  węższy niż we wzorcu.
 - `textlayout/sharedparley/draw.rs` i `sharedparley.rs`: `zenith_probe_arm`/`zenith_probe_take`. Po uzbrojeniu
   najbliższe rysowanie tekstu zapisuje prostokąty wierszy i pozycje kursora parley dla podanych bajtów. Wymazywanie
   karaoke (app/src/lyrics/karaoke.rs) potrzebuje ich do zawijania i podświetlania słów, a Slint
@@ -211,13 +210,13 @@ Kopia bez przykładów, testów, listy zmian i platform `android`, `ios`, `orbit
 
 ## Ruch myszy (lib.rs `MOVES`, event_loop.rs)
 
-Winit łączy tylko ruchy, które już czekają w kolejce, więc mysz 1000 Hz obchodziła drzewo okna kilka razy na klatkę.
-Następny ruch czeka teraz na najbliższą klatkę albo 5 ms; klik, kółko i klawisz wysyłają go od razu.
+Następny ruch czeka na najbliższą klatkę albo 5 ms. Klik, kółko i klawisz wysyłają go od razu. Winit łączy tylko ruchy
+czekające już w kolejce i mysz 1000 Hz obchodziła drzewo okna kilka razy na klatkę.
 
 ## Kółko myszy (winitwindowadapter.rs)
 
 Na Windows ząbek kółka przewija o 100/3 px na linię razy `SPI_GETWHEELSCROLLLINES`, jak Chromium (domyślnie
-100 px). Slint brał stałe 60 px i ignorował ustawienie systemu. Inne systemy bez zmian. Szukać „Zenith:”.
+100 px). Slint brał stałe 60 px i ignorował ustawienie systemu. Inne systemy bez zmian.
 
 `precise_wheel`: gładzik i kółko o wysokiej rozdzielczości wysyłają ułamki ząbka. Idą 1:1 (`TouchPhase::Cancelled`
 bez gestu, czyli przesunięcie bez animacji), bo rozpęd daje im już system. Rozpoznanie trzyma się 250 ms, żeby
@@ -242,7 +241,7 @@ pełny ząbek w środku gestu nie uruchomił sprężyny.
 ## Po klatce (i-slint-backend-winit/renderer/bands.rs, lib.rs)
 
 `after_frame(hwnd, f)` woła `f` raz, zaraz po skopiowaniu najbliższej klatki do okna. Przejścia (app/src/graphics/page_transition.rs)
-biorą wtedy nowe piksele okna do warstwy kompozytora. Szukać „Zenith:”.
+biorą wtedy nowe piksele okna do warstwy kompozytora.
 
 `after_build(hwnd, f)` woła `f` raz, gdy okno złoży następną klatkę, i nie czeka na jej piksele, więc duża maluje się obok.
 Półki strony (app/src/views/explore.rs) wchodzą dzięki temu po jednej na klatkę.
@@ -257,14 +256,14 @@ więc okładki i odpowiedzi z sieci w tej samej klatce nie zmieściłyby się w 
   jak `Text`, bo komentarze w „Co gra” mają `line-height: 1.45`. Kompilator jest skopiowany bez `tests/` i `benches/`
   (i bez ich wpisów w Cargo.toml); działa tylko przy budowaniu.
 - `i-slint-core/textlayout/sharedparley/shaping.rs`: link w `StyledText` bez podkreślenia, jak `.comment-time`.
-  Linków używają tylko czasy w komentarzach. Szukać „Zenith:”.
+  Linków używają tylko czasy w komentarzach.
 
 ## Powiększenie interfejsu (winitwindowadapter.rs, lib.rs)
 
 `set_zoom(z)` mnoży skalę systemu przy tworzeniu okna i przy każdej zmianie DPI; rozmiary logiczne idące do winit
 rosną o ten sam mnożnik. Aplikacja po zmianie wysyła `ScaleFactorChanged` z `skala systemu × z`, więc okno zostaje
 tej samej wielkości, a treść układa się od nowa (jak zoom WebView). Najmniejszy rozmiar okna podaje się od nowa po
-każdej zmianie skali; bez tego przy 150% dało się je ścisnąć do 427 px i pasek nachodził na siebie. Szukać „Zenith:”.
+każdej zmianie skali; bez tego przy 150% dało się je ścisnąć do 427 px i pasek nachodził na siebie.
 
 ## Okno odbite dla pisma od prawej (i-slint-core, i-slint-renderer-software, i-slint-backend-winit)
 
@@ -280,13 +279,13 @@ odbijane jest tylko to, co przechodzi przez granicę okna:
   miejsce okienka IME; `accesskit.rs`: prostokąty dla czytnika ekranu.
 - `renderer/sw.rs` (`turned`): po zmianie strony dwie pełne klatki.
 
-Warstwy kompozytora i surowe zdarzenia winit leżą poza Slintem, więc odbija je aplikacja (`layers::flip_x`). Szukać „Zenith:”.
+Warstwy kompozytora i surowe zdarzenia winit leżą poza Slintem, więc odbija je aplikacja (`layers::flip_x`).
 
 ## Tab w oknie dialogowym (i-slint-core)
 
 `i_slint_core::set_modal(true)` zatrzymuje Tab w otwartym oknie dialogowym. `window.rs` (`branch_of`, `move_focus`)
 przyjmuje wtedy tylko elementy z tej samej warunkowej gałęzi drzewa co element z fokusem, więc fokus nie wchodzi pod
-okno. Szukać „Zenith:”.
+okno.
 
 ## Fokus po zamknięciu okna i odbite przerysowanie (i-slint-core, i-slint-renderer-software)
 
@@ -297,8 +296,8 @@ okno. Szukać „Zenith:”.
 
 ## Warstwa przewijania (i-slint-core: partial_renderer.rs, item_rendering.rs, flickable.rs; renderer-software: scroll.rs, lib.rs, api.rs, scene.rs, draw_functions.rs; renderer/sw.rs)
 
-Każde przesunięcie treści rysowało od nowa cały przewijany obszar, bo tło pod nią (poświaty, okładka) stoi w miejscu
-i pikseli okna nie da się po prostu przesunąć. Teraz ruszająca się treść `Flickable` ma własne piksele z alfą:
+Tło pod przewijaną treścią (poświaty, okładka) stoi w miejscu, pikseli okna nie da się po prostu przesunąć. Ruszająca się
+treść `Flickable` ma własne piksele z alfą:
 
 - `partial_renderer.rs` (`ScrollLayer`, `scrolls`): gdy treść przesunęła się o całe piksele ekranu, a okno przewijania
   stoi i ma ponad 100 tys. pikseli, jej elementy nie są brudne. Brudny jest odsłonięty pas i to, co naprawdę się zmieniło.
@@ -318,12 +317,12 @@ i pikseli okna nie da się po prostu przesunąć. Teraz ruszająca się treść 
 
 Gładzik i palec też przesuwają o całe piksele: ułamek czeka w `leftover` na następny ruch (`flickable.rs`, `scroll_move`,
 test `small_moves_add_up_to_whole_pixels`). Przesunięcie o ułamek piksela (rozpęd po puszczeniu palca), obrót, ruch
-albo zmiana rozmiaru samego okna przewijania idą starą drogą (test app/tests/redraw.rs). Szukać „Zenith:”.
+albo zmiana rozmiaru samego okna przewijania idą starą drogą (test app/tests/redraw.rs).
 
 ## Rogi przecięte krawędzią listy (renderer-software: lib.rs, `process_rectangle_impl`)
 
-`visit_flickable` przesuwa treść o 0,02 px, więc ucięcie kafelka wychodziło 0,98 zamiast 1 i obcinało się do zera: róg
-narysowany od nowa leżał o wiersz niżej niż przewinięty. Ucięcie liczy się teraz z zaokrąglonych krawędzi.
+Ucięcie kafelka liczy się z zaokrąglonych krawędzi. `visit_flickable` przesuwa treść o 0,02 px, wychodziło 0,98, obcinane
+do zera, i róg narysowany od nowa leżał o wiersz niżej.
 `app/tests/redraw.rs` wymaga, żeby klatka częściowa nie różniła się od pełnej ani jednym pikselem.
 
 ## Pamięć schowanego okna (renderer/sw.rs, renderer-software: api.rs, fonts/vectorfont.rs)
@@ -334,14 +333,14 @@ Pierwsza klatka po powrocie i tak jest pełna.
 
 ## Osiem brudnych prostokątów (i-slint-core: partial_renderer.rs; renderer-software: api.rs)
 
-Slint trzyma najwyżej trzy, a czwarty łączy z najbliższym. Otwarcie odtwarzacza zmienia naraz pozycję w panelu bocznym,
-pasek postępu, przycisk i tytuł źródła tekstu, więc każda klatka rysowała prostokąt na pół okna. `MAX_COUNT` to teraz 8,
-a prostokąty, których suma nic nie dokłada, łączą się od razu (`add_box`, test `small_dirty_regions`).
+`MAX_COUNT` to 8, w Slincie trzy, a czwarty łączy się z najbliższym. Otwarcie odtwarzacza zmienia naraz kilka odległych
+miejsc i każda klatka rysowała pół okna. Prostokąty, których suma nic nie dokłada, łączą się od razu (`add_box`, test
+`small_dirty_regions`).
 
 ## Omijanie drzew, w których nic się nie zmieniło (i-slint-core: partial_renderer.rs, item_tree.rs, properties.rs)
 
-Każda klatka, nawet ruch paska postępu o piksel, pytała o miejsce każdego elementu okna: na Głównej ponad połowa czasu
-wątku okna podczas grania. Teraz każde drzewo (`if`, wiersz `for`, treść okna) ma własne śledzenie właściwości (`Still`):
+Każde drzewo (`if`, wiersz `for`, treść okna) ma własne śledzenie właściwości (`Still`). Bez tego klatka pyta o miejsce
+każdego elementu okna, na Głównej to ponad połowa czasu wątku okna podczas grania.
 
 - drzewo odwiedzone na czysto, w tym samym miejscu, z tym samym przycięciem i kolejnością, klatka omija w całości,
   a zmiana w środku brudzi jego śledzenie, śledzenie drzew nad nim i okno;
@@ -357,36 +356,33 @@ wątku okna podczas grania. Teraz każde drzewo (`if`, wiersz `for`, treść okn
 
 `visit_trees` to `visit_items` z miejscem na tę decyzję, `evaluate_steady` pilnuje zmian w trakcie odwiedzin
 (test `a_change_during_the_visit_is_noticed`). `app/tests/redraw.rs` porównuje 1500 losowych klatek częściowych z pełnymi.
-Szukać „Zenith:”.
 
 ## Ikona zasobnika wraca sama (i-slint-core: items/system_tray/windows.rs)
 
-`update()` próbuje `NIM_MODIFY`, a gdy pasek nie zna ikony, dodaje ją przez `NIM_ADD`. Bez tego ikona odrzucona przy
-starcie (pasek jeszcze nie gotowy) nie pokazywała się już do końca pracy programu.
+`update()` próbuje `NIM_MODIFY`, a gdy pasek nie zna ikony, dodaje ją przez `NIM_ADD`. Przy starcie pasek bywa jeszcze
+niegotowy, odrzucona ikona nie pokazywała się już do końca pracy programu.
 
 ## Spowolnienie animacji czytane raz (i-slint-core: animations.rs)
 
-`SLINT_SLOW_ANIMATIONS` jest brane ze środowiska przy pierwszym pytaniu, a nie w każdej klatce: na Windowsie każdy
-odczyt to przydział pamięci i przejście przez wszystkie zmienne.
+`SLINT_SLOW_ANIMATIONS` jest brane ze środowiska raz. Slint czyta je w każdej klatce, na Windowsie to za każdym razem
+przydział pamięci i przejście przez wszystkie zmienne.
 
 ## Animacja bez zmiany wartości (i-slint-core: properties_animations.rs)
 
-Slint pomija animację, gdy cel jest ten sam co poprzednio, ale przy pierwszej zmianie poprzedniego nie ma. Każdy świeży
-wiersz listy „przechodził” więc 150 ms z tła przezroczystego w przezroczyste i malował się co klatkę. Teraz nie rusza też
-animacja, której cel równa się obecnej wartości, chyba że sprężyna niesie prędkość. Test: `same_value_no_animation`.
+Nie rusza animacja, której cel równa się obecnej wartości, chyba że sprężyna niesie prędkość. Slint porównuje tylko z
+poprzednim celem, a przy pierwszej zmianie go nie ma: świeży wiersz listy malował się 150 ms co klatkę, z tła
+przezroczystego w przezroczyste. Test: `same_value_no_animation`.
 
-Skończona animacja zostawała też zależna od zegara, więc w następnej klatce element malował się drugi raz z tą samą wartością.
-Przy przezroczystości całej strony (`fresh`, 0 ms pod zasłoną) było to 1,5 mln pikseli w klatce tuż po otwarciu listy.
-Ostatni krok (`step`) zegara już nie śledzi. Test: `finished_animation_stops`.
+Ostatni krok (`step`) nie śledzi już zegara. Inaczej element maluje się w następnej klatce drugi raz z tą samą wartością,
+przy otwarciu listy (`fresh`, 0 ms pod zasłoną) 1,5 mln pikseli. Test: `finished_animation_stops`.
 
 ## Wciśnięcie krótsze niż klik (i-slint-core: animations.rs, window.rs, properties_animations.rs)
 
-Klik trwa ok. 90 ms, animacja przycisku 150 ms. Praca po puszczeniu (7–14 ms) ucinała ją i gubiła 1–2 klatki.
-Animacje zaczęte wciśnięciem trwają najwyżej 60 ms, sprężynowe 40 ms (dobiegają końca ok. 1,4 raza później).
+Animacje zaczęte wciśnięciem trwają najwyżej 60 ms, sprężynowe 40 ms (dobiegają końca ok. 1,4 raza później). Klik to
+ok. 90 ms, dawne 150 ms ucinała praca po puszczeniu (7–14 ms) i ginęły 1–2 klatki.
 Test: `press_and_release`.
 
 ## Ramka z gradientem (renderer-software: scene.rs, lib.rs, draw_functions.rs)
 
-Ramka brała pierwszą barwę gradientu. Teraz pionowy gradient z trzech barw (0, 50 i 100%) na zaokrąglonym prostokącie daje
-jasną górę, ciemniejszy środek i jaśniejszy dół, jak krawędź szkła w stylu Clear Glass. Barwa jest stała w wierszu
-(`RoundedRectangle::border_at`), więc rysowanie kosztuje tyle samo.
+Pionowy gradient z trzech barw (0, 50 i 100%) na ramce zaokrąglonego prostokąta, dla krawędzi szkła w Clear Glass. Slint
+bierze tylko pierwszą barwę. Barwa jest stała w wierszu (`RoundedRectangle::border_at`), koszt bez zmian.
