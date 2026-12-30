@@ -99,6 +99,7 @@ pub(crate) fn forget(exe: &Path) {
 #[cfg(windows)]
 mod imp {
     use super::{has_minimized, State, NAME};
+    use crate::wide;
     use windows_sys::Win32::System::Registry::{
         RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ,
         RRF_RT_REG_BINARY, RRF_RT_REG_SZ,
@@ -107,10 +108,6 @@ mod imp {
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const APPROVED: &str =
         r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain([0]).collect()
-    }
 
     fn read(key: &str, flags: u32) -> Option<Vec<u8>> {
         let (key, name) = (wide(key), wide(NAME));

@@ -1,4 +1,6 @@
 use crate::diag::{Entry, Level};
+#[cfg(windows)]
+use crate::wide;
 use serde_json::json;
 use std::path::Path;
 use std::time::Duration;
@@ -215,11 +217,6 @@ pub fn take_installer_choice() {
         // SAFETY: obie nazwy kończą się zerem i żyją dłużej niż wywołanie
         unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) };
     }
-}
-
-#[cfg(windows)]
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
 }
 
 #[cfg(windows)]

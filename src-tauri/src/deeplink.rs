@@ -52,16 +52,13 @@ pub(crate) use imp::{forget_app, set as set_user_value};
 
 #[cfg(windows)]
 mod imp {
+    use crate::wide;
     use windows_sys::Win32::System::Registry::{
         RegCloseKey, RegCreateKeyW, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW,
         RegSetValueExW, HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
     };
 
     const KEY: &str = r"Software\Classes\zenith";
-
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain([0]).collect()
-    }
 
     pub fn set(path: &str, name: &str, value: &str) -> Result<(), String> {
         let mut key: HKEY = std::ptr::null_mut();

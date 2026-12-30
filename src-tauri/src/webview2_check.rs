@@ -1,4 +1,4 @@
-use std::os::windows::ffi::OsStrExt;
+use crate::wide;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND,
 };
@@ -6,13 +6,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const BOOTSTRAPPER_URL: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 const MIN_MAJOR: u32 = 111;
 const MANUAL_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
-
-fn wide(s: &str) -> Vec<u16> {
-    std::ffi::OsStr::new(s)
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect()
-}
 
 fn major(version: &str) -> Option<u32> {
     version.trim().split('.').next()?.parse().ok()
@@ -46,7 +39,7 @@ fn signed(path: &std::path::Path) -> bool {
         WTD_CHOICE_FILE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY,
         WTD_UI_NONE,
     };
-    let p = wide(&path.to_string_lossy());
+    let p = wide(path);
     let mut file = WINTRUST_FILE_INFO {
         cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
         pcwszFilePath: p.as_ptr(),

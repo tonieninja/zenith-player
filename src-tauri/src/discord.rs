@@ -1,7 +1,8 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
+use crate::db::now_ms;
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -110,13 +111,6 @@ fn url_encode(input: &str) -> String {
     out
 }
 
-fn now_millis() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
-
 fn set_status(s: String) {
     *STATUS.lock().unwrap_or_else(|p| p.into_inner()) = s;
 }
@@ -151,7 +145,7 @@ fn reply_for(v: &Value, nonce: &str) -> Option<Result<(), String>> {
 }
 
 fn exchange(client: &mut DiscordIpcClient, mut cmd: Value) -> Result<Result<(), String>, String> {
-    let nonce = format!("{}-{}", now_millis(), NONCE.fetch_add(1, Ordering::Relaxed));
+    let nonce = format!("{}-{}", now_ms(), NONCE.fetch_add(1, Ordering::Relaxed));
     cmd["nonce"] = json!(nonce);
     client.send(cmd, 1).map_err(|e| e.to_string())?;
     loop {
@@ -346,7 +340,7 @@ async fn off_runtime(
 fn update_presence(guard: &mut Option<Conn>, payload: &PresencePayload) -> Result<(), String> {
     ensure_connected(guard, &payload.client_id)?;
     let look = Look::of(crate::prefs::value);
-    set_activity(guard, build_activity(payload, &look, now_millis()))
+    set_activity(guard, build_activity(payload, &look, now_ms()))
 }
 
 pub fn discord_update_presence(payload: PresencePayload) -> Result<(), String> {

@@ -112,7 +112,7 @@ pub fn client_id() -> String {
     crate::prefs::value(CLIENT_KEY)
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
-        .or_else(|| option_env!("VITE_SPOTIFY_CLIENT_ID").map(|v| v.trim().to_string()))
+        .or_else(|| option_env!("ZENITH_SPOTIFY_CLIENT_ID").map(|v| v.trim().to_string()))
         .unwrap_or_default()
 }
 

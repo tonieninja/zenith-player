@@ -1,3 +1,4 @@
+use crate::db::now_ms;
 use crate::native_audio::headless;
 use crate::relay::{self, Room};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
@@ -318,7 +319,7 @@ pub(crate) fn on_message(topic: &str, msg: &str) {
             return None;
         }
         let v = relay::open_raw(&s.room, AAD, msg)?;
-        relay::fresh(&mut s.seen, &v, relay::now_ms()).then_some((v, s.host))
+        relay::fresh(&mut s.seen, &v, now_ms()).then_some((v, s.host))
     });
     let Some((v, host)) = got.flatten() else {
         return;
@@ -375,7 +376,7 @@ fn follow(v: Value) {
                 "track": t,
                 "next": v["next"].as_array().into_iter().flatten()
                     .filter_map(|t| relay::slim(t, false)).take(NEXT).collect::<Vec<_>>(),
-                "position": expected(&v, relay::now_ms()),
+                "position": expected(&v, now_ms()),
             })
             .to_string(),
             true,
@@ -397,7 +398,7 @@ fn align(v: &Value) {
     if (st["playing"] == true) != play {
         headless::api_command(&json!({ "cmd": if play { "play" } else { "pause" } }));
     }
-    let want = expected(v, relay::now_ms());
+    let want = expected(v, now_ms());
     let off = (st["position"].as_f64().unwrap_or(0.0) - want).abs();
     if known && off > DRIFT {
         headless::api_command(&json!({ "cmd": "seek", "value": want }));

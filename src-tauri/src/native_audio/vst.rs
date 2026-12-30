@@ -1,3 +1,4 @@
+use crate::wide;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -60,11 +61,6 @@ fn text(s: &[c_char]) -> String {
     String::from_utf8_lossy(&b).trim().to_string()
 }
 
-fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
-    use std::os::windows::ffi::OsStrExt;
-    s.encode_wide().chain([0]).collect()
-}
-
 fn hex(id: &TUID) -> String {
     id.iter().map(|b| format!("{:02x}", *b as u8)).collect()
 }
@@ -96,7 +92,7 @@ fn module(path: &Path) -> PathBuf {
 }
 
 fn factory(path: &Path) -> Result<ComPtr<IPluginFactory>, String> {
-    let file = wide(module(path).as_os_str());
+    let file = wide(module(path));
     // SAFETY: ścieżka kończy się zerem, podpisy funkcji są z opisu VST3 i żyją tak długo jak biblioteka
     unsafe {
         let dirs = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS;
@@ -961,7 +957,7 @@ impl Plugin {
                 } else {
                     0
                 };
-            let title = wide(self.saved.what.name.as_ref());
+            let title = wide(&self.saved.what.name);
             let inst = GetModuleHandleW(std::ptr::null());
             let w = CreateWindowExW(
                 0,
@@ -1086,7 +1082,7 @@ unsafe fn restore(
 fn class() -> *const u16 {
     static NAME: OnceLock<Vec<u16>> = OnceLock::new();
     NAME.get_or_init(|| {
-        let name = wide("ZenithVst".as_ref());
+        let name = wide("ZenithVst");
         // SAFETY: nazwa żyje do końca programu
         unsafe {
             let inst = GetModuleHandleW(std::ptr::null());

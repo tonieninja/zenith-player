@@ -1,8 +1,8 @@
-use std::ffi::{c_void, OsStr};
+use crate::wide;
+use std::ffi::c_void;
 use std::fs::File;
 use std::marker::PhantomData;
 use std::mem::{size_of, size_of_val, zeroed};
-use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -108,10 +108,6 @@ impl Drop for Attributes<'_> {
         // SAFETY: bufor żyje, a Attributes powstaje tylko z listy, którą new() zainicjował
         unsafe { DeleteProcThreadAttributeList(self.ptr()) };
     }
-}
-
-fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
-    s.as_ref().encode_wide().chain([0]).collect()
 }
 
 fn check(ok: i32) -> Result<(), String> {

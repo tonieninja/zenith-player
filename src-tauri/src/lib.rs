@@ -259,6 +259,12 @@ pub fn unpack(packed: &[u8]) -> String {
     std::io::read_to_string(flate2::read::DeflateDecoder::new(packed)).expect("packed by build.rs")
 }
 
+#[cfg(windows)]
+pub(crate) fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    s.as_ref().encode_wide().chain([0]).collect()
+}
+
 pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -1,5 +1,6 @@
 // pilot i przenoszenie odtwarzania między komputerami przez internet
 
+use crate::db::now_ms;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use base64::Engine;
 use futures_util::StreamExt;
@@ -9,7 +10,7 @@ use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 pub const DEFAULT_SERVER: &str = "https://ntfy.sh";
 const PAGE: &str = "https://zenithplayer.me/remote/";
@@ -206,13 +207,6 @@ pub fn init() {
         crate::rt::spawn(crate::sync::run(gen().subscribe()));
         event("peers", "");
     }
-}
-
-pub(crate) fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 pub(crate) fn seal(room: &Room, aad: &str, v: &Value) -> Option<String> {

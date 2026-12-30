@@ -70,7 +70,7 @@ pub fn claim(id: &str, on_second: Handler) -> bool {
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use std::os::windows::ffi::OsStrExt;
+    use crate::wide;
     use windows_sys::Win32::Foundation::{
         CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HWND,
         INVALID_HANDLE_VALUE, LPARAM, LRESULT, WPARAM,
@@ -95,13 +95,6 @@ mod imp {
 
     const GENERIC_WRITE: u32 = 0x4000_0000;
     const OLD_DATA: usize = 1543;
-
-    fn wide(s: &str) -> Vec<u16> {
-        std::ffi::OsStr::new(s)
-            .encode_wide()
-            .chain(Some(0))
-            .collect()
-    }
 
     pub(super) fn pipe_name(id: &str) -> Vec<u16> {
         let mut session = 0u32;

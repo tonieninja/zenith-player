@@ -88,7 +88,6 @@ playwright/.auth/
 *.password
 .env
 .env.*
-!.env.example
 
 # Accidental local dumps
 qa-*.png
