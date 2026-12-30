@@ -1,3 +1,5 @@
+use crate::json_str as s;
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, MenuItem, Nav, Pm, PmList, PmTrack};
 use crate::views::collection::Spot;
@@ -9,6 +11,7 @@ use std::future::Future;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use zenith_player_lib::innertube::to_plain_playlist_id as plain;
 use zenith_player_lib::{self as zp, innertube};
 
 const COVER_HUES: [f32; 8] = [262.0, 218.0, 330.0, 188.0, 24.0, 145.0, 290.0, 205.0];
@@ -91,18 +94,6 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         f(&w);
     }
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
-
-fn s(v: &Value, k: &str) -> String {
-    v[k].as_str().unwrap_or_default().to_string()
-}
-
-fn plain(id: &str) -> &str {
-    id.strip_prefix("VL").unwrap_or(id)
 }
 
 fn same(a: &str, b: &str) -> bool {

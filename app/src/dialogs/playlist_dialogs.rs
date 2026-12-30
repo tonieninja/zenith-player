@@ -1,4 +1,5 @@
 use crate::dialogs::form_dialog::{self, field, Kind};
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Form, FormField, MenuItem, Nav};
 use serde_json::{json, Value};
@@ -11,10 +12,6 @@ const PRIVACY: [(&str, &str); 3] = [("PRIVATE", "npPrivate"), ("UNLISTED", "npUn
 thread_local! {
     static DRAFT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static CHOSEN: Cell<usize> = const { Cell::new(0) };
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 pub fn playlist(w: &AppWindow) {

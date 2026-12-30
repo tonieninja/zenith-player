@@ -1,5 +1,6 @@
 use crate::graphics::covers;
 use crate::graphics::text_painter::{Painter, Tile};
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Form, Theme};
 use image::RgbImage;
@@ -27,10 +28,6 @@ const FRAMES: usize = 24;
 const FRAME_MS: u16 = 80;
 const GIF_SIDE: u32 = 540;
 pub const QUOTE_MAX: usize = 140;
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 fn white(a: f32) -> slint::Color {
     slint::Color::from_argb_f32(a, 1.0, 1.0, 1.0)

@@ -4,6 +4,7 @@ pub mod gpu_player;
 #[cfg_attr(windows, allow(dead_code))]
 mod software_decoder;
 
+use crate::locale::tr;
 use crate::ui::{AppWindow, Nav, Playing};
 use serde_json::Value;
 use slint::ComponentHandle;
@@ -56,10 +57,6 @@ fn discard(path: PathBuf) {
     if std::fs::remove_file(&path).is_err() && path.exists() {
         TRASH.with(|t| t.borrow_mut().push(path));
     }
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 pub(crate) fn window() -> Option<AppWindow> {

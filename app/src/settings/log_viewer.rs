@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::settings::monospace_text::Mono;
 use crate::ui::{SetRow, Settings};
 use slint::ComponentHandle;
@@ -22,10 +23,6 @@ struct St {
 
 thread_local! {
     static ST: RefCell<St> = RefCell::default();
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 pub fn level() -> zp::LogLevel {

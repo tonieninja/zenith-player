@@ -1,4 +1,5 @@
 use crate::graphics::covers::{self, Size};
+use crate::locale::tr;
 use crate::ui::{AppWindow, Now, Playing, QuickRow, QuickWindow, Theme};
 use crate::window::secondary_windows::Screen;
 use i_slint_backend_winit::WinitWindowAccessor;
@@ -46,10 +47,6 @@ thread_local! {
     static NEXT_M: Rc<VecModel<QuickRow>> = Rc::default();
     static CLOSED: Cell<Option<Instant>> = const { Cell::new(None) };
     static CLICKED: Cell<Option<Instant>> = const { Cell::new(None) };
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn with_main(f: impl FnOnce(&AppWindow)) {

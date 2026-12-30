@@ -1,4 +1,5 @@
 use crate::graphics::covers::{self, Size};
+use crate::json_str as s;
 use crate::library::recommendations::{radio_id, MAX_SEEDS};
 use crate::ui::{AppWindow, Keys, RadioHit, RadioMany};
 use serde_json::{json, Value};
@@ -22,10 +23,6 @@ struct St {
 thread_local! {
     static ST: RefCell<St> = RefCell::default();
     static HIT_ROWS: Rc<VecModel<RadioHit>> = Rc::default();
-}
-
-fn s(v: &Value, k: &str) -> String {
-    v[k].as_str().unwrap_or("").to_string()
 }
 
 pub fn open(w: &AppWindow, seeds: Vec<Value>) {

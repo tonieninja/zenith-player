@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Nav};
 use serde_json::{json, Value};
@@ -10,7 +11,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use zenith_player_lib::i18n::Texts;
+use zenith_player_lib::innertube::to_plain_playlist_id as plain;
 use zenith_player_lib::native_audio::headless;
+use zenith_player_lib::valid_id as is_video;
 use zenith_player_lib::{self as zp, innertube};
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -25,10 +28,6 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         f(&w);
     }
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 pub fn open_from() {
@@ -73,20 +72,9 @@ pub fn card(entry: &str) -> Option<Value> {
     CARDS.with(|m| m.borrow().get(entry).cloned())
 }
 
-fn plain(id: &str) -> &str {
-    id.strip_prefix("VL").unwrap_or(id)
-}
-
 fn has_page(id: &str) -> bool {
     let p = plain(id);
     !p.starts_with("RD") || p.starts_with("RDCLAK") || p.starts_with("RDTMAK") || p == "RDPN"
-}
-
-fn is_video(id: &str) -> bool {
-    id.len() == 11
-        && id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 fn own_page(id: &str) -> bool {

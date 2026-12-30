@@ -37,9 +37,9 @@ use parse::{
 };
 
 pub use pages::*;
-pub use parse::is_generated_mix_id;
 pub(crate) use parse::is_video_id;
 pub use parse::UPLOADED_TYPE;
+pub use parse::{is_generated_mix_id, to_plain_playlist_id};
 pub use search::{
     find_on_youtube_native, near_search, search_filter_native, search_page_native,
     suggestions_native, video_twin_native,

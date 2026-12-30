@@ -2,6 +2,8 @@ pub mod po_token;
 pub mod sign_in;
 
 use crate::account::sign_in::{Job, Login, Said};
+use crate::json_str as s;
+use crate::locale::tr;
 use crate::notifications::toast::Tone;
 use crate::ui::{SetItem, SetRow};
 use serde_json::Value;
@@ -30,10 +32,6 @@ thread_local! {
     static ERROR: RefCell<String> = RefCell::default();
     static CHANNELS: RefCell<Option<Channels>> = const { RefCell::new(None) };
     static FACES: RefCell<Vec<Image>> = const { RefCell::new(Vec::new()) };
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 pub fn remember() -> bool {
@@ -392,10 +390,6 @@ fn channel_row() -> SetRow {
         items: ModelRc::new(VecModel::from(items)),
         ..row("channel")
     }
-}
-
-fn s(v: &Value, k: &str) -> String {
-    v[k].as_str().unwrap_or_default().to_string()
 }
 
 fn channel_pick(i: usize) {

@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 use zenith_player_lib as zp;
@@ -32,10 +33,6 @@ fn plural(lang: &str, n: i64) -> usize {
         ("fr" | "pt-BR" | "es" | "it", _) if million => 4,
         _ => 5,
     }
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 pub fn tracks_label(n: usize) -> String {

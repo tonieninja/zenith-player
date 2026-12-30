@@ -592,7 +592,7 @@ fn elevated(tool: &str, flag: &str, file: &Path, relaunch: bool) -> std::io::Res
         .map(|_| ())
 }
 
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut s = path.as_os_str().to_owned();
     s.push(".");
     s.push(suffix);

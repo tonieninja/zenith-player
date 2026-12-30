@@ -1,4 +1,5 @@
 use crate::graphics::covers::{self, Size};
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::player::now_playing::video_id;
 use crate::ui::{AppWindow, MenuItem, Recent, RecentTile};
@@ -22,10 +23,6 @@ thread_local! {
     static SHOWN: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
     static ROWS: Rc<VecModel<RecentTile>> = Rc::default();
     static GEN: Cell<u64> = const { Cell::new(0) };
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {

@@ -1,5 +1,6 @@
 use crate::dialogs::form_dialog::{self, Kind};
 use crate::dialogs::share_card::receipt;
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Form, MenuItem, RecapHour, RecapTile, Rhythm, RhythmDay, RhythmMonth};
 use serde_json::Value;
@@ -7,10 +8,6 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use zenith_player_lib as zp;
 
 pub type Day = (i32, u32, u32);
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 pub fn ymd(text: &str) -> Option<Day> {
     let mut p = text.trim().split(['-', '.', '/']);

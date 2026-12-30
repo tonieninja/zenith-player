@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::menus::popup_menu::SEP;
 use crate::menus::track_menu::item;
 use crate::notifications::toast::{self, Tone};
@@ -5,10 +6,6 @@ use crate::ui::AppWindow;
 use serde_json::{json, Value};
 use slint::ComponentHandle;
 use zenith_player_lib as zp;
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")

@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::ui::{SetItem, SetRow};
 use slint::{ModelRc, VecModel};
 use std::cell::RefCell;
@@ -5,10 +6,6 @@ use zenith_player_lib::{self as zp, filters, native_audio::headless, prefs};
 
 thread_local! {
     static DRAFT: RefCell<String> = const { RefCell::new(String::new()) };
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn save(list: &[String]) {

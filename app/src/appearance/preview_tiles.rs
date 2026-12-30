@@ -1,9 +1,10 @@
 use crate::appearance::theme::Tokens;
 use crate::appearance::{color_tiles, tile_source, tokens_with};
+use crate::locale::tr;
 use crate::settings;
 use crate::ui::{PickLook, PickOpt, PickSet};
 use slint::{Model, ModelRc, VecModel};
-use zenith_player_lib::{self as zp, prefs};
+use zenith_player_lib::prefs;
 
 pub const LOOK: [&str; 4] = ["theme", "skin", "colors", "player-layout"];
 pub const SOUND: [&str; 3] = ["audio-quality", "loudness", "transitions"];
@@ -20,10 +21,6 @@ const NORM: &str = "loudness-normalization";
 const NORM_LEVEL: &str = "zenith_norm_level";
 const GAPLESS: &str = "zenith_gapless_albums";
 const AUTOMIX: &str = "zenith_automix";
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 fn look(skin: crate::appearance::window_style::Skin, t: &Tokens) -> PickLook {
     PickLook {

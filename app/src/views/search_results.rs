@@ -1,4 +1,7 @@
 use crate::graphics::covers::{self, Size};
+use crate::json_str as s;
+use crate::library::type_label;
+use crate::locale::tr;
 use crate::ui::{AppWindow, Nav, ResultItem, Results, SearchFix};
 use serde_json::Value;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
@@ -48,27 +51,6 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         f(&w);
     }
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
-
-fn s(v: &Value, k: &str) -> String {
-    v[k].as_str().unwrap_or("").to_string()
-}
-
-fn type_label(t: &Value) -> String {
-    let key = match (t.get("show").is_some(), t["type"].as_str().unwrap_or("")) {
-        (true, _) => "typeEpisode",
-        (_, "album") => "typeAlbum",
-        (_, "playlist") => "typePlaylist",
-        (_, "artist") => "typeArtist",
-        (_, "profile") => "typeProfile",
-        (_, "podcast") => "typePodcast",
-        _ => "typeTrack",
-    };
-    zp::i18n::upper(&tr(key))
 }
 
 fn subtitle(t: &Value) -> String {

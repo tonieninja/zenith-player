@@ -1,4 +1,6 @@
 use crate::graphics::covers::{self, CoverKey, Size};
+use crate::json_str as s;
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Browse, BrowseRow, Card, Nav, Now, ResultItem, Section, Shelf, Song};
 use serde_json::{json, Value};
@@ -82,14 +84,6 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         f(&w);
     }
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
-
-fn s(v: &Value, k: &str) -> String {
-    v[k].as_str().unwrap_or("").to_string()
 }
 
 fn is_artist(id: &str) -> bool {

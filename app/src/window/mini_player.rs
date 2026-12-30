@@ -1,4 +1,5 @@
 use crate::appearance::theme::Tokens;
+use crate::locale::tr;
 use crate::lyrics::view::MiniLines;
 use crate::ui::{AppWindow, MiniWindow, Now, Playing, Theme};
 use crate::window::secondary_windows::Screen;
@@ -99,10 +100,6 @@ pub fn spot(pos: (i32, i32), old: (i32, i32), size: (i32, i32), area: Place) -> 
         x.min(area.x + area.w - size.0).max(area.x),
         pos.1.min(area.y + area.h - size.1).max(area.y),
     )
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn flag(key: &str, default: bool) -> bool {

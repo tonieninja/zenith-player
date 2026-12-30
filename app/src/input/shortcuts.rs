@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::ui::{AppWindow, Keys, Nav, Now, Queue, SetItem, SetRow};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -215,10 +216,6 @@ fn label(id: &str) -> &'static str {
         "nerd-stats" => "nerdStats",
         _ => "pluginName_keyboard-shortcuts",
     }
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 pub fn rows() -> Vec<SetRow> {

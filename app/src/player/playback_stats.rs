@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::ui::{AppWindow, Nerd, NerdRow};
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
@@ -8,10 +9,6 @@ const DASH: &str = "—";
 
 thread_local! {
     static TICK: Timer = Timer::default();
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn khz(hz: f64) -> String {

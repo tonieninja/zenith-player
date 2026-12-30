@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{SetHit, SetRow, SetSource};
 use slint::{ModelRc, VecModel};
@@ -306,10 +307,6 @@ fn signed(db: f64) -> String {
     } else {
         db.to_string()
     }
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 pub fn presets() -> (Vec<(String, String)>, String) {

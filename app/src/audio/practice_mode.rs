@@ -1,9 +1,10 @@
+use crate::locale::tr;
 use crate::ui::{AppWindow, Fx};
 use slint::{ComponentHandle, Model, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 use zenith_player_lib::native_audio::{headless, set_parts};
-use zenith_player_lib::{self as zp, practice};
+use zenith_player_lib::practice;
 
 const STEPS: i32 = 20;
 
@@ -26,10 +27,6 @@ thread_local! {
         rate: String::new(),
         levels: [STEPS; 4],
     }) };
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn current() -> String {

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::host::Dirs;
-use crate::updater::{kind, Kind};
+use crate::updater::{kind, with_suffix, Kind};
 
 const FOLDER: &str = "Zenith data";
 const AWAY: &str = "other computers";
@@ -196,13 +196,6 @@ pub fn cleanup_old_exe() {
 
 pub(crate) fn managed() -> bool {
     cfg!(windows) && !cfg!(debug_assertions) && kind() == Kind::Managed
-}
-
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
-    let mut s = path.as_os_str().to_owned();
-    s.push(".");
-    s.push(suffix);
-    PathBuf::from(s)
 }
 
 #[cfg(test)]

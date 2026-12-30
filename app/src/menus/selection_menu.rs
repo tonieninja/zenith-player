@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::menus::track_menu::{hide, item};
 use crate::notifications::toast::{self, Tone};
 use crate::player::queue::tracks_label;
@@ -8,10 +9,6 @@ use zenith_player_lib as zp;
 
 const ACTS: [&str; 10] =
     ["next", "queue", "like", "remove", "hide-here", "hide-all", "download", "export", "tags", "collection:new"];
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 fn id(t: &Value) -> &str {
     t["id"].as_str().unwrap_or("")

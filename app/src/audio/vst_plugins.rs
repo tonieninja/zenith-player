@@ -1,6 +1,7 @@
+use crate::locale::tr;
 use crate::ui::SetRow;
 use std::cell::RefCell;
-use zenith_player_lib::{self as zp, native_audio::vst};
+use zenith_player_lib::native_audio::vst;
 
 const ID: &str = "vst";
 
@@ -12,10 +13,6 @@ struct St {
 
 thread_local! {
     static ST: RefCell<St> = RefCell::default();
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn error(raw: &str) -> String {

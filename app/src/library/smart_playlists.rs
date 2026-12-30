@@ -1,4 +1,6 @@
 use crate::dialogs::form_dialog::{self, field, Kind};
+use crate::json_str as text;
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Form, Lib, MenuItem};
 use serde_json::{json, Value};
@@ -55,10 +57,6 @@ const PERIODS: [(&str, [&str; 5]); 28] = [
     ("nb", ["7 dager", "1 måned", "3 måneder", "6 måneder", "1 år"]),
     ("fi", ["7 päivää", "1 kuukausi", "3 kuukautta", "6 kuukautta", "1 vuosi"]),
 ];
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 fn days_for(pick: &str) -> &'static [i64] {
     if pick == "forgotten" {
@@ -199,10 +197,6 @@ pub fn open(w: &AppWindow, coll: Option<&Value>) {
     f.set_ok(tr("libSave").into());
     refresh(w);
     f.set_open(true);
-}
-
-fn text(v: &Value, k: &str) -> String {
-    v[k].as_str().unwrap_or("").to_string()
 }
 
 pub fn typed(w: &AppWindow) {

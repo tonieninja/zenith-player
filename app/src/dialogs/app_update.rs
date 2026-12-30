@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, SetRow, Upd, UpdNote};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
@@ -34,10 +35,6 @@ thread_local! {
     static WINDOW: RefCell<Weak<AppWindow>> = RefCell::new(Weak::default());
     static OFFER: RefCell<Option<(Way, String)>> = const { RefCell::new(None) };
     static LATER: Cell<bool> = const { Cell::new(false) };
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn beta() -> bool {

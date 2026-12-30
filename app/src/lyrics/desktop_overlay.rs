@@ -1,4 +1,5 @@
 use crate::appearance::theme::Tokens;
+use crate::locale::tr;
 use crate::lyrics::view::MiniLines;
 use crate::ui::{AppWindow, LyricsWindow, Now, Theme};
 use crate::window::secondary_windows::Screen;
@@ -47,10 +48,6 @@ fn unsettled() {
     }
     #[cfg(windows)]
     STAGE.with(|s| s.settle(true, lift));
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn second(kind: &str) -> bool {

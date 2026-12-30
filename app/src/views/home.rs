@@ -1,4 +1,5 @@
 use crate::graphics::covers::{self, CoverKey, Size};
+use crate::locale::tr;
 use crate::ui::{AppWindow, Card, Home, Shelf, Theme};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
@@ -320,10 +321,6 @@ pub fn sub_of(t: &Value) -> String {
 fn snapshot_key() -> String {
     let authed = if innertube::native_signed_in() { 1 } else { 0 };
     format!("FEmusic_home:{}:{authed}", innertube::native_lang())
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 pub fn online() {

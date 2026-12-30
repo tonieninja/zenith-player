@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::ui::SetRow;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use std::cell::{Cell, RefCell};
@@ -75,10 +76,6 @@ pub fn reinstall() {
     MANAGER.with(|c| c.borrow_mut().take());
     let id = ID.with(|i| i.borrow().clone());
     install(&id);
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn offered(action: &str) -> bool {

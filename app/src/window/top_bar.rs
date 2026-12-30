@@ -1,4 +1,5 @@
 use crate::account;
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, MenuItem, Nav, Top};
 use slint::ComponentHandle;
@@ -7,10 +8,6 @@ use zenith_player_lib as zp;
 
 thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 pub fn only_saved(on: bool) {

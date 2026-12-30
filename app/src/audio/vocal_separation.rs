@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::ui::{AppWindow, Lyrics, SetRow};
 use slint::ComponentHandle;
 use std::cell::RefCell;
@@ -33,10 +34,6 @@ struct St {
 thread_local! {
     static ST: Box<RefCell<St>> = Box::default();
     static MAIN: RefCell<slint::Weak<AppWindow>> = RefCell::default();
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn model() -> String {

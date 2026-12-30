@@ -1,10 +1,13 @@
 use crate::graphics::covers;
+use crate::json_str as text;
 use crate::library::{self, is_hidden, is_pinned, shelf, shelf_save};
+use crate::locale::tr;
 use crate::ui::{AppWindow, MenuItem, Nav, PlRow, Pls};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use zenith_player_lib::innertube::to_plain_playlist_id as bare;
 use zenith_player_lib as zp;
 
 #[derive(Default)]
@@ -25,18 +28,6 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         f(&w);
     }
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
-
-fn text(v: &Value, k: &str) -> String {
-    v[k].as_str().unwrap_or("").to_string()
-}
-
-fn bare(id: &str) -> &str {
-    id.strip_prefix("VL").unwrap_or(id)
 }
 
 fn lists(user: &[Value], cols: &[Value]) -> Vec<Value> {

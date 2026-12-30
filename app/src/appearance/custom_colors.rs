@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::ui::{SetRow, SetTile};
 use slint::{ModelRc, VecModel};
 use std::cell::RefCell;
@@ -16,10 +17,6 @@ const MAX_MINE: usize = 60;
 thread_local! {
     static DRAFT: RefCell<String> = RefCell::default();
     static LOOKS: RefCell<Option<Vec<Look>>> = const { RefCell::new(None) };
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn key(primary: bool) -> &'static str {

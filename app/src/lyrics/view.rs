@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::notifications::toast;
 use crate::ui::{AppWindow, Lyrics, Nav, PlainLine, Theme};
 use serde_json::{json, Value};
@@ -429,10 +430,6 @@ fn want(kind: Extra, tries: u32) {
             }
         });
     });
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn explain(kind: Extra) {

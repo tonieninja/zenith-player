@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::ui::SetRow;
 use std::cell::RefCell;
 use zenith_player_lib::{self as zp, prefs};
@@ -18,10 +19,6 @@ thread_local! {
 
 const LFM: &str = "lastfm-scrobbler";
 const LB: &str = "listenbrainz-scrobbler";
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 fn service_name(s: &str) -> &'static str {
     if s == "librefm" {

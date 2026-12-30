@@ -1,4 +1,5 @@
 use crate::graphics::covers;
+use crate::locale::tr;
 use crate::ui::{AppWindow, ComRow, Comments, Now, Playing};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, StyledText, VecModel};
@@ -56,10 +57,6 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         f(&w);
     }
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 pub fn install(w: &AppWindow) {

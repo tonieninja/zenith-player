@@ -1,5 +1,7 @@
 use crate::graphics::covers::{self, Size};
+use crate::json_str as s;
 use crate::locale::icu::grouped as num;
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Nav, Recap, RecapHour, RecapRow, RecapTile};
 use crate::views::listening_calendar::{ymd, Day};
@@ -47,10 +49,6 @@ thread_local! {
     static ST: Box<RefCell<St>> = Box::default();
     static TRACKS: RefCell<Rc<VecModel<RecapRow>>> = RefCell::default();
     static ALBUMS: RefCell<Rc<VecModel<RecapRow>>> = RefCell::default();
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
@@ -185,10 +183,6 @@ fn load(w: &AppWindow, period: usize) {
 
 fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] {
     v[k].as_array().map_or(&[], Vec::as_slice)
-}
-
-fn s(v: &Value, k: &str) -> String {
-    v[k].as_str().unwrap_or("").to_string()
 }
 
 fn show(w: &AppWindow, v: &Value) {

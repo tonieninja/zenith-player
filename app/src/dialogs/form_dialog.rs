@@ -1,4 +1,6 @@
 use crate::dialogs::share_card::Out;
+use crate::json_str as s;
+use crate::locale::tr;
 use crate::menus::track_menu::clock;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Form, FormField, FormPair, LibChip};
@@ -12,14 +14,6 @@ const TWEAK_MAX_DB: i32 = 12;
 const TWEAKS: &str = "zenith_song_tweaks";
 const FIXES: &str = "zenith_scrobble_fixes";
 const CHIPS_W: f32 = 420.0 - 48.0;
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
-
-fn s(v: &Value, k: &str) -> String {
-    v[k].as_str().unwrap_or("").to_string()
-}
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Kind {

@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::notifications::toast::Tone;
 use crate::ui::{SetRow, SetTile};
 use serde_json::Value;
@@ -20,10 +21,6 @@ thread_local! {
     static ON: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static BUSY: Cell<bool> = const { Cell::new(false) };
     static COVERS: RefCell<HashMap<String, Image>> = RefCell::default();
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn row(id: &str) -> SetRow {

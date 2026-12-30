@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::ui::{SetRow, Settings};
 use slint::ComponentHandle;
 use crate::notifications::toast::{self, Tone};
@@ -295,10 +296,6 @@ const SPECS: &[Spec] = &[
     Spec { when: None, entry: "dualsense-pad", id: "hint", name: "", desc: "dualSenseHint", opt: Opt::Note },
     Spec { when: None, entry: "openrgb", id: "hint", name: "", desc: "openRgbHint", opt: Opt::Note },
 ];
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 fn spec(id: &str) -> Option<&'static Spec> {
     let (entry, opt) = id.split_once(':')?;

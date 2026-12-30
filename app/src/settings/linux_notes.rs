@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::ui::SetRow;
 use std::cell::RefCell;
 use zenith_player_lib as zp;
@@ -13,10 +14,6 @@ const SWAY: &str = r#"for_window [title="^Zenith (Mini|Lyrics)"] floating enable
 
 thread_local! {
     static LIMITS: RefCell<Option<zp::LinuxLimits>> = const { RefCell::new(None) };
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn rules(desktop: &str) -> Option<&'static str> {

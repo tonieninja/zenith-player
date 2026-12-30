@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::ui::{AppWindow, Pick};
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -20,10 +21,6 @@ struct St {
     before: Vec<(&'static str, Option<String>)>,
     all: Vec<String>,
     names: Vec<String>,
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn save(key: &str, value: Option<&str>) {

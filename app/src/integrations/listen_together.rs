@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::SetRow;
 use std::cell::RefCell;
@@ -15,10 +16,6 @@ thread_local! {
 }
 
 pub const ID: &str = "listening-room";
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 fn row(id: &str) -> SetRow {
     SetRow {

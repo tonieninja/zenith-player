@@ -1,3 +1,5 @@
+use crate::json_str as s;
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Mv, MvDoubt, MvLine, MvOffer, MvOpt, Nav};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -93,14 +95,6 @@ fn now_secs() -> u64 {
 
 fn live(mine: u64) -> bool {
     RUN.load(Ordering::SeqCst) == mine
-}
-
-fn s(v: &Value, k: &str) -> String {
-    v[k].as_str().unwrap_or_default().to_string()
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn fill(key: &str, vars: &[(&str, String)]) -> String {

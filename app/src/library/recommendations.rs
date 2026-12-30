@@ -1,9 +1,11 @@
 use crate::graphics::covers::{self, Size};
+use crate::locale::tr;
 use crate::ui::{AppWindow, Nav};
 use serde_json::{json, Value};
 use slint::ComponentHandle;
 use std::collections::{HashMap, HashSet, VecDeque};
 use unicode_normalization::UnicodeNormalization;
+use zenith_player_lib::innertube::to_plain_playlist_id as plain;
 use zenith_player_lib::{self as zp, filters, innertube};
 
 const ALBUMS_PARAMS: &str = "EgWKAQIYAWoKEAMQBBAJEAoQBQ==";
@@ -18,10 +20,6 @@ const MIXES: [(&str, &str, &str); 4] = [
     ("forgotten", "mixForgotten", "mixForgottenAbout"),
     ("year", "mixYear", ""),
 ];
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
@@ -347,10 +345,6 @@ fn group_of(title: &str) -> Option<usize> {
         .iter()
         .position(|g| g.iter().any(|k| t.contains(k)))
         .or_else(|| (WORDS.iter().any(|x| has_words(&t, x)) || yours()).then_some(4))
-}
-
-fn plain(id: &str) -> &str {
-    id.strip_prefix("VL").unwrap_or(id)
 }
 
 fn kind_of(t: &Value, community: bool) -> &'static str {

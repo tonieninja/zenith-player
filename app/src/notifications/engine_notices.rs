@@ -1,12 +1,9 @@
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Nav};
 use serde_json::Value;
 use slint::ComponentHandle;
 use zenith_player_lib::{self as zp, innertube, native_audio::headless, DbHealth};
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 fn reason(kind: &str, signed_in: bool) -> (&'static str, bool) {
     match (kind, signed_in) {

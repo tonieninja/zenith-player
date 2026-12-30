@@ -1,3 +1,5 @@
+use crate::json_str as s;
+use crate::locale::tr;
 use crate::menus::popup_menu::SEP;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Coll, Lib, MenuItem, Nav, Queue, Results, TrackCtx};
@@ -6,14 +8,6 @@ use serde_json::{json, Value};
 use slint::{ComponentHandle, SharedString};
 use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp, filters, innertube, prefs};
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
-
-fn s(v: &Value, k: &str) -> String {
-    v[k].as_str().unwrap_or("").to_string()
-}
 
 pub fn is_track(t: &Value) -> bool {
     t["type"] == "track" || crate::player::now_playing::video_id(t["id"].as_str().unwrap_or(""))

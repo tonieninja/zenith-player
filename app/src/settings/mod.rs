@@ -9,6 +9,7 @@ pub mod play_history;
 pub mod plugin_options;
 pub mod user_plugins;
 
+use crate::locale::tr;
 use crate::ui::{AppWindow, MenuItem, SetGroup, SetItem, SetRow, Settings, Tr};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -343,10 +344,6 @@ fn set_plugin(id: &str, on: bool) {
     if id == crate::integrations::listen_together::ID && !on {
         crate::integrations::listen_together::leave();
     }
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 const OS: &str = if cfg!(windows) {

@@ -1,4 +1,5 @@
 use crate::graphics::covers::{self, CoverKey, Size};
+use crate::locale::tr;
 use crate::ui::{
     AppWindow, Card, Explore, GridRow, MenuItem, MoodGroup, MoodTile, Nav, Pages, Rack, ResultItem, Shelf,
     Theme,
@@ -194,10 +195,6 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         f(&w);
     }
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn lang() -> String {

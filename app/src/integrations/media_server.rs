@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::ui::SetRow;
 use std::cell::RefCell;
 use zenith_player_lib::{self as zp, media_server as srv, prefs};
@@ -19,10 +20,6 @@ struct St {
 
 thread_local! {
     static ST: RefCell<St> = RefCell::default();
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 pub fn error(raw: &str) -> String {

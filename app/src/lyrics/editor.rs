@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Studio, StudioRow};
 use serde_json::{json, Value};
@@ -24,10 +25,6 @@ thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
     static ST: Box<RefCell<St>> = Box::default();
     static TICK: Timer = Timer::default();
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn id_of(t: &Value) -> String {

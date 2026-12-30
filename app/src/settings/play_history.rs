@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::SetRow;
 use std::cell::Cell;
@@ -7,10 +8,6 @@ thread_local! {
     static BUSY: Cell<bool> = const { Cell::new(false) };
     static ARMED: Cell<bool> = const { Cell::new(false) };
     static ARM_TIMER: slint::Timer = slint::Timer::default();
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn day(ms: i64) -> String {

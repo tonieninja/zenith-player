@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, SetRow};
 use serde_json::Value;
@@ -6,10 +7,6 @@ use std::cell::Cell;
 use zenith_player_lib::{self as zp, spotify_api as api, spotify_catalog as catalog, spotify_source as source, spotify_source::Why};
 
 const AT_ONCE: usize = 4;
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 pub fn ready(w: &AppWindow) -> bool {
     thread_local! {

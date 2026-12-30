@@ -1,4 +1,5 @@
 use crate::graphics::covers::{self, Size};
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Find, Nav, SuggestRow, SuggestRun};
 use serde_json::{json, Value};
@@ -84,10 +85,6 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         f(&w);
     }
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn video_like(s: &str) -> bool {

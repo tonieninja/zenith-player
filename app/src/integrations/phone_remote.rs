@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, SetRow};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
@@ -22,10 +23,6 @@ thread_local! {
 }
 
 const ID: &str = "remote-control";
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 fn on() -> bool {
     crate::settings::plugin_on(ID)

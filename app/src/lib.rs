@@ -21,6 +21,10 @@ pub mod window;
 
 pub use zenith_ui as ui;
 
+pub fn json_str(v: &serde_json::Value, key: &str) -> String {
+    v[key].as_str().unwrap_or("").to_string()
+}
+
 pub fn filters_changed() {
     views::collection::refilter();
     views::search_results::refilter();

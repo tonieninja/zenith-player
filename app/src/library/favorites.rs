@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Hearts, Playing};
 use serde_json::Value;
@@ -103,10 +104,6 @@ pub fn marked(account: &[Value]) {
 thread_local! {
     static ST: Box<RefCell<St>> = Box::default();
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn with_window(f: impl FnOnce(&AppWindow)) {

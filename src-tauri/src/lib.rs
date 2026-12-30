@@ -85,8 +85,8 @@ pub use discord::discord_status;
 pub use discover::{discover_ready, discover_section};
 pub use downloads::{
     downloads_add, downloads_clear, downloads_delete, downloads_folder, downloads_list,
-    downloads_open_native, folder_path as download_dir, is_downloaded, only_saved, DownloadMeta,
-    FOLDER as DOWNLOAD_DIR, ONLY as ONLY_SAVED,
+    downloads_open_native, folder_path as download_dir, is_downloaded, only_saved, valid_id,
+    DownloadMeta, FOLDER as DOWNLOAD_DIR, ONLY as ONLY_SAVED,
 };
 pub use dualsense::{dualsense_set_led, dualsense_start, dualsense_stop};
 pub use export_file::{image_file, playlist_file, save_text_as};

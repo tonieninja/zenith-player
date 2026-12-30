@@ -1,3 +1,5 @@
+use crate::json_str as s;
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -63,14 +65,6 @@ pub fn on_progress(p: &Value) {
 fn copying(text: String) {
     COPYING.with(|c| *c.borrow_mut() = text.clone());
     crate::library::dl_status(&status(), &text, false);
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
-
-fn s(v: &Value, k: &str) -> String {
-    v[k].as_str().unwrap_or("").to_string()
 }
 
 fn flag(key: &str, fallback: bool) -> bool {

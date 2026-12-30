@@ -1,12 +1,9 @@
+use crate::locale::tr;
 use crate::ui::SetRow;
 use zenith_player_lib::{self as zp, prefs};
 
 const KEY: &str = "zenith_lyrics_sources";
 const UPGRADE: &str = "zenith_lyrics_upgrade";
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
 
 fn save(order: &[String], off: &[String]) {
     prefs::put(KEY, &serde_json::json!({ "order": order, "off": off }).to_string());

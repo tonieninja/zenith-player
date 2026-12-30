@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use crate::ui::{AppWindow, MenuItem, Now};
 use slint::ComponentHandle;
 use std::cell::RefCell;
@@ -41,10 +42,6 @@ pub fn switched(w: &AppWindow) {
 
 fn window() -> Option<AppWindow> {
     MAIN.with(|m| m.borrow().upgrade())
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 pub fn label(d: &CastDevice) -> String {

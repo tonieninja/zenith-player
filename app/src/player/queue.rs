@@ -1,6 +1,7 @@
 pub(crate) use crate::locale::relative_time::tracks_label;
 use crate::graphics::covers::{self, Size};
 use crate::graphics::page_transition::Kind as Move;
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, MenuItem, Now, QRow, Queue};
 use serde_json::Value;
@@ -95,10 +96,6 @@ thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
     static ROWS: Rc<VecModel<QRow>> = Rc::new(VecModel::default());
     static SPARE: crate::input::list_navigation::Spare = crate::input::list_navigation::Spare::default();
-}
-
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
 }
 
 fn with_window(f: impl FnOnce(&AppWindow)) {

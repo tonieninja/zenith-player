@@ -12,6 +12,8 @@ pub mod uploads;
 
 pub(crate) use crate::locale::relative_time::tracks_label;
 use crate::graphics::covers::{self, Size};
+use crate::json_str as s;
+use crate::locale::tr;
 use crate::notifications::toast::{self, Tone};
 use crate::ui::{AppWindow, Lib, LibChip, LibDlg, LibGroup, LibRow, LibTile, MenuItem, Nav, Now};
 use serde_json::{json, Value};
@@ -24,7 +26,9 @@ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use unicode_normalization::UnicodeNormalization;
+use zenith_player_lib::innertube::to_plain_playlist_id as bare;
 use zenith_player_lib::native_audio::headless;
+use zenith_player_lib::valid_id as is_video;
 use zenith_player_lib as zp;
 
 pub(crate) const CATS: [(&str, &str, bool); 15] = [
@@ -293,14 +297,6 @@ impl St {
     }
 }
 
-fn tr(key: &str) -> String {
-    zp::i18n::current().get(key).to_string()
-}
-
-fn s(v: &Value, k: &str) -> String {
-    v[k].as_str().unwrap_or("").to_string()
-}
-
 pub fn fold(text: &str) -> String {
     text.nfd()
         .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
@@ -400,19 +396,8 @@ fn filter_list(mut items: Vec<Packed>, query: &str) -> Vec<Packed> {
     items
 }
 
-fn is_video(id: &str) -> bool {
-    id.len() == 11
-        && id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-}
-
 pub(crate) fn is_track_row(t: &Value) -> bool {
     is_video(t["id"].as_str().unwrap_or("")) && t["type"].as_str().is_none_or(|k| k == "track")
-}
-
-fn bare(id: &str) -> &str {
-    id.strip_prefix("VL").unwrap_or(id)
 }
 
 thread_local! {
@@ -648,17 +633,8 @@ fn subtitle(t: &Value) -> String {
     out + &crate::player::episode::note(t, false)
 }
 
-fn type_label(t: &Value) -> String {
-    let key = match (t.get("show").is_some(), t["type"].as_str().unwrap_or("")) {
-        (true, _) => "typeEpisode",
-        (_, "album") => "typeAlbum",
-        (_, "playlist") => "typePlaylist",
-        (_, "artist") => "typeArtist",
-        (_, "profile") => "typeProfile",
-        (_, "podcast") => "typePodcast",
-        _ => "typeTrack",
-    };
-    zp::i18n::upper(&tr(key))
+pub(crate) fn type_label(t: &Value) -> String {
+    zp::i18n::upper(&crate::views::search_suggestions::type_label(t))
 }
 
 fn collection_of(view: &str) -> Option<i64> {
