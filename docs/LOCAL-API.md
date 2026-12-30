@@ -1,8 +1,7 @@
 # ![Local API and MCP](../assets/docs/local-api.webp)
 
-Turn on _Settings → Devices and controls → Local API and MCP server_. Zenith then listens on `http://127.0.0.1:47815`, only on this
-computer, and every request needs the token from the settings in the header `Authorization: Bearer <token>`.
-"New token" cancels the old one right away. With the switch off there's no server.
+Off by default: _Settings → Devices and controls → Local API and MCP server_. Listens on `http://127.0.0.1:47815`, this computer only.
+Every request needs `Authorization: Bearer <token>` with the token from the settings. "New token" cancels the old one.
 
 ## REST
 
@@ -15,7 +14,7 @@ computer, and every request needs the token from the settings in the header `Aut
 
 ### Commands
 
-The body is the same JSON the phone remote sends, for example `{"cmd":"toggle"}`.
+JSON body, same as the phone remote, e.g. `{"cmd":"toggle"}`.
 
 | `cmd`                                    | Extra field                    | What it does                                     |
 | ---------------------------------------- | ------------------------------ | ------------------------------------------------ |
@@ -28,30 +27,29 @@ The body is the same JSON the phone remote sends, for example `{"cmd":"toggle"}`
 | `sleep`                                  | `"minutes": 30`                | sleep timer, 0 turns it off                      |
 | `playTrack`, `playNextTrack`, `addTrack` | `"track": {"id":"<video id>"}` | plays now, puts it next, or adds it to the queue |
 
-A command answers `204`, or `409` with `{"error": "..."}`. Every command also works with the window
-closed to the tray.
+Returns `204`, or `409` with `{"error": "..."}`. Works with the window closed to the tray too.
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:47815/api/v1/now-playing
 curl -X POST -H "Authorization: Bearer $TOKEN" -d '{"cmd":"next"}' http://127.0.0.1:47815/api/v1/command
 ```
 
-Ready recipes for OBS, Stream Deck, Home Assistant, Rainmeter and others are in [INTEGRATIONS.md](INTEGRATIONS.md).
+OBS, Stream Deck, Home Assistant, Rainmeter: [INTEGRATIONS.md](INTEGRATIONS.md).
 
 ### Events
 
-`GET /api/v1/events` keeps the connection open and sends `event: now-playing` with the same JSON as
-`/api/v1/now-playing`: once right away, then on every change (song, play and pause, seek, volume, queue). The running
-position isn't a change; add the time since the last event while `playing` is true. Changes arrive within half a second.
+`GET /api/v1/events` keeps the connection open and sends `event: now-playing` with the same JSON as `/api/v1/now-playing`. Once
+right away, then on every change (song, play/pause, seek, volume, queue), within half a second. The running position doesn't count as a
+change. While `playing` is true, add the time since the last event yourself.
 
-`EventSource` in a browser can't send headers, so `events` and `now-playing` also take a read-only key in the address:
-`/api/v1/events?key=<key>`. It's in the address "Copy OBS widget address" gives you, can't send commands or search, and
-stops working together with the token it was made from. Pages from other sites are still refused.
+`EventSource` can't send headers, so `events` and `now-playing` also accept a read-only key: `/api/v1/events?key=<key>`. You get
+one from "Copy OBS widget address". It can't send commands or search, and it dies with the token it was made from. Pages from other
+sites are refused.
 
 ## MCP
 
-`http://127.0.0.1:47815/mcp` speaks MCP over Streamable HTTP (plain JSON answers, no event stream). "Copy MCP
-config" puts a ready `mcpServers` entry with the token on the clipboard. Tools: `now_playing`, `play_pause`,
+`http://127.0.0.1:47815/mcp`, Streamable HTTP, plain JSON answers without an event stream. "Copy MCP config" copies a
+`mcpServers` entry with the token. Tools: `now_playing`, `play_pause`,
 `next_track`, `previous_track`, `set_volume`, `seek`, `search`, `play_track`, `add_to_queue`.
 
-[All documents](README.md)
+[All docs](README.md)

@@ -1,18 +1,18 @@
 # ![Building Zenith](../assets/docs/building.webp)
 
-Rust (rustup picks the version from `rust-toolchain.toml`) and Node 22.13+, which writes the list of library licenses
-during the build. pnpm 10 is only needed for the scripts and the installers.
+You need Rust (version in `rust-toolchain.toml`, rustup picks it up) and Node 22.13+, which writes the list of library licenses during
+the build. pnpm 10 only for the scripts and installers.
 
 ```bash
 cargo run --manifest-path app/Cargo.toml
 pnpm install && pnpm test && pnpm typecheck && pnpm lint
 ```
 
-The window is `app` (Slint), the engine it links is `src-tauri`; `cargo test` and `cargo clippy` run in both, `cargo fmt`
-only in `src-tauri`. Tauri isn't in the program any more, only its command line tool, which makes the installers from
+`app` is the window (Slint), `src-tauri` is the engine it links. `cargo test` and `cargo clippy` run in both, `cargo fmt` only in
+`src-tauri`. Despite the name, Tauri itself is gone. Only its CLI is still used, to make installers from
 `src-tauri/tauri.conf.json`.
 
-A debug build uses its own empty profile (`com.zenithplayer.qa`). A release build stops without `ZENITH_APP_ID`:
+Debug builds use a separate empty profile (`com.zenithplayer.qa`). Release builds need `ZENITH_APP_ID`:
 
 ```bash
 . scripts/release-flags.sh
@@ -23,15 +23,14 @@ pnpm tauri bundle --bundles nsis,msi    # or deb,rpm / app,dmg; it packs the pro
 
 On Windows `pnpm dist:win` does all of it.
 
-Some Rust tests are `#[ignore]`d because they need the network, a device or a file of yours. Run them with
-`cargo test -- --ignored <name>` and these variables:
+Tests marked `#[ignore]` need the network, a device or a file. `cargo test -- --ignored <name>` with:
 
 - `ZENITH_IDS=<id,id,...>` and optionally `ZENITH_CLIENT=<client>`: `guest_corpus` resolves those videos, with one
   InnerTube client only if you name it.
 - `ZENITH_CAST_HOST`, `ZENITH_CAST_ID`, `ZENITH_CAST_JS`: `cast_live` casts to a real receiver on your network
   (`ZENITH_CAST_JS` tries the JS clients first).
 - `ZENITH_TEST_WEBM=<track>`, `ZENITH_WEBM=<.webm or .m4a>`: tests that read a downloaded track.
-- `daily_` needs no variables: it's the check against YouTube that runs every day, see [YOUTUBE.md](YOUTUBE.md).
+- `daily_`: no variables, the daily check against YouTube, see [YOUTUBE.md](YOUTUBE.md).
 
 ## Linux packages
 
@@ -56,14 +55,12 @@ uninstalling leaves nothing behind (`scripts/installer-smoke.ps1`).
 
 ### On a tag
 
-For a tag it also builds Windows x64, x86 and ARM64
-(setup, msi and portable), Linux deb, rpm and AppImage for x86_64 and ARM64 (on GitHub's `-arm` runners), and
-the mac dmg. The x86 and ARM64 setup and msi go through the same check, the ARM64 ones on an ARM machine, and the dmg
+Also builds Windows x64, x86 and ARM64 (setup, msi and portable), Linux deb, rpm and AppImage for x86_64 and ARM64 (on GitHub's `-arm`
+runners), and the mac dmg. The x86 and ARM64 setup and msi go through the same check, the ARM64 ones on an ARM machine, and the dmg
 has to start on Apple silicon and under Rosetta (`scripts/macos-smoke.sh`). The last release then updates itself to that
 build on a clean Windows and has to keep its library.
 
-Start the workflow by hand on a branch before you push a tag. It does everything a tag does except publishing, so a
-broken package or update shows up while it's still easy to fix.
+Run the workflow by hand on a branch before pushing a tag. It does everything except publishing.
 
 ### Every Monday
 
@@ -73,7 +70,7 @@ that doesn't fit AGPL-3.0, fails the run; abandoned libraries and build tools on
 warns when there's a newer wry, Slint or QuickJS, because the first two are changed copies in `src-tauri/vendor` and
 `app/vendor` and the third is hidden inside a crate, so `cargo update` won't mention them.
 
-## Where things are
+## Code layout
 
 - `app/src`: the window in Rust, one folder per area: `views` for the pages, `player`, `lyrics`, `library`, `settings`,
   `integrations` and so on. `main.rs` starts everything, `settings/mod.rs` has the list of settings and
@@ -95,6 +92,6 @@ warns when there's a newer wry, Slint or QuickJS, because the first two are chan
   and AirPlay.
 - `src-tauri/src/karaoke.rs` with `karaoke/`, `src-tauri/src/user_plugins.rs` and `src-tauri/src/local_api.rs`: karaoke, your own
   plugins and the local API.
-- `src-tauri/src/js_sandbox`: the locked-down process that runs scripts we didn't write.
+- `src-tauri/src/js_box`: sandboxed process for scripts from outside (YouTube's player, plugins).
 
-[All documents](README.md)
+[All docs](README.md)

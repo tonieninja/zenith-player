@@ -10,7 +10,14 @@
     <name>tonieninja</name>
   </developer>
   <description>
-    <p>Zenith Player is an unofficial desktop app for YouTube Music with its own audio engine. It keeps playing from the tray with the window closed, shows synced lyrics from several sources, and has a 15-band equalizer, crossfade, a mini player, a lyrics overlay, a phone remote and more, 40 optional features you switch on when you need them.</p>
+    <p>Unofficial desktop app for YouTube Music with its own audio engine. No account needed.</p>
+    <ul>
+      <li>Synced lyrics from several sources, lyrics overlay</li>
+      <li>15-band equalizer, crossfade, gapless playback</li>
+      <li>Plays from the tray with the window closed</li>
+      <li>Mini player and phone remote</li>
+      <li>40 optional features and plugins</li>
+    </ul>
     <p>Zenith Player is not affiliated with Google or YouTube.</p>
   </description>
   <launchable type="desktop-id">Zenith.desktop</launchable>
@@ -25,19 +32,19 @@
   <screenshots>
     <screenshot type="default">
       <image>https://raw.githubusercontent.com/tonieninja/zenith-player/main/assets/screenshots/player.png</image>
-      <caption>The player with lyrics that follow the song</caption>
+      <caption>Player with synced lyrics</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/tonieninja/zenith-player/main/assets/screenshots/home.png</image>
-      <caption>Albums in the library with the queue pinned beside them</caption>
+      <caption>Library and queue</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/tonieninja/zenith-player/main/assets/screenshots/explore.png</image>
-      <caption>One box that finds songs, settings and commands</caption>
+      <caption>Ctrl+K search</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/tonieninja/zenith-player/main/assets/screenshots/plugins.png</image>
-      <caption>Settings start with the things people change most</caption>
+      <caption>Settings</caption>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
@@ -50,49 +57,49 @@
     </release>
     <release version="5.1.1" date="2026-12-29">
       <description>
-        <p>Music videos in 720p, several servers of your own at once, music you bought on Bandcamp, original files when you download from your server, and long playlists that no longer end early.</p>
+        <p>Music videos in 720p, several of your own servers at once, Bandcamp purchases, original files in downloads from your server. Long playlists no longer end early.</p>
       </description>
       <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v5.1.1</url>
     </release>
     <release version="5.1.0" date="2026-12-29">
       <description>
-        <p>Songs that start sooner, a rebuilt crossfade, four new styles, eight more languages, a full screen that covers the taskbar, sharp covers of music videos, endless YouTube streams, Undo for playlists and hearts, and fixes for crashes.</p>
+        <p>Rebuilt crossfade, faster song start, four new styles, eight more languages, full screen over the taskbar, sharp covers for music videos, YouTube livestreams, Undo for playlists and hearts, crash fixes.</p>
       </description>
       <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v5.1.0</url>
     </release>
     <release version="5.0.2" date="2026-12-25">
       <description>
-        <p>Less memory, smoother pages and player, Undo for Dislike, song lengths in the queue, covers and lyrics that come back with the network, and about thirty fixes.</p>
+        <p>Less memory, fewer lost frames, Undo for Dislike, song lengths in the queue, about thirty fixes.</p>
       </description>
       <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v5.0.2</url>
     </release>
     <release version="5.0.1" date="2026-12-24">
       <description>
-        <p>No more crash on songs with Japanese lyrics, new sound presets, songs dragged onto playlists, smoother lists and dialogs, and fixes for casting, live radio and lossless files.</p>
+        <p>Fixes a crash with Japanese lyrics. New sound presets, drag songs onto playlists, fixes for casting, live radio and lossless files.</p>
       </description>
       <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v5.0.1</url>
     </release>
     <release version="5.0.0" date="2026-12-24">
       <description>
-        <p>A native window with no web page inside, eight styles, six layouts of the player, quick search, lossless files from your own server, Lyrics Studio, smart playlists and 13 more languages.</p>
+        <p>Native window instead of a web page. Eight styles, six player layouts, quick search, lossless files from your own server, Lyrics Studio, smart playlists, 13 more languages.</p>
       </description>
       <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v5.0.0</url>
     </release>
     <release version="4.10.2" date="2026-12-06">
       <description>
-        <p>Remember queue and Remember volume are one card now, Remember player state, with a switch for each part. Shuffle and repeat come back after a restart.</p>
+        <p>Remember queue and Remember volume are one card now. Shuffle and repeat are restored after a restart.</p>
       </description>
       <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.10.2</url>
     </release>
     <release version="4.10.1" date="2026-12-05">
       <description>
-        <p>Now Playing fits the window again: Up next and the lyrics reach down to the player bar.</p>
+        <p>Now Playing fits the window again.</p>
       </description>
       <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.10.1</url>
     </release>
     <release version="4.10.0" date="2026-12-05">
       <description>
-        <p>Karaoke that removes the vocals on your computer, Play Anywhere between your computers, casting to DLNA and AirPlay TVs, a listening recap, headphone correction, several Google accounts and your own plugins.</p>
+        <p>Karaoke, Play Anywhere, casting to DLNA and AirPlay, listening recap, headphone correction, several Google accounts, your own plugins.</p>
       </description>
       <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.10.0</url>
     </release>

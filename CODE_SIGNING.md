@@ -1,33 +1,31 @@
 # ![Code signing policy](assets/docs/signing.webp)
 
-Zenith's builds aren't signed yet. This is the policy they will follow once the project has a
-certificate.
+Builds aren't signed yet. This is the policy for when the project gets a certificate.
 
 ## What will be signed
 
-Only the Windows files built from this repository: `zenith-player.exe` (installed and portable), the
-NSIS setup and the MSI. They're built by GitHub Actions ([build.yml](.github/workflows/build.yml)) from a
-`v*` tag, sent for signing straight from the workflow run and signed only after a manual approval.
-Nothing built on a personal machine and no third-party binaries will be signed.
+Windows files built from this repository: `zenith-player.exe` (installed and portable), the NSIS setup and the MSI. GitHub Actions
+([build.yml](.github/workflows/build.yml)) builds them from a `v*` tag and sends them for signing from the same run. Every signature
+needs manual approval. Nothing built on a personal machine and no third-party binaries.
 
-Releases from before that day stay unsigned.
+Older releases stay unsigned.
 
 ## Team roles
 
 - Committers and reviewers: [tonieninja](https://github.com/tonieninja)
 - Approvers: [tonieninja](https://github.com/tonieninja)
 
-All of them use multi-factor authentication on GitHub.
+Multi-factor authentication on GitHub is on for all of them.
 
 ## Privacy policy
 
-To play music Zenith connects to YouTube Music, to the lyrics sources you leave on and to GitHub for updates. After a
-crash it sends a report, and once per version it counts the install; one switch, on the first screen and in Settings,
-turns both off. It sends nothing else unless you ask for it. The full list is in [PRIVACY.md](PRIVACY.md).
+Zenith connects to YouTube Music, the lyrics sources you leave on, and GitHub for updates. It sends a report after a crash and counts the
+install once per version. Both are on by default, one switch on the first screen and in Settings turns them off. Nothing else is sent
+unless you ask for it. Full list: [PRIVACY.md](PRIVACY.md).
 
 ## Changes to the system
 
-The setup exe installs for the current Windows account, the MSI for all users. A Windows Firewall rule
-for the phone remote is added only after you agree: the setup exe asks on its last page, the phone remote has a button in
-Settings, and Windows asks for administrator permission first. The setup exe's
-uninstaller removes the rule; after the MSI or the portable exe, remove it in Windows Firewall.
+- The setup exe installs for the current Windows account, the MSI for all users.
+- A Windows Firewall rule for the phone remote is added only if you agree, on the last page of the setup exe or with a button in Settings.
+  Windows asks for administrator permission first.
+- The uninstaller of the setup exe removes the rule. After the MSI or the portable exe, remove it in Windows Firewall.

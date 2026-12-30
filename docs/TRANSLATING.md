@@ -1,26 +1,25 @@
 # ![Translating Zenith](../assets/docs/translating.webp)
 
-The interface text lives in `locales/<code>.json`, one flat JSON file per language. `en.json` is the
-source: every other file uses the same keys. While you work, a key missing from a translation shows the
-English text.
+Something wrong or odd in your language? [Open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose) with the text
+as you see it and how you'd say it. No Weblate and no pull requests, translations live only in this repo.
 
-Placeholders like `{count}` or `{name}` must stay in the translation exactly as written. The test
-`pnpm test repo` fails when one goes missing or when a file has a key that `en.json` doesn't.
+## Files
 
-The browser extension has four short texts of its own in `extension/_locales/<code>/messages.json`, with an
-underscore in the code (`pt_BR`).
+- `src/i18n/locales/<code>.json`: interface, one flat file per language. `en.json` is the source, the rest have the same keys. A missing
+  key shows the English text
+- `extension/_locales/<code>/messages.json`: four texts of the browser extension, underscore in the code (`pt_BR`)
+- `site/_src/text/<code>.json`: website
 
-The translations are kept only in this repository, so there's no Weblate and no pull requests for them. If a word in your language is
-wrong or sounds odd, [open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose) with the text as you
-see it and how you would say it.
+Keep placeholders like `{count}` and `{name}` as they are. `pnpm test repo` fails when one is missing or when the keys don't match
+`en.json`.
 
-## How the texts are written
+## Rules
 
-- The names of buttons, pages and settings are the same everywhere: in a hint, in an error, on the website and in the
-  docs. When YouTube Music has a word for something in that language, Zenith uses it.
-- Every language keeps one form of address through the whole program.
+- Buttons, pages and settings have the same name everywhere: hints, errors, website, docs
+- If YouTube Music has a word for it in that language, use that word
+- One form of address per language
 
-## Adding a language in the code
+## Adding a language
 
 1. Copy `en.json` to `<code>.json` (`de`, `pt-BR`, ...) and translate the values.
 2. Add the code with its own name (`Deutsch`, not `German`) to `FILES` in `src-tauri/src/i18n.rs`. The files are built
@@ -29,4 +28,4 @@ see it and how you would say it.
 3. Translate the four texts of the browser extension, and the website: `site/_src/text/<code>.json` with the code added
    to `LANGS` in `site/_src/layout.mjs`.
 
-[All documents](README.md)
+[All docs](README.md)

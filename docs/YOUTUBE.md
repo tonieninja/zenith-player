@@ -1,7 +1,6 @@
 # ![Keeping up with YouTube](../assets/docs/youtube.webp)
 
-YouTube changes its player script every few days and its API answers without notice. This is what Zenith depends
-on, how a break shows up, and what to do about it.
+YouTube changes its player script every few days and its API whenever it wants. What Zenith depends on:
 
 | Part                 | Where                                  | Breaks when                                                    |
 | -------------------- | -------------------------------------- | -------------------------------------------------------------- |
@@ -13,13 +12,13 @@ on, how a break shows up, and what to do about it.
 ## The daily check
 
 `.github/workflows/youtube.yml` runs the real app code against YouTube every morning: search, home, the current
-player script, and 64 KB of audio from four songs, as a guest. A failed run e-mails the repository owner. It tries
-three times, four minutes apart, so one dropped connection isn't an alarm.
+player script, and 64 KB of audio from four songs, as a guest. Three tries, four minutes apart. If all fail, the repository owner
+gets an e-mail.
 
-YouTube often refuses addresses of data centers. Then the check stays green, but the `playback-works` job is
-skipped and the website doesn't claim that playback was checked. The badge in the README follows the whole run.
+YouTube often refuses data center addresses. The check stays green then, but `playback-works` is skipped and the website doesn't say
+that playback was checked. The README badge follows the whole run.
 
-Run the same locally with `cargo test --lib daily_ -- --ignored --nocapture` in `src-tauri`.
+Locally: `cargo test --lib daily_ -- --ignored --nocapture` in `src-tauri`.
 
 ## Updating the solver
 
@@ -31,9 +30,9 @@ The solver is [yt-dlp/ejs](https://github.com/yt-dlp/ejs). The daily check warns
    `THIRD_PARTY_NOTICES.md`.
 3. Run `daily_player_script` from above with the old and the new files. The answers must be the same.
 
-It runs in QuickJS, which has no `require` and no `structuredClone`. `HOST` in `js_challenge.rs` fills those in,
-and a new release may need more of them. The player script is code from the internet, so it runs in a separate process
-without files or network (`js_sandbox`), which ends 10 s after the last use.
+QuickJS has no `require` or `structuredClone`, `HOST` in `jsc.rs` fills them in. A new release may need more. The player script is
+code from the internet, so it runs in a separate process without files or network (`js_box`), which exits 10 s after the last
+use.
 
 ## Rules between releases
 
@@ -75,8 +74,8 @@ URL, so after a refusal the other identifier goes with a new one.
 asks it for them and ends after a few seconds. Tokens for a visitor or an account work for every song, so they are made
 shortly after start and then every six hours of listening. A token for a video is made when the song needs it.
 
-A fake browser environment in QuickJS doesn't work. Every BotGuard challenge reads a few random properties of a real
-page, and one missing property makes YouTube refuse the result.
+Faking a browser in QuickJS doesn't work. Every BotGuard challenge reads a few random properties of a real page, and if one is missing
+YouTube refuses the result.
 
 ## SABR
 
@@ -99,4 +98,4 @@ A client whose SABR streams can't be opened is skipped, and the reason is in the
 References: [LuanRT/googlevideo](https://github.com/LuanRT/googlevideo) (MIT) and the yt-dlp downloader in
 [#13515](https://github.com/yt-dlp/yt-dlp/pull/13515).
 
-[All documents](README.md)
+[All docs](README.md)

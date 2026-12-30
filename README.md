@@ -187,9 +187,9 @@ else's project.
 
 ## Privacy
 
-No ads, no analytics. Settings and history stay on your computer, cookies only go to Google. Crash reports and an install count (once per
-version)
-are on by default, one switch on the first screen turns both off. Full list of services: [PRIVACY.md](PRIVACY.md).
+No ads, no analytics. Settings and history stay on your computer, cookies only go to Google. Crash reports and an
+install count (once per version) are on by default, one switch on the first screen turns both off. Full list of services:
+[PRIVACY.md](PRIVACY.md).
 
 ## Help
 

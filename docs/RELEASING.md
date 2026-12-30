@@ -1,7 +1,7 @@
 # ![Releasing](../assets/docs/releasing.webp)
 
-Every release goes to the beta channel first, as a release candidate, and stays there for a few days. People who turned
-on "Beta versions" in Settings get it right away, everyone else waits for the finished version.
+Releases go to the beta channel first as a release candidate, for a few days. Only people with "Beta versions" on in Settings get
+those.
 
 ## Release candidate
 
@@ -106,4 +106,4 @@ takes the YouTube fixes and the plugin store from https://zenithplayer.me/feed/.
 point the domain at another server and put signed files with new addresses there. The `site` workflow refreshes the
 copies, so run it after you pull a release too.
 
-[All documents](README.md)
+[All docs](README.md)
