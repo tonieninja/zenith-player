@@ -142,20 +142,23 @@ fn candidates(url: &str) -> Vec<String> {
     out
 }
 
-fn unletterbox(img: image::DynamicImage) -> image::DynamicImage {
-    let (w, h) = (img.width(), img.height());
+fn bars(img: &RgbImage) -> u32 {
+    let (w, h) = img.dimensions();
     if w <= h || h < 40 {
-        return img;
+        return 0;
     }
-    let luma = img.to_luma8();
-    let dark = |y: u32| (0..w).filter(|&x| luma.get_pixel(x, y)[0] > 32).count() as u32 <= w / 100;
+    let bright = |&x: &u32, y| {
+        let [r, g, b] = img.get_pixel(x, y).0.map(f32::from);
+        0.2126 * r + 0.7152 * g + 0.0722 * b >= 32.5
+    };
+    let dark = |y: u32| (0..w).filter(|x| bright(x, y)).count() as u32 <= w / 100;
     let top = (0..h / 4).take_while(|&y| dark(y)).count() as u32;
     let bottom = (0..h / 4).take_while(|&y| dark(h - 1 - y)).count() as u32;
     let bar = top.min(bottom);
     if bar < h / 20 || bar >= h / 4 {
-        return img;
+        return 0;
     }
-    img.crop_imm(0, bar, w, h - 2 * bar)
+    bar
 }
 
 fn shares(from: u32, to: u32) -> Vec<(usize, Vec<f32>)> {
@@ -211,18 +214,13 @@ pub fn scaled(img: &RgbImage, (x, y, cw, ch): (u32, u32, u32, u32), w: u32, h: u
         }
         row.iter_mut()
             .zip(&sum)
-            .for_each(|(p, v)| *p = v.round() as u8);
+            .for_each(|(p, v)| *p = (v + 0.5) as u8);
     }
     out
 }
 
-fn backdrop(img: &RgbImage) -> RgbImage {
-    let small = scaled(
-        img,
-        (0, 0, img.width(), img.height()),
-        BACKDROP_PX,
-        BACKDROP_PX,
-    );
+fn backdrop(img: &RgbImage, crop: (u32, u32, u32, u32)) -> RgbImage {
+    let small = scaled(img, crop, BACKDROP_PX, BACKDROP_PX);
     let mut px = image::imageops::blur(&small, 2.45);
     for p in px.pixels_mut() {
         let [r, g, b] = p.0.map(f32::from);
@@ -243,19 +241,23 @@ fn decode(bytes: &[u8]) -> Option<image::DynamicImage> {
 }
 
 pub fn resize_to_jpeg(bytes: &[u8], px: u32) -> Option<Vec<u8>> {
-    let img = unletterbox(decode(bytes)?).into_rgb8();
-    let whole = (0, 0, img.width(), img.height());
-    let (short, long) = (img.width().min(img.height()), img.width().max(img.height()));
+    let img = decode(bytes)?.into_rgb8();
+    let bar = bars(&img);
+    let (w, h) = (img.width(), img.height() - 2 * bar);
+    let whole = (0, bar, w, h);
+    let (short, long) = (w.min(h), w.max(h));
     let side = if px <= THUMB_PX || long <= 3 * short {
         short
     } else {
         long
     };
     let img = if px == BACKDROP_PX {
-        backdrop(&img)
+        backdrop(&img, whole)
     } else if side > px {
         let to = |v: u32| ((f64::from(v) * f64::from(px) / f64::from(side)).round() as u32).max(1);
-        scaled(&img, whole, to(img.width()), to(img.height()))
+        scaled(&img, whole, to(w), to(h))
+    } else if bar > 0 {
+        image::imageops::crop_imm(&img, 0, bar, w, h).to_image()
     } else {
         img
     };
@@ -684,6 +686,36 @@ mod tests {
         let out = resize_to_jpeg(&big, 120).unwrap();
         let img = image::load_from_memory(&out).unwrap();
         assert_eq!((img.width(), img.height()), (160, 120));
+    }
+
+    #[test]
+    fn black_bars_are_cut() {
+        let framed = |bar: u32| {
+            let img = RgbImage::from_fn(480, 360, |_, y| {
+                image::Rgb(if y < bar || y >= 360 - bar {
+                    [9; 3]
+                } else {
+                    [200; 3]
+                })
+            });
+            let mut out = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+            out.into_inner()
+        };
+        for (bar, px, size) in [
+            (45, 480, (480, 270)),
+            (45, 120, (213, 120)),
+            (45, BACKDROP_PX, (40, 40)),
+            (10, 480, (480, 360)),
+            (90, 480, (480, 360)),
+        ] {
+            let img = image::load_from_memory(&resize_to_jpeg(&framed(bar), px).unwrap())
+                .unwrap()
+                .to_rgb8();
+            assert_eq!(img.dimensions(), size, "{bar} {px}");
+            let edge = img.get_pixel(size.0 / 2, 0)[0];
+            assert_eq!(edge > 150, bar == 45, "{bar} {px}: {edge}");
+        }
     }
 
     #[test]
