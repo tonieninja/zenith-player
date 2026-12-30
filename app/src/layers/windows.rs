@@ -1,8 +1,8 @@
 use super::motion::{cubics, Cubic, Ease, Step};
 use windows::core::{w, IUnknown, Interface, Result};
-use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
+use windows::Win32::Foundation::{CloseHandle, COLORREF, HANDLE, HWND, POINT, SIZE};
 use windows::Win32::Graphics::DirectComposition::{
-    DCompositionCreateDevice2, IDCompositionAnimation, DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR,
+    DCompositionCreateDevice2, DCompositionCreateSurfaceHandle, IDCompositionAnimation, DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR,
     DCOMPOSITION_BORDER_MODE_SOFT, IDCompositionDesktopDevice,
     IDCompositionRectangleClip, IDCompositionScaleTransform, IDCompositionTarget,
     IDCompositionVisual2, IDCompositionVisual3,
@@ -291,13 +291,17 @@ impl Compositor {
     }
 
     pub fn clip_round(&self, node: &Node, w: f32, h: f32, r: f32) -> Result<()> {
+        self.clip_part(node, [0.0, 0.0, w, h], r)
+    }
+
+    pub fn clip_part(&self, node: &Node, [x, y, w, h]: [f32; 4], r: f32) -> Result<()> {
         // SAFETY: jak w `group`
         unsafe {
             let clip: IDCompositionRectangleClip = self.dev.CreateRectangleClip()?;
-            clip.SetLeft2(0.0)?;
-            clip.SetTop2(0.0)?;
-            clip.SetRight2(w)?;
-            clip.SetBottom2(h)?;
+            clip.SetLeft2(x)?;
+            clip.SetTop2(y)?;
+            clip.SetRight2(x + w)?;
+            clip.SetBottom2(y + h)?;
             clip.SetTopLeftRadiusX2(r)?;
             clip.SetTopLeftRadiusY2(r)?;
             clip.SetTopRightRadiusX2(r)?;
@@ -352,6 +356,19 @@ impl Compositor {
         let spare = self.spare.borrow_mut().pop();
         let hwnd = spare.map_or_else(|| cloaked(owner, w, h), Ok)?;
         self.fill(hwnd, parent, |hwnd| upload(hwnd, px, w, h))
+    }
+
+    pub fn surface(&self) -> Result<(Surface, Node)> {
+        // SAFETY: wizual i powierzchnia z tego urządzenia
+        unsafe {
+            let raw = DCompositionCreateSurfaceHandle(3, None)?;
+            let handle = Surface(raw.0 as isize);
+            let surface = self.dev.CreateSurfaceFromHandle(raw)?;
+            let visual = self.dev.CreateVisual()?;
+            visual.SetContent(&surface)?;
+            let parent = self.attach(None, &visual)?;
+            Ok((handle, Node { visual, scale: None, hwnd: None, parent, surface: Some(surface) }))
+        }
     }
 
     pub fn stock(&self, owner: HWND, n: usize) -> Result<bool> {
@@ -494,6 +511,21 @@ impl Compositor {
     pub fn commit(&self) -> Result<()> {
         // SAFETY: jak wyżej
         unsafe { self.dev.Commit() }
+    }
+}
+
+pub struct Surface(isize);
+
+impl Surface {
+    pub fn raw(&self) -> isize {
+        self.0
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        // SAFETY: uchwyt z `Compositor::surface`, zamykany raz
+        let _ = unsafe { CloseHandle(HANDLE(self.0 as *mut _)) };
     }
 }
 

@@ -107,7 +107,7 @@ pub fn max_video_height() -> u32 {
     match tier() {
         Tier::Low => 360,
         Tier::Normal => 720,
-        Tier::High => 1440,
+        Tier::High => 4320,
     }
 }
 

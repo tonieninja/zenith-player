@@ -2485,6 +2485,7 @@ pub(crate) fn choose(id: &str, value: &str) {
         "yt-dlp" => prefs::put(zp::ytdlp::CHANNEL, value),
         "start-page" if value == "auto" => prefs::clear("zenith_start_page"),
         "start-page" => prefs::put("zenith_start_page", value),
+        "music-video:top" if ask_video(value) => return rerender(),
         "player-layout" => {
             prefs::put(crate::playerview::LAYOUT, value);
             with_window(crate::playerview::apply_layout);
@@ -2516,6 +2517,32 @@ pub(crate) fn choose(id: &str, value: &str) {
     }
     applied(id);
     rerender();
+}
+
+fn ask_video(value: &str) -> bool {
+    let height = value.parse().unwrap_or(0);
+    let Some((mb, card)) = crate::video::extra(height).filter(|_| height > crate::video::top_height()) else {
+        return false;
+    };
+    let text = |key| {
+        let q = crate::video::label(height);
+        tr(key).replace("{q}", &q).replace("{mb}", &mb.to_string()).replace("{card}", card)
+    };
+    let ask = crate::library::Ask {
+        title: text("videoHeavyAsk"),
+        text: text("videoHeavyText"),
+        cancel: tr("npCancel"),
+        ok: text("videoHeavyOk"),
+        ..Default::default()
+    };
+    let value = value.to_string();
+    crate::library::ask_free(ask, move |_, which| {
+        if let Some(entry) = (which == 1).then(|| crate::plugin_opts::choose("music-video:top", &value)).flatten() {
+            applied(entry);
+        }
+        refresh();
+    });
+    true
 }
 
 const SKIP_LANG: &str = "lyrics-translate:skip";

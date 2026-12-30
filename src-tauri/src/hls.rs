@@ -956,7 +956,7 @@ https://manifest.googlevideo.com/v/232
     #[ignore = "talks to youtube"]
     async fn live_video_from_pieces() {
         let id = "kJQP7kiw5Fk";
-        crate::player::fetch_video(id, 360, true, false).await;
+        crate::player::fetch_video(id, 360, false).await;
         let m = crate::player::video_manifest(id, false).expect("manifest");
         let to = std::env::temp_dir().join(format!("zenith-hls-{}.mp4", std::process::id()));
         let t = std::time::Instant::now();

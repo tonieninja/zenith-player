@@ -72,6 +72,7 @@ pub use browser_cookies::{
     list_profiles as browser_list, read_profile as browser_read, BrowserProfile, ImportError,
     RawCookie,
 };
+pub use crash::{child_died, child_dir, init_child, CHILD_SAID};
 pub use db::{
     artist_key, db_artist_plays, db_clear_plays, db_disliked, db_notice, db_own_plays, db_rate,
     db_recent, db_retry, now_ms, played_today, recent_plays, shrink as shrink_db, taste_discover,
@@ -91,6 +92,7 @@ pub use dualsense::{dualsense_set_led, dualsense_start, dualsense_stop};
 pub use export_file::{image_file, playlist_file, save_text_as};
 pub use fonts::system_fonts;
 pub use friends::{friends_ready, friends_section};
+pub use harden::no_children;
 pub use karaoke::parts as practice;
 pub use karaoke::{
     install_model as karaoke_install_native, remove_all as karaoke_remove_all,
@@ -133,7 +135,7 @@ pub use other_players::{
 };
 pub use proxy::url_text as proxy_url;
 pub use proxy::{get_native as proxy_get, set_native as proxy_set, Applied as ProxyApplied};
-pub use quality::{network_metered, restore as quality_restore};
+pub use quality::{max_video_height, network_metered, restore as quality_restore};
 pub use recap::listening_recap;
 pub use region::{content_regions, set_region};
 pub use remote::{

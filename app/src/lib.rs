@@ -84,6 +84,8 @@ pub mod transfer;
 pub mod user_plugins;
 pub mod veil;
 pub mod video;
+#[cfg(windows)]
+pub mod video_card;
 #[cfg(any(not(windows), test))]
 #[cfg_attr(windows, allow(dead_code))]
 mod video_soft;

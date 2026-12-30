@@ -684,7 +684,7 @@ fn candidates(data: &Value) -> Vec<Candidate> {
     out
 }
 
-fn video_candidates(data: &Value, max_h: u32, avc: bool) -> Vec<Candidate> {
+fn video_candidates(data: &Value, max_h: u32) -> Vec<Candidate> {
     let num = |f: &Value, k: &str| f.get(k).and_then(Value::as_i64).unwrap_or(0);
     let mut out: Vec<(i64, bool, i64, Candidate)> = Vec::new();
     let list = ["/streamingData/adaptiveFormats", "/streamingData/formats"].map(|p| {
@@ -698,17 +698,32 @@ fn video_candidates(data: &Value, max_h: u32, avc: bool) -> Vec<Candidate> {
     for (fmt, muxed) in list.into_iter().flatten() {
         let mime = fmt.get("mimeType").and_then(Value::as_str).unwrap_or("");
         let codecs = mime.split("codecs=").nth(1).unwrap_or("").trim_matches('"');
+        let height = num(fmt, "height");
+        let av1 = codecs.starts_with("av01");
         let base = if !mime.starts_with("video/") {
             continue;
-        } else if avc && codecs.starts_with("avc1") {
+        } else if codecs.starts_with("avc1") {
             2000
         } else if codecs.starts_with("vp9") || codecs.starts_with("vp09") {
             1000
+        } else if av1 && height > 1080 {
+            0
         } else {
             continue;
         };
-        let height = num(fmt, "height");
-        let base = if height > 1080 { 3000 } else { base };
+        let long = fmt
+            .get("approxDurationMs")
+            .and_then(Value::as_str)
+            .and_then(|ms| ms.parse().ok())
+            .is_some_and(|ms: u64| ms > 20 * 60_000);
+        let base = match height > 1080 || long && height > 720 && base == 1000 {
+            true => 3000 - if av1 { 10 } else { 0 },
+            false => base,
+        };
+        let hdr = fmt
+            .pointer("/colorInfo/transferCharacteristics")
+            .and_then(Value::as_str)
+            .is_some_and(|t| t.ends_with("2084") || t.ends_with("B67"));
         if fmt.get("drmFamilies").is_some()
             || fmt.get("type").and_then(Value::as_str) == Some("FORMAT_STREAM_TYPE_OTF")
             || height <= 0
@@ -716,7 +731,8 @@ fn video_candidates(data: &Value, max_h: u32, avc: bool) -> Vec<Candidate> {
         {
             continue;
         }
-        let score = base + height - if num(fmt, "fps") > 30 { 100 } else { 0 };
+        let score =
+            base + height - if num(fmt, "fps") > 30 { 100 } else { 0 } - if hdr { 20 } else { 0 };
         let found = match (
             fmt.get("url").and_then(Value::as_str),
             fmt.get("signatureCipher"),
@@ -1490,15 +1506,9 @@ async fn guest_once(
     Err(false)
 }
 
-pub async fn fetch_video(
-    video_id: &str,
-    max_h: u32,
-    avc: bool,
-    moving: bool,
-) -> Option<DirectAudio> {
+pub async fn fetch_video(video_id: &str, max_h: u32, moving: bool) -> Option<DirectAudio> {
     let pick = |d: &Value| {
-        (!still_image_upload(d) && !(moving && barely_moves(d)))
-            .then(|| video_candidates(d, max_h, avc))
+        (!still_image_upload(d) && !(moving && barely_moves(d))).then(|| video_candidates(d, max_h))
     };
     let pick = Pick {
         budget: format!("{max_h}:{video_id}"),
@@ -1797,7 +1807,7 @@ mod tests {
                     .iter()
                     .filter(|f| f.get("signatureCipher").is_some())
                     .count();
-                let picked = video_candidates(&data, 720, true);
+                let picked = video_candidates(&data, 720);
                 let mut reach = "-".to_string();
                 if let Some(cand) = picked.first() {
                     reach = match super::finish_url(cand, player.as_ref(), None).await {
@@ -1822,9 +1832,7 @@ mod tests {
                     picked.len(),
                 );
             }
-            let got = super::fetch_video(id, 720, true, false)
-                .await
-                .map(|d| d.url);
+            let got = super::fetch_video(id, 720, false).await.map(|d| d.url);
             println!(
                 "{id} fetch_video: {:?}",
                 got.and_then(|u| super::query_param(&u, "itag"))
@@ -2237,6 +2245,9 @@ mod tests {
                 v(244, "vp9", 480, 30, none.clone()),
                 v(271, "vp9", 1440, 30, none.clone()),
                 v(400, "av01.0.12M.08", 1440, 30, none.clone()),
+                v(337, "vp9.2", 2160, 60, json!({ "colorInfo": { "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084" } })),
+                v(315, "vp9", 2160, 60, none.clone()),
+                v(571, "av01.0.16M.08", 4320, 30, none.clone()),
                 v(398, "av01.0.05M.08", 720, 30, none.clone()),
                 v(400, "vp9", 720, 30, json!({ "drmFamilies": ["WIDEVINE"] })),
                 v(401, "vp9", 720, 30, json!({ "type": "FORMAT_STREAM_TYPE_OTF" })),
@@ -2249,28 +2260,44 @@ mod tests {
 
     #[test]
     fn video_picker_prefers_avc1_up_to_max_height() {
-        let itags = |max_h, avc| -> Vec<String> {
-            super::video_candidates(&video_fixture(), max_h, avc)
+        let itags = |max_h| -> Vec<String> {
+            super::video_candidates(&video_fixture(), max_h)
                 .iter()
                 .map(|c| super::query_param(&c.url, "itag").unwrap_or_default())
                 .collect()
         };
         assert_eq!(
-            itags(720, true),
+            itags(720),
             ["136", "298", "135", "18", "247", "302", "244"],
             "avc1 first, 30 fps beats 60 fps, nothing above 720"
         );
-        assert_eq!(itags(720, false), ["247", "302", "244"], "vp9 only");
-        assert_eq!(itags(480, true), ["135", "18", "244"]);
+        assert_eq!(itags(480), ["135", "18", "244"]);
+        assert_eq!(itags(360), ["18"], "muxed MP4 wins at the same height");
+        assert_eq!(itags(1080)[0], "137");
+        assert_eq!(itags(1440)[..3], ["271", "400", "137"]);
         assert_eq!(
-            itags(360, true),
-            ["18"],
-            "muxed MP4 wins at the same height"
+            itags(2160)[..3],
+            ["315", "337", "271"],
+            "hdr waits behind sdr"
         );
-        assert_eq!(itags(1080, true)[0], "137");
-        assert_eq!(itags(1440, true)[..2], ["271", "137"]);
-        assert_eq!(itags(1440, false)[0], "271");
-        assert!(itags(144, true).is_empty());
+        assert_eq!(itags(4320)[0], "571");
+        assert!(itags(144).is_empty());
+        let first = |minutes: u64| {
+            let mut d = video_fixture();
+            let all = d["streamingData"]["adaptiveFormats"]
+                .as_array_mut()
+                .unwrap();
+            let mut webm = all[0].clone();
+            webm["mimeType"] = json!("video/webm; codecs=\"vp9\"");
+            webm["url"] = json!("https://r1.googlevideo.com/videoplayback?itag=248");
+            all.push(webm);
+            all.iter_mut()
+                .for_each(|f| f["approxDurationMs"] = json!((minutes * 60_000).to_string()));
+            [1080, 720].map(|h| super::query_param(&super::video_candidates(&d, h)[0].url, "itag"))
+        };
+        let itags = |a: &str, b: &str| [Some(a.to_string()), Some(b.to_string())];
+        assert_eq!(first(4), itags("137", "136"));
+        assert_eq!(first(90), itags("248", "136"), "a long WebM needs no index");
     }
 
     #[test]
@@ -2280,7 +2307,7 @@ mod tests {
               "signatureCipher": "s=QQ&sp=sig&url=https%3A%2F%2Fr1.googlevideo.com%2Fvideoplayback%3Fitag%3D136" },
             { "itag": 247, "mimeType": "video/webm; codecs=\"vp9\"", "height": 720, "signatureCipher": "url=https%3A%2F%2Fx" }
         ]}});
-        let c = super::video_candidates(&data, 720, true);
+        let c = super::video_candidates(&data, 720);
         assert_eq!(c.len(), 1, "a cipher without s is dropped");
         assert_eq!(c[0].sig, Some(("QQ".into(), "sig".into())));
     }

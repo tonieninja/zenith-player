@@ -88,6 +88,16 @@ const LIMITS_GB: &[(&str, &str)] = &[
     ("20", "20 GB"),
     ("50", "50 GB"),
 ];
+#[cfg(windows)]
+const VIDEO_HEIGHTS: &[(&str, &str)] = &[
+    (crate::video::TOP, "360p"),
+    ("720", "720p"),
+    ("1080", "1080p"),
+    ("1440", "1440p"),
+    ("2160", "4K"),
+    ("4320", "8K"),
+];
+#[cfg(not(windows))]
 const VIDEO_HEIGHTS: &[(&str, &str)] = &[(crate::video::TOP, "360p"), ("720", "720p")];
 const DEPTHS: &[(&str, &str)] = &[("1", "1"), ("2", "2"), ("3", "3")];
 const QUEUE_STARTS: &[(&str, &str)] = &[

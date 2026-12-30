@@ -247,6 +247,10 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
     #[cfg(windows)]
+    if zenith::video_card::run_child() {
+        return Ok(());
+    }
+    #[cfg(windows)]
     zenith::harden::read_ahead();
     if let Some(pid) = std::env::var("ZENITH_WAIT_PID")
         .ok()

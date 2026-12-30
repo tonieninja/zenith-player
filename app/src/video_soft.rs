@@ -1,5 +1,5 @@
 use crate::ui::Playing;
-use crate::video::{bgra, frame_size, matrix, on_event, pack, play, window, Ev, Film, Next, Part, CONTAIN, LOOPS, ST};
+use crate::video::{bgra, clock, frame_size, matrix, on_event, pack, play, window, Ev, Film, Next, Part, CONTAIN, LOOPS, ST};
 use openh264::decoder::{DecodedYUV, Decoder, DecoderConfig, Flush};
 use openh264::formats::YUVSource;
 use openh264::OpenH264API;
@@ -55,7 +55,7 @@ pub(crate) fn start(gen: u64, path: &str, heat: Option<Vec<(f64, f64)>>) {
             }
             Ok(())
         };
-        let done = H264::open(&path).and_then(|mut film| play(&mut film, heat, &s, &z, &queued, draw));
+        let done = H264::open(&path).and_then(|mut film| play(&mut film, heat, &clock, &s, &z, &queued, draw));
         if let Err(e) = done {
             zenith_player_lib::diag::warn(format!("[app] video: {e}"));
             let _ = slint::invoke_from_event_loop(move || on_event(gen, Ev::Failed));
@@ -65,6 +65,15 @@ pub(crate) fn start(gen: u64, path: &str, heat: Option<Vec<(f64, f64)>>) {
         return on_event(gen, Ev::Failed);
     }
     V.with(|v| *v.borrow_mut() = Some(Live { gen, stop, size }));
+}
+
+pub(crate) fn card(gen: u64, _url: String) {
+    on_event(gen, Ev::Dropped(0));
+}
+
+pub(crate) fn give_up(_gen: u64) -> bool {
+    stop();
+    false
 }
 
 pub(crate) fn stop() {

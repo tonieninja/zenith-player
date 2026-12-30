@@ -9,7 +9,8 @@ use zenith_player_lib::native_audio as na;
 use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp};
 
-const HEIGHTS: [u32; 6] = [240, 360, 480, 720, 1080, 1440];
+const HEIGHTS: [u32; 8] = [240, 360, 480, 720, 1080, 1440, 2160, 4320];
+const SOFT: u32 = 720;
 pub const TOP_KEY: &str = "zenith_video_height";
 pub const TOP: &str = "360";
 const LOOP_S: f64 = 8.0;
@@ -33,10 +34,10 @@ pub(crate) struct St {
     shown: bool,
     pub(crate) area: [f32; 5],
     gen: u64,
-    file: Option<(String, PathBuf)>,
+    file: Option<(String, u32, PathBuf)>,
     heat: Vec<(f64, f64)>,
     height: u32,
-    low: String,
+    low: (String, u32),
 }
 
 thread_local! {
@@ -59,8 +60,33 @@ pub(crate) fn window() -> Option<AppWindow> {
     MAIN.with(|m| m.borrow().upgrade())
 }
 
-fn top_height() -> u32 {
-    zp::prefs::value(TOP_KEY).and_then(|v| v.parse().ok()).filter(|h| HEIGHTS.contains(h)).unwrap_or(360)
+pub(crate) fn extra(height: u32) -> Option<(u32, &'static str)> {
+    match height {
+        2160 => Some((45, "400 MB")),
+        4320 => Some((65, "2.6 GB")),
+        _ => None,
+    }
+}
+
+pub(crate) fn label(height: u32) -> String {
+    match height {
+        2160 => "4K".into(),
+        4320 => "8K".into(),
+        h => format!("{h}p"),
+    }
+}
+
+pub(crate) fn top_height() -> u32 {
+    let top = zp::prefs::value(TOP_KEY).and_then(|v| v.parse().ok()).filter(|h| HEIGHTS.contains(h)).unwrap_or(360);
+    let top = top.min(zp::max_video_height());
+    if cfg!(windows) { top } else { top.min(SOFT) }
+}
+
+fn below(h: u32) -> u32 {
+    match h > SOFT {
+        true => HEIGHTS.iter().copied().rev().find(|x| *x < h).unwrap_or(360),
+        false => 360,
+    }
 }
 
 fn plugin_on() -> bool {
@@ -269,38 +295,48 @@ pub fn sync() {
     }
     let wanted = !looping && ST.with(|s| s.borrow().wanted == id);
     let cinema = !looping && crate::cinema::on();
-    let top = if ST.with(|s| s.borrow().low == key) { 360 } else { top_height() };
-    let better = cinema && ST.with(|s| s.borrow().asked == key && s.borrow().height < top);
-    let asked = ST.with(|s| s.borrow().asked == key) && !better;
-    if !asked {
-        if !better {
+    let top = ST.with(|s| match &s.borrow().low {
+        (id, h) if *id == key => top_height().min(*h),
+        _ => top_height(),
+    });
+    let px = (w.global::<Playing>().get_video_tile_h() * w.window().scale_factor()) as f64;
+    let height = if cinema { top } else { video_height(px).min(top) };
+    let (same, have) = ST.with(|s| (s.borrow().asked == key, s.borrow().height));
+    let other = same && (have == 0 || cinema && have < height || have > SOFT.max(height));
+    if !same || other {
+        if !other {
             imp::stop();
             ST.with(|s| s.borrow_mut().gen += 1);
             set_shown(false);
         }
-        let stale = ST.with(|s| s.borrow_mut().file.take_if(|(f, _)| *f != key || better));
-        if let Some((_, path)) = stale {
+        let worse = other && have <= SOFT && height <= SOFT;
+        let stale = ST.with(|s| s.borrow_mut().file.take_if(|(f, ..)| *f != key || worse));
+        if let Some((.., path)) = stale {
             discard(path);
         }
-        let ready = ST.with(|s| s.borrow().file.is_some());
+        let ready = height <= SOFT && ST.with(|s| s.borrow().file.is_some());
         if !wanted && !ready && (snap.paused || snap.t < 4.0) {
             paint();
             return;
         }
-        let px = (w.global::<Playing>().get_video_tile_h() * w.window().scale_factor()) as f64;
-        let height = if cinema { top } else { video_height(px).min(top) };
         let gen = ST.with(|s| {
             let mut s = s.borrow_mut();
             s.asked = key.clone();
             s.gen += 1;
             s.gen
         });
-        if let Some((_, path)) = ST.with(|s| s.borrow().file.clone()) {
+        if let Some((_, h, path)) = ST.with(|s| s.borrow().file.clone()).filter(|_| ready) {
+            ST.with(|s| s.borrow_mut().height = h);
             imp::start(gen, &path.to_string_lossy(), looping.then(|| ST.with(|s| s.borrow().heat.clone())));
             paint();
             return;
         }
         ST.with(|s| s.borrow_mut().height = height);
+        if height > SOFT {
+            on_card(gen, id, height);
+            paint();
+            return;
+        }
         let path = temp_path(gen);
         let to = path.clone();
         let task = zp::rt::spawn(async move {
@@ -323,7 +359,7 @@ pub fn sync() {
                     imp::start(gen, &path.to_string_lossy(), looping.then(|| heat.clone()));
                     ST.with(|s| {
                         let mut s = s.borrow_mut();
-                        (s.file, s.heat) = (Some((key, path)), heat);
+                        (s.file, s.heat) = (Some((key, height, path)), heat);
                     });
                 }
                 Ok(None) => none(&key),
@@ -344,6 +380,41 @@ pub fn sync() {
     paint();
 }
 
+fn on_card(gen: u64, id: String, height: u32) {
+    let task = zp::rt::spawn(zp::stream::zvideo_stream(id, height, false));
+    let _ = slint::spawn_local(async move {
+        let got = task.await.map_err(|e| e.to_string()).and_then(|r| r);
+        if ST.with(|s| s.borrow().gen != gen) {
+            return;
+        }
+        match got {
+            Ok(Some(url)) => imp::card(gen, url),
+            r => {
+                if let Err(e) = r {
+                    zp::diag::warn(format!("[app] video: {e}"));
+                }
+                settle_for(gen, SOFT);
+            }
+        }
+    });
+}
+
+fn settle_for(gen: u64, height: u32) {
+    let playing = imp::give_up(gen);
+    ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.low = (s.asked.clone(), height);
+        s.height = 0;
+        if !playing {
+            s.asked.clear();
+        }
+    });
+    if !playing {
+        set_shown(false);
+    }
+    paint();
+}
+
 pub(crate) fn on_event(gen: u64, ev: Ev) {
     if ST.with(|s| s.borrow().gen != gen) {
         return;
@@ -354,17 +425,17 @@ pub(crate) fn on_event(gen: u64, ev: Ev) {
             imp::place();
         }
         Ev::Failed => {
+            let (key, height) = ST.with(|s| (s.borrow().asked.clone(), s.borrow().height));
             imp::stop();
             set_shown(false);
-            let (key, height) = ST.with(|s| (s.borrow().asked.clone(), s.borrow().height));
             if height > 360 {
                 let file = ST.with(|s| {
                     let mut s = s.borrow_mut();
                     s.asked.clear();
-                    s.low = key;
+                    s.low = (key, 360);
                     s.file.take()
                 });
-                if let Some((_, path)) = file {
+                if let Some((.., path)) = file {
                     discard(path);
                 }
             } else {
@@ -372,18 +443,61 @@ pub(crate) fn on_event(gen: u64, ev: Ev) {
             }
             paint();
         }
+        Ev::Dropped(real) => {
+            let (from, to) = lighter(ST.with(|s| s.borrow().height), real);
+            if from > SOFT {
+                too_heavy(from, to);
+            }
+            settle_for(gen, to);
+        }
     }
+}
+
+fn lighter(asked: u32, real: u32) -> (u32, u32) {
+    if real == 0 {
+        return (asked, SOFT);
+    }
+    let from = HEIGHTS.iter().copied().find(|h| *h >= real).unwrap_or(asked).min(asked);
+    (from, if from > SOFT { below(from) } else { SOFT })
 }
 
 pub(crate) enum Ev {
     Playing,
     Failed,
+    Dropped(u32),
+}
+
+fn too_heavy(from: u32, to: u32) {
+    thread_local! {
+        static TOLD: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    }
+    if !TOLD.with_borrow(|t| t.contains(&from)) {
+        TOLD.with_borrow_mut(|t| t.push(from));
+        let text = tr("videoTooHeavy").replace("{from}", &label(from)).replace("{to}", &label(to));
+        crate::toast::push(&text, crate::toast::Tone::Info);
+    }
+}
+
+pub(crate) const TOO_SLOW: &str = "too slow";
+
+#[derive(Clone, Copy)]
+pub(crate) struct Tick {
+    pub t: f64,
+    pub paused: bool,
+    pub rate: f64,
+}
+
+pub(crate) fn clock() -> Tick {
+    let s = headless::shown_snapshot();
+    Tick { t: s.t, paused: s.paused, rate: na::playback_rate().max(0.25) }
 }
 
 const LATE: f64 = 0.1;
 const SEEK_GAP: f64 = 2.0;
 const AHEAD: f64 = 0.5;
 const STEP: f64 = 0.01;
+const LEAD: f64 = 1.5;
+const SKIP: f64 = 5.2 + LEAD;
 
 pub(crate) const CONTAIN: u64 = 1 << 63;
 
@@ -413,11 +527,72 @@ pub(crate) enum Next<P> {
 
 pub(crate) trait Film {
     type Pic;
+    const PICKY: bool = false;
     fn next(&mut self) -> Result<Next<Self::Pic>, String>;
     fn seek(&mut self, t: f64) -> Result<(), String>;
     fn secs(&mut self) -> Result<f64, String>;
+    fn heavy(&self) -> bool {
+        false
+    }
     fn shown(&self) -> Part;
-    fn pixels(&self, pic: &Self::Pic, part: Part, out: &mut [u32]) -> Result<bool, String>;
+    fn pixels(&self, _pic: &Self::Pic, _part: Part, _out: &mut [u32]) -> Result<bool, String> {
+        Ok(false)
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Late {
+    Wait,
+    Skip,
+    Slow,
+}
+
+#[derive(Default)]
+struct Lag {
+    from: Option<(f64, f64, f64)>,
+    skips: u32,
+    last: f64,
+    heavy: bool,
+}
+
+impl Lag {
+    fn late(&mut self, now: f64, t: f64, by: f64, rate: f64) -> Late {
+        self.last = now;
+        if self.heavy && self.skips == 0 && by > 0.5 {
+            self.skips = 1;
+            return Late::Skip;
+        }
+        let (begun, at, first) = self.from.get_or_insert((now, now, t));
+        if now - *begun < 1.0 {
+            (*at, *first) = (now, t);
+        }
+        if now - *at < 1.5 {
+            return Late::Wait;
+        }
+        let gain = (t - *first) / (now - *at) - rate;
+        if gain < 0.1 * rate {
+            return if now - *at < 3.0 { Late::Wait } else { Late::Slow };
+        }
+        if by / gain < 3.0 {
+            return Late::Wait;
+        }
+        self.from = None;
+        self.skips += 1;
+        if self.skips > 1 { Late::Slow } else { Late::Skip }
+    }
+
+    fn stalled(&mut self, now: f64) -> bool {
+        (self.from, self.last) = (None, now);
+        self.skips += 1;
+        self.skips < 4
+    }
+
+    fn shown(&mut self, now: f64) {
+        self.from = None;
+        if now - self.last > 20.0 {
+            self.skips = 0;
+        }
+    }
 }
 
 struct Cycle {
@@ -441,6 +616,7 @@ impl Cycle {
 pub(crate) fn play<F: Film>(
     film: &mut F,
     heat: Option<Vec<(f64, f64)>>,
+    clock: &dyn Fn() -> Tick,
     stop: &AtomicBool,
     size: &AtomicU64,
     queued: &AtomicBool,
@@ -456,9 +632,29 @@ pub(crate) fn play<F: Film>(
     let mut last = 0.0;
     let mut aimed: Option<f64> = None;
     let mut held: Option<(F::Pic, Part)> = None;
+    let begun = Instant::now();
+    let goal = |a: f64, paused: bool| if F::PICKY && !paused { a + LEAD } else { a };
+    let new_lag = |film: &F| Lag { heavy: film.heavy(), ..Lag::default() };
+    let (mut lag, mut moved, mut seen) = (new_lag(film), false, None::<(f64, f64)>);
+    if F::PICKY {
+        let c = clock();
+        film.seek(goal(c.t, c.paused))?;
+        aimed = Some(goal(c.t, c.paused));
+        last = c.t;
+        seen = Some((begun.elapsed().as_secs_f64(), clock().t));
+    }
     while !stop.load(Ordering::Relaxed) {
-        let snap = headless::shown_snapshot();
+        let snap = clock();
         let a = cycle.as_mut().map_or(snap.t, |c| c.now(snap.paused));
+        let now = begun.elapsed().as_secs_f64();
+        let jumped = seen.is_none_or(|(at, was)| {
+            let went = a - was;
+            went < -AHEAD || went > (now - at) * snap.rate + AHEAD
+        });
+        seen = Some((now, a));
+        if jumped {
+            (lag, moved) = (new_lag(film), true);
+        }
         let Some(t) = pending.as_ref().map(|p| p.0) else {
             match film.next()? {
                 Next::Pic(t, pic) => {
@@ -479,11 +675,16 @@ pub(crate) fn play<F: Film>(
             continue;
         };
         let behind = a - t > SEEK_GAP && aimed.is_none_or(|x| a - x > SEEK_GAP);
-        if behind || t - a > AHEAD {
-            film.seek(a)?;
-            aimed = Some(a);
+        let astray = if F::PICKY && aimed.is_some() { moved } else { behind || t - a > AHEAD };
+        if astray {
+            if F::PICKY && behind && !moved && !lag.stalled(now) {
+                return Err(TOO_SLOW.into());
+            }
+            film.seek(goal(a, snap.paused))?;
+            aimed = Some(goal(a, snap.paused));
             last = a;
             pending = None;
+            moved = false;
             continue;
         }
         if t > a + STEP {
@@ -494,16 +695,27 @@ pub(crate) fn play<F: Film>(
                     *part = now;
                 }
             }
-            let rate = na::playback_rate().max(0.25);
-            let wait = if snap.paused { 0.1 } else { ((t - a) / rate).min(0.05) };
+            let wait = if snap.paused { 0.1 } else { ((t - a) / snap.rate).min(0.05) };
             std::thread::sleep(Duration::from_secs_f64(wait));
             continue;
         }
         let Some((_, pic)) = pending.take() else { continue };
         if a - t > LATE {
+            if F::PICKY && !snap.paused {
+                match lag.late(now, t, a - t, snap.rate) {
+                    Late::Wait => {}
+                    Late::Slow => return Err(TOO_SLOW.into()),
+                    Late::Skip => {
+                        film.seek(a + SKIP)?;
+                        aimed = Some(a + SKIP);
+                        moved = false;
+                    }
+                }
+            }
             continue;
         }
         aimed = None;
+        lag.shown(now);
         if queued.load(Ordering::Acquire) {
             continue;
         }
@@ -594,13 +806,13 @@ pub(crate) fn crop(
 
 #[cfg(windows)]
 mod imp {
-    use super::{frame_size, matrix, nv12, on_event, pack, play, window, Ev, Film, Next, Part, CONTAIN, LOOPS, ST};
+    use super::{clock, frame_size, matrix, nv12, on_event, pack, play, window, Ev, Film, Next, Part, CONTAIN, LOOPS, ST};
     use crate::layers::motion::{Ease, Step};
     use crate::layers::windows::{Compositor, Node};
     use slint::ComponentHandle;
     use std::cell::RefCell;
     use std::rc::Rc;
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
     use windows::core::{w, Interface, Result, GUID, HSTRING};
     use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
@@ -638,18 +850,78 @@ mod imp {
 
     thread_local! {
         static V: RefCell<Option<Live>> = const { RefCell::new(None) };
+        static NEXT: RefCell<Option<Live>> = const { RefCell::new(None) };
+    }
+
+    fn compositor() -> Option<Rc<Compositor>> {
+        let comp = window().and_then(|w| crate::chrome::hwnd_of(&w)).map(crate::layers::windows::shared)?;
+        comp.inspect_err(|e| zenith_player_lib::diag::warn(format!("[app] video: {e}"))).ok()
+    }
+
+    pub fn card(gen: u64, url: String) {
+        let Some(comp) = compositor() else { return };
+        let made = comp.surface().and_then(|(s, n)| n.set_opacity(0.0).map(|()| (s, n)));
+        let (surface, node) = match made {
+            Ok(m) => m,
+            Err(e) => {
+                zenith_player_lib::diag::warn(format!("[app] video: {e}"));
+                return on_event(gen, Ev::Dropped(0));
+            }
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let (s, real) = (stop.clone(), Arc::new(AtomicU32::new(0)));
+        let spawned = std::thread::Builder::new().name("zenith-video".into()).spawn(move || {
+            let shown = move |w, h| {
+                let _ = slint::invoke_from_event_loop(move || swap_in(gen, w, h));
+            };
+            if let Err(e) = crate::video_card::watch(&url, surface.raw(), &s, &real, shown) {
+                zenith_player_lib::diag::warn(format!("[app] video: {e}"));
+                let _ = slint::invoke_from_event_loop(move || on_event(gen, Ev::Dropped(real.load(Ordering::Relaxed))));
+            }
+        });
+        if spawned.is_err() {
+            return on_event(gen, Ev::Dropped(0));
+        }
+        let live = Live {
+            gen,
+            stop,
+            size: Default::default(),
+            comp,
+            node: Some(node),
+            to: Default::default(),
+            last: None,
+            frame: (0, 0),
+            on: false,
+            placed: None,
+        };
+        NEXT.with(|n| *n.borrow_mut() = Some(live));
+    }
+
+    fn swap_in(gen: u64, w: i32, h: i32) {
+        let Some(mut l) = NEXT.with(|n| n.borrow_mut().take_if(|l| l.gen == gen)) else { return };
+        LOOPS.set(false);
+        l.frame = (w, h);
+        V.with(|v| {
+            let mut v = v.borrow_mut();
+            l.last = v.take().and_then(|mut old| old.node.take());
+            *v = Some(l);
+        });
+        appeared(gen);
+        place();
+    }
+
+    pub fn give_up(gen: u64) -> bool {
+        drop(NEXT.with(|n| n.borrow_mut().take()));
+        if V.with(|v| v.borrow().as_ref().is_some_and(|l| l.gen == gen)) {
+            stop();
+        }
+        V.with(|v| v.borrow().is_some())
     }
 
     pub fn start(gen: u64, path: &str, heat: Option<Vec<(f64, f64)>>) {
+        drop(NEXT.with(|n| n.borrow_mut().take()));
         let last = V.with(|v| v.borrow_mut().take()).and_then(|mut l| l.node.take());
-        let comp = window()
-            .and_then(|w| crate::chrome::hwnd_of(&w))
-            .map(crate::layers::windows::shared);
-        let comp = match comp {
-            Some(Ok(c)) => c,
-            Some(Err(e)) => return zenith_player_lib::diag::warn(format!("[app] video: {e}")),
-            None => return,
-        };
+        let Some(comp) = compositor() else { return };
         LOOPS.set(heat.is_some());
         let packed = frame_size().map_or(0, |(w, h, _)| pack(w, h));
         let (stop, size) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(packed)));
@@ -759,7 +1031,7 @@ mod imp {
     }
 
     pub fn stop() {
-        let old = V.with(|v| v.borrow_mut().take());
+        let old = [&V, &NEXT].map(|l| l.with(|v| v.borrow_mut().take()));
         drop(old);
     }
 
@@ -784,17 +1056,21 @@ mod imp {
             l.node.is_some()
         });
         if first {
-            slint::Timer::single_shot(std::time::Duration::from_millis(450), move || {
-                V.with(|v| {
-                    if let Some(l) = v.borrow_mut().as_mut().filter(|l| l.gen == gen && l.last.is_some()) {
-                        l.last = None;
-                        let _ = l.comp.commit();
-                    }
-                });
-            });
-            on_event(gen, Ev::Playing);
+            appeared(gen);
         }
         place();
+    }
+
+    fn appeared(gen: u64) {
+        slint::Timer::single_shot(std::time::Duration::from_millis(450), move || {
+            V.with(|v| {
+                if let Some(l) = v.borrow_mut().as_mut().filter(|l| l.gen == gen && l.last.is_some()) {
+                    l.last = None;
+                    let _ = l.comp.commit();
+                }
+            });
+        });
+        on_event(gen, Ev::Playing);
     }
 
     pub fn place() {
@@ -810,14 +1086,16 @@ mod imp {
             let (fw, fh) = (l.frame.0 as f32, l.frame.1 as f32);
             let Some(node) = l.node.as_mut().filter(|_| fw > 0.0 && fh > 0.0) else { return };
             let (pw, ph) = (pw as f32, ph as f32);
-            let s = if packed & CONTAIN != 0 { (pw / fw).min(ph / fh) } else { pw / fw };
+            let whole = packed & CONTAIN != 0;
+            let s = if whole { (pw / fw).min(ph / fh) } else { (pw / fw).max(ph / fh) };
+            let (cw, ch) = if whole { (fw, fh) } else { (fw.min(pw / s), fh.min(ph / s)) };
             let to = Some(([left + (pw - fw * s) / 2.0, y * k + (ph - fh * s) / 2.0, fw, fh, s, r * k / s], shown));
             if std::mem::replace(&mut l.placed, to) == to {
                 return;
             }
             let _ = l.comp.scale_fixed(node, s);
             let _ = node.place(left + (pw - fw * s) / 2.0, y * k + (ph - fh * s) / 2.0);
-            let _ = l.comp.clip_round(node, fw, fh, r * k / s);
+            let _ = l.comp.clip_part(node, [(fw - cw) / 2.0, (fh - ch) / 2.0, cw, ch], r * k / s);
             let fade = Step { at: 0.0, secs: 0.4, from: 0.0, to: 1.0, ease: Ease::Css(0.25, 0.1, 0.25, 1.0) };
             let _ = match shown {
                 true if l.on => Ok(()),
@@ -929,7 +1207,7 @@ mod imp {
         let mut film = unsafe { Mf::open(path) }.map_err(at("open"))?;
         let queued = Arc::new(AtomicBool::new(false));
         let mut canvas = None;
-        play(&mut film, heat, stop, size, &queued, |film: &Mf, pic: &IMFSample, part| {
+        play(&mut film, heat, &clock, stop, size, &queued, |film: &Mf, pic: &IMFSample, part| {
             paint(&mut canvas, to, part, |px| film.pixels(pic, part, px), |px, w, h| {
                 queued.store(true, Ordering::Release);
                 let done = queued.clone();
@@ -941,9 +1219,9 @@ mod imp {
         })
     }
 
-    struct Mf {
+    pub(crate) struct Mf {
         reader: IMFSourceReader,
-        fmt: Format,
+        pub(crate) fmt: Format,
     }
 
     const VS: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
@@ -952,14 +1230,28 @@ mod imp {
         unsafe fn open(path: &str) -> Result<Mf> {
             // SAFETY: wywołania na wątku, który włączył MF
             unsafe {
-                let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path), None)?;
+                let film = Self::of(MFCreateSourceReaderFromURL(&HSTRING::from(path), None)?, &[MFVideoFormat_NV12])?;
+                one_thread(&film.reader, VS);
+                Ok(film)
+            }
+        }
+
+        pub(crate) unsafe fn of(reader: IMFSourceReader, formats: &[GUID]) -> Result<Mf> {
+            // SAFETY: jak w `open`
+            unsafe {
                 reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
                 reader.SetStreamSelection(VS, true)?;
-                let mt = MFCreateMediaType()?;
-                mt.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
-                mt.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_NV12)?;
-                reader.SetCurrentMediaType(VS, None, &mt)?;
-                one_thread(&reader, VS);
+                let set = |kind: &GUID| {
+                    let mt = MFCreateMediaType()?;
+                    mt.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+                    mt.SetGUID(&MF_MT_SUBTYPE, kind)?;
+                    reader.SetCurrentMediaType(VS, None, &mt)
+                };
+                let mut done = Err(MF_E_TOPO_CODEC_NOT_FOUND.into());
+                for f in formats {
+                    done = done.or_else(|_: windows::core::Error| set(f));
+                }
+                done?;
                 let fmt = format(&reader)?;
                 Ok(Mf { reader, fmt })
             }
@@ -988,8 +1280,9 @@ mod imp {
             unsafe { self.read() }.map_err(at("read"))
         }
         fn seek(&mut self, t: f64) -> std::result::Result<(), String> {
+            let end = self.secs().map_or(f64::MAX, |s| s - 0.1);
             // SAFETY: jak w `open`
-            unsafe { seek(&self.reader, t) }.map_err(at("seek"))
+            unsafe { seek(&self.reader, t.min(end)) }.map_err(at("seek"))
         }
         fn secs(&mut self) -> std::result::Result<f64, String> {
             // SAFETY: jak w `open`
@@ -1027,15 +1320,21 @@ mod imp {
             let stride = cur.GetUINT32(&MF_MT_DEFAULT_STRIDE).map_or(vw as i32, |s| s as i32);
             let hd = cur.GetUINT32(&MF_MT_YUV_MATRIX).map_or(vh >= 720, |m| m == MFVideoTransferMatrix_BT709.0 as u32);
             let full = cur.GetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE).is_ok_and(|r| r == MFNominalRange_0_255.0 as u32);
-            Ok(Format { vh, stride, shown, matrix: matrix(hd, full) })
+            let transfer = cur.GetUINT32(&MF_MT_TRANSFER_FUNCTION).unwrap_or(0);
+            let fps = cur.GetUINT64(&MF_MT_FRAME_RATE).map_or(0.0, |r| (r >> 32) as f64 / (r & 0xffff_ffff).max(1) as f64);
+            let load = (vw * vh) as f64 * fps;
+            Ok(Format { vh, stride, shown, matrix: matrix(hd, full), hd, transfer, load })
         }
     }
 
-    struct Format {
+    pub(crate) struct Format {
         vh: usize,
         stride: i32,
         matrix: [i32; 6],
-        shown: Part,
+        pub(crate) shown: Part,
+        pub(crate) hd: bool,
+        pub(crate) transfer: u32,
+        pub(crate) load: f64,
     }
 
     unsafe fn frame(sample: &IMFSample, f: &Format, (cx, cy, cw, ch): Part, out: &mut [u32]) -> Result<bool> {
@@ -1079,6 +1378,9 @@ mod imp {
 
 }
 
+#[cfg(windows)]
+pub(crate) use imp::{Format, Mf};
+
 #[cfg(not(windows))]
 use crate::video_soft as imp;
 
@@ -1098,7 +1400,48 @@ mod tests {
         assert_eq!(super::video_height(226.0), 240);
         assert_eq!(super::video_height(337.0), 360);
         assert_eq!(super::video_height(700.0), 720);
-        assert_eq!(super::video_height(5000.0), 1440);
+        assert_eq!(super::video_height(5000.0), 4320);
+        assert_eq!([4320, 1440, 1080, 720, 480].map(super::below), [2160, 1080, 720, 360, 360]);
+    }
+
+    #[test]
+    fn a_film_that_failed_on_the_card_comes_back_one_real_step_lower() {
+        use super::lighter;
+        assert_eq!(lighter(4320, 4320), (4320, 2160));
+        assert_eq!(lighter(2160, 1080), (1080, 720), "the film has no 4K, so 1440p would be the same file");
+        assert_eq!(lighter(2160, 1608), (2160, 1440), "a wide picture is lower than its name");
+        assert_eq!(lighter(2160, 720), (720, 720));
+        assert_eq!(lighter(2160, 0), (2160, 720), "nothing opened, so no step on the card will");
+    }
+
+    #[test]
+    fn a_slow_card_waits_skips_once_and_then_gives_the_film_up() {
+        use super::{Lag, Late};
+        let run = |lag: &mut Lag, begin: f64, speed: f64| {
+            (0..400).map(|i| i as f64 / 50.0).find_map(|now| {
+                let (t, a) = (now * speed, 5.0 + now);
+                (a - t > 0.1).then(|| lag.late(begin + now, t, a - t, 1.0)).filter(|l| *l != Late::Wait)
+            })
+        };
+        assert_eq!(run(&mut Lag::default(), 0.0, 5.0), None, "a fast one catches up on its own");
+        assert_eq!(run(&mut Lag::default(), 0.0, 2.9), None);
+        assert_eq!(run(&mut Lag::default(), 0.0, 0.5), Some(Late::Slow));
+        assert_eq!(run(&mut Lag::default(), 0.0, 1.0), Some(Late::Slow));
+        let mut lag = Lag::default();
+        assert_eq!(run(&mut lag, 0.0, 1.25), Some(Late::Skip));
+        assert_eq!(run(&mut lag, 10.0, 1.25), Some(Late::Slow));
+        lag.shown(60.0);
+        assert_eq!(run(&mut lag, 60.0, 1.25), Some(Late::Skip));
+        let mut lag = Lag::default();
+        assert_eq!([1.0, 5.0, 9.0, 13.0].map(|t| lag.stalled(t)), [true, true, true, false]);
+        let mut lag = Lag { heavy: true, ..Lag::default() };
+        assert_eq!([(0.0, 0.3), (1.0, 0.9)].map(|(t, by)| lag.late(t, t, by, 1.0)), [Late::Wait, Late::Skip]);
+        assert_eq!(run(&mut lag, 10.0, 0.8), Some(Late::Slow), "the second time it is the card");
+        let mut lag = Lag::default();
+        assert!((0..400).map(|i| i as f64 / 50.0).all(|now| {
+            let (t, a) = ((now - 0.9).max(0.0) * 3.0, 5.0 + now);
+            a - t <= 0.1 || lag.late(now, t, a - t, 1.0) == Late::Wait
+        }));
     }
 
     #[test]

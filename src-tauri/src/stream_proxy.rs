@@ -673,7 +673,12 @@ async fn proxy_video(
 ) -> Result<Response, StatusCode> {
     check_path(&token, &id)?;
     let key = video_key(&id, max_h);
-    let (upstream, _) = video_upstream(&key).ok_or(StatusCode::NOT_FOUND)?;
+    let upstream = match video_upstream(&key) {
+        Some((u, _)) => u,
+        None => crate::stream::recover_video(&key, "")
+            .await
+            .ok_or(StatusCode::NOT_FOUND)?,
+    };
     if !allowed_upstream(&upstream.url) {
         return Err(StatusCode::BAD_GATEWAY);
     }

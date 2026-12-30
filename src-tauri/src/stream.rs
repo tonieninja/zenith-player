@@ -1,5 +1,5 @@
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -935,8 +935,6 @@ async fn escalate(video_id: &str, signed: Option<Auth>) -> Option<DirectAudio> {
     None
 }
 
-static VIDEO_AVC: AtomicBool = AtomicBool::new(true);
-
 const NO_VIDEO_TTL: u64 = 30 * 60;
 
 fn no_video() -> &'static Mutex<HashMap<String, u64>> {
@@ -952,14 +950,12 @@ fn no_video_known(map: &mut HashMap<String, u64>, video_id: &str, now: u64) -> b
 pub async fn zvideo_stream(
     video_id: String,
     max_height: u32,
-    avc: bool,
     moving: bool,
 ) -> Result<Option<String>, String> {
     validate_video_id(&video_id)?;
-    let max_h = max_height.clamp(144, 1440).min(quality::max_video_height());
+    let max_h = max_height.clamp(144, 4320).min(quality::max_video_height());
     let key = stream_proxy::video_key(&video_id, max_h);
     stream_proxy::ensure_ready().await?;
-    VIDEO_AVC.store(avc, Ordering::Relaxed);
     let lock = resolve_lock(&format!("v:{video_id}"));
     let _held = lock.lock().await;
     let now = now_secs();
@@ -973,7 +969,7 @@ pub async fn zvideo_stream(
         if skip {
             return Ok(None);
         }
-        let Some(got) = player::fetch_video(&video_id, max_h, avc, moving).await else {
+        let Some(got) = player::fetch_video(&video_id, max_h, moving).await else {
             if NETWORK_FAILED_AT.load(Ordering::SeqCst) >= now {
                 return Err("network".into());
             }
@@ -1027,7 +1023,7 @@ async fn whole_video(
     path: &std::path::Path,
 ) -> Result<bool, String> {
     use tokio::io::AsyncWriteExt;
-    let Some(url) = zvideo_stream(video_id.into(), max_height, true, moving).await? else {
+    let Some(url) = zvideo_stream(video_id.into(), max_height, moving).await? else {
         return Ok(false);
     };
     let err = |e: &dyn std::fmt::Display| e.to_string();
@@ -1072,8 +1068,7 @@ pub async fn recover_video(key: &str, failed_url: &str) -> Option<stream_proxy::
     if max_h == "0" {
         return Box::pin(find_file(video_id, key, quality::file_tier())).await;
     }
-    let avc = VIDEO_AVC.load(Ordering::Relaxed);
-    let got = player::fetch_video(video_id, max_h.parse().ok()?, avc, false).await?;
+    let got = player::fetch_video(video_id, max_h.parse().ok()?, false).await?;
     let up = stream_proxy::Upstream {
         url: got.url,
         user_agent: got.user_agent,
