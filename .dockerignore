@@ -6,5 +6,4 @@ dist-artifacts
 .git
 certs
 *.pfx
-.vite
 coverage

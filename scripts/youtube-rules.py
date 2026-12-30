@@ -1,4 +1,4 @@
-"""Pakiet reguł YouTube dla aplikacji (src-tauri/src/rules.rs): klienci z yt-dlp master i ostatnie wydanie ejs.
+"""Pakiet reguł YouTube dla aplikacji (src-tauri/src/youtube_rules.rs): klienci z yt-dlp master i ostatnie wydanie ejs.
 
 Użycie: youtube-rules.py wynik.json [obecny.json]; bez zmian względem obecnego nic nie zapisuje.
 """

@@ -1,6 +1,5 @@
 node_modules
 dist
-dist-ssr
 dist-artifacts
 certs
 src-tauri/target

@@ -37,7 +37,7 @@ softbuffer daje na każdą klatkę pusty bufor (`age` = 0) i jeden obraz wielko�
 warstwy po 32 wiersze i oddaje tylko te, których dotyka zmiana. Warstwy leżą w warstwie softbuffera, bo ona pilnuje
 rozmiaru i skali okna. Pas ma do trzech buforów `IOSurface` w sRGB: pisze do tego, którego system już nie czyta. Obraz
 z pamięci (`CGImage`) system przerysowywał na kolory ekranu na procesorze, co zajmowało tyle, co całe malowanie okna.
-Okno z ramką ma przezroczysty pasek i treść na całej wysokości (`with_fullsize_content_view`), a przyciski ustawia `mac.rs`.
+Okno z ramką ma przezroczysty pasek i treść na całej wysokości (`with_fullsize_content_view`), a przyciski ustawia `app/src/platform/macos.rs`.
 
 Pasy leżą od góry tylko wtedy, gdy warstwa okna ma odwróconą geometrię: widok winit bywa odwrócony, a warstwa nie, więc
 `Strips` porównuje jedno z drugim. Rozmiar pasa liczy się ze skali ekranu, nie ze skali Slinta, w której jest powiększenie
@@ -109,11 +109,11 @@ Klatkę ponad 100 tys. pikseli maluje osobny wątek (`Painter`), a wątek okna s
 zaraz czyta (lustra, `after_frame`), idą po staremu na wątku okna.
 
 - `finish_frame()` czeka na piksele w oknie. Trzeba je zawołać przed każdym czytaniem okna i przed `take_snapshot` okna
-  z przewijaną treścią (app/src/layers/windows.rs `shot`, app/src/sweep.rs).
+  z przewijaną treścią (app/src/graphics/layers/windows.rs `shot`, app/src/lyrics/line_fill.rs).
 - `scroll.rs`, `shift`: ruch w bok przesuwa piksele warstwy w miejscu, więc gdy trzyma je jeszcze malowana klatka, dostaje
   własną kopię. W pionie zmienia się tylko początek pierścienia. Test `a_shifted_layer_keeps_its_pixels`.
 - `tidy()` i koniec ruchu zwalniają ostatnią klatkę, bo trzyma 6 MB pikseli warstwy.
-- `each_frame()` to wejście dla miernika (app/src/frames.rs): początek składania, początek malowania, piksele w oknie
+- `each_frame()` to wejście dla miernika (app/src/diagnostics/frame_meter.rs): początek składania, początek malowania, piksele w oknie
   i koniec pracy wątku okna (`Stage`).
 
 ## Odsłonięty obszar (renderer/sw.rs)
@@ -125,15 +125,15 @@ krawędzi ekranu), klatka idzie jako `NewBuffer`, czyli w całości.
 
 `mirror(id, hwnd, Some(rect))` każe pasom kopiować piksele prostokąta okna przy każdym jego przerysowaniu;
 `mirror_take` oddaje kopię, gdy się zmieniła, a `on_mirror` woła się po takiej klatce. Menu i okna nad szyną tekstu
-(app/src/menu.rs) pokazuje kompozytor jako taką kopię, bo szyna leży nad treścią okna. Nowe lustro brudzi raz swój
+(app/src/menus/popup_menu.rs) pokazuje kompozytor jako taką kopię, bo szyna leży nad treścią okna. Nowe lustro brudzi raz swój
 prostokąt (`blank`), żeby kopia nie zaczynała się od pustych pikseli. Szukać „Zenith:”.
 
 ## Przezroczyste okno (renderer/bands.rs, lib.rs)
 
 Pasy wymuszają pełną alfę pikseli, bo DWM bez rozmycia za oknem i tak jej nie używa. `translucent(true)` to wyłącza:
-przy szkle Mica/Acrylic (app/src/chrome.rs) piksele idą z alfą premultiplikowaną, a puste rozmycie za oknem każe
+przy szkle Mica/Acrylic (app/src/window/native_frame.rs) piksele idą z alfą premultiplikowaną, a puste rozmycie za oknem każe
 DWM ją uwzględnić. Zmiana stanu wymusza pełne przerysowanie. Szukać „Zenith:”.
-`translucent_window(hwnd, true)` robi to samo dla jednego okna (nakładka z tekstem nad pulpitem, app/src/overlay.rs),
+`translucent_window(hwnd, true)` robi to samo dla jednego okna (nakładka z tekstem nad pulpitem, app/src/lyrics/desktop_overlay.rs),
 bez ruszania głównego okna.
 
 ## Ikona paska zadań (winitwindowadapter.rs)
@@ -197,7 +197,7 @@ Kopia bez przykładów, testów, listy zmian i platform `android`, `ios`, `orbit
   węższy niż we wzorcu. Szukać „Zenith:”.
 - `textlayout/sharedparley/draw.rs` i `sharedparley.rs`: `zenith_probe_arm`/`zenith_probe_take`. Po uzbrojeniu
   najbliższe rysowanie tekstu zapisuje prostokąty wierszy i pozycje kursora parley dla podanych bajtów. Wymazywanie
-  karaoke (app/src/karaoke.rs) potrzebuje ich do zawijania i podświetlania słów, a Slint
+  karaoke (app/src/lyrics/karaoke.rs) potrzebuje ich do zawijania i podświetlania słów, a Slint
   nie udostępnia geometrii tekstu. Bez uzbrojenia nic się nie liczy.
 - `graphics/image/svg.rs`: `ParsedSVG` trzyma ostatnie obrazki ikony, razem do 64×64 pikseli (najwyżej 16 KB). Każda nowa
   strona liczyła od zera te same ikony w tym samym rozmiarze. Pierwszy pas po kliknięciu „Główna” 9,4 → 8,2 ms.
@@ -229,7 +229,7 @@ pełny ząbek w środku gestu nie uruchomił sprężyny.
   dodają drogę i zachowują prędkość, ruch w drugą stronę porzuca resztę drogi, a cel jest przycięty do treści, więc
   na końcu listy hamuje. Dalekie cele (Home, End) skaczą na dwa ekrany przed cel (`near`), zawsze o całe piksele od niego:
   ostatni krok o ułamek omijał warstwę przewijania i rysował całą treść od nowa. Klawisze przewijania
-  (app/src/keys.rs) wysyłają to samo zdarzenie kółka.
+  (app/src/input/shortcuts.rs) wysyłają to samo zdarzenie kółka.
 - `spring_flick.rs`, `SpringFlick::with_velocity`: prędkość startowa i ruch o całe piksele ekranu, bo tekst w pół
   piksela byłby co klatkę rysowany od nowa. Test `a_spring_with_velocity_moves_by_whole_pixels_without_overshoot`.
   Z bezruchu zaczyna od chwili, w której minęłaby pierwszy piksel (najwyżej 10 ms): pierwsza klatka nic nie przesuwała, a
@@ -237,15 +237,15 @@ pełny ząbek w środku gestu nie uruchomił sprężyny.
 - `pan.rs` (nowy) i `takes_pan`/`handle_pan`: przewijanie środkowym przyciskiem, z przytrzymaniem albo po kliknięciu,
   z prędkością rosnącą z odległością od miejsca wciśnięcia. Test `pan_keeps_its_speed_and_stops_at_the_end`.
 - `windows_settings.rs` usunięty: animacje wyłączone w Windows nic nie zmieniają, `MotionPreference` ustawia aplikacja
-  (app/src/veil.rs, przełącznik „Ogranicz ruch”). Przy ograniczonym ruchu kółko i klawisze przeskakują od razu.
+  (app/src/graphics/page_transition.rs, przełącznik „Ogranicz ruch”). Przy ograniczonym ruchu kółko i klawisze przeskakują od razu.
 
 ## Po klatce (i-slint-backend-winit/renderer/bands.rs, lib.rs)
 
-`after_frame(hwnd, f)` woła `f` raz, zaraz po skopiowaniu najbliższej klatki do okna. Przejścia (app/src/veil.rs)
+`after_frame(hwnd, f)` woła `f` raz, zaraz po skopiowaniu najbliższej klatki do okna. Przejścia (app/src/graphics/page_transition.rs)
 biorą wtedy nowe piksele okna do warstwy kompozytora. Szukać „Zenith:”.
 
 `after_build(hwnd, f)` woła `f` raz, gdy okno złoży następną klatkę, i nie czeka na jej piksele, więc duża maluje się obok.
-Półki strony (app/src/explore.rs) wchodzą dzięki temu po jednej na klatkę.
+Półki strony (app/src/views/explore.rs) wchodzą dzięki temu po jednej na klatkę.
 
 `hold_events()` (event_loop.rs) odkłada wywołania z innych wątków do `release_events()`, w kolejności, w jakiej przyszły.
 Zasłona robi tak na ekranach powyżej 125 Hz od pierwszej klatki przejścia do następnej: zdjęcie strony trwa ok. 2 ms,

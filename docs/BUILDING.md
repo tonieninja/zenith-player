@@ -75,9 +75,13 @@ warns when there's a newer wry, Slint or QuickJS, because the first two are chan
 
 ## Where things are
 
-- `app/ui`: the windows in Slint. `app.slint` puts the main one together, `theme.slint` has the colors and sizes.
-- `app/src`: one Rust file per view or feature of the window; `main.rs` starts everything, `settings.rs` has the list of
-  settings and `plugins-table.txt` the optional features from [PLUGINS.md](PLUGINS.md).
+- `app/src`: the window in Rust, one folder per area: `views` for the pages, `player`, `lyrics`, `library`, `settings`,
+  `integrations` and so on. `main.rs` starts everything, `settings/mod.rs` has the list of settings and
+  `settings/plugins.tsv` the optional features from [PLUGINS.md](PLUGINS.md).
+- `app/ui`: the same areas in Slint. `app.slint` puts the main window together, `appearance/theme.slint` has the colors
+  and sizes. Most icons are from [Lucide](https://lucide.dev); a `-thick` one has a 2.25 stroke instead of 2.
+- `app/src/locale/*.tsv`: country names, dates and "3 days ago" in every language, taken from Unicode CLDR by
+  `node scripts/locale-tables.mjs`.
 - `app/vendor`: changed copies of Slint's core, compiler, software renderer and winit backend, described in `PATCHES.md`.
 - `src-tauri/src/native_audio`: the audio engine (decoding, crossfade, EQ, limiter, output). `headless` in it owns the
   queue, so the music doesn't depend on any window.
@@ -86,11 +90,11 @@ warns when there's a newer wry, Slint or QuickJS, because the first two are chan
 - `src-tauri/src/media_server`: Plex, Jellyfin, OpenSubsonic, archive.org and lossless copies.
 - `src-tauri/src/lyrics`: the lyrics sources and matching; `src-tauri/src/romanize`: romanization, furigana and
   translation.
-- `src-tauri/src/i18n.rs` with `src/i18n/locales`: the interface text in every language.
+- `locales`: the interface text in every language, read by `src-tauri/src/i18n.rs`.
 - `src-tauri/src/relay.rs`: the phone remote over the internet and Play Anywhere. `src-tauri/src/renderer`: DLNA
   and AirPlay.
 - `src-tauri/src/karaoke.rs` with `karaoke/`, `src-tauri/src/user_plugins.rs` and `src-tauri/src/local_api.rs`: karaoke, your own
   plugins and the local API.
-- `src-tauri/src/js_box`: the locked-down process that runs scripts we didn't write.
+- `src-tauri/src/js_sandbox`: the locked-down process that runs scripts we didn't write.
 
 [All documents](README.md)

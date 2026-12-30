@@ -143,7 +143,7 @@ How to pair a phone is in [REMOTE.md](REMOTE.md). Below is the protocol, for any
 <summary>Routes, signing and commands</summary>
 <br>
 
-When enabled, `app/src/remote.rs` starts the server in `src-tauri/src/remote.rs`,
+When enabled, `app/src/integrations/phone_remote.rs` starts the server in `src-tauri/src/remote.rs`,
 which binds `0.0.0.0:<port>` (default 8765, set in its options) and answers only peers with
 a loopback, private (RFC 1918), CGNAT or link-local address.
 
@@ -284,13 +284,13 @@ optional third one, `tint`, colors the panels. They show up in **Settings → La
 
 ## Adding a built-in feature
 
-1. Add a line to `app/src/plugins-table.txt`, with tabs between: id, name, one sentence about what it does, `true` or
+1. Add a line to `app/src/settings/plugins.tsv`, with tabs between: id, name, one sentence about what it does, `true` or
    `false` for on by default, `true` when it has no switch, and the systems where it can run.
-2. Put it in one category in `app/src/settings.rs` (`plug`), with the keys it stores besides the switch, so _Restore
-   defaults_ knows them. Its options go to `app/src/plugin_opts.rs`.
+2. Put it in one category in `app/src/settings/mod.rs` (`plug`), with the keys it stores besides the switch, so _Restore
+   defaults_ knows them. Its options go to `app/src/settings/plugin_options.rs`.
 3. Ask `settings::plugin_on(id)` where the feature works. Anything that has to run without a window goes to
    `src-tauri/src/native_audio/plugins.rs`, which sees every song, pause and second.
-4. Add `pluginName_<id>` and `pluginDesc_<id>` to every file in `src/i18n/locales`, a row to this page, and a row to
+4. Add `pluginName_<id>` and `pluginDesc_<id>` to every file in `locales`, a row to this page, and a row to
    [PRIVACY.md](../PRIVACY.md) when it talks to anything new.
 5. Keep it cheap: what runs once a second runs all day. A feature must not download media or send data anywhere
    unless that is its stated purpose.

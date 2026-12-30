@@ -3,12 +3,12 @@
 YouTube changes its player script every few days and its API answers without notice. This is what Zenith depends
 on, how a break shows up, and what to do about it.
 
-| Part                 | Where                          | Breaks when                                                    |
-| -------------------- | ------------------------------ | -------------------------------------------------------------- |
-| Search, home, artist | `src-tauri/src/innertube`      | a shelf or row gets a new renderer name                        |
-| Playback, first try  | `player.rs`, client `VISIONOS` | the client stops giving direct addresses                       |
-| Playback, fallback   | `player.rs`, `resolve_plan.rs` | the player script changes shape, or a client loses its formats |
-| Player script solver | `jsc.rs`, `src-tauri/src/ejs`  | the script's `n` or signature function moves                   |
+| Part                 | Where                                  | Breaks when                                                    |
+| -------------------- | -------------------------------------- | -------------------------------------------------------------- |
+| Search, home, artist | `src-tauri/src/innertube`              | a shelf or row gets a new renderer name                        |
+| Playback, first try  | `player.rs`, client `VISIONOS`         | the client stops giving direct addresses                       |
+| Playback, fallback   | `player.rs`, `resolve_plan.rs`         | the player script changes shape, or a client loses its formats |
+| Player script solver | `js_challenge.rs`, `src-tauri/src/ejs` | the script's `n` or signature function moves                   |
 
 ## The daily check
 
@@ -31,9 +31,9 @@ The solver is [yt-dlp/ejs](https://github.com/yt-dlp/ejs). The daily check warns
    `THIRD_PARTY_NOTICES.md`.
 3. Run `daily_player_script` from above with the old and the new files. The answers must be the same.
 
-It runs in QuickJS, which has no `require` and no `structuredClone`. `HOST` in `jsc.rs` fills those in, and a new
-release may need more of them. The player script is code from the internet, so it runs in a separate process
-without files or network (`js_box`), which ends 10 s after the last use.
+It runs in QuickJS, which has no `require` and no `structuredClone`. `HOST` in `js_challenge.rs` fills those in,
+and a new release may need more of them. The player script is code from the internet, so it runs in a separate process
+without files or network (`js_sandbox`), which ends 10 s after the last use.
 
 ## Rules between releases
 
@@ -42,9 +42,9 @@ table from yt-dlp `master` (as data, no yt-dlp code runs) and takes the last ejs
 job runs `daily_player_script` and `daily_playback` with the new package, a second job signs it with the release key
 and puts `rules.json` in the `youtube-rules` release.
 
-The app (`src-tauri/src/rules.rs`) asks for the signature 90 s after start and every four hours, and downloads the
-package only when it changed. It applies without a restart. A package has to be newer than the tables built into the
-app, so after updating those raise `BUILT_IN`. If the solver from a package fails, or four songs in a row can't be
+The app (`src-tauri/src/youtube_rules.rs`) asks for the signature 90 s after start and every four hours, and downloads
+the package only when it changed. It applies without a restart. A package has to be newer than the tables built into
+the app, so after updating those raise `BUILT_IN`. If the solver from a package fails, or four songs in a row can't be
 played for a reason that isn't the network, the app goes back to the built-in tables and skips that package for good.
 The solver still runs without files or network.
 
