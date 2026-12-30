@@ -902,6 +902,29 @@ mod imp {
         size: &AtomicU64,
         to: &Mutex<Option<isize>>,
     ) -> std::result::Result<(), String> {
+        // SAFETY: jak w `film`
+        unsafe {
+            match film(gen, path, heat.clone(), stop, size, to) {
+                Err(e) if e.contains(NO_MEMORY) => {
+                    zenith_player_lib::diag::warn(format!("[app] video: {e}, once more without the memory limit"));
+                    let _roomy = crate::engine::Roomy::new();
+                    film(gen, path, heat, stop, size, to)
+                }
+                done => done,
+            }
+        }
+    }
+
+    const NO_MEMORY: &str = "0x8007000E";
+
+    unsafe fn film(
+        gen: u64,
+        path: &str,
+        heat: Option<Vec<(f64, f64)>>,
+        stop: &AtomicBool,
+        size: &AtomicU64,
+        to: &Mutex<Option<isize>>,
+    ) -> std::result::Result<(), String> {
         // SAFETY: czytnik żyje do końca tej funkcji, na wątku, który włączył MF
         let mut film = unsafe { Mf::open(path) }.map_err(at("open"))?;
         let queued = Arc::new(AtomicBool::new(false));

@@ -256,9 +256,7 @@ fn due(quiet: u32) -> bool {
 fn keep_small(mut quiet: u32, limited: bool, mut low: Option<usize>, song: String) {
     let m = crate::frames::memory();
     let fits = fits(m.private) && !scarce(free_memory(), !limited);
-    if fits != limited {
-        limit(fits);
-    }
+    cap(|c| c.fits = fits);
     quiet = if USED.swap(false, Ordering::Relaxed) { 0 } else { quiet.saturating_add(1) };
     let id = |q: &[Value], i: usize| q.get(i).and_then(|t| t["id"].as_str()).unwrap_or_default().to_string();
     let now = zenith_player_lib::native_audio::headless::with_queue(id);
@@ -279,6 +277,49 @@ fn keep_small(mut quiet: u32, limited: bool, mut low: Option<usize>, song: Strin
         }
     }
     slint::Timer::single_shot(std::time::Duration::from_secs(1), move || keep_small(quiet, fits, low, now));
+}
+
+#[cfg(any(windows, test))]
+struct Cap {
+    fits: bool,
+    films: u32,
+    on: bool,
+}
+
+#[cfg(any(windows, test))]
+impl Cap {
+    fn turn(&mut self) -> Option<bool> {
+        let on = self.fits && self.films == 0;
+        (std::mem::replace(&mut self.on, on) != on).then_some(on)
+    }
+}
+
+#[cfg(windows)]
+fn cap(change: impl FnOnce(&mut Cap)) {
+    static CAP: std::sync::Mutex<Cap> = std::sync::Mutex::new(Cap { fits: false, films: 0, on: false });
+    let mut c = CAP.lock().unwrap_or_else(|p| p.into_inner());
+    change(&mut c);
+    if let Some(on) = c.turn() {
+        limit(on);
+    }
+}
+
+#[cfg(windows)]
+pub(crate) struct Roomy(());
+
+#[cfg(windows)]
+impl Roomy {
+    pub fn new() -> Self {
+        cap(|c| c.films += 1);
+        Roomy(())
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Roomy {
+    fn drop(&mut self) {
+        cap(|c| c.films -= 1);
+    }
 }
 
 #[cfg(windows)]
@@ -324,6 +365,21 @@ mod tests {
         assert!(crowded(61 * mb, 50 * mb, &mut None) && !fits(50 * mb));
         assert!(!crowded(1200 * mb, 1100 * mb, &mut None) && !fits(1100 * mb));
         assert!(fits(35 * mb));
+    }
+
+    #[test]
+    fn a_film_that_needs_room_lifts_the_limit_and_the_last_one_brings_it_back() {
+        let mut c = Cap { fits: true, films: 0, on: false };
+        assert_eq!(c.turn(), Some(true));
+        let films = [1, 2, 1, 0].map(|n| {
+            c.films = n;
+            c.turn()
+        });
+        assert_eq!(films, [Some(false), None, None, Some(true)]);
+        (c.films, c.fits) = (1, false);
+        assert_eq!(c.turn(), Some(false));
+        c.films = 0;
+        assert_eq!(c.turn(), None, "a program that outgrew the limit stays without it");
     }
 
     #[test]
