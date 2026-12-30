@@ -714,7 +714,7 @@ fn video_candidates(data: &Value, max_h: u32, refused: [u32; 3]) -> Vec<Candidat
         let height = num(fmt, "height");
         let av1 = codecs.starts_with("av01");
         let codec = CODECS.iter().position(|c| codecs.starts_with(c));
-        if height > 720 && codec.is_some_and(|c| height >= refused[c.min(2)] as i64) {
+        if height > 720 && codec.is_some_and(|c| height >= refused[[0, 1, 2, 1][c]] as i64) {
             continue;
         }
         let base = if !mime.starts_with("video/") {
@@ -2344,6 +2344,12 @@ mod tests {
             "136",
             "the processor does 720p"
         );
+        let hdr = json!({"streamingData": {"adaptiveFormats": [
+            { "itag": 337, "mimeType": "video/webm; codecs=\"vp09.02.51.10\"", "height": 2160,
+              "url": "https://r1.googlevideo.com/videoplayback?itag=337" }
+        ]}});
+        assert!(super::video_candidates(&hdr, 2160, [any, 0, any]).is_empty());
+        assert_eq!(super::video_candidates(&hdr, 2160, [any, any, 0]).len(), 1);
         assert!(super::no_decoder("vp9", 4320));
         assert!(!super::no_decoder("vp9", 4320), "asked once");
         assert!(!super::no_decoder("hev1", 1080));
