@@ -7,7 +7,7 @@ pub mod preview_tiles;
 pub mod theme;
 pub mod window_style;
 
-use crate::appearance::theme::{self, clamp_l, rgb, Rgba, Tokens};
+use crate::appearance::theme::{clamp_l, rgb, Rgba, Tokens};
 use crate::ui::{AppWindow, Theme};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 use std::cell::{Cell, RefCell};

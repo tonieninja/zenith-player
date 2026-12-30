@@ -16,7 +16,7 @@ pub fn init() {
             apply(p);
         }
         if auto_detect || pac_url.is_some() {
-            // SAFETY: detect nie stawia warunków wołającemu, a bufory i sesję WinHTTP trzyma i zwalnia sam
+            // SAFETY: detect nie stawia warunków wołającemu, bufory i sesję WinHTTP trzyma i zwalnia sam
             let found = unsafe { detect("https://music.youtube.com/", auto_detect, pac_url) };
             if let Some(p) = found {
                 apply(p);

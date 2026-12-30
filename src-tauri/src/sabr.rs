@@ -427,14 +427,14 @@ impl Song {
                 false => None,
             };
             let session = account.unwrap_or_else(|| self.visitor.clone());
-            let token = crate::potoken::mint(crate::potoken::owner(&self.video, &session)).await;
+            let token = crate::po_token::mint(crate::po_token::owner(&self.video, &session)).await;
             self.talk().token = token
                 .as_deref()
                 .and_then(bytes_of)
                 .ok_or("needs a po token")?;
             got = self.ask(0, true).await?;
             if self.ask(self.ms * 6 / 10, false).await?.guard > 1 {
-                crate::potoken::refused(&session);
+                crate::po_token::refused(&session);
                 return Err("po token refused".into());
             }
         }
@@ -647,7 +647,10 @@ mod tests {
             );
             wants_the_guest().await.0.start().await
         };
-        assert_eq!(crate::potoken::tests::with_tokens(&kept, run).await, Ok(()));
+        assert_eq!(
+            crate::po_token::tests::with_tokens(&kept, run).await,
+            Ok(())
+        );
     }
 
     #[test]

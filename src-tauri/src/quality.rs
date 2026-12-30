@@ -149,7 +149,7 @@ fn read_metered() -> Option<bool> {
 #[cfg(windows)]
 fn ask_system() -> Option<bool> {
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
-    // SAFETY: CoUninitialize domyka udane CoInitializeEx, gdy obiekt z read_cost jest już zwolniony
+    // SAFETY: CoUninitialize domyka udane CoInitializeEx, obiekt z read_cost jest już zwolniony
     let cost = unsafe {
         let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let cost = read_cost();
@@ -166,7 +166,7 @@ fn read_cost() -> windows_core::Result<u32> {
     use windows::Win32::Networking::NetworkListManager::{INetworkCostManager, NetworkListManager};
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
     let mut cost = 0;
-    // SAFETY: COM włączony przez wołającego
+    // SAFETY: COM włączony przez wołającego, pusty adres pyta o całe łącze, cost żyje przez wywołanie
     unsafe {
         let m: INetworkCostManager = CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL)?;
         m.GetCost(&mut cost, std::ptr::null())?;

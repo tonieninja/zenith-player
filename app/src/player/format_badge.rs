@@ -22,7 +22,7 @@ fn ask(id: &str) -> Option<Told> {
     let path = zp::pcm_file::of(id)?;
     let name = zp::pcm_file::name(&path);
     let own = !zp::pcm_file::wanted(&path);
-    Some(Told { name: if own { Some("") } else { name }, cut: na::cutoff::find(&path) })
+    Some(Told { name: if own { Some("") } else { name }, cut: na::lossy_detection::find(&path) })
 }
 
 fn show(w: &AppWindow, format: Format, told: Option<Told>) {

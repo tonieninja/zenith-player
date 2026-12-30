@@ -73,7 +73,6 @@ async function loadCover() {
     own.image = `data:${type};base64,${data}`;
     if (own === cover) draw();
   } catch {
-    // brak okładki
   }
 }
 

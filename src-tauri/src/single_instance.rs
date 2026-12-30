@@ -48,7 +48,7 @@ pub fn wait_exit(pid: u32) {
 
 pub(crate) fn running(id: &str) -> bool {
     #[cfg(windows)]
-    // SAFETY: nazwa kończy się zerem i żyje przez wywołanie, a uchwyt sprawdzony na null zamykamy raz
+    // SAFETY: nazwa kończy się zerem i żyje przez wywołanie, uchwyt sprawdzony na null zamykamy raz
     unsafe {
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
@@ -246,7 +246,7 @@ mod imp {
 
     fn shut_out_old(id: &str) -> bool {
         let name = |end: &str| wide(&format!("{id}-{end}"));
-        // SAFETY: nazwy zakończone zerem żyją do końca bloku
+        // SAFETY: nazwy zakończone zerem żyją do końca bloku, muteks i okno mają trwać do końca procesu
         unsafe {
             let mutex = CreateMutexW(std::ptr::null(), 1, name("sim").as_ptr());
             if GetLastError() == ERROR_ALREADY_EXISTS {

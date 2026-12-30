@@ -126,7 +126,7 @@ struct St {
     area: [f32; 4],
     offset_ms: i64,
     hover_y: Option<f32>,
-    rail: Option<crate::lyrics::scroller_windows::Rail>,
+    rail: Option<crate::lyrics::scroller::Rail>,
 }
 
 thread_local! {
@@ -1184,7 +1184,7 @@ fn rebuild(w: &AppWindow) {
 
 fn with_rail(
     w: &AppWindow,
-    f: impl FnOnce(&mut crate::lyrics::scroller_windows::Rail, f32) -> crate::lyrics::scroller_windows::Result<()>,
+    f: impl FnOnce(&mut crate::lyrics::scroller::Rail, f32) -> crate::lyrics::scroller::Result<()>,
 ) {
     let k = w.window().scale_factor();
     guarded(w, || {
@@ -1224,7 +1224,7 @@ fn build(w: &AppWindow) {
         } else {
             drop(old);
         }
-        return crate::lyrics::scroller_windows::flush();
+        return crate::lyrics::scroller::flush();
     }
     #[cfg(windows)]
     let was = old.and_then(|mut o| if o.waits { o.was.take() } else { Some(Box::new(o)) });
@@ -1268,7 +1268,7 @@ fn build(w: &AppWindow) {
     let (t, rate) = clock(&headless::shown_snapshot());
     #[cfg(windows)]
     let steps = was.as_ref().is_none_or(|o| o.same_ink(&style));
-    let rail = crate::lyrics::scroller_windows::Rail::open(w, rect, k, style).and_then(|mut r| {
+    let rail = crate::lyrics::scroller::Rail::open(w, rect, k, style).and_then(|mut r| {
         r.set_clock(t, rate)?;
         #[cfg(windows)]
         if steps {
@@ -1289,7 +1289,7 @@ fn build(w: &AppWindow) {
     match rail {
         Ok(r) => ST.with(|s| s.borrow_mut().rail = Some(r)),
         Err(e) => {
-            crate::lyrics::scroller_windows::flush();
+            crate::lyrics::scroller::flush();
             zp::diag::warn(format!("[app] lyric rail: {e}"));
         }
     }

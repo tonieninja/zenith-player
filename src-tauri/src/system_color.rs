@@ -52,7 +52,7 @@ pub fn user_dword(key: &str, name: &str) -> Option<u32> {
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let (key, name) = (wide(key), wide(name));
     let (mut v, mut n) = (0u32, 4u32);
-    // SAFETY: key i name kończą się zerem, a n podaje dokładnie 4 bajty v
+    // SAFETY: key i name kończą się zerem, n podaje dokładnie 4 bajty v
     let r = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
@@ -77,7 +77,7 @@ pub fn sight() -> (u32, bool) {
         ..Default::default()
     };
     let (size, at) = (hc.cbSize, (&raw mut hc).cast());
-    // SAFETY: size to rozmiar hc, a hc żyje do końca wywołania
+    // SAFETY: size to rozmiar hc, hc żyje do końca wywołania
     let ok =
         unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, Some(at), Default::default()) };
     (text, ok.is_ok() && hc.dwFlags.contains(HCF_HIGHCONTRASTON))

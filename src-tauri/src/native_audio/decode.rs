@@ -95,9 +95,9 @@ impl Opus {
         let mut err = 0;
         let ch = h.ch as i32;
         let d = match &h.streams {
-            // SAFETY: err to zmienna lokalna
+            // SAFETY: err to zmienna lokalna, null sprawdzany niżej
             None => Opus::One(unsafe { opusic_sys::opus_decoder_create(48000, ch, &mut err) }),
-            // SAFETY: map ma ch wpisów, czego wymaga opus_multistream_decoder_create
+            // SAFETY: map ma ch wpisów, czego wymaga opus_multistream_decoder_create, null sprawdzany niżej
             Some((streams, coupled, map)) => Opus::Many(unsafe {
                 opusic_sys::opus_multistream_decoder_create(
                     48000,
@@ -145,9 +145,9 @@ impl Opus {
 impl Drop for Opus {
     fn drop(&mut self) {
         match self {
-            // SAFETY: wskaźnik z opus_decoder_create niszczony raz
+            // SAFETY: wskaźnik z opus_decoder_create niszczony raz, null po nieudanym create opus pomija
             Opus::One(p) => unsafe { opusic_sys::opus_decoder_destroy(*p) },
-            // SAFETY: wskaźnik z opus_multistream_decoder_create niszczony raz
+            // SAFETY: wskaźnik z opus_multistream_decoder_create niszczony raz, null opus pomija
             Opus::Many(p) => unsafe { opusic_sys::opus_multistream_decoder_destroy(*p) },
         }
     }

@@ -1,7 +1,7 @@
 // ukryta strona YouTube, z której silnik bierze tokeny do odtwarzania
 
 use std::io::{BufRead, Read, Write};
-use zenith_player_lib::potoken::{Job, Reply, FLAG, LIFE};
+use zenith_player_lib::po_token::{Job, Reply, FLAG, LIFE};
 
 const PAGE: &str = "https://www.youtube.com/embed/";
 const HOSTS: [&str; 7] = [

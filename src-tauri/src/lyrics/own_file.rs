@@ -68,7 +68,7 @@ fn system_text(raw: &[u8]) -> String {
     use windows_sys::Win32::Globalization::{MultiByteToWideChar, CP_ACP};
     let len = raw.len() as i32;
     let mut out = vec![0u16; raw.len()];
-    // SAFETY: bufor ma miejsce na tyle jednostek, ile jest bajtów, a strona kodowa nigdy nie daje ich więcej
+    // SAFETY: bufor ma tyle jednostek, ile jest bajtów, strona kodowa nigdy nie daje ich więcej
     let n = unsafe { MultiByteToWideChar(CP_ACP, 0, raw.as_ptr(), len, out.as_mut_ptr(), len) };
     String::from_utf16_lossy(&out[..n.max(0) as usize])
 }

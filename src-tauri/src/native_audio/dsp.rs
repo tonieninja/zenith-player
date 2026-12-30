@@ -617,7 +617,7 @@ use weigh_plain as weigh;
 #[cfg(target_arch = "x86_64")]
 fn weigh(frames: &[[f32; 8]], a: &[[f32; 4]], b: &[[f32; 4]], t: f32) -> [f32; 2] {
     use std::arch::x86_64::*;
-    // SAFETY: SSE2 ma każdy procesor x86_64, a odczyty i zapis mieszczą się w tablicach po 4 i 8 liczb
+    // SAFETY: SSE2 ma każdy procesor x86_64, odczyty i zapis mieszczą się w tablicach po 4 i 8 liczb
     unsafe {
         let (t, mut lo, mut hi) = (_mm_set1_ps(t), _mm_setzero_ps(), _mm_setzero_ps());
         for (x, (a, b)) in frames.iter().zip(a.iter().zip(b)) {

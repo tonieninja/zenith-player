@@ -323,12 +323,12 @@ mod imp {
         let (summary, dump) = (open(SUMMARY)?, open(DUMP)?);
         if !cfg!(debug_assertions) {
             if let Ok(err) = open(STDERR) {
-                // SAFETY: uchwyt pliku celowo wycieka (forget niżej), więc zostaje otwarty do końca procesu
+                // SAFETY: uchwyt pliku celowo wycieka (forget niżej), otwarty do końca procesu
                 unsafe { SetStdHandle(STD_ERROR_HANDLE, err.as_raw_handle() as HANDLE) };
                 std::mem::forget(err);
             }
         }
-        // SAFETY: zdarzenia bez nazwy i atrybutów
+        // SAFETY: zdarzenia bez nazwy i atrybutów, uchwyty żyją do końca procesu
         let (go, done) = unsafe {
             (
                 CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()),
@@ -486,7 +486,7 @@ mod imp {
     }
 
     fn write_dump(file: &File, tid: u32, ex: *const MINIDUMP_EXCEPTION_INFORMATION) -> bool {
-        // SAFETY: nazwy z literałów zakończonych zerem
+        // SAFETY: nazwy zakończone zerem, sygnatura zgodna z dokumentacją MiniDumpWriteDump
         unsafe {
             let lib = LoadLibraryW(windows_sys::w!("dbghelp.dll"));
             if lib.is_null() {
@@ -623,13 +623,13 @@ mod imp {
     pub fn install(dir: &Path) -> Result<(), String> {
         let f = std::fs::File::create(dir.join(SUMMARY)).map_err(|e| e.to_string())?;
         FD.store(f.into_raw_fd(), SeqCst);
-        // SAFETY: podmienia tylko deskryptor 2
+        // SAFETY: podmienia tylko deskryptor 2, w terminalu nic nie zmienia
         if unsafe { libc::isatty(2) } == 0 {
             let said = std::fs::File::create(dir.join(STDERR)).map_err(|e| e.to_string())?;
             // SAFETY: said jest otwarty do końca bloku, a dup2 robi własną kopię
             unsafe { libc::dup2(said.as_raw_fd(), 2) };
         }
-        // SAFETY: zerowa struktura to poprawny sigaction
+        // SAFETY: zerowa struktura to poprawny sigaction, poprzednie akcje zapisane przed podmianą
         unsafe {
             let mut old: [libc::sigaction; 5] = std::mem::zeroed();
             let mut act: libc::sigaction = std::mem::zeroed();
@@ -1134,7 +1134,7 @@ mod tests {
                 windows_sys::Win32::System::Diagnostics::Debug::SetErrorMode(0x0002);
             }
             imp::install(Path::new(&dir)).unwrap();
-            // SAFETY: celowo żaden: zapis pod 0x10 ma wywołać prawdziwą awarię procesu potomnego testu
+            // SAFETY: celowo żaden, zapis pod 0x10 ma wywołać awarię procesu potomnego testu
             unsafe { std::ptr::without_provenance_mut::<u8>(0x10).write_volatile(1) };
             unreachable!();
         }

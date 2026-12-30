@@ -218,7 +218,7 @@ pub fn refresh_innertube() -> InnertubeRefresh {
         let home = reqwest::Url::parse(YTM_HOME).ok()?;
         let visitor = crate::rt::block_on(crate::player::visitor_data()).unwrap_or_default();
         let html = crate::rt::block_on(fetch_home(&http, home, &visitor))?;
-        crate::potoken::note_page(&visitor, &html);
+        crate::po_token::note_page(&visitor, &html);
         let scraped = scrape_innertube_html(&html);
         if scraped.client_version.is_empty() && scraped.api_key.is_empty() {
             None

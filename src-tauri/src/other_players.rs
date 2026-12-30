@@ -213,7 +213,7 @@ mod imp {
 
     fn own_ids() -> Vec<String> {
         use windows::Win32::UI::Shell::GetCurrentProcessExplicitAppUserModelID;
-        // SAFETY: funkcja nie ma warunków wstępnych, a zwrócony łańcuch zwalniamy niżej przez CoTaskMemFree
+        // SAFETY: bez warunków wstępnych, łańcuch zwalniamy niżej przez CoTaskMemFree
         let id = unsafe { GetCurrentProcessExplicitAppUserModelID() }
             .ok()
             .and_then(|p| {
@@ -259,7 +259,7 @@ mod imp {
         let path = HSTRING::from(format!("shell:AppsFolder\\{app}"));
         // SAFETY: path to żywy HSTRING, a None to dozwolony brak kontekstu wiązania
         let item: Result<IShellItem> = unsafe { SHCreateItemFromParsingName(&path, None) };
-        // SAFETY: i to ważny IShellItem, a text czytamy przed zwolnieniem i zwalniamy raz przez CoTaskMemFree
+        // SAFETY: i to ważny IShellItem, text czytamy przed zwolnieniem i zwalniamy raz przez CoTaskMemFree
         let shown = item.and_then(|i| unsafe {
             let text = i.GetDisplayName(SIGDN_NORMALDISPLAY)?;
             let name = text.to_string().unwrap_or_default();

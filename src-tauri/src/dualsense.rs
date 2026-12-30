@@ -266,13 +266,13 @@ mod arrival {
 
     impl Drop for Watch {
         fn drop(&mut self) {
-            // SAFETY: uchwyt dała udana rejestracja, a Drop wyrejestrowuje go raz i nigdy z wnętrza on_change
+            // SAFETY: uchwyt z udanej rejestracji, Drop zwalnia go raz i nigdy z wnętrza on_change
             unsafe { CM_Unregister_Notification(self.0) };
         }
     }
 
     pub fn watch() -> Option<Watch> {
-        // SAFETY: CM_NOTIFY_FILTER to struktura C z liczb i unii, dla której same zera są poprawne
+        // SAFETY: CM_NOTIFY_FILTER to struktura C z liczb i unii, same zera są poprawne
         let mut filter: CM_NOTIFY_FILTER = unsafe { std::mem::zeroed() };
         filter.cbSize = std::mem::size_of::<CM_NOTIFY_FILTER>() as u32;
         filter.FilterType = CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE;

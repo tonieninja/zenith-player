@@ -21,7 +21,7 @@ fn major(version: &str) -> Option<u32> {
 fn installed() -> Option<u32> {
     use webview2_com::Microsoft::Web::WebView2::Win32::GetAvailableCoreWebView2BrowserVersionString;
     let mut version = windows_core::PWSTR::null();
-    // SAFETY: wskaźnik na zmienną lokalną
+    // SAFETY: wskaźnik na zmienną lokalną, napis zwalnia take_pwstr
     unsafe { GetAvailableCoreWebView2BrowserVersionString(None, &mut version) }.ok()?;
     major(&webview2_com::take_pwstr(version))
 }
@@ -53,7 +53,7 @@ fn signed(path: &std::path::Path) -> bool {
         hFile: std::ptr::null_mut(),
         pgKnownSubject: std::ptr::null_mut(),
     };
-    // SAFETY: sama struktura C z liczbami i wskaźnikami, dla której zera są poprawną wartością początkową
+    // SAFETY: struktura C z liczbami i wskaźnikami, zera są poprawną wartością początkową
     let mut data: WINTRUST_DATA = unsafe { std::mem::zeroed() };
     data.cbStruct = std::mem::size_of::<WINTRUST_DATA>() as u32;
     data.dwUIChoice = WTD_UI_NONE;

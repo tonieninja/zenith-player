@@ -62,7 +62,7 @@ engine (`ZENITH_QJS`), so the script runs in the same sandbox as everywhere else
 
 ## PO tokens
 
-`src-tauri/src/potoken.rs` makes and keeps the tokens that stream addresses and SABR need. A token is good for about
+`src-tauri/src/po_token.rs` makes and keeps the tokens that stream addresses and SABR need. A token is good for about
 12 hours and belongs to one identifier. Which one depends on the session: when its page has
 `html5_generate_content_po_token=true` in `serializedExperimentFlags`, it's the video ID, otherwise the visitor data
 (guest) or the data sync ID (account). With a token for the wrong one, the start of the song plays and the rest is 403.

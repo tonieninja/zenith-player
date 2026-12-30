@@ -86,7 +86,7 @@ struct Handle(NonNull<c_void>);
 
 // SAFETY: uchwyt ma jednego właściciela, a faad2 nie trzyma zmiennego stanu globalnego
 unsafe impl Send for Handle {}
-// SAFETY: Handle nie ma metod na &self
+// SAFETY: Handle nie ma metod na &self, dekoder woła faad2 tylko przez &mut self
 unsafe impl Sync for Handle {}
 
 impl Drop for Handle {
@@ -167,7 +167,7 @@ impl Decoder for Faad {
         let Some(mut asc) = config_of(params) else {
             return unsupported_error("aac: no stream description");
         };
-        // SAFETY: bez argumentów
+        // SAFETY: bez argumentów, null odrzuca NonNull
         let Some(h) = NonNull::new(unsafe { NeAACDecOpen() }).map(Handle) else {
             return decode_error("aac: out of memory");
         };
@@ -227,7 +227,7 @@ impl Decoder for Faad {
     fn decode(&mut self, packet: &Packet) -> Result<AudioBufferRef<'_>> {
         let mut data = packet.data.to_vec();
         let mut info = std::mem::MaybeUninit::<FrameInfo>::zeroed();
-        // SAFETY: data i długość z jednego Vec
+        // SAFETY: data i długość z jednego Vec, FrameInfo to same liczby (zera są poprawne)
         let (out, info) = unsafe {
             let out = NeAACDecDecode(
                 self.h.0.as_ptr(),

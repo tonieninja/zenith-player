@@ -34,7 +34,7 @@ mod imp {
         }));
         let mut handle = std::ptr::null_mut();
         let params: *mut DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS = params;
-        // SAFETY: params to wycieknięty Box, więc żyje do końca procesu, a handle to zwykłe miejsce na wynik
+        // SAFETY: params to wycieknięty Box, żyje do końca procesu, handle to zwykłe miejsce na wynik
         let err = unsafe {
             PowerRegisterSuspendResumeNotification(
                 DEVICE_NOTIFY_CALLBACK,

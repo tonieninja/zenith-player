@@ -368,7 +368,7 @@ async fn warm_data_sync_id(a: &Auth) -> Option<String> {
     let page = http.get("https://music.youtube.com/");
     let page = crate::request_throttle::page(page.header("Cookie", a.cookie.as_str())).await?;
     let id = parse_data_sync_id(&page)?;
-    crate::potoken::note_page(&id, &page);
+    crate::po_token::note_page(&id, &page);
     if let Ok(mut g) = DATASYNC.lock() {
         *g = Some((cookie_fingerprint(&a.cookie), id.clone(), now_secs()));
     }
@@ -721,7 +721,7 @@ async fn get_stream_url_locked(
     if got.is_some() || refused(&video_id, &["blocked", "dead"]) {
         crate::youtube_rules::outcome(got.is_some());
     }
-    crate::potoken::warm();
+    crate::po_token::warm();
     let live = got.is_none() && crate::live_radio::of_video(&video_id).is_some();
     let got = match got {
         None if !light && !live && youtube_changed(&video_id) => {
@@ -915,7 +915,7 @@ async fn escalate(video_id: &str, signed: Option<Auth>) -> Option<DirectAudio> {
         if let Some(got) = player::fetch_direct_audio(video_id).await {
             return Some(got);
         }
-        let steps = resolve_plan::escalation(signed.is_some(), crate::potoken::ready());
+        let steps = resolve_plan::escalation(signed.is_some(), crate::po_token::ready());
         for step in steps {
             if std::time::Instant::now() >= deadline || blocked() {
                 break;
@@ -1385,7 +1385,7 @@ mod tests {
         };
         let key = account_key(&a).unwrap();
         set_premium(key, true);
-        assert!(!crate::potoken::ready());
+        assert!(!crate::po_token::ready());
         assert_eq!(premium_known(&a), Some(true));
         assert!(!player::wants_token(Client::WebMusic, true, true));
 

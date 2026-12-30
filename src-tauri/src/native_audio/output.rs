@@ -1303,7 +1303,7 @@ pub(super) fn urgent() {
     use windows_sys::Win32::System::Threading::{
         GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
     };
-    // SAFETY: pseudo-uchwyt bieżącego wątku, którego się nie zamyka
+    // SAFETY: pseudo-uchwyt bieżącego wątku, nie zamyka się go
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) };
 }
 
@@ -1382,7 +1382,7 @@ mod tests {
         let _ = HEAP_OPS.try_with(|c| c.set(c.get() + 1));
     }
 
-    // SAFETY: każde wywołanie idzie do System z tym samym Layout, a licznik w Cell nie alokuje i nie panikuje
+    // SAFETY: wszystko idzie do System z tym samym Layout, licznik w Cell nie alokuje i nie panikuje
     unsafe impl GlobalAlloc for Counting {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
             heap_op();

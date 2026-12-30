@@ -266,7 +266,7 @@ async fn ask(dir: &Path, video_id: &str) -> Result<DirectAudio, String> {
 fn family(child: &tokio::process::Child) -> Option<std::os::windows::io::OwnedHandle> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::System::JobObjects as jobs;
-    // SAFETY: uchwyt zadania jest nowy i od razu ma jednego właściciela, a struktura ma rozmiar swojej klasy
+    // SAFETY: uchwyt zadania jest nowy i ma jednego właściciela, struktura ma rozmiar swojej klasy
     unsafe {
         let job = jobs::CreateJobObjectW(std::ptr::null(), std::ptr::null());
         if job.is_null() {

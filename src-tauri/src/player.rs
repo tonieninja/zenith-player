@@ -277,7 +277,7 @@ pub fn pause_left() -> Option<Duration> {
 
 pub fn fresh_start() {
     forget_visitor();
-    crate::potoken::check_again();
+    crate::po_token::check_again();
 }
 
 fn forget_visitor() {
@@ -1218,9 +1218,9 @@ pub async fn client_once(
     let account = auth.and_then(|a| a.data_sync_id.as_deref());
     let session = account.or(visitor).unwrap_or_default();
     let pot = if wants_token(client, auth.is_some(), premium) {
-        let id = crate::potoken::owner(video_id, session);
+        let id = crate::po_token::owner(video_id, session);
         Some(
-            crate::potoken::mint(id)
+            crate::po_token::mint(id)
                 .await
                 .or_else(|| refund_call(video_id))?,
         )
@@ -1327,7 +1327,7 @@ pub async fn client_once(
         ));
     }
     if pot.is_some() && !list.iter().any(|c| crate::sabr::is(&c.url)) {
-        crate::potoken::refused(session);
+        crate::po_token::refused(session);
     }
     note_kind(video_id, "dead");
     note_cut(client);

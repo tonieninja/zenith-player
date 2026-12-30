@@ -36,7 +36,7 @@ fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
     if ok == 0 {
         return Err("CryptProtectData failed".into());
     }
-    // SAFETY: po sukcesie pbData wskazuje niezerowy bufor systemu o cbData bajtach, bo szyfrogram nigdy nie jest pusty
+    // SAFETY: po sukcesie pbData wskazuje niepusty bufor systemu o cbData bajtach
     let blob =
         unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
     // SAFETY: bufor przydzielił DPAPI przez LocalAlloc, kopia już powstała, a zwalniamy go raz

@@ -123,7 +123,7 @@ mod app_id_tests {
         use ::windows::Win32::System::Com::CoTaskMemFree;
         use ::windows::Win32::UI::Shell::GetCurrentProcessExplicitAppUserModelID;
         assert!(super::set_app_id("com.zenithplayer.test"));
-        // SAFETY: napis przydziela system, a CoTaskMemFree zwalnia go po skopiowaniu
+        // SAFETY: napis przydziela system, CoTaskMemFree zwalnia go po skopiowaniu
         let got = unsafe { GetCurrentProcessExplicitAppUserModelID() }.unwrap();
         // SAFETY: jak wyżej
         let id = unsafe { got.to_string() }.unwrap();

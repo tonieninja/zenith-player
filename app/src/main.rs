@@ -89,7 +89,7 @@ fn lyrics_demo(window: &AppWindow, t: &zenith::appearance::theme::Tokens) {
             Ok(c) => c,
             Err(e) => return eprintln!("kompozytor: {e}"),
         };
-        let mut rail = match zenith::lyrics::scroller_windows::Rail::new(comp, h, rect, scale, style) {
+        let mut rail = match zenith::lyrics::scroller::Rail::new(comp, h, rect, scale, style) {
             Ok(r) => r,
             Err(e) => return eprintln!("szyna: {e}"),
         };
@@ -281,7 +281,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::platform::macos::install(|| on_event(engine::SHOW, &serde_json::Value::Null));
     let args: Vec<String> = std::env::args().collect();
     engine::start(on_event);
-    zenith_player_lib::potoken::start();
+    zenith_player_lib::po_token::start();
     zenith_player_lib::ytdlp::start();
     zenith_player_lib::backup_start(zenith::settings::daily_backup_failed);
     zenith::account::boot();

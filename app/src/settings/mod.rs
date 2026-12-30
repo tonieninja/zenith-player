@@ -998,7 +998,7 @@ pub fn palette_hits(query: &str) -> Vec<(&'static str, String, &'static str, Str
         .filter_map(|e| hits.get(e.id).map(|inner| (*inner, e)))
         .collect();
     got.sort_by_key(|(inner, _)| *inner);
-    let of = |e: &'static Entry| look::section_of(e.id, e.cat);
+    let of = |e: &'static Entry| page::section_of(e.id, e.cat);
     got.into_iter().map(|(_, e)| (e.id, text_in(e, &t).0, of(e).0, of(e).1)).collect()
 }
 
@@ -1971,7 +1971,7 @@ fn rows_model(rows: Vec<SetRow>) -> ModelRc<SetRow> {
 
 fn render(w: &AppWindow) {
     LIVE.with(|l| l.borrow_mut().values_mut().for_each(|p| p.0 = false));
-    look::render(w);
+    page::render(w);
 }
 
 fn refill(live: &ModelRc<SetGroup>, new: &[SetGroup]) -> bool {
@@ -2200,7 +2200,7 @@ pub fn open(w: &AppWindow, tab: &str, arg: &str, again: bool) {
         kept
     });
     if !kept {
-        look::open(w, tab, cat, id);
+        page::open(w, tab, cat, id);
         w.global::<Settings>().set_query("".into());
     }
     w.global::<Settings>().set_groups(ModelRc::default());
@@ -2223,7 +2223,7 @@ fn pick(i: usize) {
         let s = w.global::<Settings>();
         s.set_query("".into());
         s.set_armed(false);
-        look::pick(w, i);
+        page::pick(w, i);
     });
 }
 
@@ -2825,7 +2825,7 @@ fn restore(w: &AppWindow) {
     }
     ST.with(|st| disarm(&mut st.borrow_mut()));
     s.set_armed(false);
-    restore_entries(w, &look::entries());
+    restore_entries(w, &page::entries());
 }
 
 thread_local! {
@@ -2943,12 +2943,12 @@ pub fn install(w: &AppWindow) {
     s.on_expand(|id| expand(&id));
     s.on_revealed(|| ST.with(|st| st.borrow_mut().revealed = true));
     s.on_log_view(crate::settings::log_viewer::view);
-    look::install(w);
+    page::install(w);
     s.on_open_cat(|cat| {
         with_window(|w| {
             w.global::<Settings>().set_query("".into());
             ST.with(|st| st.borrow_mut().query.clear());
-            look::open_card(w, &cat);
+            page::open_card(w, &cat);
         });
     });
     let weak = w.as_weak();

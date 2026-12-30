@@ -97,7 +97,7 @@ fn module(path: &Path) -> PathBuf {
 
 fn factory(path: &Path) -> Result<ComPtr<IPluginFactory>, String> {
     let file = wide(module(path).as_os_str());
-    // SAFETY: ścieżka kończy się zerem
+    // SAFETY: ścieżka kończy się zerem, podpisy funkcji są z opisu VST3 i żyją tak długo jak biblioteka
     unsafe {
         let dirs = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS;
         let lib = LoadLibraryExW(file.as_ptr(), std::ptr::null_mut(), dirs);
@@ -121,7 +121,7 @@ fn classes(path: &Path) -> Result<Vec<Found>, String> {
     let f = factory(path)?;
     let f2 = f.cast::<IPluginFactory2>();
     let mut out = Vec::new();
-    // SAFETY: struktury są zwykłymi danymi C, a fabryka wypełnia je przed powrotem
+    // SAFETY: zwykłe struktury C, fabryka wypełnia je przed powrotem
     unsafe {
         for i in 0..f.countClasses() {
             let mut a: PClassInfo = std::mem::zeroed();
@@ -246,7 +246,7 @@ impl IHostApplicationTrait for Host {
         _: *mut TUID,
         obj: *mut *mut c_void,
     ) -> tresult {
-        // SAFETY: oba wskaźniki podaje wtyczka zgodnie z opisem VST3
+        // SAFETY: wskaźniki od wtyczki zgodnie z opisem VST3, licznik odwołań przechodzi na nią
         unsafe {
             let made = match *cid {
                 c if c == guid::<IMessage>() => ComWrapper::new(Message::default())
@@ -833,7 +833,7 @@ impl Plugin {
             .to_com_ptr::<IHostApplication>()
             .ok_or("host")?;
         let ctx: *mut FUnknown = host.as_ptr().cast();
-        // SAFETY: kolejność i wątek jak w opisie VST3
+        // SAFETY: kolejność i wątek jak w opisie VST3, każdy wskaźnik z fabryki przejmuje ComPtr
         unsafe {
             let make = |cid: &TUID, iid: [c_char; 16]| -> Option<*mut c_void> {
                 let mut p = std::ptr::null_mut();
@@ -1195,7 +1195,7 @@ fn post(cmd: Cmd) {
 }
 
 fn serve(rx: Receiver<Cmd>) {
-    // SAFETY: pętla okien tego wątku
+    // SAFETY: pętla okien tego wątku, OLE dla przeciągania w oknach wtyczek
     unsafe {
         windows_sys::Win32::System::Ole::OleInitialize(std::ptr::null());
         let mut m: MSG = std::mem::zeroed();

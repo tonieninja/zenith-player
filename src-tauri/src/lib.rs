@@ -190,10 +190,10 @@ mod perf;
 mod player;
 mod player_js;
 pub mod plugin_store;
+pub mod po_token;
 mod portable;
 #[cfg(target_os = "linux")]
 mod portal_hotkeys;
-pub mod potoken;
 mod power;
 pub mod prefs;
 mod proxy;

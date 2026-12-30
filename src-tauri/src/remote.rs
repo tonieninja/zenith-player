@@ -1275,7 +1275,7 @@ fn shell_wait(verb: &str, file: &str, args: &str, hwnd: isize) -> Result<u32, u3
     };
     let w = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     let (verb, file, args) = (w(verb), w(file), w(args));
-    // SAFETY: SHELLEXECUTEINFOW to struktura C z liczb i wskaźników, dla której same zera są poprawne
+    // SAFETY: SHELLEXECUTEINFOW to struktura C z liczb i wskaźników, same zera są poprawne
     let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     sei.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
     sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;

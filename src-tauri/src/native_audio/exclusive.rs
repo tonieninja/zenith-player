@@ -412,7 +412,7 @@ pub mod device {
                     }
                 }
                 if com {
-                    // SAFETY: Dev zginął w run albo nie powstał, więc wątek nie trzyma już obiektów COM
+                    // SAFETY: Dev zginął w run albo nie powstał, wątek nie trzyma już obiektów COM
                     unsafe { wasapi::deinitialize() };
                 }
             })

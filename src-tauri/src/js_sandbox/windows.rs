@@ -55,7 +55,7 @@ impl Profile {
         let name = wide(format!("Zenith.Script.{}.{n}", std::process::id()));
         let mut sid: PSID = null_mut();
         let p = name.as_ptr();
-        // SAFETY: nazwa w name kończy się zerem i żyje przez wywołanie
+        // SAFETY: nazwa w name kończy się zerem, sid zwalnia Drop
         let hr = unsafe { CreateAppContainerProfile(p, p, p, null(), 0, &mut sid) };
         if hr < 0 {
             return Err(format!("no app container: {hr:#010x}"));

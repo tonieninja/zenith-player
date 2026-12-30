@@ -50,7 +50,7 @@ mod more {
 
     pub fn attach(hwnd: *mut std::ffi::c_void) -> Option<Smtc> {
         let interop = windows_core::factory::<Smtc, ISystemMediaTransportControlsInterop>().ok()?;
-        // SAFETY: hwnd to ukryte okno z host_window, a nieważny uchwyt kończy się tylko błędem HRESULT
+        // SAFETY: hwnd to ukryte okno z host_window, nieważny uchwyt kończy się tylko błędem HRESULT
         let smtc: Smtc = unsafe { interop.GetForWindow(HWND(hwnd)) }.ok()?;
         let rate =
             TypedEventHandler::<Smtc, PlaybackRateChangeRequestedEventArgs>::new(move |_, args| {
@@ -81,7 +81,7 @@ mod more {
     pub fn cover(smtc: &Smtc, file: Option<&str>) {
         let file = file.and_then(|f| {
             let f = windows_core::HSTRING::from(f.trim_start_matches("file://"));
-            // SAFETY: f żyje przez wywołanie, a 0 to FileAccessMode::Read
+            // SAFETY: f żyje przez wywołanie, 0 to FileAccessMode::Read
             let s: IRandomAccessStream = unsafe { CreateRandomAccessStreamOnFile(&f, 0) }.ok()?;
             RandomAccessStreamReference::CreateFromStream(&s).ok()
         });
@@ -462,7 +462,7 @@ mod tests {
         let until = Instant::now() + Duration::from_secs(5);
         while !titles().is_ok_and(|t| t.iter().any(|t| t == "Zenith panel 2")) {
             assert!(Instant::now() < until, "{:?}", titles());
-            // SAFETY: MSG z zer jest poprawny, a kolejka komunikatów należy do tego wątku
+            // SAFETY: MSG z zer jest poprawny, kolejka komunikatów należy do tego wątku
             unsafe {
                 let mut msg = std::mem::zeroed();
                 while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
@@ -491,7 +491,7 @@ mod tests {
                 if open.Status()?.0 != 0 {
                     break;
                 }
-                // SAFETY: MSG z zer jest poprawny, a kolejka należy do tego wątku
+                // SAFETY: MSG z zer jest poprawny, kolejka należy do tego wątku
                 unsafe {
                     let mut msg = std::mem::zeroed();
                     while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
