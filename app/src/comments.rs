@@ -283,7 +283,7 @@ fn render() {
     with_window(|w| {
         let duration = w.global::<Now>().get_duration() as f64;
         let px = (AVATAR * w.window().scale_factor()).round() as u32;
-        let (rows, urls) = ST.with(|s| s.borrow().rows(duration));
+        let (mut rows, urls) = ST.with(|s| s.borrow().rows(duration));
         let missing: Vec<String> = ST.with(|s| {
             let mut s = s.borrow_mut();
             let want: Vec<String> = urls
@@ -301,7 +301,15 @@ fn render() {
         for url in missing {
             fetch_avatar(url, px);
         }
-        ROWS.with(|m| sync(m, rows));
+        let more = ROWS.with(|m| {
+            let n = part(m, &rows);
+            rows.truncate(n.unwrap_or(rows.len()));
+            sync(m, rows);
+            n.is_some()
+        });
+        if more {
+            crate::lyricsview::after_frame(w, |_| render());
+        }
         let s = ST.with(|s| {
             let s = s.borrow();
             let state = if s.failed {
@@ -517,6 +525,11 @@ pub(crate) fn escape(s: &str) -> String {
     out
 }
 
+fn part(m: &VecModel<ComRow>, new: &[ComRow]) -> Option<usize> {
+    let n = m.row_count() + 4;
+    (new.len() > n && m.iter().zip(new).all(|(a, b)| a == *b)).then_some(n)
+}
+
 fn sync(m: &VecModel<ComRow>, new: Vec<ComRow>) {
     let old = m.row_count();
     let same = |i: usize, j: usize| m.row_data(i).as_ref() == Some(&new[j]);
@@ -569,6 +582,19 @@ fn fetch_avatar(url: String, px: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_lists_grow_by_four_rows() {
+        let row = |t: &str| ComRow { author: t.into(), ..ComRow::default() };
+        let new: Vec<ComRow> = "abcdefghij".chars().map(|c| row(&c.to_string())).collect();
+        let m = VecModel::default();
+        assert_eq!(part(&m, &new), Some(4));
+        sync(&m, new[..4].to_vec());
+        assert_eq!(part(&m, &new), Some(8));
+        assert_eq!(part(&m, &new[..8]), None);
+        m.set_row_data(1, row("x"));
+        assert_eq!(part(&m, &new), None);
+    }
 
     #[test]
     fn clocks_become_links_only_inside_the_track() {

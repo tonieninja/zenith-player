@@ -759,18 +759,6 @@ fn show_related(w: &AppWindow, data: Option<Value>) {
         .enumerate()
         .flat_map(|(si, (_, items))| (0..items.len().min(REL_PER_SECTION)).map(move |j| (si, j)))
         .collect();
-    let rows: Vec<RelRow> = at
-        .iter()
-        .map(|&(si, j)| RelRow {
-            head: if j == 0 {
-                rel[si].0.as_str().into()
-            } else {
-                "".into()
-            },
-            first: si == 0,
-            item: up_row(w, &rel[si].1[j]),
-        })
-        .collect();
     let urls = at
         .iter()
         .map(|&(si, j)| covers::url(&rel[si].1[j], Size::Small))
@@ -780,9 +768,26 @@ fn show_related(w: &AppWindow, data: Option<Value>) {
         (s.rel, s.rel_at, s.rel_urls) = (rel, at, urls);
         s.prune_thumbs();
     });
-    REL.with(|m| m.set_vec(rows));
+    add_related(w, ST.with(|s| s.borrow().rel_gen), 0);
     p.set_about(data["about"].as_str().unwrap_or("").into());
     p.set_rel_state(REL_READY);
+}
+
+fn add_related(w: &AppWindow, gen: u64, from: usize) {
+    let (part, more) = ST.with(|s| {
+        let s = s.borrow();
+        let at = if s.rel_gen == gen { s.rel_at.get(from..).unwrap_or_default() } else { &[] };
+        let row = |&(si, j): &(usize, usize)| {
+            let (head, items) = &s.rel[si];
+            (if j == 0 { head.as_str().into() } else { "".into() }, si == 0, items[j].clone())
+        };
+        (at.iter().take(4).map(row).collect::<Vec<_>>(), at.len() > 4)
+    });
+    let rows = part.into_iter().map(|(head, first, t)| RelRow { head, first, item: up_row(w, &t) });
+    REL.with(|m| m.extend(rows));
+    if more {
+        crate::lyricsview::after_frame(w, move |w| add_related(w, gen, from + 4));
+    }
 }
 
 fn fetch_thumb(url: String, px: u32) {

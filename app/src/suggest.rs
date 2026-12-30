@@ -716,6 +716,30 @@ pub fn palette(w: &AppWindow) {
     k.set_find_rev(k.get_find_rev() + 1);
     set_open(w, true);
     f.set_active(0);
+    #[cfg(windows)]
+    if let Some(h) = crate::chrome::hwnd_of(w) {
+        let mut rows: Vec<SuggestRow> = ROWS.with(|m| m.iter().collect());
+        let rest = rows.split_off(14.min(rows.len()));
+        let seen = rows.len();
+        ROWS.with(|m| m.set_vec(rows));
+        below(h.0 as isize, seen, rest);
+    }
+}
+
+#[cfg(windows)]
+fn below(window: isize, seen: usize, mut rest: Vec<SuggestRow>) {
+    if rest.is_empty() {
+        return;
+    }
+    i_slint_backend_winit::after_frame(window, move || {
+        let same = ST.with(|st| st.borrow().palette && st.borrow().text.is_empty()) && ROWS.with(|m| m.row_count()) == seen;
+        if same {
+            let later = rest.split_off(8.min(rest.len()));
+            let seen = seen + rest.len();
+            ROWS.with(|m| m.extend(rest));
+            below(window, seen, later);
+        }
+    });
 }
 
 fn leave(w: &AppWindow) {
@@ -746,8 +770,7 @@ pub(crate) fn submit(w: &AppWindow, raw: &str) {
     ST.with(|st| st.borrow_mut().text = query.clone());
     save_history(&add_history(&load_history(), &query));
     set_open(w, false);
-    w.global::<Nav>()
-        .invoke_go(format!("search:{query}").into());
+    crate::lyricsview::after_frame(w, move |w| w.global::<Nav>().invoke_go(format!("search:{query}").into()));
 }
 
 pub fn near(i: usize) -> Option<String> {

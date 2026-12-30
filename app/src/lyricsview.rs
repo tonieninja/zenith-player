@@ -1296,7 +1296,7 @@ fn build(w: &AppWindow) {
     thumb(w);
 }
 
-fn after_frame(w: &AppWindow, f: impl FnOnce(&AppWindow) + 'static) {
+pub fn after_frame(w: &AppWindow, f: impl FnOnce(&AppWindow) + 'static) {
     #[cfg(windows)]
     if let Some(h) = crate::chrome::hwnd_of(w).filter(|_| crate::engine::visible()) {
         let weak = w.as_weak();
