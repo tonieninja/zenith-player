@@ -159,6 +159,8 @@ Kopia bez przykładów, testów, listy zmian i platform `android`, `ios`, `orbit
   zostawał po niej pasek tytułu w starym wyglądzie.
 - `platform_impl/windows/event_loop.rs`, `WM_SETCURSOR`: kursor systemowy był wczytywany od nowa (`LoadCursorW`, wywołanie
   jądra) przy każdej wiadomości myszy. Uchwyt jest wspólny i nigdy nie znika, więc zostaje do zmiany kształtu.
+- `platform_impl/windows/event_loop.rs`, `WM_PAINT`: `DefWindowProcW` tylko wtedy, gdy okno ma obszar do odmalowania
+  (`GetUpdateRect`). Klatka zamówiona przez `RDW_INTERNALPAINT` go nie ma, a pusty BeginPaint zajmował 0,15 ms.
 
 `windows/window.rs set_title`: ten sam tytuł nie idzie do systemu drugi raz (pół milisekundy przy każdej zmianie w oknie).
 

@@ -22,8 +22,9 @@ use windows_sys::Win32::Foundation::{
     GetLastError, FALSE, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_FAILED, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, RedrawWindow, ScreenToClient,
-    ValidateRect, MONITORINFO, MONITOR_DEFAULTTONULL, RDW_INTERNALPAINT, SC_SCREENSAVE,
+    GetMonitorInfoW, GetUpdateRect, MonitorFromRect, MonitorFromWindow, RedrawWindow,
+    ScreenToClient, ValidateRect, MONITORINFO, MONITOR_DEFAULTTONULL, RDW_INTERNALPAINT,
+    SC_SCREENSAVE,
 };
 use windows_sys::Win32::System::Ole::RevokeDragDrop;
 use windows_sys::Win32::System::Threading::{
@@ -1299,7 +1300,13 @@ unsafe fn public_window_callback_inner(
             // `WM_PAINT` as handled we should call the `DefWindowProcW`. Call it and check whether
             // user asked for redraw during `RedrawRequested` event handling and request it again
             // after marking `WM_PAINT` as handled.
-            result = ProcResult::Value(unsafe { DefWindowProcW(window, msg, wparam, lparam) });
+            // Zenith: bez obszaru do odmalowania BeginPaint i EndPaint to 0,15 ms na klatkę za nic
+            let exposed = unsafe { GetUpdateRect(window, ptr::null_mut(), FALSE) } != FALSE;
+            result = ProcResult::Value(if exposed {
+                unsafe { DefWindowProcW(window, msg, wparam, lparam) }
+            } else {
+                0
+            });
             if std::mem::take(&mut userdata.window_state_lock().redraw_requested) {
                 unsafe { RedrawWindow(window, ptr::null(), 0, RDW_INTERNALPAINT) };
             }
