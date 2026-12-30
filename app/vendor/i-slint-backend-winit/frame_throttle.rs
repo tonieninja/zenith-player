@@ -87,7 +87,7 @@ impl Pace {
         // siatka drga o kilkadziesiąt µs, a dwie klatki na jedno odświeżenie kręciłyby się w kółko
         let vblank = if after.is_some_and(|a| vblank < a + period / 2) { vblank + period } else { vblank };
         self.after.set(Some(vblank));
-        let wait = (vblank + phase(period)).saturating_duration_since(now + usual);
+        let wait = (vblank + phase(period)).saturating_duration_since(now + usual.max(LEAD));
         // pokazana za wcześnie zajęłaby odświeżenie poprzedniej, a następna przeskoczyłaby jedno
         Some(if crowded { wait.max(vblank.saturating_duration_since(now)) } else { wait })
     }
@@ -116,6 +116,10 @@ fn phase(period: Duration) -> Duration {
     let early = period.saturating_sub(Duration::from_millis(4)).max(Duration::from_millis(1));
     early.min(period / 2)
 }
+
+/// Składanie rusza co najmniej tyle przed chwilą z `phase`: malowanie i tak czeka na odświeżenie, a pojedyncza klatka
+/// dwa razy dłuższa od zwykłej jeszcze zdąży.
+const LEAD: Duration = Duration::from_millis(4);
 
 /// Zwykły czas klatki rośnie od razu, bo długie chodzą seriami, a maleje powoli.
 fn typical(was: Duration, took: Duration) -> Duration {
@@ -452,7 +456,7 @@ mod tests {
             usual = typical(usual, built + guess - start);
             let vblank = zero + period * (slot(shown(ready, after, period, guess)) + 1);
             after = Some(vblank);
-            start = ready + (vblank + phase(period)).saturating_duration_since(ready + usual);
+            start = ready + (vblank + phase(period)).saturating_duration_since(ready + usual.max(LEAD));
             guess = Duration::from_micros(paint);
         }
         lost
@@ -466,6 +470,9 @@ mod tests {
         assert_eq!(alone(&[4000, 4000, 12_000, 4000, 4000]), 2, "te dwa zajęła sama klatka");
         assert!(alone(&[5500; 40]) <= 4, "za wolno, ale bez dodatkowych przerw");
         assert_eq!(lost(&[(4500, 1500); 40]), 0, "malowanie obok składania następnej");
+        let mut one = [(500, 300); 40];
+        one[20] = (3500, 3300);
+        assert_eq!(lost(&one), 0, "jedna ciężka po lekkich");
     }
 
     #[test]
