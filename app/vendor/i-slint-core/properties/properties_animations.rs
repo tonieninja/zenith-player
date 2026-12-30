@@ -362,6 +362,9 @@ impl<T: InterpolatedPropertyValue + Clone> PropertyValueAnimationData<T> {
     }
 }
 
+/// Zenith: najdłuższa animacja, którą zaczyna samo wciśnięcie przycisku myszy
+const PRESS_MS: i32 = 60;
+
 #[derive(Clone, Copy, Eq, PartialEq, Debug)]
 pub(super) enum AnimatedBindingState {
     Animating,
@@ -432,7 +435,13 @@ impl<T: InterpolatedPropertyValue + Clone, A: Fn() -> AnimationDetail> BindingCa
                     animation_data.start_time = self.dirty_time.get();
                     // animation_data.details.iteration_count = 1.;
                     animation_data.from_value = value.clone();
-                    let (details, start_time) = (self.compute_animation_details)();
+                    let (mut details, start_time) = (self.compute_animation_details)();
+                    // Zenith: krócej niż trwa klik, bo praca po puszczeniu zatrzymywała tę animację w pół drogi
+                    if crate::animations::PRESSED.with(|p| p.get()) == Some(self.dirty_time.get()) {
+                        // sprężyna dobiega końca dopiero po ok. 1,4 swojego czasu
+                        let spring = matches!(details.easing, crate::animations::EasingCurve::Spring(_));
+                        details.duration = details.duration.min(if spring { PRESS_MS * 2 / 3 } else { PRESS_MS });
+                    }
                     if let Some(start_time) = start_time {
                         animation_data.start_time = start_time;
                     }

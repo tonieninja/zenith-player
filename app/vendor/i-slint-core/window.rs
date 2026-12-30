@@ -1037,6 +1037,9 @@ impl WindowInner {
         }
 
         let pressed_event = matches!(event, MouseEvent::Pressed { .. });
+        if pressed_event {
+            crate::animations::PRESSED.with(|p| p.set(Some(crate::animations::current_tick())));
+        }
         let released_event = matches!(event, MouseEvent::Released { .. });
         let had_delay = mouse_input_state.has_delayed_event();
 

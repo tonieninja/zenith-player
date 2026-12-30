@@ -330,6 +330,11 @@ crate::thread_local!(
 pub static CURRENT_ANIMATION_DRIVER : AnimationDriver = AnimationDriver::default()
 );
 
+crate::thread_local!(
+/// Zenith: chwila ostatniego wciśnięcia przycisku myszy
+pub(crate) static PRESSED : Cell<Option<Instant>> = Cell::new(None)
+);
+
 /// The current instant that is to be used for animation
 /// using this function register the current binding as a dependency
 pub fn current_tick() -> Instant {

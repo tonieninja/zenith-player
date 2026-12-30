@@ -93,6 +93,17 @@ slint::slint! {
             animate opacity { duration: 0ms; }
             Rectangle { background: green; }
         }
+        in property <bool> knob;
+        if root.knob: Rectangle {
+            background: ta.pressed ? red : blue;
+            animate background { duration: 150ms; }
+            Rectangle {
+                width: ta.has-hover ? 23px : 20px;
+                animate width { duration: 200ms; easing: spring(0.2); }
+                background: green;
+            }
+            ta := TouchArea { }
+        }
     }
 }
 
@@ -139,6 +150,34 @@ fn an_unchanged_value_does_not_animate() {
     moves(false, 0.0);
     assert!(!moves(false, 1.0));
     assert!(moves(true, 1.0));
+}
+
+#[test]
+fn a_press_ends_before_the_release() {
+    slint::platform::set_platform(Box::new(Two)).unwrap();
+    let page = Still::new().unwrap();
+    page.set_knob(true);
+    page.show().unwrap();
+    let window = WINDOWS.with_borrow(|all| all[0].clone());
+    window.set_size(slint::PhysicalSize::new(W as u32, H as u32));
+    let mut screen = vec![Rgb8Pixel::default(); W * H];
+    let mut moves_after = |ms| {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        slint::platform::update_timers_and_animations();
+        window.request_redraw();
+        window.draw_if_needed(|r| {
+            r.render_by_line(Screen(&mut screen));
+        });
+        window.has_active_animations()
+    };
+    let (position, button) = (slint::LogicalPosition::new(50.0, 50.0), slint::platform::PointerEventButton::Left);
+    moves_after(0);
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    assert!(moves_after(10));
+    assert!(!moves_after(60));
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert!(moves_after(10));
+    assert!(moves_after(60));
 }
 
 #[test]
