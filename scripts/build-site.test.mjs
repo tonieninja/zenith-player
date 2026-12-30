@@ -1,9 +1,18 @@
 // @vitest-environment jsdom
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { RELEASES } from '../site/_src/changelog.mjs';
 import { markdown } from '../site/_src/docs.mjs';
 import { GUIDES, LANGS, ORIGIN } from '../site/_src/layout.mjs';
 import {
@@ -92,6 +101,21 @@ describe('pages', () => {
   it('every language has every text', () => {
     const { en, ...rest } = loadTexts(release);
     for (const [lang, t] of Object.entries(rest)) expect(shape(t), lang).toEqual(shape(en));
+  });
+
+  it('every release has its own picture', () => {
+    const dom = parse(pages['changelog/index.html']);
+    for (const { version } of RELEASES)
+      expect(dom.getElementById(`v${version}`).querySelector('img'), version).toBeTruthy();
+    const used = [...dom.querySelectorAll('main img')].map((i) => i.getAttribute('src'));
+    expect(new Set(used).size).toBe(used.length);
+    const dir = resolve(site, 'img/changelog');
+    const cards = readdirSync(dir).filter((f) => f.endsWith('.jpg'));
+    const { version } = JSON.parse(readFileSync(resolve(site, '../package.json'), 'utf8'));
+    expect(RELEASES[0].version).toBe(version);
+    expect(cards).toContain(`${version}.jpg`);
+    const same = cards.map((f) => readFileSync(resolve(dir, f), 'base64'));
+    expect(new Set(same).size).toBe(cards.length);
   });
 
   it.each(Object.entries(pages))('%s has no gaps and no broken links', (path, html) => {

@@ -17,11 +17,12 @@ const row = (version, note, next) =>
   `<p><b>${version}</b> ${note}</p><svg viewBox="0 0 900 100" preserveAspectRatio="none" aria-hidden="true">${wave('stary', (i) => 1 - ramp(i, 40, 54))}${wave('nowy', next)}</svg>`;
 const crossfade = `<div class="przejscie">${row('5.0.2', 'the old song ends, silence, the new one starts', (i) => (i > 62 ? 1 : 0))}${row('5.1.0', 'the new song comes in while the old one gets quiet', (i) => ramp(i, 38, 54))}</div>`;
 
-const RELEASES = [
+export const RELEASES = [
   {
     version: '5.2.0',
     date: '2026-12-30',
     lead: 'Music videos up to 8K on Windows.',
+    hero: ['video', 1920, 1080, 'A 4K video of the Sun from NASA playing in the whole Zenith window'],
     body: `<ul>
 <li>music videos in 1080p, 1440p, 4K and 8K on Windows, decoded by the graphics card</li>
 <li>1080p and 1440p fit in 60 MB, and before 4K or 8K Zenith tells you how much more they need</li>
@@ -34,6 +35,7 @@ const RELEASES = [
     version: '5.1.1',
     date: '2026-12-29',
     lead: 'A portable version you can put on a USB stick.',
+    hero: ['portable', 1920, 1080, 'The Zenith window as a USB stick, with a metal plug on its side'],
     body: `<ul>
 <li>the portable version keeps your settings, playlists, sign-in and downloads in a folder next to the .exe</li>
 <li>music videos in 720p, if you turn it on in Settings</li>
@@ -46,13 +48,12 @@ const RELEASES = [
     version: '5.1.0',
     date: '2026-12-29',
     lead: 'Four new styles, a crossfade that works and smoother scrolling.',
-    hero: img(
+    hero: [
       'styles',
       1920,
       1080,
       'One window cut into four new styles: Clear Glass, Hi-Fi, Mochi and Blueprint',
-      true
-    ),
+    ],
     body: `${change(
       'Clear Glass is cut out of your wallpaper',
       '<p>On Windows it takes the picture from your desktop and bends it under the panels. The picture stays on your computer. macOS and Linux get a background of their own.</p>',
@@ -195,8 +196,8 @@ ${change(
 
 export function changelog({ t }) {
   const [latest] = RELEASES;
-  const release = ({ version, date, lead, hero = '', body }) =>
-    `<article id="v${version}"><header><h2>${version}</h2><p><time datetime="${date}">${day('en', date)}</time>. ${lead}</p></header>${hero && `<figure>${hero}</figure>`}
+  const release = ({ version, date, lead, hero, body }) =>
+    `<article id="v${version}"><header><h2>${version}</h2><p><time datetime="${date}">${day('en', date)}</time>. ${lead}</p></header>${hero ? `<figure>${img(...hero, version === latest.version)}</figure>` : ''}
 ${body}
 <p class="calosc"><a href="${REPO}/releases/tag/v${version}">Everything in ${version}</a></p></article>`;
   return subpage({
@@ -206,15 +207,15 @@ ${body}
     langs: ['en'],
     heading: 'What’s new',
     title: `What’s new in ${NAME} ${latest.version}, in pictures`,
-    description: `${NAME} ${latest.version}: Clear Glass, Hi-Fi, Mochi and Blueprint styles, a rebuilt crossfade, a real full screen and no lost frames. With pictures.`,
+    description: `${NAME} ${latest.version}: ${latest.lead} Every release with pictures: styles, layouts, music videos, lyrics and the portable version.`,
     intro: `The changes you can see, release by release. The small fixes are in <a href="${REPO}/blob/main/CHANGELOG.md">the full list</a>.`,
     inside: 'nowosci',
-    image: `${DIR}social.jpg`,
+    image: `${DIR}${latest.version}.jpg`,
     head: ld({
       '@type': 'Article',
       headline: `${NAME} ${latest.version}`,
       datePublished: latest.date,
-      image: `${ORIGIN}${DIR}social.jpg`,
+      image: `${ORIGIN}${DIR}${latest.version}.jpg`,
       author: { '@type': 'Person', name: 'tonieninja', url: 'https://github.com/tonieninja' },
     }),
     content: RELEASES.map(release).join('\n'),
