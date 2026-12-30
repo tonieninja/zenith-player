@@ -323,6 +323,29 @@ pub struct Checked<R> {
     pub opened: Arc<AtomicBool>,
 }
 
+struct Near<'a, R> {
+    got: &'a [u8],
+    from: u64,
+    at: u64,
+    inner: &'a mut R,
+}
+
+impl<R: Read + Seek> Read for Near<'_, R> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let near = self.at.checked_sub(self.from);
+        let near = near.and_then(|i| self.got.get(i as usize..));
+        let n = match near.filter(|left| !left.is_empty()) {
+            Some(mut left) => left.read(out)?,
+            None => {
+                self.inner.seek(SeekFrom::Start(self.at))?;
+                self.inner.read(out)?
+            }
+        };
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
 impl<R: Read + Seek> Checked<R> {
     pub fn new(mut inner: R, len: Option<u64>) -> Self {
         let webm = number::<4>(&mut inner).is_ok_and(|m| m == 0x1A45_DFA3);
@@ -369,8 +392,13 @@ impl<R: Read + Seek> Checked<R> {
     fn check(&mut self, got: &mut [u8]) -> io::Result<usize> {
         let end = self.pos + got.len() as u64;
         while self.next < end {
-            self.inner.seek(SeekFrom::Start(self.next))?;
-            let mut head = self.inner.by_ref().take(end - self.next);
+            let mut near = Near {
+                got: &*got,
+                from: self.pos,
+                at: self.next,
+                inner: &mut self.inner,
+            };
+            let mut head = near.by_ref().take(end - self.next);
             let Some((id, size)) = whole(element(&mut head, self.lost))? else {
                 if end - self.next > 12 {
                     (self.next, self.lost) = (end - 3, true);
@@ -378,7 +406,7 @@ impl<R: Read + Seek> Checked<R> {
                 break;
             };
             self.lost = false;
-            let data = self.inner.stream_position()?;
+            let data = near.at;
             if TOP.contains(&id) || INNER.contains(&id) {
                 (self.next, self.data) = (data, data);
                 continue;
@@ -390,7 +418,7 @@ impl<R: Read + Seek> Checked<R> {
                 };
             }
             if let 0xA1 | 0xA3 = id {
-                let Some(bad) = whole(bad_lacing(&mut self.inner, data, size, end))? else {
+                let Some(bad) = whole(bad_lacing(&mut near, data, size, end))? else {
                     break;
                 };
                 if let Some(at) = bad {
@@ -415,8 +443,8 @@ fn whole<T>(got: io::Result<T>) -> io::Result<Option<T>> {
     }
 }
 
-fn bad_lacing<S: Read + Seek>(
-    s: &mut S,
+fn bad_lacing<R: Read + Seek>(
+    s: &mut Near<R>,
     data: u64,
     size: u64,
     end: u64,
@@ -429,7 +457,7 @@ fn bad_lacing<S: Read + Seek>(
     if flags & 6 != 6 {
         return Ok(None);
     }
-    let at = s.stream_position()? - 1;
+    let at = s.at - 1;
     let (mut one, mut all) = (0i64, 0i64);
     for i in 0..number::<1>(s)? {
         let first = number::<1>(s)?;
@@ -443,7 +471,7 @@ fn bad_lacing<S: Read + Seek>(
             return Ok(Some(at));
         }
     }
-    let head = s.stream_position()? - data;
+    let head = s.at - data;
     Ok((all as u64 + head > size).then_some(at))
 }
 
@@ -706,6 +734,33 @@ mod tests {
         assert_eq!(packets(b, Some(0)), 4);
     }
 
+    #[test]
+    fn block_headers_come_from_the_part_already_read() {
+        struct Count(io::Cursor<Vec<u8>>, usize);
+        impl Read for Count {
+            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+                self.1 += 1;
+                self.0.read(out)
+            }
+        }
+        impl Seek for Count {
+            fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+                self.0.seek(to)
+            }
+        }
+        let song = include_bytes!("../tests/fixtures/tone.webm").to_vec();
+        let mut s = Checked::new(Count(io::Cursor::new(song.clone()), 0), None);
+        let (mut out, mut part) = (Vec::new(), [0; 8192]);
+        loop {
+            match s.read(&mut part).unwrap() {
+                0 => break,
+                n => out.extend_from_slice(&part[..n]),
+            }
+        }
+        assert_eq!(out, song);
+        assert!(s.inner.1 < packets(song, None), "{} reads", s.inner.1);
+    }
+
     struct Far(io::Cursor<Vec<u8>>, Arc<std::sync::atomic::AtomicU64>);
 
     impl Read for Far {
@@ -777,7 +832,13 @@ mod tests {
             let mut b = vec![0x81, 0, 0, 0x86, 2, first, 0xBF];
             b.resize(b.len() + data, 0);
             let len = b.len() as u64;
-            bad_lacing(&mut io::Cursor::new(&b), 0, len, len).unwrap()
+            let mut near = Near {
+                got: &b,
+                from: 0,
+                at: 0,
+                inner: &mut io::empty(),
+            };
+            bad_lacing(&mut near, 0, len, len).unwrap()
         };
         assert_eq!(block(0x84, 11), None);
         assert_eq!(block(0x84, 7), Some(3));
