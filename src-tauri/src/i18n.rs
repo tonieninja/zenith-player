@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn every_file_is_read_and_an_unknown_language_is_english() {
         for (lang, ..) in FILES {
-            let text = std::fs::read_to_string(format!("../src/i18n/locales/{lang}.json")).unwrap();
+            let text = std::fs::read_to_string(format!("../locales/{lang}.json")).unwrap();
             let own: HashMap<String, String> = serde_json::from_str(&text).expect(lang);
             let all = Texts::load(lang);
             assert!(own.iter().all(|(k, v)| all.get(k) == v), "{lang}");

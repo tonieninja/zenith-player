@@ -334,7 +334,7 @@ fn announce_track(cfg: &Value, c: &Listen) {
     if !is_private() {
         crate::media_server::report(&c.id, false, c.start_ms);
     }
-    if c.artist.is_empty() || c.title.is_empty() || crate::live::is_id(&c.id) {
+    if c.artist.is_empty() || c.title.is_empty() || crate::live_radio::is_id(&c.id) {
         return;
     }
     let np = json!({
@@ -626,7 +626,7 @@ async fn load_segments(id: String) {
     let segs = match res.status().as_u16() {
         404 => Vec::new(),
         200 => {
-            let body = crate::rules::body(res, 4 << 20).await.ok();
+            let body = crate::youtube_rules::body(res, 4 << 20).await.ok();
             let Some(v) = body.and_then(|b| serde_json::from_slice(&b).ok()) else {
                 return;
             };

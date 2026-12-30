@@ -39,7 +39,7 @@ async fn download(dir: &Path) -> Result<(), String> {
                 if format!("{:x}", Sha256::digest(&file)) != *sha {
                     return Err(format!("{name}: wrong checksum"));
                 }
-                crate::fsx::write_atomic(&path, &file).map_err(|e| e.to_string())
+                crate::fs_util::write_atomic(&path, &file).map_err(|e| e.to_string())
             }
         });
     futures_util::future::try_join_all(jobs).await.map(|_| ())

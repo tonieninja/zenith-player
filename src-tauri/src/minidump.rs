@@ -117,7 +117,7 @@ mod tests {
         dump.extend([word(1), word(0x8000), word(0), word(8), word(100)].concat());
         dump.extend([word(1), word(0)].concat());
         dump.resize(200, 0);
-        crate::mangled::bytes(&[dump], |b| {
+        crate::malformed_input_tests::bytes(&[dump], |b| {
             strip(&mut b.to_vec());
         });
     }

@@ -97,7 +97,7 @@ fn play(port: u16) -> Result<(), String> {
             break;
         }
         glow = match w.pulse {
-            true => pulse(glow, &crate::native_audio::vis::spectrum()),
+            true => pulse(glow, &crate::native_audio::spectrum::spectrum()),
             false => 1.0,
         };
         let rgb = w.color.map(|c| (f32::from(c) * glow).round() as u8);
@@ -297,7 +297,7 @@ mod tests {
 
     #[test]
     fn a_broken_device_never_panics() {
-        crate::mangled::bytes(&[device()], |b| drop(lamp(0, b)));
+        crate::malformed_input_tests::bytes(&[device()], |b| drop(lamp(0, b)));
     }
 
     #[test]

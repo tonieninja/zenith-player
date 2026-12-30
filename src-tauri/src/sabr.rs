@@ -389,11 +389,11 @@ impl Song {
                 .send()
                 .await
                 .map_err(|e| e.without_url().to_string())?;
-            crate::pace::count(r.status().as_u16());
+            crate::request_throttle::count(r.status().as_u16());
             if !r.status().is_success() {
                 return Err(format!("HTTP {}", r.status().as_u16()));
             }
-            let raw = crate::rules::body(r, MAX_REPLY).await?;
+            let raw = crate::youtube_rules::body(r, MAX_REPLY).await?;
             let mut got = read(&raw, self.itag).ok_or("unreadable answer")?;
             {
                 let mut t = self.talk();
@@ -587,7 +587,7 @@ mod tests {
         part(&mut raw, 35, &[0x20, 9, 0x3a, 1, 7]);
         part(&mut raw, 57, &[8, 2, 0x1a, 1, 7]);
         part(&mut raw, 43, b"\x0a\x03a:/");
-        crate::mangled::bytes(&[raw], |b| drop(read(b, 251)));
+        crate::malformed_input_tests::bytes(&[raw], |b| drop(read(b, 251)));
     }
 
     #[test]

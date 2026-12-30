@@ -1,0 +1,1015 @@
+import { Theme } from "../appearance/theme.slint";
+import { KeyArea, Press, SlideKeys } from "../widgets/press_area.slint";
+import { Menu, TrackCtx } from "../menus/popup_menu.slint";
+import { Fx } from "effects.slint";
+import { Fly, Swap, Renew } from "cover_animation.slint";
+import { RowArea } from "../widgets/list_row.slint";
+import { SkinButton, Bevel, Wall, Blocks } from "../appearance/style_shapes.slint";
+import { RichFoot, RichPlay, RichTrack, Knob, Dial } from "../appearance/style_materials.slint";
+import { Tr } from "../window/shell.slint";
+import { WithTip } from "../widgets/tooltip.slint";
+import { Spinner } from "../widgets/spinner.slint";
+
+export global Now {
+    in property <bool> has-track;
+    in property <bool> episode;
+    in property <int> jump-back: 15;
+    in property <int> jump-forward: 30;
+    in property <string> jump-back-label;
+    in property <string> jump-forward-label;
+    in property <string> speed-label;
+    in property <[float]> chapters;
+    in property <image> heat;
+    in property <bool> has-heat;
+    pure callback chapter-at(float) -> string;
+    in property <string> track-id;
+    in property <string> from-id;
+    in property <bool> sleep-on;
+    in-out property <int> sleep-ask;
+    in property <string> sleep-left;
+    callback menu(string, length, length, length, length);
+    in property <string> title;
+    in property <string> artist;
+    in property <string> from;
+    in property <string> format;
+    in property <string> format-tip;
+    in property <bool> from-link;
+    in property <bool> explicit;
+    in property <bool> can-save;
+    in property <bool> saved;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <bool> playing;
+    in property <bool> buffering;
+    in property <float> progress;
+    in property <float> duration;
+    in property <string> time-text: "0:00";
+    in property <string> end-text: "0:00";
+    in property <bool> shuffle;
+    in property <bool> mix;
+    in property <string> loop-mode: "off";
+    in property <float> volume: 0.8;
+    in property <bool> muted;
+    in property <bool> remaining;
+    in property <bool> player-open;
+    in property <bool> queue-open;
+    in property <bool> mini-on;
+    in property <bool> cast-on: true;
+    in property <bool> casting;
+    in property <string> cast-label;
+    in property <string> sleep-label;
+    in property <bool> has-wave;
+    in property <image> wave;
+    in-out property <length> track-w;
+    in property <image> glow-shuffle;
+    in property <image> glow-repeat;
+    in property <image> glow-repeat-one;
+    callback action(string);
+    callback seek(float);
+    callback set-volume(float, bool);
+    callback wheel-volume(length, bool);
+}
+
+component Icon inherits Image {
+    in property <length> size;
+    in property <length> box;
+    in property <length> box-h: box;
+    width: size;
+    height: size;
+    x: (box - size) / 2;
+    y: (box-h - size) / 2;
+    image-fit: contain;
+}
+
+component SpeedButton inherits Rectangle {
+    width: 34px;
+    height: 40px;
+    accessible-role: button;
+    accessible-label: Now.speed-label;
+    accessible-action-default => { self.pick(); }
+    function pick() {
+        Now.menu("speed", self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+    }
+    if Theme.skin == "pixel": Rectangle {
+        height: 28px;
+        SkinButton { pressed: ta.pressed; }
+    }
+    Text {
+        text: Fx.speed-text;
+        font-size: 12px;
+        font-weight: Theme.fw-bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: ta.has-hover || (Menu.open && Menu.owner == "speed") ? Theme.text-primary
+            : Fx.speed-text == "1×" ? Theme.text-secondary : Theme.text-strong;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    }
+    ta := KeyArea {
+        y: 6px;
+        height: 28px;
+        mouse-cursor: pointer;
+        clicked => { root.pick(); }
+    }
+    WithTip {
+        y: ta.y;
+        height: ta.height;
+        text: Now.speed-label;
+        over: ta.has-hover || ta.focused;
+    }
+}
+
+component ControlButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 22px;
+    in property <bool> mode;
+    in property <bool> active;
+    in property <image> glow;
+    in property <string> label;
+    in property <string> num;
+    in property <bool> star;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: label;
+    accessible-checkable: root.mode;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+    property <bool> pixel: Theme.skin == "pixel";
+    width: pixel ? 34px : size;
+    height: 40px;
+    opacity: !Now.has-track ? 0.4 : mode && !active ? 0.75 : 1;
+    accessible-enabled: Now.has-track;
+    if pixel: Rectangle {
+        height: 28px;
+        SkinButton { pressed: ta.pressed; }
+    }
+    if active && !Theme.paper && !Theme.hifi: Image {
+        source: glow;
+        width: size * 2;
+        height: size * 2;
+        x: -size / 2;
+        y: (root.height - self.height) / 2;
+        colorize: Theme.rich ? Theme.accent-1.with-alpha(0.7) : Theme.ink-a(0.65);
+    }
+    Icon {
+        source: icon;
+        box: root.width;
+        box-h: root.height;
+        size: pixel || !(ta.has-hover || ta.pressed) ? root.size : root.size * (ta.pressed ? 0.94 : 1.15);
+        animate size { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+        colorize: pixel ? Theme.text-primary : active ? (Theme.rich ? Theme.accent-1 : Theme.text-strong) : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        animate colorize { duration: Theme.dur(200ms); }
+    }
+    if num != "": Text {
+        text: num;
+        font-size: 8px;
+        font-weight: Theme.fw-bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: pixel ? Theme.text-primary : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    }
+    ta := KeyArea {
+        x: pixel ? 0 : -3px;
+        y: pixel ? 6px : (parent.height - root.size) / 2 - 3px;
+        width: pixel ? parent.width : parent.width + 6px;
+        height: pixel ? 28px : root.size + 6px;
+        enabled: Now.has-track;
+        clicked => { root.clicked(); }
+    }
+    if star: Image {
+        source: @image-url("../icons/star-fill.svg");
+        width: 9px;
+        height: 9px;
+        x: ta.x + ta.width - 4px - self.width;
+        y: ta.y + 5px;
+        colorize: Theme.accent-1;
+    }
+    WithTip {
+        y: ta.y;
+        height: ta.height;
+        text: root.label;
+        over: ta.has-hover || ta.focused;
+    }
+}
+
+component ExtraButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 20px;
+    in property <length> pad: 4px;
+    in property <bool> active;
+    in property <string> badge;
+    in property <string> label;
+    in property <bool> toggle;
+    in property <bool> enabled: true;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.toggle;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+    out property <bool> hover: ta.has-hover;
+    in property <color> tint: active ? Theme.accent-1 : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+    callback clicked();
+    width: size + 2 * pad + (badge != "" ? 3px + num.preferred-width : 0);
+    height: size + 2 * pad;
+    border-radius: 8px * Theme.round;
+    if Theme.skin == "pixel" && ta.has-hover: Bevel { }
+    Icon {
+        source: icon;
+        box: root.size + 2 * root.pad;
+        size: root.size * (ta.pressed && Theme.skin != "pixel" ? 0.86 : 1);
+        animate size { duration: Theme.dur(150ms); easing: Theme.ease-spring; }
+        opacity: root.enabled ? 1 : 0.4;
+        colorize: root.tint;
+        animate colorize { duration: Theme.dur(200ms); }
+    }
+    num := Text {
+        visible: root.badge != "";
+        x: root.pad + root.size + 3px;
+        text: root.badge;
+        font-size: 12px;
+        font-weight: Theme.fw-bold;
+        color: root.tint;
+        vertical-alignment: center;
+    }
+    ta := KeyArea {
+        enabled: root.enabled;
+        radius: parent.border-radius;
+        clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover || ta.focused;
+    }
+}
+
+component ExplicitMark inherits Rectangle {
+    in property <length> em;
+    width: 1.6 * em;
+    height: 0.75 * em * 1.35 + 2px;
+    border-radius: 3px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.text-secondary;
+    Text {
+        text: "E";
+        font-size: 0.75 * root.em;
+        font-weight: Theme.fw-heavy;
+        color: Theme.text-secondary;
+    }
+}
+
+component PlayButton inherits Rectangle {
+    callback clicked();
+    property <string> label: Tr.get(Now.playing ? "pause" : "play", Tr.rev);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    property <string> skin: Theme.skin;
+    property <length> side: 40px * (ta.pressed ? 0.96 : ta.has-hover ? 1.12 : 1);
+    animate side { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+    property <float> k: Now.playing ? 1 : 0;
+    animate k { duration: Theme.dur(200ms); easing: Theme.ease-out; }
+    property <length> sign: (skin == "coral" ? 30px : 24px) * (skin == "pixel" ? 1 : root.side / 40px);
+    property <color> ink: skin == "coral" || skin == "pixel" ? Theme.text-primary : skin == "fjord" ? Theme.on-accent : Theme.paper ? Theme.text-primary : Theme.cta-ink(Theme.on-primary);
+    width: skin == "pixel" ? 34px : 40px;
+    height: 40px;
+    opacity: Now.has-track ? 1 : 0.4;
+    accessible-enabled: Now.has-track;
+    if skin == "pixel": Rectangle {
+        height: 28px;
+        SkinButton { pressed: ta.pressed; }
+    }
+    if Theme.rich: RichPlay {
+        width: root.side * 1.1;
+        height: root.side * 1.1;
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+    }
+    Rectangle {
+        width: skin == "pixel" ? 34px : root.side;
+        height: skin == "pixel" ? 28px : root.side;
+        border-radius: Theme.look == "mono" ? 0 : Theme.look == "brut" ? 8px : self.width / 2;
+        background: skin == "coral" || skin == "pixel" || Theme.rich ? transparent : skin == "fjord" ? Theme.accent-1
+            : skin == "contrast" ? Theme.primary
+            : @linear-gradient(135deg, Theme.primary 0%, Theme.accent-1 100%);
+        drop-shadow-offset-y: ta.has-hover ? 12px : 8px;
+        drop-shadow-blur: ta.has-hover ? 30px : 24px;
+        drop-shadow-color: #000000.with-alpha(skin == "" ? 0.5 * Theme.shade : 0);
+        border-width: skin == "coral" || skin == "pixel" || skin == "fjord" || Theme.rich ? 0 : Theme.line-w;
+        border-color: Theme.look == "brut" ? Theme.line : Theme.ink-a(0.15);
+        if Now.buffering: Spinner {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            size: root.sign;
+            tone: root.ink;
+        }
+        if !Now.buffering && root.k < 1: Icon {
+            source: @image-url("../icons/play-fill.svg");
+            box: parent.width;
+            box-h: parent.height;
+            size: root.sign * (1 - 0.4 * root.k);
+            opacity: 1 - root.k;
+            colorize: root.ink;
+        }
+        if !Now.buffering && root.k > 0: Icon {
+            source: @image-url("../icons/pause-fill.svg");
+            box: parent.width;
+            box-h: parent.height;
+            size: root.sign * (0.6 + 0.4 * root.k);
+            opacity: root.k;
+            colorize: root.ink;
+        }
+    }
+    ta := KeyArea {
+        enabled: Now.has-track;
+        clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover || ta.focused;
+    }
+}
+
+component TimeText inherits Text {
+    font-size: 11px;
+    font-weight: Theme.fw-semi;
+    color: Theme.hifi ? Theme.lamp-soft : Theme.text-muted;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+component Seek inherits Rectangle {
+    in property <bool> hover;
+    in-out property <bool> scrubbing;
+    in-out property <float> scrub;
+    property <float> shown: scrubbing ? scrub : Now.progress;
+    property <bool> lit: hover || scrubbing;
+    property <string> skin: Theme.skin;
+    property <bool> rich: Theme.rich && !Now.has-wave;
+    if root.rich: RichTrack {
+        at: root.shown;
+        lit: root.lit;
+    }
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: Now.has-wave ? 22px : skin == "pixel" ? 14px : lit ? 6px : 4px;
+        property <float> mark: Now.has-wave ? 1 : self.height / 4px;
+        animate height { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+        border-radius: skin == "pixel" ? 0 : 2px;
+        background: Now.has-wave || root.rich ? transparent : skin == "pixel" ? Theme.bg : Theme.ink-a(lit ? 0.18 : 0.12);
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        if skin == "pixel" && !Now.has-wave: Bevel { sunken: true; }
+        if Now.has-wave: Image {
+            width: 100%;
+            height: 100%;
+            source: Now.wave;
+            image-fit: fill;
+            colorize: Theme.hifi ? Theme.lamp-soft.with-alpha(0.32) : Theme.ink-a(0.22);
+        }
+        if Now.has-wave: Rectangle {
+            x: 0;
+            width: parent.width * root.shown;
+            clip: true;
+            Image {
+                x: 0;
+                width: root.width;
+                height: 100%;
+                source: Now.wave;
+                image-fit: fill;
+                colorize: Theme.hifi ? Theme.lamp-soft : Theme.mochi ? Theme.accent-1 : Theme.primary;
+            }
+        }
+        Rectangle {
+            visible: !Now.has-wave && !root.rich;
+            x: skin == "pixel" ? 2px : 0;
+            width: (parent.width - 2 * self.x) * root.shown;
+            height: parent.height - 2 * self.x;
+            border-radius: skin == "pixel" ? 0 : 2px;
+            background: skin == "coral" ? Theme.text-secondary : skin == "fjord" ? Theme.accent-1
+                : skin == "pixel" || Theme.look == "mono" ? transparent
+                : skin == "contrast" ? Theme.primary
+                : lit ? @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.6) 100%)
+                : @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
+            if skin == "pixel": Blocks { width: parent.width; height: parent.height; }
+            if Theme.look == "mono": Blocks { width: parent.width; height: parent.height; colorize: Theme.accent-1; }
+        }
+        for c in Now.chapters: Rectangle {
+            x: parent.width * c - 1px;
+            width: 2px;
+            background: root.rich ? (Theme.hifi ? Theme.lamp-soft : Theme.text-primary) : Theme.bg-low;
+        }
+        if Fx.phase == "ab": Rectangle {
+            x: parent.width * Fx.loop-a;
+            width: parent.width * (Fx.loop-b - Fx.loop-a);
+            background: #a78bfa33;
+            Rectangle {
+                x: 0;
+                width: 2px;
+                background: #a78bfa99;
+            }
+            Rectangle {
+                x: parent.width - 2px;
+                width: 2px;
+                background: #f472b699;
+            }
+        }
+        if Fx.phase != "off": Rectangle {
+            x: parent.width * Fx.loop-a - 1.5px;
+            y: -3px * parent.mark;
+            width: 3px;
+            height: parent.height + 8px * parent.mark;
+            border-radius: 2px;
+            background: #a78bfa;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #a78bfacc;
+        }
+        if Fx.phase == "ab": Rectangle {
+            x: parent.width * Fx.loop-b - 1.5px;
+            y: -3px * parent.mark;
+            width: 3px;
+            height: parent.height + 8px * parent.mark;
+            border-radius: 2px;
+            background: #f472b6;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #f472b6cc;
+        }
+    }
+    if Now.has-heat: Image {
+        y: (parent.height - (Now.has-wave ? 22px : 4px)) / 2 - self.height;
+        width: parent.width;
+        height: 15px;
+        source: Now.heat;
+        image-fit: fill;
+        colorize: Theme.ink-a(1);
+        opacity: root.lit ? 0.26 : 0;
+        animate opacity { duration: Theme.dur(200ms); }
+    }
+    if !root.rich: Rectangle {
+        property <float> k: scrubbing ? 1.2 : lit ? 1 : 0;
+        animate k { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+        width: (skin == "fjord" ? 18px : skin == "pixel" ? 10px : 12px) * k;
+        height: skin == "pixel" ? 20px * k : self.width;
+        x: parent.width * root.shown - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: skin == "pixel" ? 0 : self.width / 2;
+        opacity: lit ? 1 : 0;
+        animate opacity { duration: Theme.dur(200ms); }
+        background: skin == "coral" ? Theme.text-primary : skin == "fjord" ? Theme.accent-1 : skin == "pixel" ? Theme.bar
+            : @linear-gradient(135deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
+        border-width: skin == "fjord" ? 4px * self.k : 0;
+        border-color: Theme.raised-2;
+        drop-shadow-offset-y: scrubbing ? 0 : 2px;
+        drop-shadow-blur: scrubbing ? 16px : 8px;
+        drop-shadow-color: scrubbing && skin != "pixel" ? Theme.ink-a(0.55) : #000000.with-alpha(0.5 * Theme.shade);
+        if skin == "fjord": Rectangle {
+            x: -1px;
+            y: -1px;
+            width: parent.width + 2px;
+            height: parent.height + 2px;
+            border-radius: self.width / 2;
+            border-width: 1px;
+            border-color: Theme.line;
+        }
+        if skin == "pixel": Bevel { }
+    }
+}
+
+component Tip inherits Rectangle {
+    in property <string> text;
+    width: label.preferred-width + 12px;
+    height: 16px;
+    border-radius: 5px * Theme.round;
+    background: Theme.skin == "pixel" ? Theme.tip : Theme.raised.with-alpha(0.94);
+    border-width: Theme.skin == "pixel" ? 1px : 0;
+    border-color: Theme.dk;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-blur: 14px;
+    drop-shadow-color: #000000.with-alpha(0.35 * Theme.shade);
+    label := Text {
+        text: root.text;
+        font-size: 11px;
+        font-weight: Theme.fw-bold;
+        color: Theme.text-primary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component PlayerBar inherits Rectangle {
+    in property <length> vw;
+    in property <string> label-shuffle;
+    property <bool> tiny: self.width <= 664px;
+    property <bool> slim: self.width <= 600px;
+    property <bool> heart: !bare && !(slim && Now.player-open);
+    property <bool> narrow: self.width <= 842px;
+    property <bool> mid: self.width <= 980px;
+    property <length> pad: (tiny ? 12px : clamp(vw * 2.5%, 16px, 32px)) + (Theme.isle > 0px ? 8px : 0px);
+    property <length> gap: tiny ? 8px : 12px;
+    property <length> content: self.width - 2 * pad;
+    property <length> btn-gap: tiny ? 12px : narrow || Now.episode ? 14px : 28px;
+    property <length> c-min: (Now.episode ? 22px + 26px + 40px + 26px + 22px + (tiny ? 0 : 34px + btn-gap) + (narrow ? 0 : 34px + btn-gap) : 18px + 22px + 40px + 22px + 18px) + 4 * btn-gap;
+    property <length> r: max(right.preferred-width, content * 30%);
+    property <length> base-l: content * 28% - (Now.has-track ? 20px : 0);
+    property <length> base-c: max(content * 40%, c-min);
+    property <length> free: content - base-l - base-c - r - 2 * gap;
+    property <length> c-shrunk: free >= 0 ? base-c : base-c + free * base-c / (base-l + base-c);
+    property <length> c-w: max(c-min, c-shrunk);
+    property <length> l-w: free >= 0 ? base-l : max(0, content - r - 2 * gap - c-w);
+    property <length> c-x: bare ? (self.width - c-w) / 2 : pad + l-w + gap + (free >= 0 ? free / 2 : 0);
+
+    property <string> skin: Theme.skin;
+    in property <bool> bare;
+    background: bare ? transparent : Theme.stage ? #00000052 : Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : Theme.rich ? transparent : skin != "" ? Theme.bar
+        : @linear-gradient(180deg, Theme.bg-low.with-alpha(0.97) 0%, Theme.bg-low.with-alpha(0.95) 100%);
+    drop-shadow-offset-y: -8px;
+    drop-shadow-blur: 32px;
+    drop-shadow-color: #000000.with-alpha(skin == "" && Theme.glass == 0 && !Theme.stage ? 0.5 * Theme.shade : 0);
+
+    if Theme.scenic && !bare: RichFoot {
+        cell-1: narrow ? 0px : c-x - 4px;
+        cell-2: narrow ? 0px : c-x + c-w + 4px;
+    }
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: bare || Theme.scenic ? transparent : skin == "pixel" ? Theme.hi : skin != "" ? Theme.line : Theme.ink-a(0.05);
+    }
+    if skin == "" && !bare: Rectangle {
+        y: 1px;
+        height: 1px;
+        background: Theme.glass > 0 ? transparent : #ffffff0a;
+    }
+
+    if Now.has-track && !bare: Rectangle {
+        x: pad - 10px;
+        width: l-w + 20px;
+        y: 1px + (parent.height - 1px - self.height) / 2;
+        height: cover.height + 12px;
+        border-radius: 12px * Theme.round;
+        background: now-ta.has-hover || who-ta.has-hover ? Theme.ink-a(now-ta.pressed ? 0.11 : 0.07) : transparent;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        fresh := Renew { key: Now.title + "\n" + Now.artist; }
+        now-ta := RowArea {
+            function open() {
+                if Now.has-cover {
+                    Fly.take(Now.cover, cover.absolute-position.x, cover.absolute-position.y, cover.width, cover.height, "player");
+                }
+                Now.action("open-player");
+            }
+            radius: parent.border-radius;
+            accessible-role: button;
+            accessible-label: Now.title + ", " + Now.artist;
+            accessible-action-default => { self.open(); }
+            clicked => { self.open(); }
+            enter => { self.open(); }
+            menu(x, y) => { TrackCtx.open("now", 0, 0, x, y); }
+        }
+        cover := Rectangle {
+            x: 10px;
+            width: narrow ? 44px : 56px;
+            height: self.width;
+            y: 6px;
+            border-radius: skin == "coral" ? 5px : skin == "fjord" ? 4px : Theme.mochi ? 20px : Theme.hifi ? 2px : 10px * Theme.round;
+            background: Theme.raised;
+            drop-shadow-offset-y: skin == "fjord" ? 2px : 6px;
+            drop-shadow-blur: skin == "fjord" ? 6px : 18px;
+            drop-shadow-color: #000000.with-alpha(skin == "fjord" ? 0.26 * Theme.shade : skin == "" ? 0.5 * Theme.shade : 0);
+            clip: true;
+            property <bool> pic: Now.has-cover || (Now.has-track && Now.cover.width > 0);
+            if self.pic: Swap {
+                source: Now.cover;
+                width: parent.width;
+                height: parent.height;
+            }
+            if !self.pic: Icon {
+                source: @image-url("../icons/eighth-note.svg");
+                box: parent.width;
+                size: parent.width * 0.36;
+                colorize: Theme.text-muted;
+            }
+            Rectangle {
+                border-radius: parent.border-radius;
+                border-width: skin == "pixel" ? 0 : 1px;
+                border-color: skin == "coral" ? Theme.line : Theme.paper ? Theme.text-primary : Theme.hifi ? #00000080 : Theme.ink-a(0.08);
+            }
+            if skin == "pixel": Wall { }
+        }
+        VerticalLayout {
+            x: cover.x + cover.width + 14px;
+            y: 4px * (1 - fresh.e);
+            width: max(0, parent.width - self.x - 10px);
+            height: parent.height;
+            opacity: 0.35 + 0.65 * fresh.e;
+            visible: self.width > 24px;
+            alignment: center;
+            spacing: 0;
+            Text {
+                text: Now.title;
+                font-size: 14px;
+                font-weight: Theme.fw-bold;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+            Rectangle { height: 4px; }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                if Now.explicit: ExplicitMark {
+                    em: 12px;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: Now.artist;
+                    font-size: 12px;
+                    font-weight: Theme.fw-medium;
+                    color: who-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                    overflow: elide;
+                    accessible-role: button;
+                    accessible-label: Now.artist;
+                    accessible-action-default => { Now.action("artist"); }
+                    who-ta := KeyArea {
+                        mouse-cursor: pointer;
+                        clicked => { Now.action("artist"); }
+                    }
+                }
+            }
+            if Now.from != "" || Now.cast-label != "": HorizontalLayout {
+                property <bool> casting: Now.cast-label != "";
+                property <color> ink: self.casting ? Theme.accent-1
+                    : from-ta.has-hover && Now.from-link ? Theme.text-primary : Theme.text-muted;
+                padding-top: 3px;
+                spacing: 5px;
+                alignment: start;
+                Image {
+                    source: parent.casting ? @image-url("../icons/cast.svg") : @image-url("../icons/list-music.svg");
+                    width: 12px;
+                    height: 12px;
+                    colorize: parent.ink;
+                }
+                Text {
+                    text: parent.casting ? Now.cast-label : Now.from;
+                    font-size: 11px;
+                    font-weight: parent.casting ? Theme.fw-semi : 400;
+                    color: parent.ink;
+                    overflow: elide;
+                    from-ta := Press {
+                        label: Now.from;
+                        clicked => { Now.action(Now.from-link && Now.cast-label == "" ? "from" : "open-player"); }
+                    }
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        x: c-x;
+        y: 1px;
+        width: c-w;
+        height: root.height - 1px;
+        alignment: center;
+        spacing: 10px;
+        HorizontalLayout {
+            alignment: center;
+            spacing: skin == "pixel" ? 6px : btn-gap;
+            if Now.episode && !tiny: SpeedButton { }
+            if !Now.episode: ControlButton {
+                icon: @image-url("../icons/shuffle.svg");
+                glow: Now.glow-shuffle;
+                size: 18px;
+                mode: true;
+                active: Now.shuffle;
+                star: Now.mix;
+                label: Tr.get(Now.mix ? "shuffleMix" : "shuffle", Tr.rev);
+                clicked => { Now.action("shuffle-mix"); }
+            }
+            ControlButton {
+                icon: Theme.rtl ? @image-url("../icons/skip-forward.svg") : @image-url("../icons/skip-back.svg");
+                label: Tr.get("previousTrack", Tr.rev);
+                clicked => { Now.action("prev"); }
+            }
+            if Now.episode: ControlButton {
+                icon: @image-url("../icons/rotate-ccw.svg");
+                size: 26px;
+                num: Now.jump-back;
+                label: Now.jump-back-label;
+                clicked => { Now.action("jump:-" + Now.jump-back); }
+            }
+            PlayButton {
+                clicked => { Now.action("toggle-play"); }
+            }
+            if Now.episode: ControlButton {
+                icon: @image-url("../icons/rotate-cw.svg");
+                size: 26px;
+                num: Now.jump-forward;
+                label: Now.jump-forward-label;
+                clicked => { Now.action("jump:" + Now.jump-forward); }
+            }
+            ControlButton {
+                icon: Theme.rtl ? @image-url("../icons/skip-back.svg") : @image-url("../icons/skip-forward.svg");
+                label: Tr.get("nextTrack", Tr.rev);
+                clicked => { Now.action("next"); }
+            }
+            if Now.episode && !narrow: Rectangle { width: 34px; }
+            if !Now.episode: ControlButton {
+                icon: Now.loop-mode == "one" ? @image-url("../icons/repeat-1.svg") : @image-url("../icons/repeat.svg");
+                glow: Now.loop-mode == "one" ? Now.glow-repeat-one : Now.glow-repeat;
+                size: 18px;
+                mode: true;
+                active: Now.loop-mode != "off";
+                label: Tr.get(Now.loop-mode == "one" ? "loopOne" : Now.loop-mode == "all" ? "loopAll" : "loop", Tr.rev);
+                clicked => { Now.action("cycle-loop"); }
+            }
+        }
+        Rectangle {
+            property <length> w: min(parent.width, bare ? 1400px : 580px);
+            height: 16px;
+            if Theme.hifi: Dial {
+                lit: true;
+                warm: true;
+                x: (parent.width - self.width) / 2;
+                y: -7px;
+                width: w + 16px;
+                height: 24px;
+            }
+            HorizontalLayout {
+                x: (parent.width - self.width) / 2;
+                width: w;
+                spacing: tiny ? 8px : 12px;
+                TimeText {
+                    min-width: 35px;
+                    text: seek.scrubbing ? root.clock(seek.scrub * Now.duration) : Now.time-text;
+                }
+                seek := Seek {
+                    hover: wrap-ta.has-hover;
+                    init => { Now.track-w = self.width; }
+                    changed width => { Now.track-w = self.width; }
+                }
+                Rectangle {
+                    min-width: max(42px, total.preferred-width);
+                    accessible-role: button;
+                    accessible-label: Tr.get(Now.remaining ? "remainingLabel" : "durationLabel", Tr.rev) + ": " + Now.end-text;
+                    accessible-action-default => { Now.action("toggle-remaining"); }
+                    total := TimeText {
+                        text: Now.end-text;
+                        color: Theme.hifi ? Theme.lamp-soft : end-ta.has-hover ? Theme.text-secondary : Theme.text-muted;
+                        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                    }
+                    end-ta := KeyArea {
+                        mouse-cursor: pointer;
+                        clicked => { Now.action("toggle-remaining"); }
+                    }
+                    WithTip {
+                        text: Tr.get(Now.remaining ? "remainingLabel" : "durationLabel", Tr.rev);
+                        over: end-ta.has-hover || end-ta.focused;
+                    }
+                }
+            }
+            Rectangle {
+                x: (parent.width - w) / 2 + seek.x;
+                width: seek.width;
+                accessible-role: slider;
+                accessible-label: Tr.get("seekLabel", Tr.rev);
+                accessible-value: Now.time-text;
+                accessible-action-increment => { self.step(1); }
+                accessible-action-decrement => { self.step(-1); }
+                function step(by: int) {
+                    if Now.duration > 0 {
+                        Now.seek(clamp(Now.progress + by * 5 / Now.duration, 0, 1));
+                    }
+                }
+                SlideKeys { step(by) => { parent.step(by); } }
+            }
+            wrap-ta := TouchArea {
+                x: (parent.width - w) / 2 + seek.x;
+                width: seek.width;
+                y: -4px;
+                height: parent.height + 8px;
+                mouse-cursor: pointer;
+                property <float> at: clamp(self.mouse-x / self.width, 0, 1);
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                        seek.scrubbing = true;
+                        seek.scrub = self.at;
+                    } else if e.kind == PointerEventKind.up && seek.scrubbing {
+                        seek.scrubbing = false;
+                        Now.seek(self.at);
+                    } else if e.kind == PointerEventKind.cancel {
+                        seek.scrubbing = false;
+                    }
+                }
+                moved => {
+                    if seek.scrubbing {
+                        seek.scrub = self.at;
+                    }
+                }
+            }
+            if (wrap-ta.has-hover || seek.scrubbing) && Now.duration > 0: Tip {
+                property <float> at: seek.scrubbing ? seek.scrub : wrap-ta.at;
+                property <string> chapter: Now.chapter-at(at * Now.duration);
+                text: root.clock(at * Now.duration) + (chapter == "" ? "" : "   " + chapter);
+                x: wrap-ta.x + wrap-ta.width * at - self.width / 2;
+                y: (parent.height - (Now.has-wave ? 22px : 6px)) / 2 - 1px - self.height;
+            }
+        }
+    }
+
+    right := HorizontalLayout {
+        y: 1px + (root.height - 1px - 28px) / 2;
+        height: 28px;
+        x: root.width - pad - self.width;
+        width: max(self.preferred-width, root.content * 30%);
+        alignment: end;
+        spacing: slim ? 0 : tiny ? 6px : narrow ? 8px : mid ? 12px : 20px;
+        if !(Now.has-track && Now.can-save) && heart: Rectangle { width: 34px; }
+        if Now.has-track && Now.can-save && heart: Rectangle {
+            width: 34px;
+            accessible-role: button;
+            accessible-label: Tr.get(Now.saved ? "saved" : "save", Tr.rev);
+            accessible-checkable: true;
+            accessible-checked: Now.saved;
+            accessible-action-default => { Now.action("save"); }
+            property <int> taps;
+            property <float> beat: taps;
+            animate beat { duration: Theme.dur(320ms); easing: Theme.ease-out; }
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 34px;
+                border-radius: 10px * Theme.round;
+                background: Now.saved ? Theme.ink-a(0.1) : fav-ta.has-hover ? Theme.ink-a(fav-ta.pressed ? 0.13 : 0.08) : transparent;
+                animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                Icon {
+                    source: Now.saved ? @image-url("../icons/heart-fill.svg") : @image-url("../icons/heart.svg");
+                    box: 34px;
+                    size: 18px * (1 + 0.25 * abs(sin(180deg * beat)));
+                    colorize: Now.saved ? Theme.accent-1 : fav-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                }
+                fav-ta := KeyArea {
+                    radius: parent.border-radius;
+                    clicked => {
+                        taps += 1;
+                        Now.action("save");
+                    }
+                }
+                WithTip {
+                    text: Tr.get(Now.saved ? "saved" : "save", Tr.rev);
+                    over: fav-ta.has-hover || fav-ta.focused;
+                }
+            }
+        }
+        if !slim: ExtraButton {
+            icon: @image-url("../icons/disc-3.svg");
+            y: 4px;
+            pad: 0;
+            active: Now.player-open;
+            toggle: true;
+            enabled: Now.has-track;
+            label: Tr.get("nowPlaying", Tr.rev);
+            clicked => { Now.action("toggle-player"); }
+        }
+        ExtraButton {
+            icon: @image-url("../icons/sliders-vertical.svg");
+            active: Fx.open || Fx.preset != "normal" || Fx.phase != "off";
+            label: Tr.get("effects", Tr.rev);
+            clicked => { Now.menu("effects", self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+        }
+        ExtraButton {
+            icon: Now.sleep-on ? @image-url("../icons/moon-fill.svg") : @image-url("../icons/moon.svg");
+            active: Now.sleep-on || (Menu.open && Menu.owner == "sleep");
+            badge: Now.sleep-left;
+            property <int> ask: Now.sleep-ask;
+            changed ask => { self.clicked(); }
+            label: Now.sleep-on ? Now.sleep-label : Tr.get("sleepTimer", Tr.rev);
+            clicked => { Now.menu("sleep", self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+        }
+        if Now.cast-on: ExtraButton {
+            icon: @image-url("../icons/cast.svg");
+            active: Now.casting || (Menu.open && Menu.owner == "cast");
+            label: Now.cast-label != "" ? Now.cast-label : Tr.get("castTo", Tr.rev);
+            clicked => { Now.menu("cast", self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+        }
+        Rectangle {
+            property <bool> silent: Now.muted || Now.volume <= 0;
+            width: vol.preferred-width;
+            vol-ta := TouchArea {
+                scroll-event(e) => {
+                    Now.wheel-volume(e.delta-y != 0 ? e.delta-y : e.delta-x, e.modifiers.shift);
+                    accept
+                }
+            }
+            vol := HorizontalLayout {
+                spacing: 10px;
+                ExtraButton {
+                    icon: silent ? @image-url("../icons/volume-x.svg") : Now.volume < 0.5 ? @image-url("../icons/volume-1.svg") : @image-url("../icons/volume-2.svg");
+                    tint: silent ? Theme.danger : self.hover ? Theme.text-primary : Theme.text-secondary;
+                    label: Tr.get(silent ? "unmute" : "mute", Tr.rev)
+                        + (mid ? " · " + round((Now.muted ? 0 : Now.volume) * 100) + "%" : "");
+                    clicked => { Now.action("mute"); }
+                }
+                if !narrow: Rectangle {
+                    property <bool> knob: Theme.hifi;
+                    width: knob ? 58px : mid ? 60px : 90px;
+                    property <bool> lit: vt.has-hover || vt.pressed;
+                    property <float> level: Now.muted ? 0 : Now.volume;
+                    if knob: Knob {
+                        y: (parent.height - self.height) / 2;
+                        at: parent.level;
+                    }
+                    if Theme.rich && !knob: RichTrack {
+                        at: parent.level;
+                        lit: parent.lit;
+                        handle: false;
+                    }
+                    if !Theme.rich: Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: skin == "pixel" ? 14px : lit ? 6px : 4px;
+                        animate height { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+                        border-radius: skin == "pixel" ? 0 : 2px;
+                        background: skin == "pixel" ? Theme.bg : Theme.ink-a(0.12);
+                        if skin == "pixel": Bevel { sunken: true; }
+                        Rectangle {
+                            x: skin == "pixel" ? 2px : 0;
+                            width: (parent.width - 2 * self.x) * (Now.muted ? 0 : Now.volume);
+                            height: parent.height - 2 * self.x;
+                            border-radius: skin == "pixel" ? 0 : 2px;
+                            background: skin == "coral" ? Theme.text-secondary : skin == "fjord" ? Theme.accent-1
+                                : skin == "contrast" ? Theme.primary : skin == "pixel" ? transparent
+                                : lit ? @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.6) 100%)
+                                : @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
+                            if skin == "pixel": Blocks { width: parent.width; height: parent.height; }
+                        }
+                    }
+                    accessible-role: slider;
+                    accessible-label: Tr.get("volume", Tr.rev);
+                    accessible-value: round((Now.muted ? 0 : Now.volume) * 100) + "%";
+                    accessible-action-increment => { self.step(1); }
+                    accessible-action-decrement => { self.step(-1); }
+                    function step(by: int) {
+                        Now.set-volume(clamp((Now.muted ? 0 : Now.volume) + by * 0.05, 0, 1), true);
+                    }
+                    SlideKeys {
+                        y: (parent.height - self.height) / 2;
+                        height: 16px;
+                        step(by) => { parent.step(by); }
+                    }
+                    vt := TouchArea {
+                        y: (parent.height - self.height) / 2;
+                        height: knob ? 54px : 28px;
+                        mouse-cursor: pointer;
+                        property <float> held;
+                        property <float> at: knob ? clamp(held + (self.mouse-x - self.pressed-x - self.mouse-y + self.pressed-y) / 130px, 0, 1)
+                            : clamp(self.mouse-x / self.width, 0, 1);
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                self.held = parent.level;
+                                Now.set-volume(self.at, false);
+                            } else if e.kind == PointerEventKind.up {
+                                Now.set-volume(self.at, true);
+                            }
+                        }
+                        moved => {
+                            if self.pressed {
+                                Now.set-volume(self.at, false);
+                            }
+                        }
+                    }
+                }
+                if !mid: Text {
+                    min-width: 36px;
+                    text: round((Now.muted ? 0 : Now.volume) * 100) + "%";
+                    font-size: 11px;
+                    font-weight: Theme.fw-bold;
+                    letter-spacing: 0.22px;
+                    color: Theme.ink-a(0.55 + Theme.text-boost);
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if !slim: ExtraButton {
+            icon: @image-url("../icons/list-music.svg");
+            active: Now.queue-open;
+            toggle: true;
+            label: Tr.get("openQueue", Tr.rev);
+            clicked => { Now.action("queue"); }
+        }
+        ExtraButton {
+            icon: @image-url("../icons/picture-in-picture-2.svg");
+            active: Now.mini-on;
+            toggle: true;
+            label: Tr.get("pluginName_mini-player", Tr.rev);
+            clicked => { Now.action("mini"); }
+        }
+    }
+
+    pure function clock(t: float) -> string {
+        if t >= 3600 {
+            let m = mod(floor(t / 60), 60);
+            return floor(t / 3600) + ":" + (m < 10 ? "0" : "") + m + ":" + root.two(mod(floor(t), 60));
+        }
+        return floor(t / 60) + ":" + root.two(mod(floor(t), 60));
+    }
+    pure function two(s: int) -> string {
+        return (s < 10 ? "0" : "") + s;
+    }
+}

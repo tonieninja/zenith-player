@@ -112,7 +112,7 @@ async fn call(
         client.get(c.api()).query(&p)
     };
     let res = req.send().await.map_err(|e| e.without_url().to_string())?;
-    let body = crate::rules::body(res, 4 << 20).await?;
+    let body = crate::youtube_rules::body(res, 4 << 20).await?;
     let v: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
     if let Some(err) = v.get("error") {
         if err.as_i64() == Some(INVALID_SESSION) {

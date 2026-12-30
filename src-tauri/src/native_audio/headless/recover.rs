@@ -76,10 +76,10 @@ pub(super) async fn resume_at(i: usize, t: f64, manual: u64, broken: bool) -> bo
         return false;
     };
     let id = spotify::settle(i).await.unwrap_or(id);
-    let live = crate::live::is_id(&id);
+    let live = crate::live_radio::is_id(&id);
     let here = id.clone();
     let url = if broken {
-        crate::heard::forget(&id);
+        crate::played_cache::forget(&id);
         let fresh = crate::stream::get_stream_url(id, Some(true)).await;
         fresh.ok().flatten()
     } else {

@@ -1,0 +1,1431 @@
+import { Theme } from "../appearance/theme.slint";
+import { SkinButton, SkinField, SkinCard } from "../appearance/style_shapes.slint";
+import { KeyArea, Press, SlideKeys } from "../widgets/press_area.slint";
+import { Tr, Keys } from "../window/shell.slint";
+import { Menu } from "../menus/popup_menu.slint";
+import { Icon } from "../widgets/card_shelves.slint";
+import { Switch } from "../widgets/switch.slint";
+import { StepSlider } from "../player/effects.slint";
+import { RichNav } from "../appearance/style_materials.slint";
+import { MonoBox, MonoLine } from "../widgets/monospace_text.slint";
+import { WithTip } from "../widgets/tooltip.slint";
+import { PickSet } from "../appearance/preview_tiles.slint";
+import { SetTile, LayoutTiles } from "../appearance/layout_tiles.slint";
+import { LineInput } from "../widgets/line_input.slint";
+
+export struct SetItem {
+    title: string,
+    note: string,
+    button: string,
+    button-2: string,
+    lead: bool,
+    icon: image,
+}
+
+export struct SetSource {
+    name: string,
+    at: int,
+    on: bool,
+}
+
+export struct SetHit {
+    name: string,
+    sources: [SetSource],
+}
+
+export struct SetRow {
+    id: string,
+    name: string,
+    desc: string,
+    tag: string,
+    kind: int,
+    on: bool,
+    swatch: color,
+    value: string,
+    button: string,
+    button-2: string,
+    primary: bool,
+    armed: bool,
+    disabled: bool,
+    options: bool,
+    open: bool,
+    unavailable: bool,
+    target: bool,
+    steps: int,
+    step: int,
+    levels: [int],
+    marks: [float],
+    icon: image,
+    lead: bool,
+    password: bool,
+    wide: bool,
+    note: string,
+    tone: int,
+    hits: [SetHit],
+    items: [SetItem],
+    chips: bool,
+    tiles: [SetTile],
+    sub: int,
+    first: bool,
+    last: bool,
+}
+
+export struct SetGroup {
+    cat: string,
+    title: string,
+    rows: [SetRow],
+    icon: int,
+    col: int,
+    more: string,
+    open: bool,
+    target: bool,
+}
+
+export global Settings {
+    in property <[PickSet]> picks;
+    callback more(string);
+    callback picked(string, string);
+    in property <[string]> cats;
+    in property <int> cat;
+    in property <string> title;
+    in property <bool> can-restore;
+    in property <bool> armed;
+    in property <[SetGroup]> groups;
+    in property <[SetRow]> local;
+    in property <string> empty;
+    in property <string> placeholder;
+    in-out property <string> query;
+    in-out property <string> focus-row;
+    in property <string> menu-row;
+    in property <int> log-total;
+    in property <int> log-first;
+    in property <[MonoLine]> log-lines;
+    in property <float> meter;
+    in property <float> meter-on-at;
+    in property <float> meter-off-at;
+    in property <bool> meter-ducking;
+    in property <string> meter-text;
+    callback pick(int);
+    callback open-cat(string);
+    callback log-view(int, int);
+    callback band(int, int);
+    callback item(string, int);
+    callback search(string);
+    callback restore();
+    callback toggle(string);
+    callback select(string, length, length, length, length);
+    callback press(string, int);
+    callback range(string, int);
+    callback text(string, string);
+    callback expand(string);
+    callback revealed();
+    callback turned(length, length, length, int);
+    in property <bool> bare;
+    in property <bool> half;
+    callback grown(length, length, length, length);
+}
+
+export component NavItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> inline;
+    in property <length> side-w;
+    callback clicked();
+    property <bool> hover: ta.has-hover;
+    height: 8px * 2 + Theme.lh(13.5px) + 2px;
+    width: inline ? 12px + 18px + 11px + label.preferred-width + 12px + 2px : side-w;
+    property <string> skin: Theme.skin;
+    property <bool> mark: root.active && skin == "pixel";
+    border-radius: skin == "coral" ? 6px : Theme.mochi ? self.height / 2 : 11px * Theme.round;
+    border-width: skin == "coral" || skin == "pixel" || (Theme.rich && !root.inline) ? 0 : 1px;
+    border-color: root.active ? (Theme.rich ? Theme.line : skin == "contrast" ? Theme.text-primary : skin == "fjord" ? transparent : Theme.ink-a(0.1))
+        : root.inline ? Theme.ink-a(0.08) : transparent;
+    background: Theme.rich && !(root.inline && root.active) ? transparent : root.active ? (skin == "coral" ? Theme.fill : skin == "fjord" ? Theme.fill-hover : mark ? Theme.mark
+            : Theme.mochi ? Theme.petal.with-alpha(0.36) : Theme.rich ? Theme.accent-1.with-alpha(0.2) : skin == "contrast" ? transparent : Theme.ink-a(0.1)) : root.hover ? Theme.ink-a(0.05) : transparent;
+    animate background { duration: Theme.dur(150ms); }
+    if Theme.rich && !root.inline: RichNav {
+        lit: root.active ? 1 : 0;
+        hover: root.hover;
+    }
+    if root.active && skin == "fjord": Rectangle {
+        x: 0;
+        width: 3px;
+        height: 16px;
+        border-radius: 2px;
+        background: Theme.accent-1;
+    }
+    Icon {
+        x: 13px;
+        size: 18px;
+        source: root.icon;
+        colorize: mark ? #ffffff : root.active || skin == "coral" ? Theme.accent-1 : root.hover ? Theme.text-primary : Theme.text-secondary;
+        animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        opacity: root.active || skin == "coral" ? 1 : 0.75;
+    }
+    label := Text {
+        x: 13px + 18px + 11px;
+        y: (parent.height - self.height) / 2 - (Theme.look == "mono" ? 0 : 1px);
+        width: parent.width - self.x - 12px;
+        text: root.text;
+        font-size: 13.5px;
+        font-weight: Theme.fw-semi;
+        color: mark ? #ffffff : root.active || root.hover || skin == "coral" ? Theme.text-primary : Theme.text-secondary;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    ta := Press {
+        accessible-role: tab;
+        accessible-item-selectable: true;
+        accessible-item-selected: root.active;
+        label: root.text;
+        radius: root.border-radius;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SearchField inherits Rectangle {
+    height: 40px;
+    property <int> find-rev: Keys.find-rev;
+    changed find-rev => {
+        if Keys.find-in == "settings" {
+            input.focus();
+            input.select-all();
+        }
+    }
+    border-radius: 12px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.face(input.has-focus ? Theme.fade(Theme.accent-1, 0.55) : Theme.ink-a(0.1));
+    background: Theme.face(input.has-focus ? Theme.ink-a(0.08) : Theme.ink-a(0.05));
+    SkinField {
+        focused: input.has-focus;
+        radius: root.border-radius;
+    }
+    TouchArea {
+        mouse-cursor: text;
+        clicked => { input.focus(); }
+    }
+    Icon {
+        x: 13px;
+        size: 16px;
+        source: @image-url("../icons/search.svg");
+        colorize: Theme.text-muted;
+    }
+    if Settings.query == "": Text {
+        x: input.x;
+        width: input.width;
+        text: Settings.placeholder;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    input := LineInput {
+        x: 13px + 16px + 8px;
+        width: parent.width - self.x - (Settings.query != "" ? 8px + 24px + 8px : 8px);
+        text <=> Settings.query;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+        ink: Theme.text-primary;
+        label: Settings.placeholder;
+        edited => { Settings.search(self.text); }
+        key-pressed(e) => {
+            if e.text == Key.Escape && self.text != "" {
+                self.text = "";
+                Settings.search("");
+                return accept;
+            }
+            reject
+        }
+    }
+    if Settings.query != "": Rectangle {
+        x: parent.width - 8px - 24px;
+        width: 24px;
+        height: 24px;
+        border-radius: 7px * Theme.round;
+        background: clear.has-hover ? Theme.ink-a(clear.pressed ? 0.15 : 0.1) : transparent;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        Icon {
+            size: 14px;
+            source: @image-url("../icons/x.svg");
+            colorize: clear.has-hover ? Theme.text-primary : Theme.text-muted;
+            animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        }
+        clear := KeyArea {
+            radius: parent.border-radius;
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: Tr.get("pluginSearchClear", Tr.rev);
+            accessible-action-default => { self.clicked(); }
+            clicked => {
+                Settings.query = "";
+                Settings.search("");
+                input.focus();
+            }
+        }
+        WithTip {
+            text: clear.accessible-label;
+            over: clear.has-hover || clear.focused;
+        }
+    }
+}
+
+component SourceBtn inherits Rectangle {
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in property <color> tint: Theme.ink-a(0.45 + Theme.text-boost);
+    in property <string> label;
+    callback clicked();
+    width: 26px;
+    height: 26px;
+    border-radius: 7px * Theme.round;
+    background: !root.enabled ? transparent : ta.pressed ? Theme.ink-a(0.16) : ta.has-hover ? Theme.ink-a(0.08) : transparent;
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    opacity: root.enabled ? 1 : 0.25;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    Icon {
+        size: 14px;
+        source: root.icon;
+        colorize: ta.has-hover && root.enabled ? Theme.text-primary : root.tint;
+        animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    }
+    ta := KeyArea {
+        radius: parent.border-radius;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover || ta.focused;
+    }
+}
+
+export component RowButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> armed;
+    in property <bool> disabled;
+    in property <string> hint: root.text;
+    out property <bool> focused: ta.focused;
+    callback clicked();
+    property <bool> hover: ta.has-hover && !disabled;
+    accessible-role: button;
+    accessible-label: root.hint;
+    accessible-enabled: !root.disabled;
+    accessible-action-default => { if !root.disabled { root.clicked(); } }
+    width: label.preferred-width + 32px + (primary ? 0 : 2px);
+    height: Theme.lh(12.5px) + 16px + (primary ? 0 : 2px);
+    opacity: root.disabled ? (root.primary ? 0.4 : 0.45) : 1;
+    face := Rectangle {
+        property <length> lift: root.primary && root.hover && !ta.pressed && Theme.lifts ? -2px : 0;
+        property <bool> skinned: Theme.skin != "" && !root.armed;
+        animate lift { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+        y: lift;
+        border-radius: 10px * Theme.round;
+        border-width: root.primary ? 0 : 1px;
+        border-color: skinned ? transparent : root.armed ? #ef444480 : Theme.ink-a(0.14);
+        background: skinned ? transparent : root.primary ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
+            : root.armed ? #ef444429
+            : ta.pressed && !root.disabled ? Theme.ink-a(0.18) : root.hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+        animate background { duration: Theme.dur(150ms); }
+        opacity: root.primary && ta.pressed && !root.disabled ? 0.85 : 1;
+        drop-shadow-offset-y: root.primary ? 8px : 0;
+        drop-shadow-blur: root.primary ? 22px : 0;
+        drop-shadow-color: skinned ? transparent : #000000.with-alpha(0.45 * Theme.shade);
+        if skinned: SkinButton {
+            hover: root.hover;
+            pressed: ta.pressed && !root.disabled;
+            on: root.primary && !Theme.rich && Theme.skin != "pixel";
+            cta: root.primary;
+            radius: face.border-radius;
+        }
+        label := Text {
+            text: root.text;
+            font-size: 12.5px;
+            font-weight: root.primary ? Theme.fw-heavy : Theme.fw-bold;
+            color: root.armed ? Theme.danger : Theme.skin == "coral" && !root.primary ? Theme.accent-1
+                : Theme.rich && root.primary ? Theme.cta-ink(Theme.on-primary) : Theme.btn-ink(root.primary ? Theme.on-primary : Theme.text-primary, root.primary);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    ta := KeyArea {
+        mouse-cursor: root.disabled ? MouseCursor.not-allowed : MouseCursor.pointer;
+        clicked => {
+            if !root.disabled {
+                root.clicked();
+            }
+        }
+    }
+}
+
+component SelectBox inherits Rectangle {
+    in property <string> name;
+    in property <string> text;
+    in property <bool> open;
+    in property <length> max-w;
+    out property <bool> focused: ta.focused;
+    callback clicked();
+    width: min(root.max-w, max(150px, 12px + label.preferred-width + 10px + 14px + 12px + 2px));
+    height: Theme.lh(13px) + 18px + 2px;
+    border-radius: 10px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.face(root.open || ta.pressed ? Theme.ink-a(0.35) : ta.has-hover ? Theme.ink-a(0.24) : Theme.ink-a(0.12));
+    animate border-color { duration: Theme.dur(150ms); }
+    background: Theme.face(Theme.raised-2);
+    SkinButton {
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+        radius: root.border-radius;
+    }
+    label := Text {
+        x: 13px;
+        width: parent.width - 13px - 10px - 14px - 13px;
+        text: root.text;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-primary;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Icon {
+        x: parent.width - 13px - 14px;
+        size: 14px;
+        source: root.open ? @image-url("../icons/chevron-up.svg") : @image-url("../icons/chevron-down.svg");
+        colorize: Theme.text-primary;
+        opacity: 0.7;
+    }
+    ta := Press {
+        label: root.name + ", " + root.text;
+        radius: root.border-radius;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Avatar inherits Rectangle {
+    in property <image> picture;
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    clip: true;
+    background: Theme.ink-a(0.08);
+    if root.picture.width > 0: Image {
+        width: 100%;
+        height: 100%;
+        source: root.picture;
+        image-fit: cover;
+    }
+    if root.picture.width == 0: Image {
+        width: 100%;
+        height: 100%;
+        source: @image-url("../icons/circle-user.svg");
+        colorize: Theme.text-muted;
+    }
+}
+
+component Swatch inherits Rectangle {
+    in property <color> value;
+    in property <string> label;
+    callback clicked();
+    width: 44px;
+    height: 32px;
+    border-radius: 10px * Theme.round;
+    border-width: Theme.skin == "pixel" ? 0 : 1px;
+    border-color: Theme.ink-a(ta.has-hover ? 0.45 : 0.2);
+    animate border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    background: Theme.skin == "pixel" ? Theme.bg : Theme.ink-a(0.06);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        border-radius: 6px * Theme.round;
+        background: root.value;
+    }
+    ta := KeyArea {
+        radius: parent.border-radius;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component RowInput inherits Rectangle {
+    in property <string> value;
+    in property <string> placeholder;
+    in property <bool> password;
+    in property <bool> lens;
+    out property <bool> focused: input.has-focus;
+    property <length> pad: root.lens ? 33px : 13px;
+    callback edited(string);
+    callback accepted();
+    changed value => { root.reset(); }
+    public function reset() { input.text = root.value; }
+    public function take-focus() { input.focus(); }
+    height: Theme.lh(13px) + 18px + 2px;
+    border-radius: 10px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.face(input.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12));
+    background: Theme.face(input.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06));
+    SkinField {
+        focused: input.has-focus;
+        radius: root.border-radius;
+    }
+    animate border-color, background { duration: Theme.dur(200ms); }
+    TouchArea {
+        mouse-cursor: text;
+        clicked => { input.focus(); }
+    }
+    if root.lens: Icon {
+        x: 12px;
+        size: 14px;
+        source: @image-url("../icons/search.svg");
+        colorize: Theme.text-muted;
+    }
+    if input.text == "": Text {
+        x: root.pad;
+        width: input.width;
+        overflow: elide;
+        text: root.placeholder;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+    input := LineInput {
+        x: root.pad;
+        width: parent.width - root.pad - 13px;
+        text: root.value;
+        input-type: root.password ? InputType.password : InputType.text;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+        ink: Theme.text-primary;
+        label: root.placeholder;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
+    }
+}
+
+component VStep inherits Rectangle {
+    in property <int> count;
+    in property <int> index;
+    in property <string> label;
+    in property <string> shown;
+    in property <float> mark: -1;
+    callback changed(int);
+    property <length> travel: root.height - 16px;
+    property <length> knob-y: root.count > 1 ? root.travel * (1 - root.index / (root.count - 1)) : 0;
+    width: 16px;
+    Rectangle {
+        x: 4px;
+        width: 8px;
+        border-radius: 4px;
+        background: Theme.dark ? #3b3b3b : #efefef;
+        border-width: 1px;
+        border-color: Theme.dark ? #858585 : #767676;
+        Rectangle {
+            x: 1px;
+            y: root.knob-y + 8px;
+            width: 6px;
+            height: max(0px, parent.height - 1px - self.y);
+            border-radius: 3px;
+            background: Theme.primary;
+        }
+    }
+    Rectangle {
+        y: root.knob-y;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.primary;
+    }
+    if root.mark >= 0: Rectangle {
+        x: -4px;
+        y: root.travel * (1 - root.mark / (root.count - 1)) + 7px;
+        width: 24px;
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.accent-1;
+    }
+    SlideKeys {
+        accessible-role: slider;
+        accessible-label: root.label;
+        accessible-value: root.shown;
+        accessible-action-increment => { self.step(1); }
+        accessible-action-decrement => { self.step(-1); }
+        step(d) => { root.changed(clamp(root.index + d, 0, root.count - 1)); }
+    }
+    function pick(y: length) {
+        let i = clamp(round((1 - (y - 8px) / root.travel) * (root.count - 1)), 0, root.count - 1);
+        if i != root.index {
+            root.changed(i);
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.pick(self.mouse-y);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.pick(self.mouse-y);
+            }
+        }
+    }
+}
+
+component SourceChip inherits Rectangle {
+    in property <SetSource> source;
+    callback clicked();
+    width: label.preferred-width + 20px + 2px;
+    height: Theme.lh(11px) + 6px + 2px;
+    border-radius: Theme.pill;
+    border-width: 1px;
+    border-color: root.source.on ? Theme.ink-a(0.3) : Theme.ink-a(0.1);
+    background: root.source.on ? Theme.ink-a(0.16) : ta.has-hover ? Theme.ink-a(ta.pressed ? 0.15 : 0.1) : Theme.ink-a(0.05);
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    label := Text {
+        text: root.source.name;
+        font-size: 11px;
+        font-weight: Theme.fw-semi;
+        color: root.source.on || ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    }
+    ta := Press {
+        label: root.source.name;
+        radius: Theme.pill;
+        clicked => { root.clicked(); }
+    }
+}
+
+component HitList inherits Rectangle {
+    in property <[SetHit]> hits;
+    out property <length> full: col.preferred-height + 2px;
+    callback picked(int);
+    border-radius: 12px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.07);
+    background: Theme.ink-a(0.025);
+    clip: true;
+    Flickable {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: col.preferred-height;
+        col := VerticalLayout {
+            width: root.width - 2px;
+            padding: 4px;
+            spacing: 2px;
+            for h in root.hits: Rectangle {
+                height: chips.preferred-height + 12px;
+                border-radius: 8px * Theme.round;
+                background: over.has-hover ? Theme.ink-a(over.pressed ? 0.11 : 0.06) : transparent;
+                animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                over := TouchArea { }
+                Text {
+                    x: 10px;
+                    width: parent.width - chips.width - 28px;
+                    text: h.name;
+                    font-size: 13px;
+                    font-weight: Theme.fw-semi;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                chips := FlexboxLayout {
+                    x: parent.width - self.width - 6px;
+                    width: parent.width * (h.sources.length > 1 ? 62% : 32%);
+                    height: self.preferred-height;
+                    spacing: 4px;
+                    alignment: end;
+                    for s in h.sources: SourceChip {
+                        source: s;
+                        accessible-role: button;
+                        accessible-label: h.name + " · " + s.name;
+                        accessible-checked: s.on;
+                        accessible-action-default => { root.picked(s.at); }
+                        clicked => { root.picked(s.at); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component DuckTrack inherits Rectangle {
+    height: 10px;
+    border-radius: 5px * Theme.round;
+    background: Theme.ink-a(0.08);
+    clip: true;
+    accessible-role: progress-indicator;
+    accessible-label: Tr.get("duckMeter", Tr.rev);
+    accessible-value: Settings.meter;
+    accessible-value-maximum: 1;
+    Rectangle {
+        x: 0;
+        width: root.width * Settings.meter;
+        background: Settings.meter-ducking ? #ff7a59 : Theme.accent-1;
+    }
+    Rectangle {
+        x: root.width * Settings.meter-off-at - 1px;
+        width: 2px;
+        background: Theme.ink-a(0.35);
+    }
+    Rectangle {
+        x: root.width * Settings.meter-on-at - 1px;
+        width: 2px;
+        background: Theme.primary;
+    }
+}
+
+component KeyChip inherits Rectangle {
+    in property <string> text;
+    in property <string> hint;
+    callback clicked();
+    width: 10px + label.preferred-width + 6px + 12px + 8px;
+    height: 28px;
+    border-radius: 7px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.14);
+    background: ta.pressed ? Theme.ink-a(0.18) : ta.has-hover ? Theme.ink-a(0.12) : Theme.ink-a(0.06);
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    label := Text {
+        x: 10px;
+        text: root.text;
+        font-size: 12px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-primary;
+        vertical-alignment: center;
+    }
+    Icon {
+        x: parent.width - 8px - self.width;
+        size: 12px;
+        source: @image-url("../icons/x.svg");
+        colorize: ta.has-hover ? Theme.text-primary : Theme.text-muted;
+        animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    }
+    ta := Press {
+        label: root.hint + ": " + root.text;
+        radius: root.border-radius;
+        clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.hint;
+        over: ta.has-hover || ta.focused;
+    }
+}
+
+component RowView inherits Rectangle {
+    in property <SetRow> item;
+    property <bool> sub: item.sub > 0;
+    property <bool> hint: item.desc != "" && item.name != "" && item.kind != 9 && !item.unavailable;
+    property <length> left: root.sub ? 34px : 16px;
+    property <bool> blank: item.kind == 13 && item.note == "" && item.hits.length == 0;
+    property <length> top: !root.sub ? 9px : root.blank ? 0 : item.first ? 14px : 7px;
+    property <length> bottom: !root.sub ? 9px : !item.last ? 7px : root.blank ? 23px : 30px;
+    property <length> gap-x: root.sub ? 16px : 20px;
+    property <length> name-h: item.name != "" && item.kind != 8 ? name.preferred-height : 0;
+    property <length> icon-w: item.kind == 3 && !item.lead && item.icon.width > 0 ? 32px + 8px
+        : item.swatch.alpha > 0 ? 44px + 10px : 0;
+    property <length> lead-w: item.lead ? 36px + 12px : 0;
+    property <length> ctl-w: (item.options ? 32px : 0) + (item.options && ctl.width > 0 ? 10px : 0) + ctl.width;
+    property <bool> stacked: ctl.width > 0 && root.width - 2 * root.left - root.ctl-w - root.gap-x < (item.name == "" ? 260px : 110px);
+    property <length> text-w: (root.stacked || root.ctl-w == 0 ? root.width - 2 * root.left : root.width - 2 * root.left - root.ctl-w - root.gap-x) - root.lead-w;
+    property <length> desc-h: root.name-h + (desc.visible ? (root.name-h > 0 ? (root.sub ? 4px : 3px) : 0) + desc.preferred-height : 0);
+    property <length> text-h: root.desc-h + (item.note != "" ? (root.desc-h > 0 ? 3px : 0) + note.preferred-height : 0);
+    property <length> hits-h;
+    property <length> log-line: 16.5px;
+    property <length> grid-h: item.kind == 7 ? 10px + Theme.lh(10px) + 6px + 128px + 6px + Theme.lh(10px) + 4px : item.kind == 8 ? 188px : item.kind == 9 ? 26px
+        : item.kind == 10 ? 16px + root.tile-rows * 40px + (root.tile-rows - 1) * 8px
+        : item.kind == 11 ? 8px + root.taste-rows * root.taste-h + (root.taste-rows - 1) * 12px
+        : item.kind == 13 ? root.text-h + (item.hits.length > 0 ? min(240px, root.hits-h) : 0)
+        : item.kind == 14 ? (item.note != "" ? root.text-h : min(280px, Settings.log-total * root.log-line + 16px))
+        : item.kind == 15 ? 4px + 10px + 6px + Theme.lh(12.5px) * 1.1
+        : item.kind == 16 ? root.hits-h : 0;
+    property <int> taste-cols: max(1, floor((root.width - 2 * root.left + 12px) / 108px));
+    property <int> taste-rows: ceil(item.tiles.length / root.taste-cols);
+    property <length> taste-w: (root.width - 2 * root.left - (root.taste-cols - 1) * 12px) / root.taste-cols;
+    property <length> taste-h: 8px + 72px + 6px + 2 * Theme.lh(12px) + 8px;
+    property <int> tile-cols: max(1, floor((root.width - 2 * root.left + 8px) / 176px));
+    property <int> tile-rows: ceil(item.tiles.length / root.tile-cols);
+    property <length> tile-w: (root.width - 2 * root.left - (root.tile-cols - 1) * 8px) / root.tile-cols;
+    property <length> item-h: item.items.length > 0 && item.items[0].lead ? 56px : Theme.lh(12.5px) + 18px + 8px;
+    property <length> layouts-h;
+    property <length> list-h: item.kind == 17 ? 12px + root.layouts-h : item.items.length > 0 && !item.chips ? 10px + item.items.length * (root.item-h + 8px) - 8px : 0;
+    property <length> body-h: root.list-h + (root.stacked ? text-h + 10px + ctl.height : max(text-h, ctl.height, item.options ? 32px : 0, root.grid-h, root.lead-w > 0 ? 36px : 0));
+    property <length> text-y: (root.sub || (item.kind == 2 && item.desc == "")) && !root.stacked ? root.top + (root.body-h - root.list-h - root.text-h) / 2
+        : !root.sub && !root.stacked ? (root.height - root.list-h - root.text-h) / 2 : root.top;
+    property <bool> found;
+    property <bool> keyed;
+    callback reveal(length, length);
+    callback expand();
+    callback toggle();
+    init => { found = true; }
+    height: root.sub ? Math.round((root.top + root.body-h + root.bottom) / 1px) * 1px : max(46px, 18px + body-h);
+    if root.sub: Rectangle {
+        x: 18px;
+        y: 0;
+        width: root.width - 36px;
+        height: root.height - (item.last ? 16px : 0);
+        border-top-left-radius: item.first ? 12px * Theme.round : 0;
+        border-top-right-radius: item.first ? 12px * Theme.round : 0;
+        border-bottom-left-radius: item.last ? 12px * Theme.round : 0;
+        border-bottom-right-radius: item.last ? 12px * Theme.round : 0;
+        background: #000000.with-alpha(0.22 * Theme.shade);
+    }
+    opacity: item.unavailable ? 0.55 : 1;
+    if item.target: Rectangle {
+        Timer {
+            interval: 1ms;
+            running: true;
+            triggered => {
+                self.running = false;
+                root.reveal(root.absolute-position.y, root.height);
+            }
+        }
+        border-radius: 16px * Theme.round;
+        background: Theme.fade(Theme.accent-1, 0.18);
+        opacity: root.found ? 0 : 1;
+        animate opacity { delay: 960ms; duration: Theme.dur(1440ms); easing: ease-out; }
+    }
+    if item.lead: Avatar {
+        x: root.left;
+        y: root.text-y + (root.text-h - 36px) / 2;
+        picture: item.icon;
+    }
+    open-area := TouchArea {
+        x: root.left + root.lead-w;
+        y: root.text-y;
+        width: root.text-w;
+        height: root.text-h;
+        enabled: item.options;
+        mouse-cursor: item.options ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.expand(); }
+    }
+    if root.hint: Rectangle {
+        x: open-area.x;
+        y: open-area.y;
+        width: open-area.width;
+        height: open-area.height;
+        over := TouchArea { enabled: !item.options; }
+        WithTip {
+            text: item.desc;
+            over: over.has-hover || open-area.has-hover || root.keyed || sel.focused || btn.focused || btn2.focused;
+        }
+    }
+    name := Text {
+        visible: item.name != "" && item.kind != 8;
+        x: root.left + root.lead-w;
+        y: root.text-y;
+        width: item.tag == "" ? root.text-w : max(60px, min(self.preferred-width, root.text-w - badge.width - 8px));
+        text: item.name;
+        font-size: root.sub ? 13px : 13.5px;
+        font-weight: root.sub ? Theme.fw-bold : 650;
+        line-height-factor: root.sub ? 1 : Theme.lhf(1.35);
+        color: Theme.text-primary;
+        wrap: word-wrap;
+    }
+    badge := Rectangle {
+        visible: item.tag != "";
+        x: name.x + name.width + 8px;
+        y: root.text-y + (Theme.lh(14.5px) - self.height) / 2 + 1px;
+        width: tag.preferred-width + 16px;
+        height: Theme.lh(11px) + 2px;
+        border-radius: Theme.pill;
+        background: Theme.ink-a(0.08);
+        tag := Text {
+            text: item.tag;
+            font-size: 11px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    desc := Text {
+        visible: item.desc != "" && item.kind != 9 && !root.hint;
+        x: root.left + root.lead-w;
+        y: root.text-y + root.name-h + (root.name-h > 0 ? (root.sub ? 4px : 3px) : 0);
+        width: root.text-w;
+        text: item.desc;
+        font-size: 12.5px;
+        font-weight: Theme.fw-medium;
+        line-height-factor: Theme.lhf(1.5);
+        color: Theme.text-muted;
+        wrap: word-wrap;
+    }
+    note := Text {
+        visible: item.note != "";
+        x: root.left + root.lead-w;
+        y: root.text-y + root.desc-h + (root.desc-h > 0 ? 3px : 0);
+        width: root.text-w;
+        text: item.note;
+        font-size: 12.5px;
+        font-weight: Theme.fw-medium;
+        line-height-factor: Theme.lhf(1.5);
+        color: item.tone == 1 ? Theme.ok : item.tone == 2 ? Theme.danger : Theme.text-muted;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+    if item.kind == 13 && item.hits.length > 0: HitList {
+        x: root.left;
+        y: root.top;
+        width: root.width - 2 * root.left;
+        height: min(240px, self.full);
+        hits: item.hits;
+        init => { root.hits-h = self.full; }
+        changed full => { root.hits-h = self.full; }
+        picked(i) => { Settings.item(item.id, i); }
+    }
+    if item.kind == 14 && item.note == "": MonoBox {
+        x: root.left;
+        y: root.top;
+        width: root.width - 2 * root.left;
+        height: root.grid-h;
+        border-radius: 8px * Theme.round;
+        background: #000000.with-alpha(0.28 * Theme.shade);
+        total: Settings.log-total;
+        first: Settings.log-first;
+        lines: Settings.log-lines;
+        font-size: 11px;
+        line: root.log-line;
+        pad-x: 10px;
+        pad-y: 8px;
+        accessible-role: list;
+        accessible-label: Tr.get("logsTitle", Tr.rev);
+        view(top, cols) => { Settings.log-view(top, cols); }
+    }
+    if item.kind == 16: TextInput {
+        x: root.left;
+        y: root.top;
+        width: root.width - 2 * root.left;
+        text: item.value;
+        read-only: true;
+        single-line: false;
+        wrap: char-wrap;
+        font-family: "Consolas";
+        font-size: 12px;
+        color: Theme.text-muted;
+        selection-background-color: Theme.fade(Theme.accent-2, 0.4);
+        init => { root.hits-h = self.preferred-height; }
+        changed preferred-height => { root.hits-h = self.preferred-height; }
+    }
+    if item.kind == 15: DuckTrack {
+        x: root.left;
+        y: root.top + 4px;
+        width: root.width - 2 * root.left;
+    }
+    if item.kind == 15: Text {
+        x: root.left;
+        y: root.top + 20px;
+        text: Settings.meter-text;
+        font-size: 12.5px;
+        font-weight: Theme.fw-medium;
+        color: Settings.meter-ducking ? #ff7a59.mix(Theme.text-strong, 0.65) : Theme.text-muted;
+    }
+    for it[n] in item.chips ? [] : item.items: Rectangle {
+        x: root.left;
+        y: root.height - root.bottom - root.list-h + 10px + n * (root.item-h + 8px);
+        width: root.width - 2 * root.left;
+        height: root.item-h;
+        border-radius: 8px * Theme.round;
+        background: Theme.ink-a(0.05);
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 4px;
+            spacing: 8px;
+            alignment: stretch;
+            if it.lead: VerticalLayout {
+                alignment: center;
+                Avatar { picture: it.icon; }
+            }
+            Text {
+                text: it.title;
+                font-size: 13px;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            if it.note != "": Text {
+                text: it.note;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+            if it.button-2 != "": VerticalLayout {
+                alignment: center;
+                RowButton {
+                    text: it.button-2;
+                    clicked => { Settings.item(item.id, item.items.length + n); }
+                }
+            }
+            if it.button != "": VerticalLayout {
+                alignment: center;
+                RowButton {
+                    text: it.button;
+                    clicked => { Settings.item(item.id, n); }
+                }
+            }
+        }
+    }
+    if item.kind == 10: Rectangle {
+        for tile[n] in item.tiles: Rectangle {
+            x: root.left + mod(n, root.tile-cols) * (root.tile-w + 8px);
+            y: root.top + 4px + floor(n / root.tile-cols) * 48px;
+            width: root.tile-w;
+            height: 40px;
+            border-radius: 10px * Theme.round;
+            border-width: tile.on ? 2px : 1px;
+            border-color: tile.on ? Theme.accent-1 : Theme.ink-a(0.12);
+            background: tile-ta.has-hover ? Theme.ink-a(tile-ta.pressed ? 0.13 : 0.08) : Theme.ink-a(0.04);
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            accessible-role: button;
+            accessible-checked: tile.on;
+            accessible-label: tile.name;
+            accessible-action-default => { Settings.item(item.id, n); }
+            HorizontalLayout {
+                padding-left: tile.swatch ? 8px : 12px;
+                padding-right: 12px;
+                spacing: 10px;
+                if tile.swatch: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 40px;
+                        height: 26px;
+                        border-radius: 7px * Theme.round;
+                        clip: true;
+                        background: @linear-gradient(100deg, tile.a 0%, tile.a 34%, tile.b 34%, tile.b 67%, tile.c 67%, tile.c 100%);
+                    }
+                }
+                Text {
+                    text: tile.name;
+                    font-size: 13px;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            tile-ta := KeyArea {
+                radius: parent.border-radius;
+                mouse-cursor: pointer;
+                clicked => { Settings.item(item.id, n); }
+            }
+        }
+    }
+    if item.kind == 17: LayoutTiles {
+        x: root.left;
+        y: root.height - root.bottom - self.height;
+        width: root.width - 2 * root.left;
+        tiles: item.tiles;
+        init => { root.layouts-h = self.height; }
+        changed height => { root.layouts-h = self.height; }
+        pick(n) => { Settings.item(item.id, n); }
+    }
+    if item.kind == 11: Rectangle {
+        for tile[n] in item.tiles: Rectangle {
+            x: root.left + mod(n, root.taste-cols) * (root.taste-w + 12px);
+            y: root.top + 4px + floor(n / root.taste-cols) * (root.taste-h + 12px);
+            width: root.taste-w;
+            height: root.taste-h;
+            border-radius: 12px * Theme.round;
+            border-width: 2px;
+            border-color: tile.on ? Theme.accent-1 : transparent;
+            background: taste-ta.has-hover ? Theme.ink-a(taste-ta.pressed ? 0.11 : 0.06) : transparent;
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            accessible-role: button;
+            accessible-checked: tile.on;
+            accessible-label: tile.name;
+            accessible-action-default => { Settings.item(item.id, n); }
+            Rectangle {
+                x: (parent.width - 72px) / 2;
+                y: 8px;
+                width: 72px;
+                height: 72px;
+                border-radius: 36px;
+                clip: true;
+                background: Theme.ink-a(0.06);
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: tile.img;
+                    image-fit: cover;
+                }
+            }
+            Text {
+                x: 4px;
+                y: 8px + 72px + 6px;
+                width: parent.width - 8px;
+                height: parent.height - self.y - 8px;
+                text: tile.name;
+                font-size: 12px;
+                color: tile.on ? Theme.text-primary : Theme.text-secondary;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+            taste-ta := KeyArea {
+                radius: parent.border-radius;
+                mouse-cursor: pointer;
+                clicked => { Settings.item(item.id, n); }
+            }
+        }
+    }
+    if item.kind == 9: HorizontalLayout {
+        x: root.left - 8px;
+        y: root.top;
+        width: root.width - 2 * root.left + 8px;
+        height: 26px;
+        spacing: 8px;
+        SourceBtn {
+            icon: item.primary ? @image-url("../icons/star-fill.svg") : @image-url("../icons/star.svg");
+            tint: item.primary ? Theme.warn : Theme.ink-a(0.45 + Theme.text-boost);
+            label: item.button;
+            clicked => { Settings.press(item.id, 1); }
+        }
+        Text {
+            width: 18px;
+            text: item.step + 1;
+            font-size: 11px;
+            color: Theme.ink-a(0.4 + Theme.text-boost);
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            opacity: item.on ? 1 : 0.4;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: item.value;
+            font-size: 13px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+            opacity: item.on ? 1 : 0.4;
+        }
+        SourceBtn {
+            icon: @image-url("../icons/chevron-up.svg");
+            enabled: item.step > 0;
+            label: item.button-2;
+            clicked => { Settings.press(item.id, 2); }
+        }
+        SourceBtn {
+            icon: @image-url("../icons/chevron-down.svg");
+            enabled: item.step < item.steps - 1;
+            label: item.desc;
+            clicked => { Settings.press(item.id, 3); }
+        }
+        VerticalLayout {
+            alignment: center;
+            Switch {
+                on: item.on;
+                label: item.name;
+                toggled => { root.toggle(); }
+            }
+        }
+    }
+    if item.kind == 8: Rectangle {
+        x: root.left;
+        y: root.top;
+        width: 188px;
+        height: 188px;
+        border-radius: 10px * Theme.round;
+        background: white;
+        Image {
+            x: 4px;
+            y: 4px;
+            width: 180px;
+            height: 180px;
+            source: item.icon;
+            image-rendering: pixelated;
+            accessible-role: image;
+            accessible-label: item.name;
+        }
+    }
+    if item.kind == 7: HorizontalLayout {
+        x: root.left;
+        y: root.top + 10px;
+        width: root.width - 2 * root.left;
+        height: root.grid-h - 14px;
+        spacing: 2px;
+        for db[i] in item.levels: band := VerticalLayout {
+            property <string> hz: ["25", "40", "63", "100", "160", "250", "400", "630", "1k", "1.6k", "2.5k", "4k", "6.3k", "10k", "16k"][i];
+            width: (root.width - 2 * root.left - 14 * 2px) / 15;
+            spacing: 6px;
+            Text {
+                text: db > 0 ? "+" + db : db;
+                font-size: 10px;
+                font-weight: Theme.fw-bold;
+                color: Theme.text-secondary;
+                horizontal-alignment: center;
+            }
+            Rectangle {
+                height: 128px;
+                VStep {
+                    x: (parent.width - self.width) / 2;
+                    height: parent.height;
+                    count: 25;
+                    index: db + 12;
+                    label: band.hz + " Hz";
+                    shown: db + " dB";
+                    mark: i < item.marks.length ? clamp(item.marks[i] + 12, 0, 24) : -1;
+                    changed(step) => { Settings.band(i, step); }
+                }
+            }
+            Rectangle {
+                height: Theme.lh(10px);
+                if band.width >= 24px || mod(i, 2) == 0: Text {
+                    x: (parent.width - self.width) / 2;
+                    text: band.hz;
+                    font-size: 10px;
+                    font-weight: Theme.fw-bold;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+    }
+    property <length> ctl-y: root.stacked ? root.top + root.text-h + 10px
+        : root.sub ? root.top + (root.body-h - root.list-h - ctl.height) / 2
+        : (root.height - root.list-h - ctl.height) / 2;
+    if item.options: Rectangle {
+        x: root.width - root.left - root.ctl-w;
+        y: root.stacked ? root.ctl-y + (ctl.height - self.height) / 2 : (root.height - root.list-h - self.height) / 2;
+        width: 32px;
+        height: 32px;
+        border-radius: 9px * Theme.round;
+        property <bool> lit: chev.has-hover || open-area.has-hover;
+        background: self.lit ? Theme.ink-a(0.08) : transparent;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        Icon {
+            size: 18px;
+            source: item.open ? @image-url("../icons/chevron-up.svg") : @image-url("../icons/chevron-down.svg");
+            colorize: parent.lit ? Theme.text-primary : Theme.text-muted;
+            animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        }
+        chev := KeyArea {
+            radius: parent.border-radius;
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: Tr.get("settingOptions", Tr.rev) + ": " + item.name;
+            accessible-expanded: item.open;
+            accessible-action-default => { self.clicked(); }
+            clicked => { root.expand(); }
+        }
+        WithTip {
+            text: Tr.get("settingOptions", Tr.rev);
+            over: chev.has-hover || chev.focused;
+        }
+    }
+    ctl := Rectangle {
+        property <length> line-h: Theme.lh(12.5px) + 18px;
+        property <length> side-w: root.icon-w + (item.button-2 != "" ? btn2.width : 0) + (item.chips ? keys.width : 0);
+        property <bool> split: item.kind == 3 && self.side-w > root.icon-w && self.side-w + 10px + btn.width > root.width - 2 * root.left;
+        property <length> side-x: self.split ? self.width - self.side-w : 0;
+        property <length> input-w: min(200px, root.width * 45%, root.width - 2 * root.left - self.side-w - 10px);
+        x: root.width - root.left - self.width;
+        y: root.ctl-y;
+        width: item.unavailable ? 0
+            : item.kind == 1 ? 44px
+            : item.kind == 2 ? sel.width + (item.button-2 != "" ? 8px + btn2.width : 0)
+            : item.kind == 5 && item.wide ? root.width - 2 * root.left
+            : self.split ? max(btn.width, self.side-w)
+            : item.kind == 3 || item.kind == 5 ? (item.kind == 5 ? self.input-w : btn.width)
+                + (item.button-2 != "" ? 10px + btn2.width : 0) + root.icon-w + (item.chips ? keys.width + 10px : 0)
+            : item.kind == 4 ? 170px + 10px + max(64px, val.preferred-width)
+            : item.kind == 6 ? always.preferred-width
+            : item.kind == 12 ? btn.width + 10px + 44px : 0;
+        height: item.unavailable ? 0
+            : item.kind == 1 ? 24px
+            : item.kind == 2 ? sel.height
+            : item.kind == 3 || item.kind == 12 ? (self.split ? 2 * self.line-h + 8px : self.line-h)
+            : item.kind == 4 ? 24px
+            : item.kind == 5 ? Theme.lh(13px) + 20px
+            : item.kind == 6 ? Theme.lh(12.5px) : 0;
+        if !item.unavailable && (item.kind == 1 || item.kind == 12): Switch {
+            x: parent.width - 44px;
+            y: (parent.height - 24px) / 2;
+            on: item.on;
+            label: item.name;
+            changed focused => { root.keyed = self.focused; }
+            toggled => { root.toggle(); }
+        }
+        sel := SelectBox {
+            x: parent.width - self.width;
+            visible: !item.unavailable && item.kind == 2;
+            max-w: root.width - 2 * root.left - (item.button-2 != "" ? 8px + btn2.width : 0);
+            name: item.name;
+            text: item.value;
+            open: Menu.open && Menu.owner == "settings" && Settings.menu-row == item.id;
+            clicked => {
+                Settings.select(item.id, self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+            }
+        }
+        if item.swatch.alpha > 0: Swatch {
+            x: 0;
+            y: (parent.height - self.height) / 2;
+            value: item.swatch;
+            label: item.name;
+            clicked => { Settings.press(item.id, 3); }
+        }
+        if root.icon-w > 0 && item.kind == 3: Image {
+            x: ctl.side-x;
+            y: ((ctl.split ? ctl.line-h : parent.height) - 32px) / 2;
+            width: 32px;
+            height: 32px;
+            source: item.icon;
+            image-fit: contain;
+        }
+        btn2 := RowButton {
+            visible: !item.unavailable && (item.kind == 2 || item.kind == 3 || item.kind == 5) && item.button-2 != "";
+            x: item.kind == 5 ? parent.width - self.width : ctl.side-x + root.icon-w;
+            y: ((ctl.split ? ctl.line-h : parent.height) - self.height) / 2;
+            disabled: item.kind != 3 && item.disabled;
+            text: item.button-2;
+            clicked => { Settings.press(item.id, 2); }
+        }
+        keys := HorizontalLayout {
+            y: ((ctl.split ? ctl.line-h : parent.height) - 28px) / 2;
+            x: ctl.side-x;
+            width: self.preferred-width;
+            height: 28px;
+            spacing: 6px;
+            for it[n] in item.chips ? item.items : []: KeyChip {
+                text: it.title;
+                hint: it.button;
+                clicked => { Settings.item(item.id, n); }
+            }
+        }
+        btn := RowButton {
+            visible: !item.unavailable && (item.kind == 3 || item.kind == 12);
+            x: item.kind == 12 ? 0 : parent.width - self.width;
+            y: ctl.split ? parent.height - self.height : (parent.height - self.height) / 2;
+            text: item.button;
+            primary: item.primary;
+            armed: item.armed;
+            disabled: item.disabled;
+            hint: item.kind == 12 ? item.value : item.button;
+            clicked => { Settings.press(item.id, 1); }
+        }
+        if !item.unavailable && item.kind == 4: StepSlider {
+            x: 0;
+            y: (parent.height - self.height) / 2;
+            width: 170px;
+            count: item.steps;
+            index: item.step;
+            label: item.name;
+            shown: item.value;
+            changed focused => { root.keyed = self.focused; }
+            changed(i) => { Settings.range(item.id, i); }
+        }
+        val := Text {
+            visible: !item.unavailable && item.kind == 4;
+            x: parent.width - self.width;
+            width: max(64px, self.preferred-width);
+            text: item.value;
+            font-size: 13px;
+            font-weight: Theme.fw-heavy;
+            color: Theme.text-primary;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        if !item.unavailable && item.kind == 5: RowInput {
+            x: root.icon-w;
+            width: item.wide ? parent.width - (item.button-2 != "" ? btn2.width + 8px : 0) : ctl.input-w;
+            value: item.value;
+            placeholder: item.button;
+            password: item.password;
+            lens: item.id == "equalizer:find";
+            property <string> asked: Settings.focus-row;
+            changed asked => {
+                if self.asked == item.id {
+                    Settings.focus-row = "";
+                    self.take-focus();
+                }
+            }
+            changed focused => {
+                root.keyed = self.focused;
+                if !self.focused && item.swatch.alpha > 0 { self.reset(); }
+            }
+            edited(t) => { Settings.text(item.id, t); }
+            accepted => {
+                Settings.press(item.id, 1);
+                if item.swatch.alpha > 0 { self.reset(); }
+            }
+        }
+        always := Text {
+            visible: !item.unavailable && item.kind == 6;
+            text: item.value;
+            font-size: 12.5px;
+            font-weight: Theme.fw-medium;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component RowsCard inherits Rectangle {
+    in property <[SetRow]> rows;
+    in property <bool> bare;
+    callback reveal(length, length);
+    border-radius: 16px * Theme.round;
+    border-width: root.bare ? 0 : 1px;
+    border-color: Theme.face(Theme.ink-a(0.07));
+    background: root.bare ? transparent : Theme.face(#ffffff.with-alpha(0.03 * Theme.lift));
+    property <bool> cards: Theme.skin == "fjord" && !root.bare;
+    if !root.bare: SkinCard { }
+    public function grown(y: length, was: length) {
+        Settings.grown(root.absolute-position.x, y, root.width, root.height - was);
+    }
+    function expand(id: string, y: length) {
+        let was = root.height;
+        Settings.expand(id);
+        root.grown(y, was);
+    }
+    function toggle(id: string, y: length) {
+        let was = root.height;
+        Settings.toggle(id);
+        root.grown(y, was);
+    }
+    VerticalLayout {
+        padding: root.bare ? 0 : 1px;
+        for r[i] in root.rows: VerticalLayout {
+            if i > 0 && r.sub == 0: Rectangle {
+                height: root.cards ? 4px : 1px;
+                background: root.cards ? transparent : Theme.ink-a(0.06);
+            }
+            Rectangle {
+                property <bool> open: root.rows[i + 1].sub > 0;
+                if root.cards: Rectangle {
+                    border-top-left-radius: r.sub == 0 ? 4px : 0;
+                    border-top-right-radius: r.sub == 0 ? 4px : 0;
+                    border-bottom-left-radius: parent.open ? 0 : 4px;
+                    border-bottom-right-radius: parent.open ? 0 : 4px;
+                    border-width: r.sub == 0 && !parent.open ? 1px : 0;
+                    border-color: Theme.line;
+                    background: Theme.fill;
+                }
+                VerticalLayout {
+                    RowView {
+                        item: r;
+                        reveal(y, h) => { root.reveal(y, h); }
+                        expand => { root.expand(r.id, self.absolute-position.y + self.height); }
+                        toggle => { root.toggle(r.id, self.absolute-position.y + self.height); }
+                    }
+                }
+            }
+        }
+    }
+}

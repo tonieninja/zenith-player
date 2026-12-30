@@ -1,0 +1,578 @@
+import { WithTip } from "../widgets/tooltip.slint";
+import { Theme } from "../appearance/theme.slint";
+import { KeyArea, Press } from "../widgets/press_area.slint";
+import { TourRect } from "../dialogs/onboarding.slint";
+import { Tr, Nav } from "shell.slint";
+import { Wall } from "../appearance/style_shapes.slint";
+import { RichNav, RichSide, Bun } from "../appearance/style_materials.slint";
+import { Thumb, ScrollBar } from "../widgets/card_shelves.slint";
+import { Rows } from "../widgets/list_row.slint";
+
+export global Brand {
+    in property <image> img;
+    in property <length> dx;
+    in property <length> dy;
+    in property <length> w;
+    in property <length> img-h;
+    in property <length> h: 27px;
+    callback needed();
+}
+
+export struct PlRow {
+    kind: string,
+    id: string,
+    title: string,
+    icon: string,
+    cover: image,
+    has-cover: bool,
+    round: bool,
+    indent: bool,
+    dim: bool,
+    drop: bool,
+    n: int,
+    px: length,
+}
+
+export global Pls {
+    in property <[PlRow]> rows;
+    in property <int> n;
+    in property <length> px;
+    in property <string> open-id;
+    in property <bool> authed;
+    callback manage();
+    callback open(string, string);
+    callback slid(length, length, length, length, length);
+    callback menu(string, string, length, length, length, length);
+}
+
+component NavItem inherits Rectangle {
+    in property <image> icon;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <bool> round-cover;
+    in property <bool> menu;
+    in property <bool> strong;
+    callback menu-clicked(length, length, length, length);
+    in property <string> label;
+    in property <string> name: root.label;
+    in property <bool> active;
+    in property <bool> framed: true;
+    in property <bool> main;
+    in property <color> tile;
+    in property <bool> muted;
+    in property <bool> enabled: true;
+    in property <string> page;
+    in property <length> icon-size: 22px;
+    in property <length> font-size: 14px;
+    in property <length> pad-left: 20px;
+    in property <length> pad-right: 16px;
+    callback clicked();
+    property <bool> on-dots;
+    property <bool> hover: ta.has-hover || on-dots;
+    property <string> skin: Theme.skin;
+    property <bool> bare: skin == "coral" || skin == "fjord";
+    property <length> pad-y: skin == "coral" ? 7px : skin == "fjord" ? 8px : skin == "pixel" ? 5px : main && Theme.mochi ? 13px : 10px;
+    property <length> pl: skin == "coral" ? 12px : skin == "pixel" ? 8px : pad-left;
+    property <length> pr: skin == "coral" ? 12px : skin == "pixel" ? 8px : pad-right;
+    property <length> fs: skin == "coral" || skin == "pixel" ? 13px : skin == "fjord" ? 14px : font-size;
+    property <length> b: framed && !bare ? 1px : 0;
+    height: (Nav.icons ? icon-size + 24px : max(icon-size, fs * 1.33) + 2 * pad-y) + 2 * b;
+    min-width: Nav.icons ? icon-size + 24px + 2 * b : 0;
+    border-radius: skin == "coral" ? 6px : Theme.mochi ? self.height / 2 : 12px * Theme.round;
+    border-width: b;
+    border-color: !active || Theme.rich || skin == "pixel" ? transparent : skin == "contrast" ? Theme.text-primary : Theme.ink-a(0.1);
+    background: Theme.rich ? transparent : active && skin == "" ? @linear-gradient(135deg, Theme.ink-a(0.12) 0%, Theme.ink-a(0.04) 100%)
+        : !active ? (ta.pressed ? Theme.ink-a(0.11) : hover ? Theme.ink-a(0.06) : transparent)
+        : skin == "coral" ? Theme.fill : skin == "fjord" ? Theme.fill-hover : skin == "pixel" ? Theme.mark : transparent;
+    animate background, border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    property <float> lit: active ? 1 : 0;
+    animate lit { duration: Theme.dur(200ms); easing: Theme.ease-out; }
+    drop-shadow-offset-y: lit > 0 && skin == "" ? 2px : 0;
+    drop-shadow-blur: lit > 0 && skin == "" ? 12px : 0;
+    drop-shadow-color: #000000.with-alpha(skin == "" ? 0.3 * Theme.shade * lit : 0);
+    if Theme.rich: RichNav {
+        lit: root.lit;
+        hover: root.hover;
+        pressed: ta.pressed;
+        main: root.main;
+        icons: Nav.icons;
+    }
+    if lit > 0 && skin == "fjord": Rectangle {
+        x: 0;
+        width: 3px;
+        height: 16px * root.lit;
+        border-radius: 2px;
+        background: Theme.accent-1;
+    }
+    if lit > 0 && skin == "": Rectangle {
+        x: b;
+        y: b;
+        width: parent.width - 2 * b;
+        height: parent.height - 2 * b;
+        border-radius: parent.border-radius - b;
+        border-width: 1px;
+        border-color: Theme.ink-a(0.06 * root.lit);
+    }
+    if lit > 0 && !Nav.icons && (skin == "" || (skin == "contrast" && !Theme.rich)): Rectangle {
+        x: b + 10px;
+        width: 3px;
+        height: (parent.height - 2 * b) * 60% * root.lit;
+        y: (parent.height - self.height) / 2;
+        border-radius: 1.5px;
+        background: @linear-gradient(180deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.4) 100%);
+        drop-shadow-blur: 12px;
+        drop-shadow-color: Theme.ink-a(0.3);
+    }
+    property <color> ink: active && skin == "pixel" ? #ffffff : active || hover || strong || skin == "coral" ? Theme.text-primary
+        : muted ? Theme.text-muted : Theme.text-secondary;
+    property <length> slot-x: pl + (bare ? 0 : 1px);
+    property <length> icon-x: Nav.icons ? (root.width - icon-size) / 2 : slot-x + (22px - icon-size) / 2;
+    Rectangle {
+        visible: root.has-cover;
+        x: icon-x;
+        y: (parent.height - self.height) / 2;
+        width: root.icon-size;
+        height: root.icon-size;
+        border-radius: root.round-cover ? self.width / 2 : 4px * Theme.round;
+        clip: true;
+        Thumb {
+            has: root.has-cover;
+            source: root.cover;
+        }
+    }
+    property <bool> candy: Theme.mochi && root.main;
+    if root.candy: Bun {
+        x: icon-x + icon-size / 2 - 17px;
+        width: 34px;
+        height: 32px;
+        tint: root.tile;
+    }
+    if !root.has-cover: Image {
+        source: root.icon;
+        property <length> s: (root.candy ? 0.86 : 1) * (hover && (skin == "" || skin == "contrast") ? icon-size * 1.15 : icon-size);
+        animate s { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+        width: s;
+        height: s;
+        x: icon-x + (icon-size - s) / 2;
+        y: (parent.height - s) / 2;
+        colorize: root.candy ? (root.tile.to-hsv().saturation > 0.55 ? #ffffff : #3b181d) : skin == "coral" ? Theme.accent-1 : ink;
+        animate colorize { duration: Theme.dur(200ms); }
+    }
+    if !Nav.icons: Text {
+        x: slot-x + 22px + (skin == "pixel" ? 8px : 12px);
+        y: (parent.height - self.height) / 2 - (Theme.look == "mono" ? 0 : 1px);
+        width: max(0, parent.width - self.x - b - pr - (root.menu && root.hover ? 28px : 0));
+        text: root.label;
+        font-size: fs;
+        font-weight: Theme.mochi || (Theme.rich && root.active) ? Theme.fw-bold : Theme.fw-semi;
+        color: ink;
+        animate color { duration: Theme.dur(200ms); }
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    ta := Press {
+        accessible-checkable: root.active;
+        accessible-checked: root.active;
+        label: root.name;
+        radius: parent.border-radius;
+        enabled: root.enabled;
+        changed has-hover => { Rows.near(self.has-hover, "", 0, root.page); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                Rows.pressed("", 0, root.page);
+            }
+            if root.menu && e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu-clicked(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, 0, 0);
+            }
+        }
+        clicked => { root.clicked(); }
+    }
+    if Nav.icons: WithTip {
+        text: root.name;
+        over: ta.has-hover || ta.focused;
+        side: true;
+    }
+    if root.menu && !Nav.icons: Rectangle {
+        x: parent.width - b - 6px - self.width;
+        y: (parent.height - self.height) / 2;
+        width: 26px;
+        height: 26px;
+        opacity: root.hover || dots.has-hover || dots.focused ? 1 : 0;
+        animate opacity { duration: Theme.dur(150ms); }
+        border-radius: 8px * Theme.round;
+        background: dots.has-hover ? Theme.ink-a(dots.pressed ? 0.13 : 0.08) : transparent;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        Image {
+            width: 16px;
+            height: 16px;
+            source: @image-url("../icons/ellipsis.svg");
+            colorize: dots.has-hover ? Theme.text-primary : Theme.text-secondary;
+            animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        }
+        dots := KeyArea {
+            radius: parent.border-radius;
+            mouse-cursor: pointer;
+            changed has-hover => { root.on-dots = self.has-hover; }
+            accessible-role: button;
+            accessible-label: Tr.get("playlistActions", Tr.rev) + ": " + root.name;
+            accessible-action-default => { self.clicked(); }
+            clicked => {
+                root.menu-clicked(self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+            }
+        }
+        WithTip {
+            text: Tr.get("more", Tr.rev);
+            over: dots.has-hover || dots.focused;
+        }
+    }
+}
+
+component SideBody inherits Rectangle {
+    out property <length> need: pls.y + pls.viewport-height + 8px + bottom.height + (skin == "pixel" ? 8px : 16px);
+    out property <TourRect> home-rect: { x: home.absolute-position.x, y: home.absolute-position.y, w: home.width, h: disc.absolute-position.y + disc.height - home.absolute-position.y };
+    out property <TourRect> lib-rect: { x: lib.absolute-position.x, y: lib.absolute-position.y, w: lib.width, h: lib.height };
+    out property <TourRect> plug-rect: { x: plug.absolute-position.x, y: plug.absolute-position.y, w: plug.width, h: gear.absolute-position.y + gear.height - plug.absolute-position.y };
+    property <string> skin: Theme.skin;
+    property <length> pad-x: skin == "pixel" ? 8px : Theme.rich && Nav.icons ? 6px : 16px;
+    property <length> pad-top: skin == "coral" ? 8px : skin == "pixel" ? 14px : Theme.mochi || Theme.clear ? 18px : Theme.rich ? 26px : 28px;
+    property <bool> drawn: skin == "";
+    property <length> inner: self.width - 2 * pad-x;
+    property <length> brand-h: drawn ? Brand.h : label.preferred-height;
+    property <length> foot-fs: clamp(floor(14 * (inner - 61px) / max(1px, longest.preferred-width)) * 1px, 12px, 14px);
+    longest := Text {
+        visible: false;
+        text: Tr.get("sidebarCollapse", Tr.rev);
+        font-size: 14px;
+        font-weight: Theme.fw-semi;
+    }
+
+    Image {
+        visible: drawn;
+        source: Brand.img;
+        x: Nav.icons ? (parent.width - self.width) / 2 : pad-x + 12px - Brand.dx;
+        y: (skin == "" ? 28px : pad-top) - Brand.dy;
+        width: Brand.w;
+        height: Brand.img-h;
+    }
+    label := Text {
+        visible: !drawn;
+        x: Nav.icons ? (parent.width - self.width) / 2 : pad-x + 12px;
+        y: pad-top;
+        width: self.preferred-width;
+        text: Theme.rich && Nav.icons ? (Theme.mochi ? "z" : "Z") : Theme.look == "mono" ? "> zenith" : Theme.mochi ? "zenith" : Theme.clear ? "Zenith" : "ZENITH";
+        font-family: Theme.rich ? Theme.head-font : Theme.font;
+        color: Theme.text-primary;
+        font-weight: Theme.rich ? Theme.fw-head : Theme.fw-heavy;
+        font-size: skin == "coral" ? 17px : skin == "fjord" ? 14px : skin == "pixel" ? 13px : Theme.mochi ? 33px : Theme.clear || (Theme.hifi && Nav.icons) ? 24px : Theme.hifi ? 19px : Theme.paper ? 28px : Nav.icons ? 10px : 20px;
+        letter-spacing: skin == "fjord" ? 4.2px : skin == "coral" || skin == "pixel" || Theme.look == "mono" ? 0 : Theme.mochi ? -1.4px : Theme.clear ? -0.3px : Nav.icons ? (Theme.rich ? 0 : 1.5px) : Theme.rich ? 5px : 6px;
+    }
+
+    top := VerticalLayout {
+        property <length> gap: skin == "coral" ? 2px : skin == "pixel" ? 0 : Theme.hifi ? 9px : Theme.mochi ? 4px : 6px;
+        x: pad-x;
+        y: pad-top + brand-h + 14px;
+        width: inner;
+        height: self.preferred-height;
+        spacing: gap;
+        if Nav.icons: VerticalLayout {
+            padding-bottom: 4px;
+            NavItem {
+                opacity: Nav.can-back ? 1 : 0;
+                animate opacity { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                icon: Theme.chev-back;
+                label: Tr.get("back", Tr.rev);
+                muted: true;
+                enabled: Nav.can-back;
+                clicked => { if self.enabled { Nav.go("back"); } }
+            }
+            Rectangle {
+                height: Nav.forward-depth > 0 ? fwd.height + 4px : 0px;
+                animate height { duration: Theme.dur(200ms); easing: Theme.ease-out; }
+                clip: Nav.forward-depth == 0;
+                opacity: Nav.forward-depth > 0 ? 1 : 0;
+                animate opacity { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                fwd := NavItem {
+                    y: 4px;
+                    icon: Theme.chev-next;
+                    label: "";
+                    name: Tr.get("navForward", Tr.rev);
+                    muted: true;
+                    enabled: Nav.forward-depth > 0;
+                    pad-left: 12px;
+                    clicked => { if self.enabled { Nav.go("forward"); } }
+                }
+            }
+        }
+        if !Nav.icons: HorizontalLayout {
+            spacing: 4px;
+            padding-bottom: 4px;
+            NavItem {
+                horizontal-stretch: 1;
+                opacity: Nav.can-back ? 1 : 0;
+                animate opacity { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                icon: Theme.chev-back;
+                label: Tr.get("back", Tr.rev);
+                muted: true;
+                enabled: Nav.can-back;
+                clicked => { if self.enabled { Nav.go("back"); } }
+            }
+            NavItem {
+                horizontal-stretch: 0;
+                width: 22px + 24px + 2px;
+                opacity: Nav.forward-depth > 0 ? 1 : 0;
+                animate opacity { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                enabled: Nav.forward-depth > 0;
+                icon: Theme.chev-next;
+                label: "";
+                name: Tr.get("navForward", Tr.rev);
+                muted: true;
+                pad-left: 12px;
+                clicked => { if self.enabled { Nav.go("forward"); } }
+            }
+        }
+        home := NavItem {
+            main: true;
+            tile: Theme.petal;
+            icon: @image-url("../icons/house.svg");
+            label: Tr.get("home", Tr.rev);
+            active: Nav.tab == "home";
+            clicked => { Nav.go("home"); }
+        }
+        disc := NavItem {
+            main: true;
+            tile: Theme.leaf;
+            icon: @image-url("../icons/compass.svg");
+            label: Tr.get("explore", Tr.rev);
+            active: Nav.tab == "explore" || Nav.tab == "charts" || Nav.tab == "new-releases" || Nav.tab == "moods-genres" || Nav.tab == "mood"
+                || Nav.tab == "more";
+            clicked => { Nav.go("explore"); }
+        }
+        if Nav.authed || Nav.has-taste: NavItem {
+            main: true;
+            tile: Theme.dark ? #e9bb6a : #eab95f;
+            icon: @image-url("../icons/sparkles.svg");
+            label: Tr.get("forYou", Tr.rev);
+            active: Nav.tab == "for-you";
+            clicked => { Nav.go("for-you"); }
+        }
+        if Nav.has-taste: NavItem {
+            main: true;
+            tile: Theme.dark ? #fff6e6 : #ecd9b8;
+            icon: @image-url("../icons/chart-column.svg");
+            label: Tr.get("recapTitle", Tr.rev);
+            active: Nav.tab == "recap";
+            clicked => { Nav.go("recap"); }
+        }
+        lib := NavItem {
+            main: true;
+            tile: #b3485a;
+            icon: @image-url("../icons/library.svg");
+            label: Tr.get("library", Tr.rev);
+            active: Nav.tab == "library" && !Nav.in-favorites;
+            clicked => { Nav.go("library"); }
+        }
+        Rectangle { height: Nav.icons ? 24px - 3 * top.gap : 24px + 14px - 2 * top.gap; }
+        if !Nav.icons: HorizontalLayout {
+          padding-left: 14px;
+          padding-right: 8px;
+          Text {
+            horizontal-stretch: 1;
+            height: 15px;
+            text: skin == "coral" || skin == "pixel" || Theme.mochi ? Tr.get("playlistsTitle", Tr.rev) : Tr.upper(Tr.get("playlistsTitle", Tr.rev), Tr.rev);
+            font-size: Theme.mochi ? 13px : 11px;
+            font-weight: skin == "coral" ? 600 : Theme.fw-heavy;
+            letter-spacing: skin == "coral" || skin == "pixel" || Theme.mochi ? 0 : 1.5px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+          }
+          if Pls.authed: Rectangle {
+            horizontal-stretch: 0;
+            y: (15px - 23px) / 2;
+            width: 23px;
+            height: 23px;
+            border-radius: 6px * Theme.round;
+            background: pm-ta.has-hover ? Theme.ink-a(pm-ta.pressed ? 0.13 : 0.08) : transparent;
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            Image {
+              width: 15px;
+              height: 15px;
+              source: @image-url("../icons/settings-2.svg");
+              colorize: pm-ta.has-hover ? Theme.text-primary : Theme.text-muted;
+              animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            }
+            pm-ta := KeyArea {
+              radius: parent.border-radius;
+              accessible-role: button;
+              accessible-label: Tr.get("pmOpen", Tr.rev);
+              accessible-action-default => { self.clicked(); }
+              clicked => { Pls.manage(); }
+            }
+            WithTip {
+              text: pm-ta.accessible-label;
+              over: pm-ta.has-hover || pm-ta.focused;
+            }
+          }
+        }
+        Rectangle { height: Nav.icons ? 0 : 12px + 4px - 2 * top.gap; }
+    }
+
+    pls := Flickable {
+        x: pad-x;
+        y: top.y + top.height + 6px;
+        width: inner;
+        height: max(0, bottom.y - 8px - self.y);
+        mouse-drag-pan-enabled: false;
+        property <length> row-h: Nav.icons ? 44px : skin == "coral" ? 34px : skin == "fjord" ? 37px : skin == "pixel" ? 32px : 40px;
+        viewport-height: Pls.n * self.row-h + Pls.px;
+        for r in Pls.rows: Rectangle {
+            y: r.n * pls.row-h + r.px;
+            height: r.kind == "rule" ? 1px : item.height;
+            if r.kind == "rule": Rectangle {
+                background: Theme.ink-a(0.08);
+            }
+            property <bool> over: Rows.carried && r.drop && Rows.y > pls.absolute-position.y && Rows.y < pls.absolute-position.y + pls.height
+                && Rows.x > self.absolute-position.x && Rows.x < self.absolute-position.x + self.width
+                && Rows.y >= self.absolute-position.y && Rows.y < self.absolute-position.y + pls.row-h;
+            property <string> spot: r.kind == "fav" ? "fav" : r.id;
+            changed over => {
+                if self.over {
+                    Rows.over = self.spot;
+                } else if Rows.over == self.spot {
+                    Rows.over = "";
+                }
+            }
+            if self.over: Rectangle {
+                border-radius: 12px * Theme.round;
+                background: Theme.accent-1.with-alpha(0.16);
+                border-width: 2px;
+                border-color: Theme.accent-1;
+            }
+            if r.indent: Rectangle {
+                x: 18px;
+                width: 1px;
+                background: Theme.ink-a(0.08);
+            }
+            item := NavItem {
+                visible: r.kind != "rule";
+                x: r.indent && !Nav.icons ? 33px : 0;
+                width: parent.width - self.x;
+                opacity: r.dim ? 0.6 : 1;
+                framed: r.kind != "toggle";
+                icon: r.icon == "heart" ? @image-url("../icons/heart.svg")
+                    : r.icon == "archive" ? @image-url("../icons/archive.svg")
+                    : r.icon == "artist" ? @image-url("../icons/user-round.svg")
+                    : r.icon == "folder" ? @image-url("../icons/folder.svg")
+                    : r.icon == "folder-open" ? @image-url("../icons/folder-open.svg")
+                    : r.icon == "eye" ? @image-url("../icons/eye.svg")
+                    : @image-url("../icons/list-music.svg");
+                cover: r.cover;
+                has-cover: r.has-cover;
+                round-cover: r.round;
+                label: r.title;
+                page: r.id;
+                icon-size: 18px;
+                font-size: 13px;
+                strong: r.kind == "folder";
+                menu: r.kind == "pin" || r.kind == "list" || r.kind == "folder";
+                active: r.kind == "fav" ? Nav.in-favorites : (r.kind == "pin" || r.kind == "list") && r.id != "" && r.id == Pls.open-id;
+                clicked => {
+                    let y = self.absolute-position.y + self.height;
+                    let n = Pls.n;
+                    Pls.open(r.kind, r.id);
+                    if Pls.n != n {
+                        Pls.slid(root.absolute-position.x, y, root.width, pls.absolute-position.y + pls.height - y, (n - Pls.n) * pls.row-h);
+                    }
+                }
+                menu-clicked(x, y, w, h) => { Pls.menu(r.kind, r.id, x, y, w, h); }
+            }
+        }
+    }
+
+    ScrollBar {
+        x: root.width - 10px;
+        y: pls.y;
+        at: -pls.viewport-y;
+        view: pls.height;
+        full: pls.viewport-height;
+        seek(y) => { pls.viewport-y = -y; }
+    }
+
+    bottom := VerticalLayout {
+        x: pad-x;
+        width: inner;
+        y: parent.height - (skin == "pixel" ? 8px : 16px) - self.height;
+        height: self.preferred-height;
+        padding-top: 14px;
+        padding-bottom: 4px;
+        Rectangle {
+            height: 0;
+            Rectangle {
+                y: -14px;
+                height: 1px;
+                background: Theme.ink-a(0.14);
+            }
+        }
+        NavItem {
+            framed: false;
+            pad-right: 6px;
+            font-size: foot-fs;
+            icon: Theme.rtl ? (Nav.icons ? @image-url("../icons/panel-right-open.svg") : @image-url("../icons/panel-right-close.svg"))
+                : Nav.icons ? @image-url("../icons/panel-left-open.svg") : @image-url("../icons/panel-left-close.svg");
+            label: Nav.icons ? Tr.get("sidebarExpand", Tr.rev) : Tr.get("sidebarCollapse", Tr.rev);
+            clicked => { Nav.go("toggle-sidebar"); }
+        }
+        plug := NavItem {
+            framed: false;
+            pad-right: 6px;
+            font-size: foot-fs;
+            icon: @image-url("../icons/puzzle.svg");
+            label: Tr.get("plugins", Tr.rev);
+            active: Nav.tab == "settings" && Nav.settings-cat == "plugins";
+            clicked => { Nav.go("plugins"); }
+        }
+        gear := NavItem {
+            framed: false;
+            pad-right: 6px;
+            font-size: foot-fs;
+            icon: @image-url("../icons/settings.svg");
+            label: Tr.get("settings", Tr.rev);
+            active: Nav.tab == "settings" && Nav.settings-cat != "plugins";
+            clicked => { Nav.go("settings"); }
+        }
+    }
+
+    if skin == "": Rectangle {
+        x: parent.width - 2px;
+        width: 1px;
+        background: Theme.glass > 0 ? transparent : Theme.ink-a(0.03);
+    }
+    if skin != "fjord" && skin != "pixel" && !Theme.scenic: Rectangle {
+        x: parent.width - self.width;
+        width: Theme.line-w;
+        background: skin == "" ? Theme.ink-a(0.07) : Theme.line;
+    }
+    if skin == "pixel": Wall { shade: true; }
+}
+
+export component Sidebar inherits Rectangle {
+    out property <TourRect> home-rect: body.home-rect;
+    out property <TourRect> lib-rect: body.lib-rect;
+    out property <TourRect> plug-rect: body.plug-rect;
+    property <string> skin: Theme.skin;
+    property <bool> plain: skin == "" && Theme.glass == 0;
+    background: Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : Theme.rich ? transparent : skin == "pixel" ? Theme.bg
+        : skin != "" ? Theme.bar : @linear-gradient(180deg, Theme.bar.with-alpha(0.97) 0%, Theme.bg.with-alpha(0.99) 100%);
+    drop-shadow-offset-x: plain ? 4px : 0;
+    drop-shadow-blur: plain ? 24px : 0;
+    drop-shadow-color: #000000.with-alpha(plain ? 0.3 * Theme.shade : 0);
+
+    if Theme.scenic: RichSide { }
+    Flickable {
+        mouse-drag-pan-enabled: false;
+        viewport-height: body.height;
+        body := SideBody {
+            width: root.width;
+            height: root.height + Theme.titlebar-h > 660px ? root.height : max(root.height, self.need);
+        }
+    }
+}

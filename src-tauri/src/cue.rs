@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn a_broken_sheet_never_panics() {
         let sheet = "TITLE \"P\"\nFILE \"a.wav\" WAVE\nTRACK 01 AUDIO\nTITLE \"ż\"\nINDEX 01 03:12:37\nFILE b.wav WAVE";
-        crate::mangled::bytes(&[sheet.into()], |b| {
+        crate::malformed_input_tests::bytes(&[sheet.into()], |b| {
             parse(&String::from_utf8_lossy(b));
         });
         assert_eq!(frames("9999999999999999999:00:00"), None);

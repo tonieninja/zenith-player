@@ -1,5 +1,5 @@
-mod ear;
-mod print;
+mod fingerprint;
+mod system_audio;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -70,7 +70,7 @@ fn finish(result: Result<Found, &'static str>) {
 async fn hear(on: &Arc<AtomicBool>) -> Result<Found, &'static str> {
     let heard = Arc::new(Mutex::new(Vec::<i16>::new()));
     let (sink, alive) = (heard.clone(), on.clone());
-    let mut job = crate::rt::spawn_blocking(move || ear::listen(&sink, &alive));
+    let mut job = crate::rt::spawn_blocking(move || system_audio::listen(&sink, &alive));
     let mut loud = false;
     for _ in 0..PARTS {
         tokio::select! {
@@ -91,8 +91,8 @@ async fn hear(on: &Arc<AtomicBool>) -> Result<Found, &'static str> {
             continue;
         }
         loud = true;
-        let ms = pcm.len() as u64 * 1000 / u64::from(print::RATE);
-        let uri = crate::rt::spawn_blocking(move || print::uri(&pcm))
+        let ms = pcm.len() as u64 * 1000 / u64::from(fingerprint::RATE);
+        let uri = crate::rt::spawn_blocking(move || fingerprint::uri(&pcm))
             .await
             .map_err(|_| "recBlocked")?;
         if let Some(found) = ask(&uri, ms).await? {

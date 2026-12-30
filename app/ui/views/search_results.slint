@@ -1,0 +1,684 @@
+import { Theme } from "../appearance/theme.slint";
+import { KeyArea, Press } from "../widgets/press_area.slint";
+import { RowPress, RowLink, RowHeart, Rows } from "../widgets/list_row.slint";
+import { Tr } from "../window/shell.slint";
+import { Now } from "../player/player_bar.slint";
+import { Fly } from "../player/cover_animation.slint";
+import { Icon, Appear, Thumb, Badge, Chip, PageScroll, PlayPill, GhostPill, Shimmer, RowSkeleton, NowBars, EmptyState, KindBadge } from "../widgets/card_shelves.slint";
+import { SelectionBar, PickMark } from "../library/library.slint";
+import { TrackCtx } from "../menus/popup_menu.slint";
+
+export struct ResultItem {
+    id: string,
+    title: string,
+    sub: string,
+    kind: string,
+    badge: string,
+    own: string,
+    own-n: string,
+    explicit: bool,
+    cover: image,
+    has-cover: bool,
+    picked: bool,
+}
+
+export struct SearchFix {
+    label: string,
+    query: string,
+    instead: string,
+    original: string,
+}
+
+export global Results {
+    in property <[string]> chips;
+    in property <SearchFix> fix;
+    callback fixed(string, bool);
+    in property <int> chip;
+    in property <int> state;
+    in property <int> more;
+    in property <bool> has-hero;
+    in property <ResultItem> hero;
+    in property <string> hero-label;
+    in property <[string]> hero-lines;
+    in property <[ResultItem]> rows;
+    in property <bool> filtered-empty;
+    in property <int> top-rev;
+    in property <[string]> kinds;
+    in property <int> kind;
+    in property <bool> connect;
+    callback pick-kind(int);
+    callback connect-account();
+    callback pick(int);
+    callback open(int, bool);
+    in property <int> picked;
+    in property <string> picked-label;
+    callback select(int, bool, bool);
+    callback unpick();
+    callback pick-all();
+    callback enqueue-picked();
+    callback add-picked(length, length, length, length);
+    callback hero-open();
+    callback hero-play(string);
+    callback load-more();
+    callback retry();
+    callback downloads();
+    callback layout(length, length);
+}
+
+export component ResultRow inherits Rectangle {
+    in property <ResultItem> item;
+    in property <length> pad-x: 14px;
+    in property <length> pad-y: 9px;
+    in property <bool> narrow;
+    in property <string> place;
+    in property <int> index;
+    in property <int> count;
+    in property <bool> can-pick;
+    in property <bool> selecting;
+    callback pick(bool, bool);
+    callback clicked(bool);
+    callback menu(length, length);
+    in property <bool> links;
+    callback link(string);
+    property <bool> track: can-pick && item.kind == "track";
+    property <bool> round: item.kind == "artist" || item.kind == "profile";
+    property <bool> current: item.id != "" && (item.id == Now.track-id || item.id == Now.from-id);
+    property <bool> hover: ta.has-hover;
+    property <bool> on-artist;
+    property <bool> sel: hover && Theme.skin == "pixel";
+    height: root.pad-y + 50px + root.pad-y;
+    face := Rectangle {
+        x: root.hover && !root.item.picked ? 3px : 0;
+        animate x { duration: Theme.dur(150ms); easing: Theme.ease-spring; }
+        width: root.width;
+        border-radius: 10px * Theme.round;
+        background: root.sel ? Theme.mark : root.item.picked ? Theme.accent-1.with-alpha(0.18) : root.hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.07) : transparent;
+        animate background { duration: Theme.dur(150ms); }
+        art := Rectangle {
+            x: root.pad-x;
+            y: root.pad-y;
+            width: 50px;
+            height: 50px;
+            border-radius: root.round ? 25px : 8px * Theme.round;
+            background: Theme.ink-a(0.08);
+            clip: true;
+            Thumb {
+                has: root.item.has-cover;
+                source: root.item.cover;
+            }
+            if !root.item.has-cover: Shimmer { lo: 0; hi: 0.07; }
+            if !root.round && (!root.selecting || root.current): Rectangle {
+                background: #00000073;
+                opacity: root.hover || root.current ? 1 : 0;
+                animate opacity { duration: Theme.dur(150ms); }
+                if !root.current || root.hover: Icon {
+                    size: 14px;
+                    source: root.current && Now.playing ? @image-url("../icons/pause-fill.svg") : @image-url("../icons/play-fill.svg");
+                    colorize: root.current ? Theme.accent-1 : #ffffff;
+                }
+                if root.current && !root.hover: NowBars {
+                    paused: !Now.playing;
+                    tint: Theme.accent-1;
+                }
+            }
+        }
+        VerticalLayout {
+            x: art.x + art.width + 14px;
+            width: max(0, (own.visible ? own.x : heart.visible ? heart.x : badge.visible ? badge.x : parent.width - root.pad-x + 14px) - 14px - self.x);
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: root.item.title;
+                font-size: 14px;
+                font-weight: Theme.fw-bold;
+                color: root.sel ? #ffffff : root.current ? Theme.accent-1 : Theme.text-primary;
+                overflow: elide;
+            }
+            if root.item.sub != "" || root.item.explicit: HorizontalLayout {
+                spacing: 0.6 * 12px;
+                if root.item.explicit: Rectangle {
+                    width: 1.6 * 12px;
+                    Badge {
+                        y: (parent.height - self.height) / 2;
+                        em: 12px;
+                        tint: root.sel ? #ffffff : Theme.text-secondary;
+                    }
+                }
+                RowLink {
+                    live: root.links && root.item.kind == "track" && ta.has-hover;
+                    mx: ta.absolute-position.x + ta.mouse-x;
+                    my: ta.absolute-position.y + ta.mouse-y;
+                    changed hit => { root.on-artist = self.hit; }
+                    text: root.item.sub;
+                    font-size: 12px;
+                    font-weight: Theme.fw-medium;
+                    color: root.sel ? #ffffff : self.hit ? Theme.text-primary : Theme.text-secondary;
+                }
+            }
+        }
+        own := Text {
+            visible: self.text != "";
+            x: (heart.visible ? heart.x - 14px : badge.visible ? badge.x - 14px : parent.width - root.pad-x) - self.width;
+            width: self.preferred-width;
+            text: root.narrow ? root.item.own-n : root.item.own;
+            font-size: 12px;
+            color: root.sel ? #ffffff : Theme.text-muted;
+            vertical-alignment: center;
+        }
+        heart := RowHeart {
+            visible: root.links && root.item.kind == "track";
+            x: (badge.visible ? badge.x - 14px : parent.width - root.pad-x) - self.width;
+            song: root.item.id;
+            live: ta.has-hover;
+            mx: ta.absolute-position.x + ta.mouse-x;
+            my: ta.absolute-position.y + ta.mouse-y;
+            sel: root.sel;
+        }
+        badge := KindBadge {
+            visible: root.item.badge != "";
+            x: parent.width - 14px - self.width;
+            y: (parent.height - self.height) / 2;
+            kind: root.item.kind;
+            text: root.item.badge;
+        }
+        if root.selecting && root.track: PickMark {
+            x: 2px;
+            y: (parent.height - self.height) / 2;
+            on: root.item.picked;
+        }
+    }
+    ta := RowPress {
+        label: root.item.title + ", " + root.item.sub;
+        radius: 10px * Theme.round;
+        place: root.place;
+        index: root.index;
+        song: root.item.id;
+        count: root.count;
+        margin: root.can-pick ? 72px : 8px;
+        selectable: root.track;
+        picked: root.item.picked;
+        enter => {
+            if root.track && root.selecting {
+                root.pick(false, false);
+            } else {
+                root.clicked(false);
+            }
+        }
+        menu(x, y) => { root.menu(x, y); }
+        clicked => {
+            if root.track && (root.selecting || self.ctrl || self.shift) {
+                root.pick(self.ctrl, self.shift);
+                return;
+            }
+            if heart.hit || (root.on-artist && root.links) {
+                root.link(heart.hit ? "like" : "artist");
+                return;
+            }
+            let play = !root.round && self.mouse-x >= art.x && self.mouse-x < art.x + art.width
+                && self.mouse-y >= art.y && self.mouse-y < art.y + art.height;
+            if play && root.current {
+                Now.action("toggle-play");
+                return;
+            }
+            if !play && root.item.has-cover && root.item.kind != "track" {
+                Fly.take(root.item.cover, 0, 0, 0, 0, "");
+            }
+            root.clicked(play);
+        }
+    }
+}
+
+component ResultHero inherits Rectangle {
+    in property <length> vw;
+    in property <ResultItem> item;
+    in property <image> cover;
+    property <bool> round: item.kind == "artist" || item.kind == "profile";
+    property <length> pad-y: clamp(vw * 4%, 24px, 48px);
+    property <length> pad-x: clamp(vw * 3%, 16px, 48px);
+    property <length> fs: clamp(vw * 6%, 46px, 84px);
+    property <length> line-h: fs * 1.05;
+    ap := Appear { }
+    opacity: ap.e;
+    height: max(240px, 2 * pad-y + max(200px, text.preferred-height));
+    changed width => { Results.layout(text.width, root.fs); }
+    changed fs => { Results.layout(text.width, root.fs); }
+    init => { Results.layout(text.width, root.fs); }
+    function ctx(e: PointerEvent, x: length, y: length) {
+        if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+            TrackCtx.open("top", 0, 0, x, y);
+        }
+    }
+    function visit() {
+        if root.item.has-cover && root.item.kind != "track" {
+            Fly.take(root.cover, root.absolute-position.x + root.pad-x, root.absolute-position.y + (root.height - 200px) / 2, 200px, 200px, "collection:");
+        }
+        Results.hero-open();
+    }
+    TouchArea {
+        pointer-event(e) => { root.ctx(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+    }
+    art := Rectangle {
+        property <float> s: art-ta.has-hover && !art-ta.pressed ? 1.04 : 1;
+        animate s { duration: Theme.dur(400ms); easing: Theme.ease-pop; }
+        x: root.pad-x + (200px - self.width) / 2;
+        y: (root.height - self.height) / 2 + (1 - ap.e) * 16px;
+        width: 200px * self.s;
+        height: self.width;
+        border-radius: root.round ? self.width / 2 : 20px * Theme.round;
+        background: Theme.ink-a(0.03);
+        drop-shadow-offset-y: 20px;
+        drop-shadow-blur: 56px;
+        drop-shadow-color: #000000.with-alpha(0.7 * Theme.shade);
+        Rectangle {
+            border-radius: parent.border-radius;
+            clip: true;
+            Thumb {
+                has: root.item.has-cover;
+                source: root.cover;
+            }
+            if !root.item.has-cover: Shimmer { lo: 0; hi: 0.07; }
+        }
+        Rectangle {
+            x: -1px;
+            y: -1px;
+            width: parent.width + 2px;
+            height: parent.height + 2px;
+            border-radius: parent.border-radius + 1px;
+            border-width: 1px;
+            border-color: Theme.ink-a(0.08);
+        }
+        art-ta := TouchArea {
+            mouse-cursor: pointer;
+            changed has-hover => { Rows.near(self.has-hover, "", 0, root.item.id); }
+            clicked => { root.visit(); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                    Rows.pressed("", 0, root.item.id);
+                }
+                root.ctx(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    text := VerticalLayout {
+        x: root.pad-x + 200px + 40px;
+        y: (root.height - self.height) / 2 + (1 - ap.e) * 16px;
+        width: max(0, root.width - self.x - root.pad-x);
+        height: self.preferred-height;
+        spacing: 8px;
+        HorizontalLayout {
+            alignment: start;
+            padding-bottom: 8px;
+            Rectangle {
+                width: badge.preferred-width + 24px;
+                height: badge.preferred-height + 12px;
+                border-radius: 8px * Theme.round;
+                background: @linear-gradient(135deg, Theme.ink-a(0.12) 0%, Theme.ink-a(0.05) 100%);
+                badge := Text {
+                    text: Results.hero-label;
+                    font-size: 11px;
+                    font-weight: Theme.fw-heavy;
+                    letter-spacing: 2px;
+                    color: Theme.text-strong;
+                }
+            }
+        }
+        title := VerticalLayout {
+            for line in Results.hero-lines: Rectangle {
+                height: root.line-h;
+                Text {
+                    x: 0;
+                    width: min(self.preferred-width, parent.width);
+                    height: self.preferred-height;
+                    y: (parent.height - self.height) / 2;
+                    text: line;
+                    font-size: root.fs * Theme.head-k;
+                    font-family: Theme.head-font;
+                    font-weight: Theme.fw-head;
+                    letter-spacing: -2px * Theme.head-s;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if title-ta.has-hover: Rectangle {
+                    x: 0;
+                    y: (parent.height + root.fs * 0.72) / 2 + 8px;
+                    width: min(parent.width, probe.preferred-width);
+                    height: 3px;
+                    background: Theme.text-primary;
+                    probe := Text {
+                        visible: false;
+                        text: line;
+                        font-size: root.fs * Theme.head-k;
+                        font-family: Theme.head-font;
+                        font-weight: Theme.fw-head;
+                        letter-spacing: -2px * Theme.head-s;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 0.6 * 20px;
+            if root.item.explicit: Rectangle {
+                width: 1.6 * 20px;
+                Badge {
+                    y: (parent.height - self.height) / 2;
+                    em: 20px;
+                    tint: Theme.text-secondary;
+                }
+            }
+            Text {
+                text: root.item.sub;
+                font-size: 20px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            padding-top: 24px;
+            spacing: 16px;
+            if root.item.kind == "artist": PlayPill {
+                icon: @image-url("../icons/shuffle.svg");
+                text: Tr.get("shuffle", Tr.rev);
+                clicked => { Results.hero-play("shuffle"); }
+            }
+            if root.item.kind == "artist": GhostPill {
+                icon: @image-url("../icons/radio.svg");
+                text: Tr.get("artistRadio", Tr.rev);
+                clicked => { Results.hero-play("radio"); }
+            }
+            if root.item.kind == "profile": PlayPill {
+                icon: @image-url("../icons/user-round.svg");
+                text: Tr.get("openProfile", Tr.rev);
+                clicked => { root.visit(); }
+            }
+            if root.item.kind != "artist" && root.item.kind != "profile": PlayPill {
+                song: root.item.id;
+                text: Tr.get("play", Tr.rev);
+                clicked => { Results.hero-play("all"); }
+            }
+        }
+    }
+    title-ta := Press {
+        label: root.item.title;
+        x: text.x;
+        y: text.y + title.y;
+        width: text.width;
+        height: title.height;
+        changed has-hover => { Rows.near(self.has-hover, "", 0, root.item.id); }
+        clicked => { root.visit(); }
+        pointer-event(e) => { root.ctx(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+    }
+}
+
+component ResultSkeleton inherits Rectangle {
+    in property <length> vw;
+    in property <length> gutter;
+    in property <bool> hero: true;
+    property <length> top: hero ? 4px + chips.preferred-height + 36px : 0;
+    property <length> hero-h: max(240px, 2 * pad-y + max(200px, lead.preferred-height));
+    property <length> rows-y: hero ? top + hero-h + 24px : 0;
+    property <length> pad-y: clamp(vw * 4%, 24px, 48px);
+    property <length> pad-x: clamp(vw * 3%, 16px, 48px);
+    property <length> fs: clamp(vw * 6%, 46px, 84px);
+    property <length> tw: self.width - 2 * pad-x - 240px;
+    height: rows-y + 8 * 68px + 48px;
+    chips := FlexboxLayout {
+        visible: root.hero;
+        x: root.gutter;
+        y: 4px;
+        width: root.width - 2 * root.gutter;
+        height: self.preferred-height;
+        alignment: start;
+        spacing: 10px;
+        for w in root.hero ? [50px, 70px, 72px, 79px, 74px, 137px, 154px, 86px, 86px, 78px, 76px, 164px] : []: Shimmer {
+            width: w;
+            height: Theme.lh(13px) + 18px;
+            border-radius: 10px * Theme.round;
+            base: 0.05;
+        }
+    }
+    if root.hero: Shimmer {
+        x: root.pad-x;
+        y: root.top + (root.hero-h - 200px) / 2;
+        width: 200px;
+        height: 200px;
+        border-radius: 20px * Theme.round;
+        base: 0.05;
+    }
+    lead := VerticalLayout {
+        visible: root.hero;
+        x: root.pad-x + 240px;
+        y: root.top + (root.hero-h - self.preferred-height) / 2;
+        width: root.tw;
+        height: self.preferred-height;
+        spacing: 8px;
+        alignment: start;
+        Shimmer { width: 120px; height: Theme.lh(11px) + 12px; border-radius: 8px * Theme.round; base: 0.05; }
+        Rectangle { height: 0; }
+        Shimmer { width: min(root.tw, root.fs * 4.6); height: root.fs * 1.05; border-radius: 8px * Theme.round; base: 0.05; }
+        Shimmer { width: min(root.tw, 240px); height: Theme.lh(20px); border-radius: 8px * Theme.round; base: 0.05; }
+        Rectangle { height: 24px; }
+        Shimmer { width: 130px; height: 44px; border-radius: 22px; base: 0.05; }
+    }
+    for i in 8: RowSkeleton {
+        x: root.gutter - 14px;
+        y: root.rows-y + i * 68px;
+        width: root.width - 2 * (root.gutter - 14px);
+        height: 68px;
+        index: i;
+        art: 50px;
+        tail: root.hero;
+    }
+}
+
+component FixLine inherits HorizontalLayout {
+    in property <string> lead;
+    in property <string> text;
+    in property <bool> strong;
+    callback clicked();
+    alignment: start;
+    spacing: 6px;
+    Text {
+        text: root.lead;
+        font-size: root.strong ? 15px : 13px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+    link := Text {
+        horizontal-stretch: 1;
+        text: root.text;
+        font-size: root.strong ? 15px : 13px;
+        font-weight: root.strong ? Theme.fw-heavy : 500;
+        font-italic: root.strong;
+        color: touch.has-hover ? Theme.accent-1 : Theme.text-strong;
+        overflow: elide;
+        vertical-alignment: center;
+        accessible-role: button;
+        accessible-label: root.lead + " " + root.text;
+        accessible-action-default => { root.clicked(); }
+        animate color { duration: Theme.dur(150ms); }
+        touch := KeyArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+export component ResultsView inherits Rectangle {
+    in property <length> vw;
+    in property <length> vh;
+    property <bool> any: Results.rows.length > 0;
+    property <int> room;
+    init => { root.room = Results.state == 1 ? 1000 : 0; }
+    Timer {
+        interval: 6ms;
+        running: Results.state == 1 && root.room * 8 < Results.rows.length;
+        triggered => { root.room += 1; }
+    }
+    scroll := PageScroll {
+        vw: root.vw;
+        more: Results.state == 1 && Results.chip > 0 && (root.any || Results.more == 1) ? Results.more : 0;
+        pad-bottom: 40px + 120px;
+        load-more => { Results.load-more(); }
+        if Results.state == 0: ResultSkeleton {
+            init => { root.room = 0; }
+            vw: root.vw;
+            gutter: scroll.gutter;
+        }
+        if Results.state >= 2: EmptyState {
+            height: scroll.view-h - 18px - 40px - 120px;
+            title: Results.state == 2 ? Tr.get("noResults", Tr.rev) : Tr.get("feedLoadFailedTitle", Tr.rev);
+            desc: Tr.get(Results.state == 2 ? "noResultsDesc" : Results.state == 4 ? "searchBlocked" : "searchFailed", Tr.rev);
+            retry: Results.state >= 3;
+            retried => { Results.retry(); }
+            downloads => { Results.downloads(); }
+        }
+        if Results.state == 1 && Results.chips.length > 0: FlexboxLayout {
+            accessible-role: groupbox;
+            accessible-label: Tr.get("searchFilters", Tr.rev);
+            padding-left: scroll.gutter;
+            padding-right: scroll.gutter;
+            padding-top: 4px;
+            padding-bottom: 36px;
+            alignment: start;
+            spacing: 10px;
+            for c[i] in Results.chips: Chip {
+                text: c;
+                active: i == Results.chip;
+                clicked => {
+                    if i != Results.chip {
+                        Results.pick(i);
+                    }
+                }
+            }
+        }
+        if Results.state == 1 && Results.kinds.length > 0 && !Results.connect: Rectangle {
+            height: kinds.preferred-height + 24px;
+            kinds := HorizontalLayout {
+                x: scroll.gutter;
+                y: 0;
+                alignment: start;
+                spacing: 10px;
+                height: self.preferred-height;
+                for k[i] in Results.kinds: Chip {
+                    text: k;
+                    active: i == Results.kind;
+                    clicked => {
+                        if i != Results.kind {
+                            Results.pick-kind(i);
+                        }
+                    }
+                }
+            }
+        }
+        if Results.state != 0 && Results.fix.query != "": VerticalLayout {
+            padding-left: scroll.gutter;
+            padding-right: scroll.gutter;
+            padding-bottom: 20px;
+            spacing: 4px;
+            FixLine {
+                lead: Results.fix.label;
+                text: Results.fix.query;
+                strong: true;
+                clicked => { Results.fixed(Results.fix.query, false); }
+            }
+            if Results.fix.original != "": FixLine {
+                lead: Results.fix.instead;
+                text: Results.fix.original;
+                clicked => { Results.fixed(Results.fix.original, true); }
+            }
+        }
+        if Results.state == 1 && Results.has-hero: Rectangle {
+            height: hero.height + 24px;
+            hero := ResultHero {
+                y: 0;
+                vw: root.vw;
+                item: Results.hero;
+                cover: Results.hero.cover;
+            }
+        }
+        if Results.state == 1: VerticalLayout {
+            padding-left: scroll.gutter - 14px;
+            padding-right: scroll.gutter - 14px;
+            for r[i] in Results.rows: VerticalLayout {
+                if i < root.room * 8: ResultRow {
+                    item: r;
+                    place: "search";
+                    index: i;
+                    count: Results.rows.length;
+                    narrow: root.vw <= 1100px;
+                    can-pick: true;
+                    selecting: Results.picked > 0;
+                    pick(ctrl, shift) => { Results.select(i, ctrl, shift); }
+                    clicked(play) => { Results.open(i, play); }
+                    menu(x, y) => { TrackCtx.open("results", i, 0, x, y); }
+                    links: true;
+                    link(what) => { TrackCtx.go("results", i, what); }
+                }
+            }
+            if Results.connect: EmptyState {
+                title: "Spotify";
+                desc: Tr.get("spotifyHint", Tr.rev);
+                retry: true;
+                link: false;
+                action: Tr.get("pmSpotifyConnect", Tr.rev);
+                retried => { Results.connect-account(); }
+            }
+            if Results.chip > 0 && !root.any && Results.more == 2: ResultSkeleton {
+                vw: root.vw;
+                gutter: 14px;
+                hero: false;
+            }
+            if Results.chip > 0 && !root.any && Results.more == 3: EmptyState {
+                title: Tr.get("feedLoadFailedTitle", Tr.rev);
+                desc: Tr.get("searchFailed", Tr.rev);
+                retry: true;
+                link: false;
+                retried => { Results.load-more(); }
+            }
+            if Results.filtered-empty && Results.more == 0 && !Results.connect: EmptyState {
+                title: Tr.get("noResults", Tr.rev);
+                desc: Tr.get("noResultsDesc", Tr.rev);
+            }
+        }
+    }
+    property <float> sel: Results.picked > 0 ? 1 : 0;
+    animate sel { duration: Theme.dur(200ms); easing: Theme.ease-out; }
+    if root.sel > 0: SelectionBar {
+        x: (root.width - self.width) / 2;
+        y: root.height - 18px - self.height + 14px * (1 - root.sel);
+        opacity: root.sel;
+        max-w: root.width - 24px;
+        label: Results.picked-label;
+        unpick => { Results.unpick(); }
+        pick-all => { Results.pick-all(); }
+        enqueue => { Results.enqueue-picked(); }
+        add(x, y, w, h) => { Results.add-picked(x, y, w, h); }
+    }
+    keys := FocusScope {
+        width: 0;
+        height: 0;
+        key-pressed(e) => {
+            if e.text == Key.Escape && Results.picked > 0 {
+                Results.unpick();
+                return accept;
+            }
+            if e.modifiers.control && (e.text == "a" || e.text == "A") && Results.picked > 0 {
+                Results.pick-all();
+                return accept;
+            }
+            reject
+        }
+    }
+    property <int> picked: Results.picked;
+    changed picked => {
+        if Results.picked > 0 && !Rows.on {
+            keys.focus();
+        }
+    }
+    property <int> top-rev: Results.top-rev;
+    changed top-rev => { scroll.to-top(); }
+}

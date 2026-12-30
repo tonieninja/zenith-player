@@ -508,7 +508,7 @@ impl Mixer {
         out.fill(0.0);
         self.sync_eq();
         self.sync_peq();
-        super::vis::TAP.set_rate(self.sr);
+        super::spectrum::TAP.set_rate(self.sr);
         let frames = out.len() / 2;
         let k = 1.0 - (-1.0 / (0.006 * self.sr as f32)).exp();
         let unity = self.excl.is_some();
@@ -721,7 +721,7 @@ fn fill(
             dc.last = v;
         }
         if take > 0 {
-            super::vis::TAP.push(take, |f| c.at(c.off + f, &dc.mix));
+            super::spectrum::TAP.push(take, |f| c.at(c.off + f, &dc.mix));
         }
         c.off += take;
         n += take;
@@ -974,7 +974,7 @@ pub fn start() {
                         NO_DEVICE.store(dev.is_none() || stall.tries > 1, Ordering::SeqCst);
                         if let (Some(d), Some(o)) = (&dev, OUT.get()) {
                             o.sr.store(d.sr, Ordering::Relaxed);
-                            super::outputs::opened(d.name.as_deref());
+                            super::pinned_outputs::opened(d.name.as_deref());
                         }
                     }
                 } else {

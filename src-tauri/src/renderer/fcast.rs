@@ -215,7 +215,9 @@ mod tests {
     #[test]
     fn broken_frames_never_panic() {
         let two = [frame(PING, None), frame(SEEK, Some(&json!({ "time": 1 })))];
-        crate::mangled::bytes(&[two.concat()], |b| drop(take_frames(&mut b.to_vec())));
+        crate::malformed_input_tests::bytes(&[two.concat()], |b| {
+            drop(take_frames(&mut b.to_vec()))
+        });
     }
 
     #[test]

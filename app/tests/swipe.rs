@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 slint::slint! {
-    import { Swipe, Shelf } from "../ui/feed.slint";
+    import { Swipe, Shelf } from "../ui/widgets/card_shelves.slint";
     export component Page inherits Window {
         in-out property <int> at;
         in property <Shelf> shelf: { can-prev: true, can-next: true };

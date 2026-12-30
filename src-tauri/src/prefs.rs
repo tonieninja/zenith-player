@@ -29,7 +29,7 @@ fn write_waiting(
     let r = path
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|_| crate::fsx::write_atomic(&path, body))
+        .and_then(|_| crate::fs_util::write_atomic(&path, body))
         .map_err(|e| {
             crate::diag::error(format!("[Zenith] {} not saved: {e}", path.display()));
             e.to_string()
@@ -125,7 +125,7 @@ fn read_favorites(path: &Path) -> Result<Favorites, String> {
     }
     let body = std::fs::read(&bak).ok().and_then(|b| list(&b).ok());
     let body = body.unwrap_or_else(|| "[]".into());
-    crate::fsx::write_atomic(path, &body).map_err(|e| e.to_string())?;
+    crate::fs_util::write_atomic(path, &body).map_err(|e| e.to_string())?;
     Ok(Favorites {
         body,
         damaged: true,

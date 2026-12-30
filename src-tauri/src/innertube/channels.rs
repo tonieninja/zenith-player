@@ -134,7 +134,7 @@ async fn all(ctx: &Ctx) -> Result<Vec<Channel>, String> {
 }
 
 pub async fn account_channels_native() -> Result<Value, String> {
-    let (ctx, _) = super::native::native()?;
+    let (ctx, _) = super::pages::native()?;
     serde_json::to_value(all(&ctx).await?).map_err(|e| e.to_string())
 }
 

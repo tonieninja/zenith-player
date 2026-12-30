@@ -1,0 +1,174 @@
+import { Theme } from "../appearance/theme.slint";
+import { Keys } from "../window/shell.slint";
+
+export global Rows {
+    in-out property <string> place;
+    in-out property <int> at: -1;
+    in-out property <bool> on;
+    callback free() -> bool;
+    callback pressed(string, int, string);
+    callback near(bool, string, int, string);
+    in-out property <bool> carried;
+    in-out property <string> title;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <string> over;
+    callback lifted(string, int, string) -> string;
+    callback dropped(string, int, string, string);
+}
+
+export component RowArea inherits TouchArea {
+    in property <length> radius: 8px * Theme.round;
+    in property <string> place;
+    in property <int> index;
+    in property <string> song;
+    in property <length> margin: 8px;
+    out property <bool> focused: keys.has-focus && (root.place == "" || root.here);
+    out property <bool> ctrl;
+    out property <bool> shift;
+    callback enter();
+    callback menu(length, length);
+    property <bool> here: Rows.on && root.place != "" && Rows.place == root.place && Rows.at == root.index;
+    changed here => {
+        if self.here && Rows.free() {
+            keys.focus();
+        }
+    }
+    init => {
+        if self.here && Rows.free() {
+            keys.focus();
+        }
+    }
+    mouse-cursor: pointer;
+    changed has-hover => { Rows.near(self.has-hover, self.place, self.index, self.song); }
+    property <bool> asked;
+    moved => {
+        if self.pressed && !self.asked && !self.ctrl && !self.shift
+            && (abs(self.mouse-x - self.pressed-x) > 10px || abs(self.mouse-y - self.pressed-y) > 10px) {
+            self.asked = true;
+            Rows.title = Rows.lifted(self.place, self.index, self.song);
+            Rows.carried = Rows.title != "";
+        }
+        if Rows.carried {
+            Rows.x = self.absolute-position.x + self.mouse-x;
+            Rows.y = self.absolute-position.y + self.mouse-y;
+        }
+    }
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+            if Rows.carried && Rows.over != "" && e.kind == PointerEventKind.up {
+                Rows.dropped(self.place, self.index, self.song, Rows.over);
+            }
+            Rows.carried = false;
+            Rows.over = "";
+        }
+        if e.kind == PointerEventKind.down {
+            self.asked = false;
+            self.ctrl = e.modifiers.control;
+            self.shift = e.modifiers.shift;
+            Rows.place = self.place;
+            Rows.at = self.index;
+            if Rows.on {
+                Rows.on = false;
+                Keys.home-rev += 1;
+            }
+            if e.button == PointerEventButton.left && !self.ctrl && !self.shift {
+                Rows.pressed(self.place, self.index, self.song);
+            }
+        }
+        if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+            self.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        }
+    }
+    keys := FocusScope {
+        y: -root.margin;
+        height: root.height + 2 * root.margin;
+        focus-on-click: false;
+        focus-gained => {
+            Rows.place = root.place;
+            Rows.at = root.index;
+            Rows.on = true;
+        }
+        focus-lost => { Rows.on = false; }
+        key-pressed(e) => {
+            if !root.focused || e.modifiers.control || e.modifiers.alt || e.modifiers.meta {
+                return reject;
+            }
+            if e.text == Key.Return || e.text == " " {
+                root.enter();
+                return accept;
+            }
+            if e.text == Key.Menu || (e.text == Key.F10 && e.modifiers.shift) {
+                root.menu(root.absolute-position.x + min(80px, root.width / 2), root.absolute-position.y + root.height / 2);
+                return accept;
+            }
+            reject
+        }
+    }
+    if root.focused: Rectangle {
+        x: -2px;
+        y: -2px;
+        width: root.width + 4px;
+        height: root.height + 4px;
+        border-width: 2px;
+        border-radius: root.radius + 2px;
+        border-color: Theme.accent-1;
+    }
+}
+
+export global Hearts {
+    in property <int> rev;
+    pure callback has(string, int) -> bool;
+    pure callback foreign(string) -> bool;
+}
+
+export component RowHeart inherits Rectangle {
+    in property <string> song;
+    in property <bool> live;
+    in property <length> mx;
+    in property <length> my;
+    in property <bool> sel;
+    property <bool> liked: root.visible && Hearts.has(root.song, Hearts.rev);
+    property <bool> usable: root.visible && root.live && !Hearts.foreign(root.song);
+    out property <bool> hit: root.usable && abs((root.mx - root.absolute-position.x - 8px) / 1px) < 15
+        && abs((root.my - root.absolute-position.y - root.height / 2) / 1px) < 15;
+    width: 16px;
+    if root.liked || root.usable: Image {
+        width: 16px;
+        height: 16px;
+        source: root.liked ? @image-url("../icons/heart-fill.svg") : @image-url("../icons/heart.svg");
+        colorize: root.sel ? #ffffff : root.liked ? Theme.accent-1 : root.hit ? Theme.text-primary : Theme.text-muted;
+    }
+}
+
+export component RowLink inherits Text {
+    in property <bool> live;
+    in property <length> mx;
+    in property <length> my;
+    out property <bool> hit: root.live && root.text != "" && root.mx >= root.absolute-position.x
+        && root.mx < root.absolute-position.x + min(root.width, root.preferred-width)
+        && abs((root.my - root.absolute-position.y - root.height / 2) / 1px) < 10;
+    overflow: elide;
+    if root.hit: Rectangle {
+        x: 0;
+        y: (root.height + root.preferred-height) / 2 - 1px;
+        width: min(root.width, root.preferred-width);
+        height: 1px;
+        background: root.color;
+    }
+}
+
+export component RowPress inherits RowArea {
+    in property <string> label;
+    in property <int> count;
+    in property <bool> selectable;
+    in property <bool> picked;
+    accessible-role: list-item;
+    accessible-id: "row" + root.place;
+    accessible-label: root.label;
+    accessible-item-index: root.index;
+    accessible-item-count: root.count;
+    accessible-item-selectable: root.selectable;
+    accessible-item-selected: root.picked;
+    accessible-action-default => { root.enter(); }
+}

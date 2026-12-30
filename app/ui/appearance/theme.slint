@@ -1,0 +1,181 @@
+export struct Night {
+    bg: color,
+    card: color,
+    ink: color,
+    text: color,
+    soft: color,
+    muted: color,
+    accent-1: color,
+    accent-2: color,
+    on-accent: color,
+    primary: color,
+    on-primary: color,
+}
+
+export global Theme {
+    in property <Night> night;
+    in property <bool> dark: true;
+    in property <color> ink: #ffffff;
+    in property <float> shade: 1;
+    in property <float> lift: 1;
+    in property <float> text-boost: 0;
+    in property <color> bg: #0a0b10;
+    in property <color> bg-low: #06070b;
+    in property <color> bar: #101219;
+    in property <color> raised: #1b1d26;
+    in property <color> raised-2: #23252f;
+    in property <color> text-strong: #ffffff;
+    in property <color> text-primary: #f4f6ff;
+    in property <color> text-secondary: #f4f6ffd1;
+    in property <color> text-muted: #f4f6ff8c;
+    in property <color> danger: #ff8f8a;
+    in property <color> ok: #7ce8a0;
+    in property <color> warn: #f5c96a;
+    in property <color> primary: #ffffff;
+    in property <color> on-primary: #07070b;
+    in property <color> primary-2: #dedede;
+    in property <bool> rtl;
+    out property <image> chev-back: rtl ? @image-url("../icons/chevron-right.svg") : @image-url("../icons/chevron-left.svg");
+    out property <image> chev-next: rtl ? @image-url("../icons/chevron-left.svg") : @image-url("../icons/chevron-right.svg");
+    in property <[color]> back: [#0a0b10, #090a0e, #08090d, #07080c, #06070b];
+    in property <color> accent-1: #7eb4ff;
+    in property <color> accent-2: #4d8cff;
+    in property <color> accent-fill: #4d8cff;
+    out property <color> chart: rich ? accent-1 : accent-fill;
+    in property <color> on-accent: #0a0c12;
+    in property <bool> palette;
+    in property <bool> cover-theme;
+    in property <image> ambient;
+    in property <color> mesh-1;
+    in property <color> mesh-2;
+    in property <string> font: "Segoe UI Variable Display";
+    in property <string> lyrics-font: "Outfit";
+    in property <string> head-font: "Segoe UI Variable Display";
+    in property <bool> head-on;
+    out property <float> head-k: !head-on ? 1 : hifi ? 0.76 : paper ? 1.1 : 1;
+    out property <float> head-s: head-on ? 0 : clear ? 0.5 : 1;
+    out property <int> fw-head: !head-on ? fw-black : hifi || paper ? 400 : fw-black;
+
+    public pure function ink-a(a: float) -> color {
+        return ink.with-alpha(a);
+    }
+    public pure function lh(size: length) -> length {
+        return (Math.round(size / 1px * 2210 / 2048) + Math.round(size / 1px * 514 / 2048)) * 1px;
+    }
+    public pure function lhf(css: float) -> float {
+        return css * 2048 / (2210 + 514);
+    }
+    public pure function head-lhf(css: float) -> float {
+        return !head-on ? lhf(css) : css / (hifi ? 1.422 : mochi ? 1.364 : 1.191);
+    }
+    in property <bool> dyed;
+    public pure function dur(d: duration) -> duration {
+        return dyed || skin == "pixel" ? 0ms : d;
+    }
+    out property <easing> ease-out: cubic-bezier(0.25, 1, 0.5, 1);
+    out property <easing> ease-spring: spring(0.2);
+    out property <easing> ease-pop: spring(0.4);
+    out property <easing> ease-glide: spring(0);
+    in property <bool> entering;
+    in property <bool> still;
+    in property <bool> veils;
+    public pure function fade-in(d: duration) -> duration {
+        return veils ? 0ms : dur(d);
+    }
+    public pure function face(b: brush) -> brush {
+        return skin == "" ? b : transparent;
+    }
+    public pure function btn-ink(def: color, on: bool) -> color {
+        return coral ? (on ? #ffffff : text-primary) : fjord ? (on ? on-accent : text-primary) : pixel ? text-primary
+            : rich ? (!on ? def : clear ? on-primary : mochi ? leaf-ink : hifi ? lamp-soft : text-primary)
+            : skin == "contrast" && on ? on-primary : def;
+    }
+    public pure function cta-ink(def: color) -> color {
+        return clear ? on-primary : hifi ? #1d1407 : mochi ? petal-ink : paper ? bg : def;
+    }
+    public pure function tab-ink(def: color, on: bool) -> color {
+        return !rich || !on ? def : mochi ? leaf-ink : hifi ? lamp-soft : text-strong;
+    }
+    public pure function fade(c: color, p: float) -> color {
+        return c.with-alpha(c.to-hsv().alpha * p);
+    }
+
+    in property <string> skin;
+    in property <string> look;
+    property <bool> square: look == "mono" || look == "gazette" || look == "blueprint";
+    property <bool> brut: look == "brut";
+    out property <bool> clear: look == "glass";
+    out property <bool> hifi: look == "hifi";
+    out property <bool> mochi: look == "mochi";
+    out property <bool> paper: look == "blueprint";
+    out property <bool> rich: clear || hifi || mochi || paper;
+    out property <bool> scenic: rich && glass == 0 && !stage;
+    out property <color> card: clear ? #ffffff.with-alpha(dark ? 0.08 : 0.42) : paper ? transparent : hifi || mochi ? raised : bg;
+    out property <bool> bar-top: brut;
+    in property <bool> tinted;
+    in property <image> frost;
+    out property <color> lamp: tinted ? accent-1.mix(#ffffff, 0.8) : #ffb347;
+    out property <color> lamp-soft: tinted ? accent-1.mix(#ffffff, 0.5) : #ffc778;
+    out property <color> petal: tinted ? accent-1 : dark ? #f3a8b7 : #f5b3c0;
+    out property <color> petal-ink: tinted ? on-accent : #3b181d;
+    out property <color> leaf: tinted ? accent-1 : dark ? #a9bd6b : #a6bb62;
+    out property <color> leaf-ink: tinted ? on-accent : #2b3310;
+    out property <color> crust: dark ? (tinted ? bg.darker(0.5) : #23100f) : tinted ? bar.darker(0.16) : #e3cfae;
+    out property <color> stick: #c69a63;
+    out property <color> trace: text-primary.with-alpha(0.66);
+    out property <length> rim: (paper || hifi) && scenic ? 13px : 0px;
+    out property <length> isle: !scenic ? 0px : mochi ? 14px : clear ? 10px : 0px;
+    out property <length> inset: clear && scenic ? 2px : 0px;
+    out property <length> disc-room: hifi ? 72px : 0px;
+    out property <length> thumb-r: clear ? 14px : hifi ? 2px : mochi ? 24px : 8px * round;
+    out property <length> art-r: clear ? 18px : hifi ? 2px : mochi ? 24px : paper ? 0px : 24px * round;
+    out property <length> line-w: brut ? 2px : 1px;
+    in property <float> glass;
+    property <bool> coral: skin == "coral";
+    property <bool> fjord: skin == "fjord";
+    property <bool> pixel: skin == "pixel";
+    out property <bool> lifts: !fjord && !pixel;
+    out property <brush> sheet: coral || fjord ? raised : pixel ? bar : clear || hifi || mochi ? raised : skin == "contrast" ? bg : @linear-gradient(160deg, raised 0%, bar 100%);
+    out property <length> sheet-r: square ? 0px : mochi ? 30px : clear ? 24px : hifi ? 5px : brut ? 8px : coral ? 10px : fjord ? 8px : pixel ? 0px : 18px;
+    out property <color> sheet-line: clear ? transparent : mochi ? crust : hifi ? groove : paper ? trace : coral || skin == "contrast" ? line : fjord ? edge : pixel ? transparent : ink-a(0.1);
+    out property <brush> sheet-head: clear ? transparent : hifi || mochi ? raised : pixel ? @linear-gradient(90deg, caption-1 0%, caption-2 100%) : skin == "contrast" ? bg : raised;
+    out property <color> sheet-ink: pixel ? #ffffff : text-primary;
+    out property <float> round: square ? 0 : brut ? 0.4 : hifi ? 0.3 : clear ? 1.2 : mochi ? 1.4 : coral ? 0.75 : fjord ? 0.5 : pixel ? 0 : 1;
+    in property <bool> cinema;
+    in property <bool> idle;
+    in property <bool> stage;
+    out property <length> head-h: cinema ? 0px : stage ? 40px : titlebar-h;
+    in-out property <length> win-h: 100000px;
+    in-out property <length> win-w;
+    out property <length> titlebar-h: stage ? 0px : pixel ? 40px : rim > 0px ? 60px : inset > 0px ? 59px : isle > 0px ? 66px : 52px;
+    out property <length> pill: fjord ? 4px : pixel || square ? 0px : hifi ? 4px : brut ? 6px : 999px;
+    out property <length> search-h: coral ? 31px : fjord ? 33px : pixel ? 27px : 39px;
+    out property <length> winbtn-w: pixel ? 26px : 46px;
+    out property <length> card-radius: coral ? 12px : fjord || brut ? 8px : hifi ? 5px : pixel || square ? 0px : mochi ? 30px : clear ? 18px : 20px;
+    out property <int> fw-medium: coral || fjord || pixel || square ? 400 : 500;
+    out property <int> fw-semi: coral || fjord || pixel || look == "mono" ? 400 : clear ? 500 : 600;
+    out property <int> fw-bold: pixel ? 400 : coral || fjord || clear ? 600 : 700;
+    out property <int> fw-heavy: pixel || coral || square || rtl ? 700 : fjord || clear ? 600 : 800;
+    out property <int> fw-black: pixel || coral || square || rtl ? 700 : fjord || clear ? 600 : 900;
+    out property <color> fill: coral ? (dark ? #7878804d : #78788024) : fjord ? (dark ? #ffffff0f : #ffffffcc) : transparent;
+    out property <color> fill-hover: fjord ? (dark ? #ffffff17 : #0000000a) : fill;
+    out property <color> line: coral ? (dark ? #ffffff1a : #0000001a) : fjord ? (dark ? #ffffff14 : #00000014)
+        : brut ? text-primary : clear ? ink-a(0.16) : hifi ? groove
+        : mochi ? ink-a(0.14) : square ? text-primary.with-alpha(look == "mono" ? 0.36 : paper ? 0.5 : 0.24)
+        : skin == "contrast" ? (dark ? #ffffff4d : #0000005c) : transparent;
+    out property <color> groove: dark ? #000000cc : #6f675799;
+    out property <color> groove-lit: dark ? #ffffff1f : #ffffffd9;
+    out property <color> line-strong: dark ? #ffffff8a : #00000073;
+    out property <color> edge: dark ? #00000033 : #00000029;
+    out property <color> layer: dark ? #ffffff08 : #ffffff80;
+    out property <color> under: glass > 0 || skin == "" || rich ? transparent : fjord ? #ffffff.mix(bar, dark ? 0.031 : 0.5) : bg;
+    out property <color> hi: dark ? #9a9a9a : #ffffff;
+    out property <color> lt: dark ? #4c4c4c : #dfdfdf;
+    out property <color> sh: dark ? #262626 : #808080;
+    out property <color> dk: dark ? #000000 : #0a0a0a;
+    out property <color> caption-1: dark ? #10104a : #000080;
+    out property <color> caption-2: dark ? #2a5a92 : #1084d0;
+    out property <color> mark: dark ? #1d3f78 : #000080;
+    out property <color> check: dark ? #4a4a4a : #ffffff;
+    out property <color> tip: dark ? #4a4a2c : #ffffe1;
+}

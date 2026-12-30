@@ -366,7 +366,7 @@ async fn warm_data_sync_id(a: &Auth) -> Option<String> {
     }
     let http = crate::player::client(crate::login_nav::user_agent(), 10, true)?;
     let page = http.get("https://music.youtube.com/");
-    let page = crate::pace::page(page.header("Cookie", a.cookie.as_str())).await?;
+    let page = crate::request_throttle::page(page.header("Cookie", a.cookie.as_str())).await?;
     let id = parse_data_sync_id(&page)?;
     crate::potoken::note_page(&id, &page);
     if let Ok(mut g) = DATASYNC.lock() {
@@ -652,8 +652,8 @@ async fn resolve(
             return Ok(Some(u));
         }
     }
-    if crate::live::is_id(&video_id) {
-        return Ok(crate::live::stream_url(&video_id).await);
+    if crate::live_radio::is_id(&video_id) {
+        return Ok(crate::live_radio::stream_url(&video_id).await);
     }
     if crate::downloads::has_file(&video_id) {
         crate::stream_proxy::ensure_ready().await?;
@@ -719,10 +719,10 @@ async fn get_stream_url_locked(
     }
     let got = find_audio(&video_id, light, now).await;
     if got.is_some() || refused(&video_id, &["blocked", "dead"]) {
-        crate::rules::outcome(got.is_some());
+        crate::youtube_rules::outcome(got.is_some());
     }
     crate::potoken::warm();
-    let live = got.is_none() && crate::live::of_video(&video_id).is_some();
+    let live = got.is_none() && crate::live_radio::of_video(&video_id).is_some();
     let got = match got {
         None if !light && !live && youtube_changed(&video_id) => {
             crate::ytdlp::find(&video_id).await
@@ -798,7 +798,7 @@ async fn usual_audio(video_id: &str, light: bool, now: u64) -> Option<DirectAudi
                 crate::mark(format!("layer innertube {video_id}"));
                 return Some(got);
             }
-            if crate::live::of_video(video_id).is_some() {
+            if crate::live_radio::of_video(video_id).is_some() {
                 return None;
             }
             INNERTUBE_MISS.store(now.max(1), Ordering::SeqCst);
@@ -1188,7 +1188,7 @@ pub async fn yt_search_in(
     let lang = crate::lyrics::Lang::of(lang);
     let spec = player::spec(Client::Web);
     let http = player::client(spec.user_agent, 12, true).ok_or("http client")?;
-    crate::pace::turn().await?;
+    crate::request_throttle::turn().await?;
     let body = json!({
         "context": crate::innertube::context(json!({ "clientName": spec.name, "clientVersion": spec.version, "hl": lang.hl, "gl": lang.gl })),
         "query": query,
@@ -1207,7 +1207,7 @@ pub async fn yt_search_in(
             note_network_failure();
             e.to_string()
         })?;
-    crate::pace::seen(res.status().as_u16());
+    crate::request_throttle::seen(res.status().as_u16());
     if !res.status().is_success() {
         return Err(format!("search http {}", res.status().as_u16()));
     }

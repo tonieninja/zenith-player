@@ -174,7 +174,7 @@ fn begin(ctx: Ctx, paths: Vec<PathBuf>) {
 }
 
 pub async fn uploads_native() -> Result<(), String> {
-    let (ctx, _) = super::native::native()?;
+    let (ctx, _) = super::pages::native()?;
     if ctx.authorization().is_empty() {
         return Err(SESSION_EXPIRED.into());
     }

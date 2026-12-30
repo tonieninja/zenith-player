@@ -87,7 +87,7 @@ async fn get(token: &str, path: &str) -> Result<Value, String> {
         401 => return Err("bad token".into()),
         s => return Err(format!("HTTP {s}")),
     }
-    let raw = crate::rules::body(r, 8 << 20).await?;
+    let raw = crate::youtube_rules::body(r, 8 << 20).await?;
     serde_json::from_slice(&raw).map_err(|e| e.to_string())
 }
 

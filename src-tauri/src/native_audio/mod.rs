@@ -2,10 +2,8 @@
 mod ab_tests;
 mod analysis;
 pub mod blend;
-mod chorus;
 mod clock;
 mod commands;
-pub mod cutoff;
 mod decks;
 mod decode;
 pub(crate) mod dsp;
@@ -18,23 +16,24 @@ mod faad;
 mod fade_tests;
 mod gapless;
 pub mod headless;
+pub mod lossy_detection;
 mod output;
-mod outputs;
+mod pinned_outputs;
 mod plugins;
 mod scene;
 mod sinks;
 mod source;
+pub mod spectrum;
 #[cfg(test)]
 mod tap_tests;
 pub mod tempo;
+mod track_preview;
 mod transport;
-pub mod vis;
 #[cfg_attr(not(windows), path = "vst_none.rs")]
 pub mod vst;
 
 pub use analysis::*;
 use blend::{Blend, Env, Shape};
-pub use chorus::chorus_preview;
 pub use clock::*;
 pub use commands::*;
 pub use decks::*;
@@ -43,7 +42,7 @@ pub use decode::{pcm, sampled_loudness, FileDecoder};
 use decode::{DecCmd, DeckEv};
 pub use dsp::{bass_band, parse_equalizer_apo, peq_gain, NormLevel, PeqBand};
 use output::DeckOut;
-pub use outputs::*;
+pub use pinned_outputs::*;
 pub use plugins::SEGMENTS;
 pub use plugins::{is_private, set_sleep_native, sleep_now};
 pub(crate) use plugins::{missed_listens, scrobble_threshold, set_private};
@@ -56,6 +55,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+pub use track_preview::chorus_preview;
 pub use transport::*;
 
 #[derive(Clone, Serialize, Default)]

@@ -1,11 +1,11 @@
 mod job;
-mod net;
-pub mod parts;
+mod model;
 mod runtime;
+pub mod stems;
 
 pub use job::run_child;
 use job::Worker;
-use net::{Net, NETS};
+use model::{Net, NETS};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -117,7 +117,7 @@ pub(crate) fn swap(url: &str) -> Option<(String, Vec<String>)> {
         .rsplit('/')
         .next()
         .filter(|id| crate::downloads::valid_id(id))?;
-    if let Some((rest, sides)) = parts::open(id) {
+    if let Some((rest, sides)) = stems::open(id) {
         return Some((address(&rest), sides.iter().map(|p| address(p)).collect()));
     }
     if !ON.load(Ordering::SeqCst) {
@@ -343,7 +343,7 @@ pub fn set_limit(mb: u64) -> u64 {
 
 fn drop_unfinished_songs(dir: &Path) {
     let model = |p: &Path| {
-        let mut nets = net::NETS.iter().chain(&net::PARTS);
+        let mut nets = model::NETS.iter().chain(&model::PARTS);
         nets.any(|n| p.file_stem() == Path::new(n.file).file_stem())
     };
     for p in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -527,7 +527,7 @@ mod tests {
     fn a_restart_keeps_a_half_downloaded_model() {
         let dir = std::env::temp_dir().join(format!("zenith-kar-half-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let models = net::NETS.iter().chain(&net::PARTS);
+        let models = model::NETS.iter().chain(&model::PARTS);
         let models: Vec<_> = models
             .map(|n| dir.join(n.file).with_extension("part"))
             .collect();

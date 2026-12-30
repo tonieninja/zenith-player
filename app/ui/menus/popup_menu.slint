@@ -1,0 +1,315 @@
+import { Theme } from "../appearance/theme.slint";
+import { Frost } from "../appearance/style_materials.slint";
+import { Bevel } from "../appearance/style_shapes.slint";
+import { Spinner } from "../widgets/spinner.slint";
+
+export struct MenuItem {
+    key: string,
+    section: string,
+    label: string,
+    hint: string,
+    mark: bool,
+    danger: bool,
+}
+
+export global TrackCtx {
+    callback open(string, int, int, length, length);
+    callback go(string, int, string);
+}
+
+export global Menu {
+    in property <bool> open;
+    in property <bool> handed;
+    in property <int> turn;
+    in property <length> max-h: 260px;
+    in property <string> owner;
+    in property <[MenuItem]> items;
+    in property <length> x;
+    in property <length> y;
+    in property <bool> drop-up;
+    in property <length> min-w: 200px;
+    in property <bool> scrolls;
+    in property <bool> layered;
+    in-out property <int> cur;
+    in property <float> start;
+    in-out property <bool> keys;
+    in property <string> header;
+    in property <bool> header-busy;
+    callback select(string);
+    callback close();
+    callback typed(string) -> bool;
+}
+
+component MenuRow inherits Rectangle {
+    in property <MenuItem> item;
+    in property <bool> head;
+    in property <bool> first;
+    in property <bool> lit;
+    in property <length> avail;
+    callback clicked();
+    callback reveal(length, length);
+    callback hovered();
+    accessible-role: button;
+    accessible-label: root.item.label;
+    accessible-description: root.item.hint;
+    accessible-checkable: root.item.mark;
+    accessible-checked: root.item.mark;
+    accessible-action-default => { root.clicked(); }
+    property <bool> sep: root.item.section == "-";
+    property <length> head-h: !root.head ? 0 : root.sep ? 9px : (root.first ? 6px : 10px) + Theme.lh(11px) + 4px;
+    property <length> mark-w: root.item.mark ? 14px + 12px : 0;
+    property <length> text-w: root.avail - 20px - root.mark-w;
+    property <length> hint-h: root.item.hint != "" ? 2px + hint.preferred-height : 0;
+    property <length> body-h: 8px + Theme.lh(13px) + root.hint-h + 8px;
+    height: root.head-h + root.body-h;
+    preferred-width: max(
+        20px + max(label.preferred-width, root.item.hint != "" ? hint.preferred-width : 0) + root.mark-w,
+        root.head ? sec.preferred-width + 20px : 0);
+    changed lit => {
+        if self.lit {
+            root.reveal(self.y + root.head-h, root.body-h);
+        }
+    }
+    if root.head && root.sep: Rectangle {
+        x: 6px;
+        y: 4px;
+        width: root.width - 12px;
+        height: 1px;
+        background: Theme.ink-a(0.08);
+    }
+    sec := Text {
+        visible: root.head && !root.sep;
+        x: 10px;
+        y: root.first ? 6px : 10px;
+        width: root.width - 20px;
+        text: root.item.section;
+        font-size: 11px;
+        font-weight: Theme.fw-bold;
+        letter-spacing: 0.06 * 11px;
+        color: Theme.text-muted;
+        overflow: elide;
+    }
+    property <bool> empty: root.item.key == "";
+    property <bool> hot: (root.lit || (row.has-hover && !Menu.keys)) && !root.empty;
+    property <bool> sel: root.hot && Theme.skin == "pixel";
+    Rectangle {
+        y: root.head-h;
+        height: root.body-h;
+        border-radius: 8px * Theme.round;
+        background: root.sel ? Theme.mark : root.hot ? Theme.ink-a(row.pressed ? 0.17 : 0.1) : Theme.ink-a(0);
+        animate background { duration: Menu.keys ? 0ms : Theme.dur(100ms); easing: Theme.ease-out; }
+        label := Text {
+            x: 10px;
+            y: 8px;
+            width: root.text-w;
+            height: Theme.lh(13px);
+            text: root.item.label;
+            font-size: root.empty ? 12.5px : 13px;
+            font-weight: root.empty ? 400 : Theme.fw-semi;
+            color: root.sel ? #ffffff : root.empty ? Theme.ink-a(0.5 + Theme.text-boost) : root.item.danger ? Theme.danger
+                : Theme.text-strong;
+            overflow: elide;
+        }
+        hint := Text {
+            visible: root.item.hint != "";
+            x: 10px;
+            y: 8px + Theme.lh(13px) + 2px;
+            width: root.text-w;
+            text: root.item.hint;
+            font-size: 11px;
+            font-weight: Theme.fw-medium;
+            color: root.sel ? #ffffff : Theme.fade(Theme.text-strong, 0.6);
+            wrap: word-wrap;
+        }
+        if root.item.mark: Image {
+            x: parent.width - 10px - 14px;
+            y: (parent.height - 14px) / 2;
+            width: 14px;
+            height: 14px;
+            source: @image-url("../icons/check.svg");
+            colorize: root.sel ? #ffffff : Theme.text-strong;
+        }
+        row := TouchArea {
+            enabled: !root.empty;
+            mouse-cursor: pointer;
+            changed has-hover => {
+                if self.has-hover {
+                    root.hovered();
+                }
+            }
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+export component MenuLayer inherits Rectangle {
+    out property <length> panel-w: clamp(list.preferred-width + 14px + (Menu.scrolls ? 8px : 0), Menu.min-w, max(320px, Menu.min-w));
+    out property <length> panel-h: min(list.preferred-height + 14px, Menu.max-h);
+    property <int> turn: Menu.turn;
+    property <int> count: Menu.items.length;
+    property <bool> fresh;
+    changed turn => {
+        fresh = true;
+        if Menu.open {
+            fl.content-y = -Menu.start * 1px;
+            fs.focus();
+        }
+    }
+    function move(next: int) {
+        fresh = false;
+        Menu.cur = next;
+        Menu.keys = true;
+    }
+    panel := Rectangle {
+        visible: Menu.open;
+        x: Menu.x;
+        y: Menu.drop-up ? Menu.y - root.panel-h : Menu.y;
+        width: root.panel-w;
+        height: root.panel-h;
+        property <string> skin: Theme.skin;
+        border-radius: skin == "coral" ? 10px : skin == "fjord" ? 8px : 12px * Theme.round;
+        background: skin == "coral" || skin == "fjord" || Theme.rich ? Theme.raised : skin == "pixel" ? Theme.bar : skin == "contrast" ? Theme.bg
+            : Theme.raised-2;
+        border-width: skin == "pixel" ? 0 : 1px;
+        border-color: Theme.rich ? Theme.sheet-line : skin == "coral" || skin == "contrast" ? Theme.line : skin == "fjord" ? Theme.edge : Theme.ink-a(0.14);
+        Frost { r: parent.border-radius; }
+        drop-shadow-offset-y: Menu.layered ? 0 : skin == "coral" ? 12px : skin == "fjord" ? 8px : 18px;
+        drop-shadow-blur: Menu.layered ? 0 : skin == "coral" ? 36px : skin == "fjord" ? 16px : 40px;
+        drop-shadow-color: Menu.layered || skin == "pixel" || (skin == "contrast" && !Theme.rich) ? transparent
+            : #000000.with-alpha(skin == "coral" ? 0.4 * Theme.shade + 0.08 : skin == "fjord" ? 0.3 * Theme.shade : 0.55 * Theme.shade);
+        if skin == "pixel": Bevel { }
+        opacity: 0;
+        states [
+            shown when Menu.open && !Menu.layered: {
+                opacity: 1;
+                in {
+                    animate opacity { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                }
+            }
+            still when Menu.open: {
+                opacity: 1;
+            }
+        ]
+        fs := FocusScope {
+            key-pressed(e) => {
+                if e.text == Key.Escape || e.text == Key.Tab {
+                    Menu.close();
+                    return accept;
+                }
+                if e.text == Key.DownArrow {
+                    root.move(root.fresh && !Menu.keys && !Menu.items[Menu.cur].mark ? Menu.cur : Math.mod(Menu.cur + 1, root.count));
+                    return accept;
+                }
+                if e.text == Key.UpArrow {
+                    root.move(Menu.cur < 0 ? root.count - 1 : Math.mod(Menu.cur - 1 + root.count, root.count));
+                    return accept;
+                }
+                if e.text == Key.Home {
+                    root.move(0);
+                    return accept;
+                }
+                if e.text == Key.End {
+                    root.move(root.count - 1);
+                    return accept;
+                }
+                if e.text == " " && Menu.typed(e.text) {
+                    return accept;
+                }
+                if (e.text == Key.Return || e.text == " ") && Menu.cur >= 0 && Menu.cur < root.count {
+                    Menu.select(Menu.items[Menu.cur].key);
+                    return accept;
+                }
+                if !e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta && Menu.typed(e.text) {
+                    return accept;
+                }
+                reject
+            }
+        }
+        TouchArea {
+            scroll-event => { accept }
+        }
+        fl := Flickable {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            content-height: list.preferred-height + 12px;
+            list := VerticalLayout {
+                x: 6px;
+                y: 6px;
+                width: fl.width - 12px - (Menu.scrolls ? 8px : 0);
+                if Menu.header != "": HorizontalLayout {
+                    height: 8px + Theme.lh(12.5px) + 8px;
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    if Menu.header-busy: Spinner {
+                        y: (parent.height - 14px) / 2;
+                        size: 14px;
+                        tone: Theme.text-muted;
+                    }
+                    Text {
+                        text: Menu.header;
+                        font-size: 12.5px;
+                        font-weight: Theme.fw-semi;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                for item[i] in Menu.items: MenuRow {
+                    item: item;
+                    head: item.section != "" && (i == 0 || Menu.items[i - 1].section != item.section);
+                    first: i == 0;
+                    lit: Menu.keys && Menu.cur == i;
+                    avail: list.width;
+                    clicked => { Menu.select(item.key); }
+                    hovered => {
+                        root.fresh = false;
+                        Menu.keys = false;
+                        Menu.cur = i;
+                    }
+                    reveal(top, h) => {
+                        if top + 6px + fl.content-y < 0 {
+                            fl.content-y = -(top + 6px);
+                        } else if top + 6px + h + fl.content-y > fl.height {
+                            fl.content-y = fl.height - top - 6px - h;
+                        }
+                    }
+                }
+            }
+        }
+        if Menu.scrolls: Rectangle {
+            property <length> track: parent.height - 2px;
+            property <length> len: max(self.track * fl.height / fl.content-height, 20px);
+            property <length> pos: (self.track - self.len) * (-fl.content-y) / max(1px, fl.content-height - fl.height);
+            x: parent.width - 1px - 8px;
+            y: 1px;
+            width: 8px;
+            height: self.track;
+            Rectangle {
+                x: 2px;
+                y: parent.pos + 2px;
+                width: 4px;
+                height: parent.len - 4px;
+                border-radius: 2px;
+                background: Theme.ink-a(sa.has-hover || sa.pressed ? 0.28 : 0.14);
+                animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            }
+            sa := TouchArea {
+                property <length> grab;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down {
+                        self.grab = self.mouse-y - parent.pos;
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        fl.content-y = -clamp((self.mouse-y - self.grab) / max(1px, parent.track - parent.len), 0, 1)
+                            * (fl.content-height - fl.height);
+                    }
+                }
+            }
+        }
+    }
+}

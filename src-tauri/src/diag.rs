@@ -408,7 +408,7 @@ fn source_of(src: &str) -> &'static str {
 }
 
 pub fn refusals() -> String {
-    let [limit, denied, bot] = crate::pace::refusals();
+    let [limit, denied, bot] = crate::request_throttle::refusals();
     format!("429: {limit} · 403: {denied} · bot: {bot}")
 }
 

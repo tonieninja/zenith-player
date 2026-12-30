@@ -261,7 +261,7 @@ pub fn current_track() -> Value {
 pub(super) fn on_air() -> bool {
     current_track()["id"]
         .as_str()
-        .is_some_and(crate::live::is_id)
+        .is_some_and(crate::live_radio::is_id)
 }
 
 pub fn plan_value(key: &str) -> Value {

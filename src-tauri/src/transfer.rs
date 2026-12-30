@@ -220,7 +220,7 @@ pub fn transfer_load() -> Result<Option<String>, String> {
 pub fn transfer_save(body: Option<String>) -> Result<(), String> {
     let path = progress_file()?;
     let done = match body {
-        Some(b) => crate::fsx::write_atomic(&path, b.as_bytes()),
+        Some(b) => crate::fs_util::write_atomic(&path, b.as_bytes()),
         None => std::fs::remove_file(&path).or_else(|e| match e.kind() {
             std::io::ErrorKind::NotFound => Ok(()),
             _ => Err(e),

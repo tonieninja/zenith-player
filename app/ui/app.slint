@@ -1,79 +1,79 @@
-import { Theme } from "theme.slint";
-import { KeyArea } from "press.slint";
+import { Theme } from "appearance/theme.slint";
+import { KeyArea } from "widgets/press_area.slint";
 export { Theme }
-import { Fly } from "fly.slint";
+import { Fly } from "player/cover_animation.slint";
 export { Fly }
-export { LyricTile, TextTile } from "tiles.slint";
-export { MiniWindow } from "mini.slint";
-export { QuickWindow, QuickRow } from "quick.slint";
-export { LyricsWindow } from "overlay.slint";
-import { Menu, MenuItem, MenuLayer, TrackCtx } from "menu.slint";
+export { LyricTile, TextTile } from "widgets/offscreen_tiles.slint";
+export { MiniWindow } from "window/mini_player.slint";
+export { QuickWindow, QuickRow } from "window/popup_window.slint";
+export { LyricsWindow } from "lyrics/desktop_overlay.slint";
+import { Menu, MenuItem, MenuLayer, TrackCtx } from "menus/popup_menu.slint";
 export { Menu, MenuItem, TrackCtx }
-import { Pages } from "feed.slint";
+import { Pages } from "widgets/card_shelves.slint";
 export { Pages }
-import { Vis } from "playerview.slint";
+import { Vis } from "player/now_playing.slint";
 export { Vis }
-export { Tray } from "tray.slint";
-export { Rail, RailRow, RailTile } from "rail.slint";
-import { Lic, LicenseLayer } from "license.slint";
+export { Tray } from "window/tray.slint";
+export { Rail, RailRow, RailTile } from "lyrics/scroller.slint";
+import { Lic, LicenseLayer } from "settings/licenses.slint";
 export { Lic }
-import { Upd, UpdNote, UpdateLayer } from "update.slint";
+import { Upd, UpdNote, UpdateLayer } from "dialogs/app_update.slint";
 export { Upd, UpdNote }
-import { Form, FormField, FormPair, FormLayer } from "form.slint";
+import { Form, FormField, FormPair, FormLayer } from "dialogs/form_dialog.slint";
 export { Form, FormField, FormPair }
-import { Onb, OnbChoice, OnboardingLayer, TourLayer, TourRect } from "onboarding.slint";
+import { Onb, OnbChoice, OnboardingLayer, TourLayer, TourRect } from "dialogs/onboarding.slint";
 export { Onb, OnbChoice }
-import { Pm, PmList, PmTrack, PlaylistsLayer } from "playlists.slint";
+import { Pm, PmList, PmTrack, PlaylistsLayer } from "library/playlist_manager.slint";
 export { Pm, PmList, PmTrack }
-import { Mv, MvOffer, MvLine, MvOpt, MvDoubt, MoveLayer } from "move.slint";
+import { Mv, MvOffer, MvLine, MvOpt, MvDoubt, MoveLayer } from "library/music_transfer.slint";
 export { Mv, MvOffer, MvLine, MvOpt, MvDoubt }
-import { PlayerBar, Now } from "player.slint";
-import { Sidebar, Brand, Pls, PlRow } from "sidebar.slint";
-import { Tr, Nav, Keys } from "shell.slint";
-import { SearchBox, Find, SuggestList, SuggestRow, SuggestRun } from "search.slint";
-import { HomeView, Home, Card, Shelf } from "home.slint";
-import { Recent, RecentTile } from "recent.slint";
-import { Bell, BellRow, BellLayer } from "bell.slint";
-import { Rhythm, RhythmDay, RhythmMonth, RecapHour } from "rhythm.slint";
+import { PlayerBar, Now } from "player/player_bar.slint";
+import { Sidebar, Brand, Pls, PlRow } from "window/sidebar.slint";
+import { Tr, Nav, Keys } from "window/shell.slint";
+import { SearchBox, Find, SuggestList, SuggestRow, SuggestRun } from "views/search_box.slint";
+import { HomeView, Home, Card, Shelf } from "views/home.slint";
+import { Recent, RecentTile } from "views/recently_played.slint";
+import { Bell, BellRow, BellLayer } from "notifications/bell_panel.slint";
+import { Rhythm, RhythmDay, RhythmMonth, RecapHour } from "views/listening_calendar.slint";
 export { Recent, RecentTile, Bell, BellRow, Rhythm, RhythmDay, RhythmMonth }
-import { ResultsView, Results, ResultItem, SearchFix } from "results.slint";
-import { ExploreView, Explore, Rack, GridRow, MoodGroup, MoodTile } from "explore.slint";
-import { BrowseView, Browse, Section, BrowseRow } from "browse.slint";
-import { CollView, Coll } from "collection.slint";
-import { RecapView, Recap, RecapTile, RecapRow } from "recap.slint";
+import { ResultsView, Results, ResultItem, SearchFix } from "views/search_results.slint";
+import { ExploreView, Explore, Rack, GridRow, MoodGroup, MoodTile } from "views/explore.slint";
+import { BrowseView, Browse, Section, BrowseRow } from "views/browse.slint";
+import { CollView, Coll } from "views/collection.slint";
+import { RecapView, Recap, RecapTile, RecapRow } from "views/recap.slint";
 export { Recap, RecapTile, RecapRow, RecapHour }
-import { PickLayer, Pick } from "pick.slint";
+import { PickLayer, Pick } from "appearance/font_color_picker.slint";
 export { Pick }
-import { StudioLayer, Studio, StudioRow } from "studio.slint";
+import { StudioLayer, Studio, StudioRow } from "lyrics/editor.slint";
 export { Studio, StudioRow }
-import { RadioLayer, RadioMany, RadioHit } from "artistradio.slint";
+import { RadioLayer, RadioMany, RadioHit } from "player/artist_radio.slint";
 export { RadioMany, RadioHit }
-import { Song } from "feed.slint";
-import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "playerview.slint";
-import { Queue, QRow, QueueLayer } from "queue.slint";
-import { Rows, Hearts } from "rows.slint";
+import { Song } from "widgets/card_shelves.slint";
+import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "player/now_playing.slint";
+import { Queue, QRow, QueueLayer } from "player/queue.slint";
+import { Rows, Hearts } from "widgets/list_row.slint";
 export { Rows, Hearts }
-import { Toasts, ToastRow, ToastHost } from "toast.slint";
-import { Nerd, NerdRow, NerdPanel } from "nerd.slint";
-import { Tips, TipLayer, WithTip } from "tip.slint";
-import { Radio } from "radio.slint";
+import { Toasts, ToastRow, ToastHost } from "notifications/toast.slint";
+import { Nerd, NerdRow, NerdPanel } from "player/playback_stats.slint";
+import { Tips, TipLayer, WithTip } from "widgets/tooltip.slint";
+import { Radio } from "player/radio_tuning.slint";
 export { Nerd, NerdRow, Tips, Radio }
-import { EffectsPanel, Fx } from "effects.slint";
-import { Settings, SetRow, SetGroup, SetItem, SetHit, SetSource, RowsCard } from "settings.slint";
-import { SettingsView } from "settings_look.slint";
-import { PickSet, PickOpt } from "picks.slint";
+import { EffectsPanel, Fx } from "player/effects.slint";
+import { Settings, SetRow, SetGroup, SetItem, SetHit, SetSource, RowsCard } from "settings/setting_rows.slint";
+import { SettingsView } from "settings/settings_page.slint";
+import { PickSet, PickOpt } from "appearance/preview_tiles.slint";
 export { PickSet, PickOpt }
-import { MonoLine } from "mono.slint";
+import { MonoLine } from "widgets/monospace_text.slint";
 export { SetHit, SetSource, MonoLine }
-import { Top, LoginBusyLayer } from "topbar.slint";
+import { Top, LoginBusyLayer } from "window/top_bar.slint";
 export { Top }
-import { LibraryView, Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, LibDialogLayer } from "library.slint";
-import { SkinButton, MainColumn, PixelFrame } from "skin.slint";
-import { Scene, RichHead, Pane, PaneCorners, Frost } from "skins.slint";
+import { LibraryView, Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, LibDialogLayer } from "library/library.slint";
+import { SkinButton, MainColumn, PixelFrame } from "appearance/style_shapes.slint";
+import { Scene, RichHead, Pane, PaneCorners, Frost } from "appearance/style_materials.slint";
 export { Pane }
 export { Browse, Section, BrowseRow, Coll, Song, Settings, SetRow, SetGroup, SetItem }
 export { Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, Pls, PlRow }
-export { Episode } from "episode.slint";
+export { Episode } from "player/episode.slint";
 export { Now, Brand, Tr, Nav, Keys, Find, Fx, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, SearchFix, Explore, Rack, GridRow, MoodGroup, MoodTile, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
 
 component Pill inherits Rectangle {
@@ -221,20 +221,20 @@ component Corners inherits Rectangle {
         width: 3 * Theme.winbtn-w;
         height: 36px;
         WinButton {
-            icon: @image-url("icons/minus@2.25.svg");
+            icon: @image-url("icons/minus-thick.svg");
             size: 14px;
             tip: Tr.get("winMinimize", Tr.rev);
             clicked => { root.minimize(); }
         }
         WinButton {
-            icon: root.is-max ? @image-url("icons/maximize-2@2.25.svg") : @image-url("icons/square@2.25.svg");
+            icon: root.is-max ? @image-url("icons/maximize-2-thick.svg") : @image-url("icons/square-thick.svg");
             size: root.is-max ? 13px : 12px;
             tip: Tr.get(root.is-max ? "winRestore" : "winMaximize", Tr.rev);
             hover-in: root.max-hover;
             clicked => { root.toggle-maximize(); }
         }
         WinButton {
-            icon: @image-url("icons/x@2.25.svg");
+            icon: @image-url("icons/x-thick.svg");
             size: 15px;
             danger: true;
             tip: Tr.get("winClose", Tr.rev);
@@ -364,20 +364,20 @@ component TitleBar inherits Rectangle {
             padding-left: 4px;
             spacing: skin == "pixel" ? 2px : 0;
             WinButton {
-                icon: @image-url("icons/minus@2.25.svg");
+                icon: @image-url("icons/minus-thick.svg");
                 size: 14px;
                 tip: Tr.get("winMinimize", Tr.rev);
                 clicked => { root.minimize(); }
             }
             maxbtn := WinButton {
-                icon: root.is-max ? @image-url("icons/maximize-2@2.25.svg") : @image-url("icons/square@2.25.svg");
+                icon: root.is-max ? @image-url("icons/maximize-2-thick.svg") : @image-url("icons/square-thick.svg");
                 size: root.is-max ? 13px : 12px;
                 tip: Tr.get(root.is-max ? "winRestore" : "winMaximize", Tr.rev);
                 hover-in: root.max-hover;
                 clicked => { root.toggle-maximize(); }
             }
             WinButton {
-                icon: @image-url("icons/x@2.25.svg");
+                icon: @image-url("icons/x-thick.svg");
                 size: 15px;
                 danger: true;
                 reach: Theme.rim + root.tuck;

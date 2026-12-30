@@ -243,7 +243,7 @@ async fn cut_off() {
 }
 
 async fn heard(id: &str, any: bool) -> Option<String> {
-    crate::heard::file(id, any)?;
+    crate::played_cache::file(id, any)?;
     crate::stream_proxy::ensure_ready().await.ok()?;
     crate::stream_proxy::offline_url(id)
 }
@@ -272,7 +272,7 @@ fn mark_started(id: &str, i: usize, listened: f64) {
     });
     let (track, from) = h(|h| (h.plan["queue"][i].clone(), h.plan["playingFromId"].clone()));
     plugins::track_started(&track, from.as_str());
-    crate::live::played(id);
+    crate::live_radio::played(id);
     save_state();
     announce(true);
     extend_radio();
@@ -306,7 +306,7 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
         Some(u) => Some(u),
         None => resolve(&id).await,
     };
-    if let Some(t) = crate::live::of_video(&id).filter(|_| url.is_none() && !overtaken()) {
+    if let Some(t) = crate::live_radio::of_video(&id).filter(|_| url.is_none() && !overtaken()) {
         h(|h| {
             spotify::swap(&mut h.plan, &id, &t);
             h.queue_rev += 1;
@@ -350,7 +350,7 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
     }
     let replaced = url.is_some();
     let from = url.clone();
-    let live = crate::live::is_id(&id);
+    let live = crate::live_radio::is_id(&id);
     let wanted = || starting().filter(|_| !live);
     let at = wanted().unwrap_or(0.0);
     let started = match url {
@@ -374,9 +374,9 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
             }
             let played = play().await;
             let bad_copy = played.as_ref().is_err_and(|e| e == "decode error")
-                && crate::heard::file(&id, true).is_some();
+                && crate::played_cache::file(&id, true).is_some();
             if bad_copy && !overtaken() {
-                crate::heard::forget(&id);
+                crate::played_cache::forget(&id);
                 return Box::pin(start_index(i, 0.0, None)).await;
             }
             played.is_ok()
@@ -836,7 +836,8 @@ pub fn on_tick(s: &Snapshot) {
             if fading {
                 crate::rt::spawn(listen_ahead(u.clone(), next));
             }
-        } else if let Some(id) = h(|h| track_id(&h.plan, next)).filter(|id| !crate::live::is_id(id))
+        } else if let Some(id) =
+            h(|h| track_id(&h.plan, next)).filter(|id| !crate::live_radio::is_id(id))
         {
             crate::rt::spawn(async move {
                 let id = clips::settle(next).await.unwrap_or(id);
@@ -972,7 +973,7 @@ fn take_play(listened: f64) -> Option<crate::db::PlayIn> {
     let track = h(|h| h.plan["queue"][index(&h.plan)].clone());
     let s = |k: &str| track[k].as_str().unwrap_or("").to_string();
     let silent = |id: &str| crate::spotify_catalog::is_id(id) && !crate::spotify_source::has(id);
-    let foreign = |id: &str| silent(id) || crate::live::is_id(id);
+    let foreign = |id: &str| silent(id) || crate::live_radio::is_id(id);
     let keep = plugins::keeps_history() && !foreign(&s("id"));
     let play = keep.then(|| crate::db::PlayIn {
         video_id: s("id"),
@@ -1232,15 +1233,15 @@ pub fn switch_dub(dub: &str) {
     let Some(id) = id else {
         return;
     };
-    let was = crate::dubs::chosen(&id);
-    crate::dubs::choose(&id, dub);
+    let was = crate::dubbing::chosen(&id);
+    crate::dubbing::choose(&id, dub);
     manual();
     let manual = MANUAL.load(Ordering::SeqCst);
     spawn_now(async move {
-        crate::heard::forget(&id);
+        crate::played_cache::forget(&id);
         let url = crate::stream::get_stream_url(id.clone(), Some(true)).await;
         let Some(url) = url.ok().flatten() else {
-            crate::dubs::choose(&id, was.as_deref().unwrap_or(""));
+            crate::dubbing::choose(&id, was.as_deref().unwrap_or(""));
             let kind = crate::stream::stream_last_failure(Some(id.clone()));
             return tell_failed(&id, kind.as_deref(), true);
         };
@@ -1293,7 +1294,8 @@ pub fn load_paused(i: usize) {
         h.resume = None;
         (track_id(&h.plan, i), MANUAL.load(Ordering::SeqCst))
     });
-    let Some(id) = id.filter(|id| crate::cast::live().is_none() && !crate::live::is_id(id)) else {
+    let Some(id) = id.filter(|id| crate::cast::live().is_none() && !crate::live_radio::is_id(id))
+    else {
         return;
     };
     crate::rt::spawn(async move {

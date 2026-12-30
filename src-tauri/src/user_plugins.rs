@@ -1,4 +1,4 @@
-use crate::js_box::{Engine, Limits};
+use crate::js_sandbox::{Engine, Limits};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -222,7 +222,7 @@ fn enabled(root: &Path) -> Vec<String> {
 
 fn save_enabled(root: &Path, ids: &[String]) -> Result<(), String> {
     std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
-    crate::fsx::write_atomic(&root.join("enabled.json"), json!(ids).to_string())
+    crate::fs_util::write_atomic(&root.join("enabled.json"), json!(ids).to_string())
         .map_err(|e| e.to_string())
 }
 
@@ -276,7 +276,7 @@ impl Host {
             return;
         }
         let text = Value::Object(lock(&st.map).clone()).to_string();
-        if let Err(e) = crate::fsx::write_atomic(&st.path, text) {
+        if let Err(e) = crate::fs_util::write_atomic(&st.path, text) {
             st.dirty.store(true, Ordering::Relaxed);
             set_error(&self.id, Some(format!("storage: {e}")));
         }
@@ -709,7 +709,7 @@ pub fn set_setting(id: String, key: &str, value: Value) -> Result<Vec<PluginInfo
     let dir = root.join(&m.id);
     let mut all = chosen(&dir, &m);
     all.insert(key.into(), value);
-    crate::fsx::write_atomic(&dir.join(CHOSEN), json!(all).to_string())
+    crate::fs_util::write_atomic(&dir.join(CHOSEN), json!(all).to_string())
         .map_err(|e| e.to_string())?;
     wait_reloaded(reload(Some(&id)));
     Ok(infos(&root))

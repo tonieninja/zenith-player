@@ -439,7 +439,7 @@ fn download(b: &Buf, url: &str) {
         let mut d = b.lock();
         (d.key, d.mime) = (Some(t.key), "audio/ogg".into());
     }
-    let live = crate::live::is_id(url.rsplit('/').next().unwrap_or(""));
+    let live = crate::live_radio::is_id(url.rsplit('/').next().unwrap_or(""));
     let mut tries = 0u64;
     let mut from = 0u64;
     loop {
@@ -456,7 +456,7 @@ fn download(b: &Buf, url: &str) {
                 crate::diag::debug("[zaudio] download complete".into());
                 b.cv.notify_all();
                 if let Some(whole) = b.fork() {
-                    crate::heard::keep(url, whole.len().unwrap_or(0), Reader::new(whole));
+                    crate::played_cache::keep(url, whole.len().unwrap_or(0), Reader::new(whole));
                 }
                 return;
             }

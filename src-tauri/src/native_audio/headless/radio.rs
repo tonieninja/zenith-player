@@ -95,7 +95,7 @@ pub(super) fn late_radio() {
 }
 
 async fn radio_after(id: &str, seed: &Value, cfg: &Value) -> Result<Vec<Value>, String> {
-    if crate::live::is_id(id) {
+    if crate::live_radio::is_id(id) {
         return Ok(Vec::new());
     }
     let mut id = id.to_string();

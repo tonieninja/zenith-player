@@ -21,7 +21,7 @@ pub fn webm_to_ogg(src: &Path, dst: &Path, tags: &Tags) -> Result<(), String> {
     let mss = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
     let mut hint = Hint::new();
     hint.with_extension("webm");
-    let mut fmt = crate::probe::get()
+    let mut fmt = crate::format_probe::get()
         .format(
             &hint,
             mss,
@@ -277,7 +277,7 @@ fn lyrics_tag(path: &Path) -> Option<String> {
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
     }
-    let mut probed = crate::probe::get()
+    let mut probed = crate::format_probe::get()
         .format(
             &hint,
             mss,
@@ -358,7 +358,7 @@ mod tests {
     fn broken_boxes_never_panic() {
         let moof = b"\0\0\0\x24moof\0\0\0\x1ctraf\0\0\0\x14tfhd\0\0\0\x01\0\0\0\x01\0\0\0\0";
         assert!(absolute_fragment_offsets(moof));
-        crate::mangled::bytes(&[moof.to_vec()], |b| {
+        crate::malformed_input_tests::bytes(&[moof.to_vec()], |b| {
             absolute_fragment_offsets(b);
         });
     }

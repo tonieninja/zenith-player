@@ -1,4 +1,4 @@
-use super::net::{by_id, half, split, write_floats, Model, Net, SR};
+use super::model::{by_id, half, split, write_floats, Model, Net, SR};
 use super::runtime::{self, Engine};
 use crate::audio_export::mp3_from_blocks;
 use std::cell::RefCell;
@@ -196,7 +196,7 @@ pub fn run_child() -> bool {
     if a.get(1).map(String::as_str) != Some(FLAG) {
         return false;
     }
-    crate::harden::no_children();
+    crate::process_limits::no_children();
     #[cfg(windows)]
     yield_the_card();
     if let Some(dir) = a.get(6) {
@@ -325,7 +325,7 @@ fn halves(
 
 #[cfg(test)]
 mod tests {
-    use super::super::net::NETS;
+    use super::super::model::NETS;
     use super::*;
 
     #[test]
@@ -353,7 +353,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("zenith-kjob-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("a.in.part");
-        let tone = super::super::net::tests::sine(3.0, 220.0);
+        let tone = super::super::model::tests::sine(3.0, 220.0);
         write_floats(&mut File::create(&src).unwrap(), &tone).unwrap();
         let (back, voc) = (dir.join("a.part"), dir.join("a.voc.part"));
         let job = format!("{}\t{}\t{}", src.display(), back.display(), voc.display());

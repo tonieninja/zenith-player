@@ -229,7 +229,7 @@ async fn ask(feed: &str, current: &str, key: &str) -> Found {
     if !res.status().is_success() {
         return Err(format!("update feed HTTP {}", res.status()));
     }
-    let m = crate::rules::body(res, 1 << 20).await?;
+    let m = crate::youtube_rules::body(res, 1 << 20).await?;
     let m = serde_json::from_slice(&m).map_err(|e| e.to_string())?;
     Ok(offer(m, current, key))
 }
@@ -497,7 +497,7 @@ pub fn apply_on_exit() {
 }
 
 fn verified(file: &Path, sha: &[u8; 32]) -> Result<(), String> {
-    if crate::fsx::sha256(file).map_err(|e| e.to_string())? == *sha {
+    if crate::fs_util::sha256(file).map_err(|e| e.to_string())? == *sha {
         Ok(())
     } else {
         Err("staged update changed on disk".into())

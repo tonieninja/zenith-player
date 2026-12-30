@@ -38,7 +38,7 @@ fn shot_on_start(window: &AppWindow) {
         let Some(w) = weak.upgrade() else { return };
         #[cfg(windows)]
         if let Some(h) = hwnd(w.window()) {
-            if let Err(e) = zenith::shot::window(h, &path) {
+            if let Err(e) = zenith::diagnostics::screenshot::window(h, &path) {
                 eprintln!("zrzut: {e}");
             }
         }
@@ -48,7 +48,7 @@ fn shot_on_start(window: &AppWindow) {
 }
 
 #[cfg(all(windows, not(feature = "soft-rail")))]
-fn lyrics_demo(window: &AppWindow, t: &zenith::theme::Tokens) {
+fn lyrics_demo(window: &AppWindow, t: &zenith::appearance::theme::Tokens) {
     if std::env::var("ZENITH_LYRICS_DEMO").is_err() {
         return;
     }
@@ -69,7 +69,7 @@ fn lyrics_demo(window: &AppWindow, t: &zenith::theme::Tokens) {
             content * 0.4 * scale,
             (lh - 52.0 - bar - 90.0) * scale,
         ];
-        let style = zenith::lyricsheet::Style {
+        let style = zenith::lyrics::line_layout::Style {
             family: "Outfit".into(),
             font: (lw * 0.0215).clamp(18.0, 26.0),
             boost: 0.0,
@@ -85,22 +85,22 @@ fn lyrics_demo(window: &AppWindow, t: &zenith::theme::Tokens) {
             glows: true,
             dim: None,
         };
-        let comp = match zenith::layers::windows::shared(h) {
+        let comp = match zenith::graphics::layers::windows::shared(h) {
             Ok(c) => c,
             Err(e) => return eprintln!("kompozytor: {e}"),
         };
-        let mut rail = match zenith::lyrics::Rail::new(comp, h, rect, scale, style) {
+        let mut rail = match zenith::lyrics::scroller_windows::Rail::new(comp, h, rect, scale, style) {
             Ok(r) => r,
             Err(e) => return eprintln!("szyna: {e}"),
         };
         let lines = (1..=30)
-            .map(|n| zenith::lyricsview::Verse {
-                text: if n % 3 == 0 { zenith::karaoke::DOTS.into() } else { format!("Wiersz próbny numer {n}") },
+            .map(|n| zenith::lyrics::view::Verse {
+                text: if n % 3 == 0 { zenith::lyrics::karaoke::DOTS.into() } else { format!("Wiersz próbny numer {n}") },
                 ..Default::default()
             })
             .collect();
         let timing = (0..30)
-            .map(|n| zenith::karaoke::Timing {
+            .map(|n| zenith::lyrics::karaoke::Timing {
                 start: f64::from(n) * 4.0,
                 end: f64::from(n + 1) * 4.0,
                 words: match n % 3 {
@@ -139,9 +139,9 @@ fn on_event(event: &str, payload: &serde_json::Value) {
         return;
     };
     if event == engine::SHOW {
-        zenith::tray::bring_up(&w);
+        zenith::window::tray::bring_up(&w);
     } else {
-        zenith::shell::on_event(&w, event, payload);
+        zenith::window::shell::on_event(&w, event, payload);
     }
 }
 
@@ -173,11 +173,11 @@ fn start_queue() {
 
 fn resume() {
     use zenith_player_lib::native_audio::headless;
-    let keeps = |key: &str| zenith::plugin_opts::flag(key, true);
+    let keeps = |key: &str| zenith::settings::plugin_options::flag(key, true);
     if keeps("zenith_remember_queue") {
         if let Some(was) = headless::resume_saved() {
             if !keeps("zenith_remember_shuffle") {
-                zenith::play::forget_shuffle();
+                zenith::player::play_actions::forget_shuffle();
             }
             let play = match zenith_player_lib::prefs::value("zenith_queue_start").as_deref() {
                 Some("play") => true,
@@ -205,13 +205,13 @@ fn close(window: &AppWindow, tray: bool) {
     use zenith::settings::{plugin_on, set_plugin_on};
     const ASKED: &str = "zenith_tray_close_asked";
     static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-    zenith::place::save(window);
+    zenith::window::placement::save(window);
     if !tray || !plugin_on("system-tray") {
-        return zenith::shell::quit();
+        return zenith::window::shell::quit();
     }
-    if !zenith::tray::reachable() {
+    if !zenith::window::tray::reachable() {
         if window.window().is_minimized() {
-            return zenith::shell::quit();
+            return zenith::window::shell::quit();
         }
         zenith_player_lib::diag::warn("[zenith] the taskbar runs as administrator and refused the tray icon".into());
         return window.window().set_minimized(true);
@@ -226,7 +226,7 @@ fn close(window: &AppWindow, tray: bool) {
             ok: t.get("trayCloseKeep").into(),
             ..Default::default()
         };
-        zenith::tray::bring_up(window);
+        zenith::window::tray::bring_up(window);
         let shown = zenith::library::ask_free(ask, move |w, which| {
             zenith_player_lib::prefs::put(ASKED, "1");
             if which == 0 {
@@ -238,30 +238,30 @@ fn close(window: &AppWindow, tray: bool) {
             return;
         }
     }
-    zenith::tray::put_away(window);
+    zenith::window::tray::put_away(window);
 }
 
 fn main() -> Result<(), slint::PlatformError> {
-    zenith::harden::start();
-    if zenith_player_lib::run_child() || zenith::potoken::run_child() || zenith::signin::run_child() {
+    zenith::platform::process_startup::start();
+    if zenith_player_lib::run_child() || zenith::account::po_token::run_child() || zenith::account::sign_in::run_child() {
         return Ok(());
     }
     #[cfg(windows)]
-    if zenith::video_card::run_child() {
+    if zenith::video::gpu_player::run_child() {
         return Ok(());
     }
     #[cfg(windows)]
-    zenith::harden::read_ahead();
+    zenith::platform::process_startup::read_ahead();
     if let Some(pid) = std::env::var("ZENITH_WAIT_PID")
         .ok()
         .and_then(|p| p.parse().ok())
     {
-        zenith_player_lib::single::wait_exit(pid);
+        zenith_player_lib::single_instance::wait_exit(pid);
     }
     zenith_player_lib::prepare(engine::ID);
     zenith_player_lib::safe_mode_begin(engine::ID);
     let window = AppWindow::new()?;
-    let first = zenith_player_lib::single::claim(
+    let first = zenith_player_lib::single_instance::claim(
         engine::ID,
         Box::new(|args, cwd| {
             let _ = slint::invoke_from_event_loop(move || {
@@ -278,117 +278,117 @@ fn main() -> Result<(), slint::PlatformError> {
     let _ = slint::set_xdg_app_id(std::env::var("FLATPAK_ID").unwrap_or_else(|_| "Zenith".into()));
     WINDOW.with(|w| *w.borrow_mut() = window.as_weak());
     #[cfg(target_os = "macos")]
-    zenith::mac::install(|| on_event(engine::SHOW, &serde_json::Value::Null));
+    zenith::platform::macos::install(|| on_event(engine::SHOW, &serde_json::Value::Null));
     let args: Vec<String> = std::env::args().collect();
     engine::start(on_event);
     zenith_player_lib::potoken::start();
     zenith_player_lib::ytdlp::start();
     zenith_player_lib::backup_start(zenith::settings::daily_backup_failed);
     zenith::account::boot();
-    zenith::update::boot();
+    zenith::dialogs::app_update::boot();
     zenith::settings::from_system();
     i_slint_backend_winit::set_zoom(zenith::settings::saved_zoom());
     zenith::settings::apply_side();
-    zenith::skin::warm_fonts();
+    zenith::appearance::window_style::warm_fonts();
     let tokens = zenith::appearance::install(&window);
-    zenith::app_icon::install(&window);
-    zenith::shell::install(&window);
-    zenith::flight::install(&window);
-    zenith::keys::install(&window);
+    zenith::appearance::app_icon::install(&window);
+    zenith::window::shell::install(&window);
+    zenith::graphics::cover_animation::install(&window);
+    zenith::input::shortcuts::install(&window);
     zenith::settings::apply_panel_gap(&window);
     zenith::settings::keep_on_top(&window);
-    zenith::home::install(&window);
-    zenith::recent::install(&window);
-    zenith::bell::install(&window);
-    zenith::explore::install(&window);
-    zenith::recap::install(&window);
-    zenith::rhythm::install(&window);
-    zenith::artist_radio::install(&window);
-    zenith::pick::install(&window);
-    zenith::studio::install(&window);
-    zenith::playerview::install(&window);
-    zenith::favorites::install(&window);
-    zenith::results::install(&window);
-    zenith::browse::install(&window);
-    zenith::collection::install(&window);
-    zenith::after::install(&window);
-    zenith::episode::install(&window);
-    zenith::play::install(&window);
-    zenith::suggest::install(&window);
-    zenith::veil::install(&window);
-    zenith::comments::install(&window);
-    zenith::lyricsview::install(&window);
-    zenith::vocals::install(&window);
-    zenith::menu::install(&window);
-    zenith::toast::install(&window);
-    zenith::notices::database(zenith_player_lib::db_notice());
+    zenith::views::home::install(&window);
+    zenith::views::recently_played::install(&window);
+    zenith::notifications::bell_panel::install(&window);
+    zenith::views::explore::install(&window);
+    zenith::views::recap::install(&window);
+    zenith::views::listening_calendar::install(&window);
+    zenith::player::artist_radio::install(&window);
+    zenith::appearance::font_color_picker::install(&window);
+    zenith::lyrics::editor::install(&window);
+    zenith::player::now_playing::install(&window);
+    zenith::library::favorites::install(&window);
+    zenith::views::search_results::install(&window);
+    zenith::views::browse::install(&window);
+    zenith::views::collection::install(&window);
+    zenith::views::collection_shelves::install(&window);
+    zenith::player::episode::install(&window);
+    zenith::player::play_actions::install(&window);
+    zenith::views::search_suggestions::install(&window);
+    zenith::graphics::page_transition::install(&window);
+    zenith::player::comments::install(&window);
+    zenith::lyrics::view::install(&window);
+    zenith::audio::vocal_separation::install(&window);
+    zenith::menus::popup_menu::install(&window);
+    zenith::notifications::toast::install(&window);
+    zenith::notifications::engine_notices::database(zenith_player_lib::db_notice());
     zenith::settings::install(&window);
-    zenith::licenses::install(&window);
-    zenith::update::install(&window);
-    zenith::topbar::install(&window);
-    zenith::onboarding::install(&window);
-    zenith::playlists::install(&window);
-    zenith::mini::install(&window);
-    zenith::quick::install(&window);
-    zenith::nerd::install(&window);
-    zenith::marks::install(&window);
-    zenith::trackmenu::install(&window);
-    zenith::form::install(&window);
-    zenith::overlay::install(&window);
-    zenith::cast::install(&window);
+    zenith::settings::licenses::install(&window);
+    zenith::dialogs::app_update::install(&window);
+    zenith::window::top_bar::install(&window);
+    zenith::dialogs::onboarding::install(&window);
+    zenith::library::playlist_manager::install(&window);
+    zenith::window::mini_player::install(&window);
+    zenith::window::popup_window::install(&window);
+    zenith::player::playback_stats::install(&window);
+    zenith::player::chapter_marks::install(&window);
+    zenith::menus::track_menu::install(&window);
+    zenith::dialogs::form_dialog::install(&window);
+    zenith::lyrics::desktop_overlay::install(&window);
+    zenith::integrations::cast::install(&window);
     zenith::video::install(&window);
-    zenith::transfer::install(&window);
-    zenith::transfer::remind();
+    zenith::library::music_transfer::install(&window);
+    zenith::library::music_transfer::remind();
     zenith::settings::start_local_api();
     zenith::settings::rescan();
-    zenith::remote::boot();
-    zenith::phonecast::applied();
+    zenith::integrations::phone_remote::boot();
+    zenith::integrations::cast_from_phone::applied();
     zenith::library::install(&window);
-    zenith::sidebar::install(&window);
+    zenith::window::sidebar::install(&window);
     let start = std::env::var("ZENITH_VIEW").ok().or_else(|| zenith_player_lib::prefs::value("zenith_start_page"));
     let auto = start.as_deref().is_none_or(|v| v == "auto");
     if let Some(view) = start.filter(|v| v != "auto" && v != "home") {
         match view.strip_prefix("playlists") {
-            Some(id) => zenith::playlists::open_at(id.trim_start_matches(':')),
-            None if view == "move" => zenith::transfer::open_move(None),
-            None if view == "onboarding" => zenith::onboarding::replay(),
-            None if view == "update" => zenith::update::preview(),
+            Some(id) => zenith::library::playlist_manager::open_at(id.trim_start_matches(':')),
+            None if view == "move" => zenith::library::music_transfer::open_move(None),
+            None if view == "onboarding" => zenith::dialogs::onboarding::replay(),
+            None if view == "update" => zenith::dialogs::app_update::preview(),
             None if view.starts_with("quick") => {
                 let search = view == "quick-search";
-                slint::Timer::single_shot(std::time::Duration::from_millis(300), move || zenith::quick::open(search));
+                slint::Timer::single_shot(std::time::Duration::from_millis(300), move || zenith::window::popup_window::open(search));
             }
             None => window.global::<zenith::ui::Nav>().invoke_go(view.into()),
         }
     }
     start_queue();
-    zenith::queue::install(&window);
-    zenith::rows::install(&window);
-    zenith::radio::install(&window);
-    zenith::autodl::start();
+    zenith::player::queue::install(&window);
+    zenith::input::list_navigation::install(&window);
+    zenith::player::radio_tuning::install(&window);
+    zenith::library::auto_download::start();
     if auto && !window.global::<zenith::ui::Onb>().get_open() && has_queue() {
-        zenith::playerview::open(&window);
+        zenith::player::now_playing::open(&window);
     }
     zenith_player_lib::first_launch(&args);
     shot_on_start(&window);
-    let tray = zenith::tray::install(&window, zenith::shell::quit);
+    let tray = zenith::window::tray::install(&window, zenith::window::shell::quit);
     #[cfg(target_os = "macos")]
-    slint::Timer::single_shot(std::time::Duration::ZERO, zenith::mac::places);
-    zenith::hotkeys::install(engine::ID);
-    zenith::player::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
-    zenith::effects::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
+    slint::Timer::single_shot(std::time::Duration::ZERO, zenith::platform::macos::places);
+    zenith::input::global_hotkeys::install(engine::ID);
+    zenith::player::player_bar::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
+    zenith::audio::effects::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
     if std::env::var_os("ZENITH_PLAY").is_none() {
-        zenith::sound::output();
-        zenith::sound::apply();
+        zenith::audio::sound_settings::output();
+        zenith::audio::sound_settings::apply();
     }
-    zenith::place::restore(&window);
-    zenith::brand::install(&window, &tokens);
-    zenith::pane::install(&window);
-    if !(tray && zenith_player_lib::launched_minimized(&args) && zenith::tray::reachable()) {
+    zenith::window::placement::restore(&window);
+    zenith::appearance::logo::install(&window, &tokens);
+    zenith::appearance::glass::install(&window);
+    if !(tray && zenith_player_lib::launched_minimized(&args) && zenith::window::tray::reachable()) {
         window.show()?;
-        zenith::tray::first_shown(&window);
+        zenith::window::tray::first_shown(&window);
     } else {
         engine::set_visible(false);
-        zenith::shell::park();
+        zenith::window::shell::park();
     }
     let weak = window.as_weak();
     window.on_close_window(move || {
@@ -405,24 +405,24 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     #[cfg(windows)]
     {
-        zenith::chrome::install(&window);
-        zenith::frames::start(&window);
+        zenith::window::native_frame::install(&window);
+        zenith::diagnostics::frame_meter::start(&window);
         #[cfg(not(feature = "soft-rail"))]
-        lyrics_demo(&window, &zenith::theme::Tokens::dark(None));
+        lyrics_demo(&window, &zenith::appearance::theme::Tokens::dark(None));
     }
     zenith_player_lib::safe_mode_ready();
-    zenith::notices::after_upgrade();
-    std::thread::spawn(zenith_player_lib::from4::retire_webview);
+    zenith::notifications::engine_notices::after_upgrade();
+    std::thread::spawn(zenith_player_lib::migrate_v4::retire_webview);
     let out = slint::run_event_loop_until_quit();
     zenith_player_lib::safe_mode_closed();
     #[cfg(windows)]
-    zenith::taskbar::forget();
+    zenith::platform::taskbar::forget();
     let updating = zenith_player_lib::updater::waiting().is_some();
-    if updating && zenith::shell::restarting() {
+    if updating && zenith::window::shell::restarting() {
         zenith_player_lib::updater::relaunch();
     }
     zenith_player_lib::updater::apply_on_exit();
-    if zenith::shell::restarting() && !updating {
+    if zenith::window::shell::restarting() && !updating {
         if let Ok(exe) = std::env::current_exe() {
             let _ = std::process::Command::new(exe)
                 .env("ZENITH_WAIT_PID", std::process::id().to_string())

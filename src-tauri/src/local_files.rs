@@ -267,13 +267,13 @@ fn probe(path: &Path) -> Option<symphonia::core::probe::ProbeResult> {
             let aac = path
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("aac"));
-            Box::new(crate::probe::Adts::new(
+            Box::new(crate::format_probe::Adts::new(
                 std::fs::File::open(path).ok()?,
                 aac,
             ))
         }
     };
-    crate::probe::get()
+    crate::format_probe::get()
         .format(
             &hint,
             MediaSourceStream::new(f, Default::default()),

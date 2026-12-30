@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn a_broken_reply_never_panics() {
-        crate::mangled::bytes(&[tlv(&[(6, &[2]), (3, &[7; 300])])], |b| {
+        crate::malformed_input_tests::bytes(&[tlv(&[(6, &[2]), (3, &[7; 300])])], |b| {
             pick(b, 3);
         });
     }

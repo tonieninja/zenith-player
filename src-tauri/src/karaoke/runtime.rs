@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use super::net::Net;
+use super::model::Net;
 
 struct Part {
     pkg: &'static str,
@@ -475,7 +475,7 @@ fn start(lib: &Path) -> Result<Environment, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::net::{
+    use super::super::model::{
         tests::{both, sine},
         NETS,
     };

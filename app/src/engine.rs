@@ -26,7 +26,7 @@ impl host::Ui for SlintUi {
     fn emit(&self, _to: Option<&str>, event: &str, payload: Value) {
         let (f, event) = (self.on_event, event.to_string());
         let _ = slint::invoke_from_event_loop(move || match notice(&event, &payload) {
-            Some(text) => crate::toast::push_for(&text, crate::toast::Tone::Error, 10_000),
+            Some(text) => crate::notifications::toast::push_for(&text, crate::notifications::toast::Tone::Error, 10_000),
             None => f(&event, &payload),
         });
     }
@@ -71,9 +71,9 @@ pub fn set_visible(v: bool) {
     let was = VISIBLE.swap(v, Ordering::Relaxed);
     if !was && v {
         #[cfg(windows)]
-        crate::harden::read_ahead();
+        crate::platform::process_startup::read_ahead();
         let _ = slint::invoke_from_event_loop(|| {
-            crate::shell::unpark();
+            crate::window::shell::unpark();
             crate::settings::resume();
         });
     }
@@ -91,7 +91,7 @@ fn tidy(hide: u32, step: usize, low: Option<usize>) {
         }
         if step > 2 {
             #[cfg(windows)]
-            let set = (!crate::mini::shown()).then(|| crate::frames::memory().set);
+            let set = (!crate::window::mini_player::shown()).then(|| crate::diagnostics::frame_meter::memory().set);
             #[cfg(not(windows))]
             let set = None;
             if !grown(step, set, low) {
@@ -101,7 +101,7 @@ fn tidy(hide: u32, step: usize, low: Option<usize>) {
         if step == 0 {
             give_back();
         } else {
-            crate::shell::park();
+            crate::window::shell::park();
             zenith_player_lib::rt::spawn_blocking(|| {
                 zenith_player_lib::shrink_db();
                 give_back();
@@ -241,7 +241,7 @@ pub fn used(ev: &winit::event::WindowEvent) {
 
 pub fn touched() {
     USED.store(true, Ordering::Relaxed);
-    crate::player::stir();
+    crate::player::player_bar::stir();
 }
 
 #[cfg(any(windows, test))]
@@ -254,13 +254,13 @@ fn due(quiet: u32) -> bool {
 
 #[cfg(windows)]
 fn keep_small(mut quiet: u32, limited: bool, mut low: Option<usize>, song: String) {
-    let m = crate::frames::memory();
+    let m = crate::diagnostics::frame_meter::memory();
     let fits = fits(m.private) && !scarce(free_memory(), !limited);
     cap(|c| c.fits = fits);
     quiet = if USED.swap(false, Ordering::Relaxed) { 0 } else { quiet.saturating_add(1) };
     let id = |q: &[Value], i: usize| q.get(i).and_then(|t| t["id"].as_str()).unwrap_or_default().to_string();
     let now = zenith_player_lib::native_audio::headless::with_queue(id);
-    let changed = now != song && (visible() || crate::mini::shown());
+    let changed = now != song && (visible() || crate::window::mini_player::shown());
     if changed {
         quiet = quiet.min(LOADED);
     }
@@ -271,7 +271,7 @@ fn keep_small(mut quiet: u32, limited: bool, mut low: Option<usize>, song: Strin
         if quiet % 300 == 30 {
             zenith_player_lib::rt::spawn_blocking(give_back);
         }
-        let ours = visible() || crate::mini::shown() || quiet < 40 || !crate::queue::playing();
+        let ours = visible() || crate::window::mini_player::shown() || quiet < 40 || !crate::player::queue::playing();
         if ours && !scarce(free_memory(), true) && crowded(m.set, m.private, &mut low) {
             page_away(resident(m.set), 0);
         }

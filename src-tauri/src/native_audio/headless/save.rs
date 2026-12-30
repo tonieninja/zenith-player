@@ -27,7 +27,7 @@ pub fn yield_queue() {
     let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
     YIELDED.store(true, Ordering::SeqCst);
     let kept = serde_json::json!({ "ext": plugins::persist() });
-    if let Err(e) = crate::fsx::write_atomic(&p, kept.to_string()) {
+    if let Err(e) = crate::fs_util::write_atomic(&p, kept.to_string()) {
         crate::diag::warn(format!(
             "[zenith] queue from the backup may not return: {e}"
         ));
@@ -79,7 +79,7 @@ fn save_now() -> bool {
         return false;
     }
     LAST.store(bytes.len(), Ordering::Relaxed);
-    crate::fsx::write_atomic(&p, bytes)
+    crate::fs_util::write_atomic(&p, bytes)
         .inspect_err(|e| crate::diag::warn(format!("[zenith] engine state not saved: {e}")))
         .is_ok()
 }
@@ -99,7 +99,7 @@ pub(super) fn save_place(t: f64) {
     crate::rt::spawn_blocking(move || {
         let Some(p) = place_path() else { return };
         let place = serde_json::json!({ "id": id, "t": t, "at": crate::db::now_ms() });
-        let _ = crate::fsx::write_atomic(&p, place.to_string());
+        let _ = crate::fs_util::write_atomic(&p, place.to_string());
     });
 }
 
@@ -148,7 +148,7 @@ pub fn resume_saved() -> Option<bool> {
     let place = place
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or(Value::Null);
-    let old = crate::from4::queue(disk["savedAt"].as_u64().unwrap_or(0));
+    let old = crate::migrate_v4::queue(disk["savedAt"].as_u64().unwrap_or(0));
     let moved = old.is_some();
     if let Some(old) = old {
         disk = old;
@@ -171,7 +171,7 @@ pub fn resume_saved() -> Option<bool> {
         .filter(|t| t.is_finite() && *t > 0.0);
     h(|h| h.resume = t);
     if !moved || save_now() {
-        crate::from4::forget_queue();
+        crate::migrate_v4::forget_queue();
     }
     warm_saved();
     Some(disk["wasPlaying"].as_bool().unwrap_or(false))

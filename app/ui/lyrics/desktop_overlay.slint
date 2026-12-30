@@ -1,0 +1,357 @@
+import { Theme } from "../appearance/theme.slint";
+import { KeyArea, SlideKeys } from "../widgets/press_area.slint";
+import { ScrollBar } from "../widgets/card_shelves.slint";
+import { WithTip, TipLayer } from "../widgets/tooltip.slint";
+import { Swap } from "../player/cover_animation.slint";
+
+component ActiveLine inherits Rectangle {
+    in property <string> text;
+    in property <length> size;
+    in property <float> fill;
+    property <length> line-h: size * 1.22;
+    out property <int> rows: max(1, Math.ceil(dim.preferred-height / max(1px, line-h) - 0.01));
+    height: dim.preferred-height;
+    dim := Text {
+        width: parent.width;
+        text: root.text;
+        font-family: Theme.lyrics-font;
+        font-size: root.size;
+        font-weight: 760;
+        color: #ffffff73;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        line-height-factor: Theme.lhf(1.22);
+    }
+    for n in root.rows * 2: Rectangle {
+        property <int> i: Math.floor(n / 2);
+        property <float> now: max(0, min(1, root.fill * root.rows - i));
+        property <length> done: root.width * Math.floor(now * 16) / 16;
+        x: Math.mod(n, 2) == 0 ? 0 : done;
+        y: i * root.line-h;
+        height: i == root.rows - 1 ? root.height - i * root.line-h : root.line-h;
+        width: Math.mod(n, 2) == 0 ? done : root.width * now - done;
+        clip: true;
+        Text {
+            x: -parent.x;
+            y: -i * root.line-h;
+            width: root.width;
+            text: root.text;
+            font-family: Theme.lyrics-font;
+            font-size: root.size;
+            font-weight: 760;
+            color: #ffffff;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            line-height-factor: Theme.lhf(1.22);
+        }
+    }
+}
+
+export component LyricsWindow inherits Window {
+    title: "Zenith Lyrics";
+    no-frame: true;
+    always-on-top: true;
+    in property <bool> alpha;
+    background: alpha ? transparent : #0a0b10;
+    in property <bool> second;
+    in property <float> panel-opacity: 0.88;
+    in property <bool> contrast: true;
+    in property <bool> hide-meta;
+    in property <string> size: "auto";
+    in property <bool> has-track;
+    in property <string> title-text;
+    in property <string> artist;
+    in property <image> cover;
+    in property <int> state;
+    in property <string> prev;
+    in property <string> cur;
+    in property <string> next;
+    in property <string> sub;
+    in property <string> sub-2;
+    in property <string> plain;
+    in property <float> scale: 1;
+    in property <bool> moved: true;
+    in property <int> glide;
+    in property <float> fill;
+    in property <[string]> labels;
+    callback drag();
+    callback close-clicked();
+    in property <bool> measure;
+    in property <bool> lit;
+    out property <length> line-x: pad-x;
+    out property <length> line-w: root.width - 2 * pad-x;
+    out property <length> line-h: fs * scale * 1.22;
+    out property <bool> pointed: close-ta.has-hover || close-ta.focused;
+    property <length> line-y;
+    callback placed(length, int);
+    callback line-moved();
+    changed pointed => { root.line-moved(); }
+    changed line-w => { root.line-moved(); }
+    property <length> vw: self.width / 100;
+    property <length> vh: self.height / 100;
+    property <length> fs: second
+        ? (size == "sm" ? max(20px, min(60px, min(4.2 * vw, 7 * vh))) : size == "lg" ? max(30px, min(96px, min(6.4 * vw, 10.5 * vh)))
+            : size == "xl" ? max(34px, min(112px, min(7.2 * vw, 12 * vh))) : max(26px, min(84px, min(5.6 * vw, 9 * vh))))
+        : size == "sm" ? max(16px, min(22px, 3.4 * vw)) : size == "md" ? max(20px, min(30px, 4.4 * vw))
+        : size == "lg" ? max(24px, min(38px, 5.2 * vw)) : size == "xl" ? max(28px, min(46px, 6 * vw))
+        : max(20px, min(34px, 4.6 * vw));
+    property <bool> idle: !has-track || state == 0 || state == 3;
+    property <length> pad-y: second ? max(14px, min(40px, 3 * vh)) : 16px;
+    property <length> pad-x: second ? max(16px, min(56px, 4 * vw)) : 22px;
+    min-width: second ? 560px : 420px;
+    min-height: second ? 260px : max(96px, body.preferred-height + 2px);
+    max-height: second ? 100000px : max(96px, body.preferred-height + 2px);
+    resize-border-width: 6px;
+    default-font-family: Theme.lyrics-font;
+
+    panel := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        visible: !root.lit;
+        border-radius: root.alpha ? 20px * Theme.round : 0;
+        border-width: 1px;
+        border-color: root.contrast ? #ffffff4d : #ffffff38;
+        background: root.contrast ? #000000f0
+            : @linear-gradient(155deg, rgba(20, 22, 34, root.panel-opacity) 0%, rgba(8, 10, 18, min(1, root.panel-opacity + 0.03)) 100%);
+        clip: true;
+        drag-ta := TouchArea {
+            mouse-cursor: grab;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.drag();
+                }
+            }
+        }
+        body := VerticalLayout {
+            padding-top: root.pad-y;
+            padding-bottom: root.idle ? root.pad-y : root.second ? root.pad-y : 18px;
+            padding-left: root.pad-x;
+            padding-right: root.pad-x;
+            spacing: root.second ? max(8px, min(36px, 5 * root.vh)) : 10px;
+            alignment: root.second ? center : start;
+            if root.idle: VerticalLayout {
+                padding-top: 18px;
+                padding-bottom: 18px;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: root.second ? 14px : 8px;
+                Text {
+                    text: root.has-track && root.state == 3 ? root.labels[1] : root.labels[0];
+                    accessible-description: root.labels[4];
+                    font-size: root.second ? max(16px, min(26px, 2 * root.vw)) : 13px;
+                    font-weight: 700;
+                    letter-spacing: 3px;
+                    color: root.second ? #ffffff9e : #ffffff66;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.has-track && !root.hide-meta ? root.title-text + " - " + root.artist : root.labels[2];
+                    font-size: root.second ? max(14px, min(20px, 1.5 * root.vw)) : 12px;
+                    font-weight: 600;
+                    color: #ffffff80;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+            if !root.idle && !root.hide-meta: Rectangle {
+                height: meta.preferred-height + 8px + 1px;
+                meta := HorizontalLayout {
+                    y: 0;
+                    height: self.preferred-height;
+                    alignment: center;
+                    spacing: 12px;
+                    padding-right: 30px;
+                    padding-left: root.second ? 30px : 0;
+                    property <length> side: root.second ? max(40px, min(72px, 7 * root.vh)) : 40px;
+                    Rectangle {
+                        width: parent.side;
+                        height: parent.side;
+                        border-radius: 9px * Theme.round;
+                        clip: true;
+                        background: #ffffff0f;
+                        Swap {
+                            width: parent.width;
+                            height: parent.height;
+                            source: root.cover;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 0;
+                        spacing: 2px;
+                        Text {
+                            text: root.title-text;
+                            font-size: root.second ? max(14px, min(28px, min(2.2 * root.vw, 3.4 * root.vh))) : 14px;
+                            font-weight: 700;
+                            color: #fffffff2;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.artist;
+                            font-size: root.second ? max(12px, min(22px, min(1.8 * root.vw, 2.8 * root.vh))) : 12px;
+                            font-weight: 500;
+                            color: #ffffff8c;
+                            overflow: elide;
+                        }
+                    }
+                }
+                if !root.second: Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: #ffffff14;
+                }
+            }
+            if !root.idle && root.state == 1: Rectangle {
+                height: lines.preferred-height;
+                lines := VerticalLayout {
+                    y: root.moved ? 0 : root.fs * 0.85;
+                    animate y { duration: root.glide * 1ms; easing: Theme.ease-glide; }
+                    spacing: root.fs * 0.35;
+                    Text {
+                        text: root.prev == "" ? " " : root.prev;
+                        font-size: root.fs * 0.6;
+                        font-weight: 600;
+                        color: #ffffff80;
+                        opacity: 0.7;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: root.fs * 0.6 * 1.22 * 2;
+                        horizontal-alignment: center;
+                    }
+                    VerticalLayout {
+                        opacity: root.moved ? 1 : 0.6;
+                        animate opacity { duration: root.glide * 1ms; easing: Theme.ease-glide; }
+                        if root.cur == "": Text {
+                            text: "♪";
+                            font-size: root.fs;
+                            font-weight: 760;
+                            color: #ffffff;
+                            horizontal-alignment: center;
+                        }
+                        if root.cur != "": ActiveLine {
+                            text: root.cur;
+                            size: root.fs * root.scale;
+                            fill: root.fill;
+                            property <bool> measure: root.measure;
+                            property <length> top: self.absolute-position.y;
+                            changed measure => {
+                                root.line-y = self.top;
+                                root.placed(self.top, self.rows);
+                            }
+                            changed top => { root.line-moved(); }
+                            changed rows => { root.line-moved(); }
+                        }
+                        if root.sub != "": Text {
+                            text: root.sub;
+                            font-size: root.fs * root.scale * 0.6;
+                            font-weight: 640;
+                            font-italic: true;
+                            color: #ffffff;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                        if root.sub-2 != "": Text {
+                            text: root.sub-2;
+                            font-size: root.fs * root.scale * 0.6;
+                            font-weight: 540;
+                            color: #ffffff9e;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    Text {
+                        text: root.next == "" ? " " : root.next;
+                        font-size: root.fs * 0.6;
+                        font-weight: 600;
+                        color: #ffffff80;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: root.fs * 0.6 * 1.22 * 2;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+            if !root.idle && root.state == 2: Rectangle {
+                property <length> line: root.fs * 0.72 * 1.55;
+                height: root.second ? max(self.line, root.height - 200px) : min(plain-text.preferred-height, self.line * 5);
+                words := Flickable {
+                    content-height: plain-text.preferred-height;
+                    plain-text := Text {
+                        width: parent.width - 24px;
+                        x: 12px;
+                        text: root.plain;
+                        font-size: root.fs * 0.72;
+                        font-weight: 600;
+                        color: #ffffffeb;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                        line-height-factor: Theme.lhf(1.55);
+                    }
+                }
+                SlideKeys {
+                    step(d) => {
+                        words.content-y = min(0px, max(words.height - words.content-height, words.content-y + d * parent.line));
+                    }
+                }
+                ScrollBar {
+                    x: parent.width - 8px;
+                    y: 0;
+                    ink: #ffffff;
+                    at: -words.content-y;
+                    view: words.height;
+                    full: words.content-height;
+                    seek(y) => { words.content-y = -y; }
+                }
+            }
+        }
+        Rectangle {
+            x: parent.width - 8px - 26px;
+            y: 8px;
+            width: 26px;
+            height: 26px;
+            border-radius: min(Theme.pill, 13px);
+            border-width: 1px;
+            border-color: #ffffff2e;
+            background: close-ta.has-hover ? #ff5050d9 : #0a0c14cc;
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            opacity: drag-ta.has-hover || root.pointed ? 1 : 0;
+            animate opacity { duration: Theme.dur(150ms); }
+            accessible-role: button;
+            accessible-label: root.labels[3];
+            accessible-action-default => { root.close-clicked(); }
+            Image {
+                width: 14px;
+                height: 14px;
+                source: @image-url("../icons/mini-x.svg");
+                colorize: close-ta.has-hover ? #ffffff : #ffffffd9;
+                animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            }
+            close-ta := KeyArea {
+                radius: parent.border-radius;
+                mouse-cursor: pointer;
+                clicked => { root.close-clicked(); }
+            }
+            WithTip {
+                text: root.labels[3];
+                over: close-ta.has-hover || close-ta.focused;
+            }
+        }
+    }
+    Text {
+        visible: root.lit;
+        x: root.line-x;
+        y: root.line-y;
+        width: root.line-w;
+        text: root.cur;
+        font-family: Theme.lyrics-font;
+        font-size: root.fs * root.scale;
+        font-weight: 760;
+        color: #ffffff;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        line-height-factor: Theme.lhf(1.22);
+    }
+    TipLayer { }
+}

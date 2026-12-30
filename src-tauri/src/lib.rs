@@ -18,7 +18,6 @@ mod crash_send;
 pub mod cue;
 mod db;
 mod deeplink;
-mod deps;
 mod desktop;
 pub mod diag;
 mod discord;
@@ -26,33 +25,34 @@ pub mod discord_voice;
 mod discover;
 mod downloads;
 mod dualsense;
-pub mod dubs;
+pub mod dubbing;
 mod export_file;
 mod file_open;
 pub mod filters;
 mod fonts;
 mod friends;
-pub mod from4;
-mod fsx;
-mod harden;
-pub mod heard;
+mod fs_util;
+mod history_search;
 mod hls;
 pub mod host;
 pub mod i18n;
 pub mod innertube;
-mod js_bodies;
-mod js_box;
-mod jsc;
+mod js_challenge;
+mod js_sandbox;
 mod karaoke;
-pub mod kept;
 #[cfg(target_os = "linux")]
 mod keyring;
-mod known;
 mod lastfm;
 mod library;
+pub mod migrate_v4;
+pub mod offline_pages;
 mod openrgb;
+pub mod played_cache;
+mod player_js_split;
+mod process_limits;
 pub mod release_check;
 pub mod votes;
+mod youtube_versions;
 pub use audio_export::{downloads_export, Format as ExportFormat};
 pub use auth_store::{
     accounts_native as accounts, forget_native as account_forget,
@@ -92,14 +92,13 @@ pub use dualsense::{dualsense_set_led, dualsense_start, dualsense_stop};
 pub use export_file::{image_file, playlist_file, save_text_as};
 pub use fonts::system_fonts;
 pub use friends::{friends_ready, friends_section};
-pub use harden::no_children;
-pub use karaoke::parts as practice;
+pub use history_search::db_known;
+pub use karaoke::stems as practice;
 pub use karaoke::{
     install_model as karaoke_install_native, remove_all as karaoke_remove_all,
     set as karaoke_set_native, set_limit as karaoke_set_limit, status as karaoke_status_native,
     Choice as KaraokeChoice, KaraokeStatus,
 };
-pub use known::db_known;
 pub use lastfm::{
     lastfm_begin_auth, lastfm_finish_auth, lastfm_logout, lastfm_set_keys, lastfm_set_service,
     lastfm_status, LastfmStatus,
@@ -135,6 +134,7 @@ pub use other_apps::{other_app_plays, other_apps, Found as OtherApp};
 pub use other_players::{
     other_players, watch as watch_other_players, Player as OtherPlayer, KEY as SCROBBLE_APPS,
 };
+pub use process_limits::no_children;
 pub use proxy::url_text as proxy_url;
 pub use proxy::{get_native as proxy_get, set_native as proxy_set, Applied as ProxyApplied};
 pub use quality::{max_video_height, network_metered, restore as quality_restore};
@@ -159,9 +159,11 @@ pub use scrobble_clean::{scrobble_preview, Listen as ScrobbleListen};
 pub use smart::{lib_smart_pending, own_mixes, smart_artist, smart_liked, Rule as SmartRule};
 pub use takeout::{import_file as takeout_import_file, Imported as TakeoutImported};
 pub use transfer::{file_lists_native, transfer_load, transfer_save};
+pub mod chapters;
+mod format_probe;
 mod link_import;
 mod listenbrainz;
-pub mod live;
+pub mod live_radio;
 mod local_api;
 mod local_files;
 mod local_tags;
@@ -171,8 +173,7 @@ mod lounge_dial;
 pub mod lyrics;
 mod m3u;
 #[cfg(test)]
-mod mangled;
-pub mod marks;
+mod malformed_input_tests;
 pub mod media_server;
 mod minidump;
 #[cfg(target_os = "linux")]
@@ -184,18 +185,17 @@ mod old_storage;
 mod opus_tags;
 mod other_apps;
 mod other_players;
-pub mod pace;
 pub mod pcm_file;
 mod perf;
 mod player;
 mod player_js;
+pub mod plugin_store;
 mod portable;
 #[cfg(target_os = "linux")]
 mod portal_hotkeys;
 pub mod potoken;
 mod power;
 pub mod prefs;
-mod probe;
 mod proxy;
 mod quality;
 mod recap;
@@ -207,17 +207,17 @@ mod remote_seal;
 mod remux;
 mod renderer;
 mod report;
+pub mod request_throttle;
 mod resolve_plan;
 mod rhythm;
 mod romanize;
 pub mod rt;
-pub mod rules;
 pub mod sabr;
 mod safe_mode;
 mod scrobble_clean;
 mod secret_store;
 pub mod share_card;
-pub mod single;
+pub mod single_instance;
 pub mod sleep_inhibit;
 mod smart;
 #[cfg(not(target_os = "linux"))]
@@ -226,13 +226,13 @@ pub mod spotify_api;
 mod spotify_auth;
 pub mod spotify_catalog;
 pub mod spotify_source;
-pub mod store;
 pub mod stream;
 mod stream_head;
 mod stream_proxy;
 pub mod sync;
 mod system_color;
 pub mod together;
+pub mod youtube_rules;
 pub mod ytdlp;
 pub use app_icon::{custom as custom_app_icon, from_file as app_icon_from_file};
 pub use desktop::{glass as window_glass, glass_supported};
@@ -595,7 +595,7 @@ pub fn start_engine() {
     }
     downloads::init();
     db::init();
-    from4::run();
+    migrate_v4::run();
     #[cfg(windows)]
     crash_send::take_installer_choice();
     innertube::restore_restricted();
@@ -620,8 +620,8 @@ pub fn start_engine() {
         deeplink::repair();
     });
     std::thread::spawn(move || {
-        deps::hydrate();
-        let report = deps::refresh_all();
+        youtube_versions::hydrate();
+        let report = youtube_versions::refresh_all();
         diag::log(format!(
             "[Zenith] deps player={} innertube={} updated_it={}",
             report.player_version.as_deref().unwrap_or("-"),
@@ -654,7 +654,7 @@ fn uninstalled() -> bool {
 
 pub fn run_child() -> bool {
     uninstalled()
-        || js_box::run_child()
+        || js_sandbox::run_child()
         || ytdlp::run_child()
         || karaoke::run_child()
         || spotify_source::run_child()

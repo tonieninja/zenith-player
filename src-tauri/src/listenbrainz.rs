@@ -82,7 +82,9 @@ fn client() -> Result<crate::player::Http, String> {
 
 async fn reply(res: reqwest::Response) -> Result<Value, String> {
     let status = res.status().as_u16();
-    let body = crate::rules::body(res, 4 << 20).await.unwrap_or_default();
+    let body = crate::youtube_rules::body(res, 4 << 20)
+        .await
+        .unwrap_or_default();
     let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     if !(200..300).contains(&status) {
         let msg = v.get("error").and_then(Value::as_str).unwrap_or("");

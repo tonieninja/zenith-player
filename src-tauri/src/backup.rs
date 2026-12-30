@@ -329,7 +329,7 @@ fn save_to(
         "favorites": favorites,
     })
     .to_string();
-    let written = crate::fsx::write_with(path, |f| {
+    let written = crate::fs_util::write_with(path, |f| {
         let mut out = std::io::BufWriter::new(f);
         write!(
             out,
@@ -435,7 +435,7 @@ pub fn import_native(path: &Path) -> Result<usize, String> {
             crate::prefs::put(k, v);
         }
     }
-    if crate::from4::queue(0).is_some() {
+    if crate::migrate_v4::queue(0).is_some() {
         crate::native_audio::headless::yield_queue();
     }
     crate::db::with(crate::library::adopt_folders)?;

@@ -1,0 +1,2173 @@
+import { Theme } from "../appearance/theme.slint";
+import { Frost } from "../appearance/style_materials.slint";
+import { Bevel, SkinButton, SkinField } from "../appearance/style_shapes.slint";
+import { KeyArea, Press } from "../widgets/press_area.slint";
+import { RowPress, RowLink, RowHeart, Rows } from "../widgets/list_row.slint";
+import { Tr, Keys } from "../window/shell.slint";
+import { Now } from "../player/player_bar.slint";
+import { Icon, Appear, Thumb, Badge, PageScroll, PlayPill, GhostPill, Shimmer, Bar, RowSkeleton, NowBars, CardView, KindBadge } from "../widgets/card_shelves.slint";
+import { TrackCtx } from "../menus/popup_menu.slint";
+import { DlgClose, WithTip } from "../widgets/tooltip.slint";
+import { PmScroll } from "playlist_manager.slint";
+import { LineInput } from "../widgets/line_input.slint";
+
+export struct LibChip {
+    id: string,
+    label: string,
+    count: string,
+    active: bool,
+    x: length,
+    y: length,
+    w: length,
+}
+
+export struct LibRow {
+    index: int,
+    x: length,
+    y: length,
+    head: string,
+    id: string,
+    title: string,
+    sub: string,
+    kind: string,
+    badge: string,
+    explicit: bool,
+    cover: image,
+    has-cover: bool,
+    num: int,
+    album: string,
+    plays: string,
+    plays-n: string,
+    time: string,
+    track: bool,
+    picked: bool,
+}
+
+export struct LibTile {
+    view: string,
+    icon: string,
+    name: string,
+    about: string,
+}
+
+export struct LibGroup {
+    title: string,
+    tiles: [LibTile],
+}
+
+export global Lib {
+    in property <[LibChip]> chips;
+    in property <length> chips-h;
+    in property <[LibChip]> subs;
+    in property <length> subs-h;
+    in property <string> banner;
+    in property <string> error;
+    in property <int> mode;
+    in property <int> wait;
+    in property <string> hello-desc;
+    in property <string> empty-title;
+    in property <string> empty-desc;
+    in property <bool> empty-refresh;
+    in property <bool> tools;
+    in-out property <string> query;
+    in property <string> sort-label;
+    in property <bool> desc;
+    in property <[LibRow]> rows;
+    in property <string> resume;
+    in property <int> count;
+    in property <length> list-h;
+    in property <bool> can-grid;
+    in property <bool> grid;
+    in property <length> card-w;
+    callback toggle-grid();
+    in property <length> playing-y: -1px;
+    callback track-turned();
+    in-out property <int> to-playing;
+    in property <bool> no-match;
+    in property <string> page-title;
+    in property <string> page-meta;
+    in property <image> page-cover;
+    in property <bool> page-art;
+    in property <bool> page-has-cover;
+    in property <bool> page-cover-wait;
+    in property <string> page-empty;
+    in property <bool> page-downloads;
+    in property <bool> can-download;
+    in property <string> dl-progress;
+    callback download();
+    in property <bool> own-col;
+    in property <string> time0;
+    in property <bool> dl-items;
+    in property <bool> dl-armed;
+    in property <bool> dl-current;
+    in property <string> dl-busy;
+    in property <string> dl-format;
+    in property <string> dl-copying;
+    callback dl-menu(length, length, length, length);
+    in property <[LibGroup]> groups;
+    in property <[LibChip]> tags;
+    in property <length> tags-h;
+    in property <bool> shelves-empty;
+    in property <int> picked;
+    in property <string> picked-label;
+    in property <string> remove-label;
+    in property <int> top-rev;
+    in property <int> list-rev;
+    callback layout(length);
+    callback chip(string);
+    callback scrolled(length, length);
+    callback open(int, bool);
+    callback select(int, bool, bool);
+    callback filter(string);
+    callback sort(length, length, length, length);
+    callback reverse();
+    callback play(string);
+    callback enqueue();
+    callback more(length, length, length, length);
+    callback refresh();
+    callback retry();
+    callback sign-in();
+    callback browser-import(length, length, length, length);
+    callback tile(string);
+    callback tile-menu(string, length, length);
+    callback new-collection();
+    callback new-smart();
+    callback import-m3u();
+    callback unpick();
+    callback pick-all();
+    callback enqueue-picked();
+    callback add-picked(length, length, length, length);
+    callback remove-picked();
+    callback dl(string);
+    in property <int> extra;
+    in property <string> up-text;
+    in property <float> up-part;
+    callback upload(bool);
+    in-out property <length> tools-h: 53px;
+    callback manage();
+    callback new-playlist();
+    in property <string> notice;
+    in property <string> notice-btn;
+    in property <string> notice-hint;
+    callback notice-clicked();
+}
+
+export global LibDlg {
+    in property <bool> open;
+    in property <string> title;
+    in property <string> label;
+    in property <string> text;
+    in-out property <string> value;
+    in property <string> ok;
+    in property <bool> danger;
+    in property <bool> busy;
+    in property <string> failed;
+    in property <string> cancel;
+    in property <string> other;
+    callback submit();
+    callback close();
+    callback answer(int);
+}
+
+export component DlgButton inherits Rectangle {
+    in property <string> text;
+    in property <string> room: text;
+    in property <bool> cta;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    in property <float> part: -1;
+    callback clicked();
+    property <bool> hover: ta.has-hover && enabled;
+    property <color> ink: danger ? #ffffff : !cta ? Theme.btn-ink(ta.has-hover ? Theme.text-primary : Theme.text-secondary, false)
+        : Theme.rich ? Theme.cta-ink(Theme.on-primary) : Theme.btn-ink(Theme.on-primary, true);
+    width: max(room.preferred-width, label.preferred-width) + (cta || danger ? 56px : 46px);
+    height: 10px + Theme.lh(13px) + 10px + 2px;
+    opacity: enabled || part >= 0 ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    room := Text {
+        visible: false;
+        text: root.room;
+        font-size: 13px;
+        font-weight: label.font-weight;
+    }
+    face := Rectangle {
+        y: root.cta && root.hover && Theme.lifts ? -1px : 0;
+        animate y { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
+        border-radius: Theme.mochi ? self.height / 2 : 10px * Theme.round;
+        clip: root.part >= 0;
+        background: root.danger ? #e5484d : Theme.face(root.cta ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
+            : ta.has-hover ? Theme.ink-a(ta.pressed ? 0.15 : 0.1) : Theme.ink-a(0.05));
+        border-width: root.cta || root.danger || Theme.skin != "" ? 0 : 1px;
+        border-color: Theme.ink-a(0.14);
+        if !root.danger: SkinButton {
+            hover: root.hover;
+            pressed: ta.pressed;
+            cta: root.cta;
+            on: root.cta && !Theme.rich && Theme.skin != "pixel";
+            radius: face.border-radius;
+        }
+        if root.part >= 0: Rectangle {
+            x: parent.width * root.part;
+            width: parent.width - self.x;
+            background: #000000.with-alpha(0.34);
+            animate x { duration: Theme.dur(200ms); easing: Theme.ease-out; }
+        }
+        label := Text {
+            text: root.text;
+            font-size: 13px;
+            font-weight: root.cta || root.danger ? Theme.fw-heavy : Theme.fw-bold;
+            color: root.ink;
+            animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        }
+    }
+    ta := KeyArea {
+        enabled: root.enabled;
+        radius: face.border-radius;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component LibChipView inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> sub;
+    callback clicked();
+    property <length> fs: sub ? 12px : 13px;
+    property <bool> hover: ta.has-hover && !active;
+    height: (sub ? 5px : 8px) * 2 + Theme.lh(fs) + 2px;
+    preferred-width: label.preferred-width + 2 * 15px + 2px;
+    face := Rectangle {
+        property <length> lift: root.hover && !ta.pressed && Theme.lifts ? -2px : 0;
+        animate lift { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+        y: lift;
+        border-radius: min(Theme.pill, self.height / 2);
+        background: Theme.face(root.active ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
+            : root.hover ? @linear-gradient(135deg, Theme.ink-a(0.14) 0%, Theme.ink-a(0.06) 100%)
+            : @linear-gradient(135deg, Theme.ink-a(0.08) 0%, Theme.ink-a(0.03) 100%));
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        border-width: 1px;
+        border-color: Theme.face(root.active ? transparent : Theme.ink-a(0.1));
+        drop-shadow-offset-y: root.active ? 6px : 0;
+        drop-shadow-blur: root.active ? 18px : 0;
+        drop-shadow-color: Theme.skin == "" ? #000000.with-alpha(0.4 * Theme.shade) : transparent;
+        SkinButton {
+            hover: root.hover;
+            pressed: ta.pressed;
+            on: root.active;
+            radius: face.border-radius;
+        }
+        label := Text {
+            x: (parent.width - self.width) / 2;
+            text: root.text;
+            font-size: root.fs;
+            font-weight: Theme.fw-bold;
+            color: Theme.btn-ink(root.active ? Theme.on-primary : Theme.ink-a(min(1, 0.9 + Theme.text-boost)), root.active);
+            animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            vertical-alignment: center;
+        }
+    }
+    ta := Press {
+        accessible-role: tab;
+        accessible-item-selectable: true;
+        accessible-item-selected: root.active;
+        label: root.text;
+        radius: min(Theme.pill, self.height / 2);
+        clicked => { root.clicked(); }
+    }
+}
+
+component RefreshBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> icon: true;
+    callback clicked();
+    property <bool> hover: ta.has-hover;
+    width: 1px + 20px + (icon ? 14px + 8px : 0) + label.preferred-width + 20px + 1px;
+    height: 4px + 9px + Theme.lh(12px) + 9px + 2px;
+    Rectangle {
+        y: 4px;
+        height: parent.height - 4px;
+        border-radius: min(Theme.pill, self.height / 2);
+        background: Theme.face(root.hover ? Theme.ink-a(0.14) : Theme.ink-a(0.07));
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        border-width: 1px;
+        border-color: Theme.face(Theme.ink-a(0.16));
+        SkinButton {
+            hover: root.hover;
+            pressed: ta.pressed;
+            radius: parent.border-radius;
+        }
+        if root.icon: Icon {
+            x: 21px;
+            y: (parent.height - self.height) / 2;
+            size: 14px;
+            source: @image-url("../icons/refresh-cw.svg");
+            colorize: label.color;
+        }
+        label := Text {
+            x: 21px + (root.icon ? 14px + 8px : 0);
+            text: root.text;
+            font-size: 12px;
+            font-weight: Theme.fw-bold;
+            color: Theme.btn-ink(root.hover ? Theme.text-primary : Theme.text-secondary, false);
+            animate color { duration: Theme.dur(200ms); }
+            vertical-alignment: center;
+        }
+    }
+    ta := Press {
+        label: root.text;
+        radius: min(Theme.pill, self.height / 2);
+        y: 4px;
+        height: parent.height - 4px;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SmallBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    in property <string> hint;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <length> icon-size: 15px;
+    in property <bool> enabled: true;
+    in property <bool> armed;
+    callback clicked();
+    property <bool> hover: ta.has-hover && enabled;
+    width: 1px + 14px + (has-icon ? icon-size + (text != "" ? 6px : 0) : 0) + (text != "" ? label.preferred-width : 0) + 14px + 1px;
+    height: 7px + max(has-icon ? icon-size : 0, Theme.lh(13px)) + 7px + 2px;
+    opacity: enabled ? 1 : 0.45;
+    border-radius: 10px * Theme.round;
+    property <bool> skinned: Theme.skin != "" && !root.armed;
+    background: root.armed ? #ef444429 : Theme.face(root.hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05));
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    border-width: 1px;
+    border-color: root.armed ? #ef444480 : Theme.face(Theme.ink-a(0.14));
+    if root.skinned: SkinButton {
+        hover: root.hover;
+        pressed: ta.pressed;
+        radius: root.border-radius;
+    }
+    if root.has-icon: Icon {
+        x: 15px;
+        y: (parent.height - self.height) / 2;
+        size: root.icon-size;
+        source: root.icon;
+        colorize: label.color;
+    }
+    label := Text {
+        x: root.has-icon ? 15px + root.icon-size + 6px : (root.width - self.width) / 2;
+        visible: root.text != "";
+        text: root.text;
+        font-size: 13px;
+        font-weight: Theme.fw-bold;
+        color: root.armed ? Theme.danger : Theme.btn-ink(root.hover ? Theme.text-primary : Theme.text-secondary, false);
+        animate color { duration: Theme.dur(200ms); }
+        vertical-alignment: center;
+    }
+    ta := Press {
+        label: root.text != "" ? root.text : root.label;
+        hint: root.hint;
+        radius: root.border-radius;
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.text == "" ? root.label : "";
+        over: ta.has-hover || ta.focused;
+    }
+}
+
+export component SelectBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> name;
+    callback clicked(length, length, length, length);
+    width: max(150px, 1px + 12px + label.preferred-width + 10px + 14px + 12px + 1px);
+    height: 9px + Theme.lh(13px) + 9px + 2px;
+    border-radius: 10px * Theme.round;
+    background: Theme.face(Theme.raised-2);
+    border-width: 1px;
+    border-color: Theme.face(Theme.ink-a(0.12));
+    SkinButton {
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+        radius: root.border-radius;
+    }
+    label := Text {
+        x: 13px;
+        width: min(self.preferred-width, root.width - 26px - 14px - 10px);
+        text: root.text;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-primary;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Icon {
+        x: parent.width - 13px - self.width;
+        y: (parent.height - self.height) / 2;
+        size: 14px;
+        source: @image-url("../icons/chevron-down.svg");
+        colorize: Theme.text-primary.with-alpha(0.7);
+    }
+    ta := KeyArea {
+        radius: parent.border-radius;
+        mouse-cursor: pointer;
+        accessible-role: combobox;
+        accessible-label: root.name;
+        accessible-value: root.text;
+        accessible-action-default => { if self.enabled { self.clicked(); } }
+        clicked => {
+            root.clicked(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+        }
+    }
+}
+
+component IconPill inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked(length, length, length, length);
+    property <bool> hover: ta.has-hover && enabled;
+    property <length> lift: hover && !ta.pressed && Theme.lifts ? -2px : 0;
+    animate lift { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+    width: 44px;
+    height: 44px;
+    opacity: enabled ? 1 : 0.45;
+    Rectangle {
+        y: root.lift;
+        border-radius: min(Theme.pill, self.height / 2);
+        background: Theme.face(root.hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
+            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%));
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        border-width: 1px;
+        border-color: Theme.face(Theme.ink-a(0.12));
+        drop-shadow-offset-y: max(0px, -4 * root.lift);
+        drop-shadow-blur: max(0px, -10 * root.lift);
+        drop-shadow-color: Theme.skin == "" ? #000000.with-alpha(0.4 * Theme.shade) : transparent;
+        SkinButton {
+            hover: root.hover;
+            pressed: ta.pressed;
+            radius: parent.border-radius;
+        }
+        if Theme.skin == "": Rectangle {
+            x: parent.border-radius;
+            y: 1px;
+            width: parent.width - 2 * parent.border-radius;
+            height: 1px;
+            background: #ffffff1a;
+        }
+        Icon {
+            size: 18px;
+            source: root.icon;
+            colorize: Theme.text-primary;
+        }
+    }
+    ta := Press {
+        label: root.label;
+        radius: min(Theme.pill, self.height / 2);
+        enabled: root.enabled;
+        clicked => {
+            root.clicked(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+        }
+    }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover || ta.focused;
+    }
+}
+
+export component PickMark inherits Rectangle {
+    in property <bool> on;
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    border-width: 2px;
+    border-color: on ? Theme.accent-1 : Theme.ink-a(0.6);
+    background: on ? Theme.accent-1 : Theme.raised;
+    if root.on: Icon {
+        size: 12px;
+        source: @image-url("../icons/check.svg");
+        colorize: Theme.raised;
+    }
+}
+
+component PrimaryBtn inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    callback clicked();
+    width: 18px + 15px + 7px + label.preferred-width + 18px;
+    height: 8px + Theme.lh(13px) + 8px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        y: ta.has-hover && Theme.lifts ? -2px : 0;
+        animate y { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
+        border-radius: min(Theme.pill, self.height / 2);
+        background: Theme.face(@linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%));
+        drop-shadow-offset-y: 8px;
+        drop-shadow-blur: 22px;
+        drop-shadow-color: Theme.skin == "" ? #000000.with-alpha(0.45 * Theme.shade) : transparent;
+        SkinButton {
+            hover: ta.has-hover;
+            pressed: ta.pressed;
+            on: Theme.skin != "pixel";
+            radius: parent.border-radius;
+        }
+        Icon {
+            x: 18px;
+            y: (parent.height - self.height) / 2;
+            size: 15px;
+            source: root.icon;
+            colorize: label.color;
+        }
+        label := Text {
+            x: 18px + 15px + 7px;
+            text: root.text;
+            font-size: 13px;
+            font-weight: Theme.fw-heavy;
+            color: Theme.btn-ink(Theme.on-primary, true);
+            vertical-alignment: center;
+        }
+    }
+    ta := KeyArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Extra inherits HorizontalLayout {
+    spacing: 8px;
+    if Lib.extra == 1: SmallBtn {
+        has-icon: true;
+        icon: @image-url("../icons/settings-2.svg");
+        text: Tr.get("pmOpen", Tr.rev);
+        clicked => { Lib.manage(); }
+    }
+    if Lib.extra == 1: PrimaryBtn {
+        icon: @image-url("../icons/plus.svg");
+        text: Tr.get("newPlaylist", Tr.rev);
+        clicked => { Lib.new-playlist(); }
+    }
+    if Lib.extra == 3: PrimaryBtn {
+        icon: @image-url("../icons/plus.svg");
+        text: Tr.get("libNewCollection", Tr.rev);
+        clicked => { Lib.new-collection(); }
+    }
+    if Lib.extra == 2 && Lib.up-text == "": PrimaryBtn {
+        icon: @image-url("../icons/upload.svg");
+        text: Tr.get("upAdd", Tr.rev);
+        clicked => { Lib.upload(true); }
+    }
+    if Lib.extra == 2 && Lib.up-text != "": HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 160px;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.ink-a(0.14);
+                accessible-role: progress-indicator;
+                accessible-label: Tr.get("upAdd", Tr.rev);
+                accessible-value: Lib.up-text;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * Lib.up-part;
+                    border-radius: 3px;
+                    background: Theme.accent-1;
+                }
+            }
+        }
+        Text {
+            text: Lib.up-text;
+            font-size: 13px;
+            color: Theme.text-secondary;
+            vertical-alignment: center;
+        }
+        SmallBtn {
+            has-icon: true;
+            icon: @image-url("../icons/x.svg");
+            text: Tr.get("upStop", Tr.rev);
+            clicked => { Lib.upload(false); }
+        }
+    }
+}
+
+export component ListTools inherits Rectangle {
+    in property <string> place;
+    in-out property <string> query;
+    in property <string> order;
+    in property <bool> desc;
+    in property <length> reserve;
+    out property <length> sel-x: locate.visible ? locate.x : sel.x;
+    in property <bool> playing;
+    callback to-playing();
+    callback filter(string);
+    callback sort(length, length, length, length);
+    callback reverse();
+    height: 8px + 37px + 8px;
+    property <int> find-rev: Keys.find-rev;
+    changed find-rev => {
+        if Keys.find-in == root.place {
+            input.focus();
+            input.select-all();
+        }
+    }
+    in property <bool> stuck;
+    border-radius: root.stuck ? 0px : 12px * Theme.round;
+    background: Theme.bg;
+    property <bool> focused: input.has-focus;
+    field := Rectangle {
+        x: 14px;
+        y: 8px;
+        width: root.order == "" ? root.width - 28px : max(0px, min(340px, root.sel-x - root.reserve - 8px - self.x));
+        height: 37px;
+        border-radius: 10px * Theme.round;
+        border-width: 1px;
+        border-color: Theme.face(root.focused ? Theme.accent-2 : Theme.ink-a(0.12));
+        background: Theme.face(Theme.ink-a(0.05));
+        SkinField {
+            focused: root.focused;
+            radius: parent.border-radius;
+        }
+        TouchArea {
+            mouse-cursor: text;
+            clicked => { input.focus(); }
+        }
+        input := LineInput {
+            x: 13px;
+            width: parent.width - 26px;
+            text <=> root.query;
+            font-size: 13px;
+            ink: Theme.text-primary;
+            label: Tr.get("libSearch", Tr.rev);
+            edited => { root.filter(self.text); }
+            key-pressed(e) => {
+                if e.text == Key.Escape && self.text != "" {
+                    self.text = "";
+                    root.filter("");
+                    return accept;
+                }
+                if e.text == Key.Escape {
+                    self.clear-focus();
+                    Keys.home-rev += 1;
+                    return accept;
+                }
+                reject
+            }
+        }
+        if root.query == "": Text {
+            x: 13px;
+            width: parent.width - 26px;
+            height: parent.height;
+            text: Tr.get("libSearch", Tr.rev);
+            font-size: 13px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    sel := SelectBtn {
+        visible: root.order != "";
+        x: rev.x - 8px - self.width;
+        y: 8px;
+        text: root.order;
+        name: Tr.get("libSort", Tr.rev);
+        clicked(x, y, w, h) => { root.sort(x, y, w, h); }
+    }
+    locate := SmallBtn {
+        visible: root.order != "" && root.playing;
+        x: sel.x - 8px - self.width;
+        y: rev.y;
+        has-icon: true;
+        icon-size: 16px;
+        icon: @image-url("../icons/audio-lines.svg");
+        label: Tr.get("goToPlaying", Tr.rev);
+        clicked => { root.to-playing(); }
+    }
+    rev := SmallBtn {
+        visible: root.order != "";
+        x: root.width - 14px - self.width;
+        y: (53px - self.height) / 2;
+        has-icon: true;
+        icon-size: 16px;
+        icon: root.desc ? @image-url("../icons/arrow-down-wide-narrow.svg") : @image-url("../icons/arrow-up-narrow-wide.svg");
+        label: Tr.get("sortReverse", Tr.rev);
+        clicked => { root.reverse(); }
+    }
+}
+
+component ToolsBar inherits Rectangle {
+    property <bool> has-extra: Lib.extra > 0 && Lib.mode != 2;
+    property <bool> has-grid: Lib.can-grid && Lib.mode == 1;
+    property <length> grid-w: has-grid ? as-grid.width + 8px : 0px;
+    property <bool> split: has-extra && tools.sel-x - 16px - grid-w - extra.width - 14px < 160px;
+    height: tools.height + (split ? extra.height + 8px : 0px);
+    init => { Lib.tools-h = self.height; }
+    changed height => { Lib.tools-h = self.height; }
+    border-radius: Lib.grid && Lib.mode == 1 ? 0 : 12px * Theme.round;
+    background: Theme.bg;
+    tools := ListTools {
+        y: 0;
+        place: "library";
+        query <=> Lib.query;
+        order: Lib.sort-label;
+        desc: Lib.desc;
+        reserve: root.grid-w + (root.has-extra && !root.split ? extra.width + 8px : 0px);
+        filter(q) => { Lib.filter(q); }
+        sort(x, y, w, h) => { Lib.sort(x, y, w, h); }
+        reverse => { Lib.reverse(); }
+        playing: Lib.playing-y >= 0;
+        to-playing => { Lib.to-playing += 1; }
+    }
+    property <string> now-id: Now.track-id;
+    changed now-id => { Lib.track-turned(); }
+    as-grid := SmallBtn {
+        visible: root.has-grid;
+        x: tools.sel-x - 8px - self.width;
+        y: (tools.height - self.height) / 2;
+        has-icon: true;
+        icon-size: 16px;
+        icon: Lib.grid ? @image-url("../icons/list.svg") : @image-url("../icons/layout-grid.svg");
+        label: Tr.get(Lib.grid ? "viewList" : "viewGrid", Tr.rev);
+        clicked => { Lib.toggle-grid(); }
+    }
+    extra := Extra {
+        visible: root.has-extra;
+        x: root.split ? root.width - 14px - self.width : tools.sel-x - 8px - root.grid-w - self.width;
+        y: root.split ? 53px : (root.height - self.height) / 2;
+        width: self.preferred-width;
+        height: self.preferred-height;
+    }
+}
+
+component SecRow inherits Rectangle {
+    in property <LibRow> r;
+    in property <bool> selecting;
+    property <bool> round: r.kind == "artist" || r.kind == "profile";
+    property <bool> current: r.id != "" && r.id == Now.track-id;
+    property <bool> hover: ta.has-hover;
+    property <length> head-h: r.head != "" ? 8px + Theme.lh(17px) + 10px : 0;
+    height: head-h + 68px;
+    if root.r.head != "": Text {
+        x: 4px;
+        y: 8px;
+        width: root.width - 8px;
+        text: root.r.head;
+        font-size: 17px * Theme.head-k;
+        font-family: Theme.head-font;
+        font-weight: Theme.fw-head;
+        letter-spacing: -0.3px * Theme.head-s;
+        color: Theme.text-primary;
+        overflow: elide;
+    }
+    face := Rectangle {
+        y: root.head-h;
+        height: 68px;
+        x: root.hover && !root.r.picked ? 3px : 0;
+        animate x { duration: Theme.dur(150ms); easing: Theme.ease-spring; }
+        width: root.width;
+        border-radius: 10px * Theme.round;
+        background: root.r.picked ? Theme.accent-1.with-alpha(0.18) : root.hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.07) : transparent;
+        animate background { duration: Theme.dur(150ms); }
+        art := Rectangle {
+            x: 14px;
+            y: 9px;
+            width: 50px;
+            height: 50px;
+            border-radius: root.round ? 25px : 8px * Theme.round;
+            background: Theme.ink-a(0.08);
+            clip: true;
+            Thumb {
+                has: root.r.has-cover;
+                source: root.r.cover;
+            }
+            if !root.r.has-cover: Shimmer { lo: 0; hi: 0.07; }
+            if !root.round && (!root.selecting || root.current): Rectangle {
+                background: #00000073;
+                opacity: root.hover || root.current ? 1 : 0;
+                animate opacity { duration: Theme.dur(150ms); }
+                if !root.current || root.hover: Icon {
+                    size: 14px;
+                    source: root.current && Now.playing ? @image-url("../icons/pause-fill.svg") : @image-url("../icons/play-fill.svg");
+                    colorize: root.current ? Theme.accent-1 : #ffffff;
+                }
+                if root.current && !root.hover: NowBars {
+                    paused: !Now.playing;
+                    tint: Theme.accent-1;
+                }
+            }
+        }
+        VerticalLayout {
+            x: art.x + art.width + 14px;
+            width: max(0, (heart.visible ? heart.x - 14px : badge.visible ? badge.x - 14px : parent.width - 14px) - self.x);
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: root.r.title;
+                font-size: 14px;
+                font-weight: Theme.fw-bold;
+                color: root.current ? Theme.accent-1 : Theme.text-primary;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 0.6 * 12px;
+                if root.r.explicit: Rectangle {
+                    width: 1.6 * 12px;
+                    Badge {
+                        y: (parent.height - self.height) / 2;
+                        em: 12px;
+                        tint: Theme.text-secondary;
+                    }
+                }
+                who := RowLink {
+                    live: root.r.track && ta.has-hover;
+                    mx: ta.absolute-position.x + ta.mouse-x;
+                    my: ta.absolute-position.y + ta.mouse-y;
+                    text: root.r.sub;
+                    font-size: 12px;
+                    font-weight: Theme.fw-medium;
+                    color: self.hit ? Theme.text-primary : Theme.text-secondary;
+                }
+            }
+        }
+        badge := KindBadge {
+            visible: root.r.badge != "";
+            x: parent.width - 14px - self.width;
+            y: (parent.height - self.height) / 2;
+            kind: root.r.kind;
+            text: root.r.badge;
+        }
+        heart := RowHeart {
+            visible: root.r.kind == "track";
+            x: (badge.visible ? badge.x - 14px : parent.width - 14px) - self.width;
+            song: root.r.id;
+            live: ta.has-hover;
+            mx: ta.absolute-position.x + ta.mouse-x;
+            my: ta.absolute-position.y + ta.mouse-y;
+        }
+        if root.selecting && root.r.track: PickMark {
+            x: 2px;
+            y: (parent.height - self.height) / 2;
+            on: root.r.picked;
+        }
+    }
+    ta := RowPress {
+        label: root.r.title + (root.r.sub == "" ? "" : ", " + root.r.sub);
+        y: root.head-h;
+        height: 68px;
+        place: "library";
+        index: root.r.index;
+        count: Lib.count;
+        margin: 72px;
+        selectable: root.r.track;
+        picked: root.r.picked;
+        menu(x, y) => { TrackCtx.open("library", root.r.index, 0, x, y); }
+        enter => {
+            if root.r.track && root.selecting {
+                Lib.select(root.r.index, false, false);
+            } else {
+                Lib.open(root.r.index, false);
+            }
+        }
+        clicked => {
+            if root.r.track && (root.selecting || self.ctrl || self.shift) {
+                Lib.select(root.r.index, self.ctrl, self.shift);
+            } else if who.hit || heart.hit {
+                TrackCtx.go("library", root.r.index, heart.hit ? "like" : "artist");
+            } else {
+                Lib.open(root.r.index, !root.round && self.mouse-x >= art.x && self.mouse-x < art.x + art.width
+                    && self.mouse-y >= art.y && self.mouse-y < art.y + art.height);
+            }
+        }
+    }
+}
+
+component SecCard inherits Rectangle {
+    in property <LibRow> r;
+    in property <length> title-w;
+    width: Lib.card-w;
+    height: card.height;
+    if root.r.head != "": Text {
+        x: 14px;
+        y: -32px;
+        width: root.title-w;
+        text: root.r.head;
+        font-size: 17px * Theme.head-k;
+        font-family: Theme.head-font;
+        font-weight: Theme.fw-head;
+        letter-spacing: -0.3px * Theme.head-s;
+        color: Theme.text-primary;
+        overflow: elide;
+    }
+    card := CardView {
+        x: 0;
+        y: 0;
+        thumb: Lib.card-w - 20px;
+        card: {
+            id: root.r.id,
+            title: root.r.title,
+            sub: root.r.sub,
+            explicit: root.r.explicit,
+            cover: root.r.cover,
+            has-cover: root.r.has-cover,
+            round: root.r.kind == "artist" || root.r.kind == "profile",
+        };
+        clicked(play) => { Lib.open(root.r.index, play); }
+        menu(x, y) => { TrackCtx.open("library", root.r.index, 0, x, y); }
+    }
+}
+
+component TrackRow inherits Rectangle {
+    in property <LibRow> r;
+    in property <bool> selecting;
+    in property <length> num-w;
+    in property <length> time-w;
+    in property <bool> wide;
+    in property <bool> roomy;
+    property <bool> current: r.id != "" && r.id == Now.track-id;
+    property <bool> hover: ta.has-hover;
+    height: 7px + 44px + 7px;
+    border-radius: 10px * Theme.round;
+    background: r.picked ? Theme.accent-1.with-alpha(0.18) : hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.07) : transparent;
+    animate background { duration: Theme.dur(150ms); }
+    property <length> inner: root.width - 28px;
+    property <length> plays-w: Lib.own-col && root.r.kind == "track" ? (root.roomy ? 124px : 34px) : 0;
+    property <length> album-w: root.wide ? inner * 30% : 0;
+    num := Rectangle {
+        x: 14px;
+        width: root.num-w;
+        visible: !root.selecting;
+        if !root.hover && !root.current: Text {
+            width: parent.width;
+            text: root.r.num;
+            font-size: 14px;
+            font-weight: Theme.fw-bold;
+            color: Theme.text-muted;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        if !root.hover && root.current: NowBars {
+            x: parent.width - self.width;
+            paused: !Now.playing;
+            tint: Theme.accent-1;
+        }
+        if root.hover: Icon {
+            x: parent.width - self.width;
+            size: 14px;
+            source: root.current && Now.playing ? @image-url("../icons/pause-fill.svg") : @image-url("../icons/play-fill.svg");
+            colorize: Theme.text-primary;
+        }
+    }
+    art := Rectangle {
+        x: num.x + num.width + 14px;
+        y: 7px;
+        width: 44px;
+        height: 44px;
+        border-radius: 8px * Theme.round;
+        background: Theme.ink-a(0.08);
+        clip: true;
+        Thumb {
+            has: root.r.has-cover;
+            source: root.r.cover;
+        }
+        if !root.r.has-cover: Shimmer { lo: 0; hi: 0.07; }
+    }
+    property <length> tail: (root.wide ? root.album-w + 14px : 0) + (root.plays-w > 0 ? root.plays-w + 14px : 0) + root.end;
+    property <length> end: (heart.visible ? 16px + 14px : 0) + (Lib.time0 != "" ? root.time-w + 14px : 0);
+    VerticalLayout {
+        x: art.x + art.width + 14px;
+        width: max(0, root.width - 14px - root.tail - self.x - (root.tail > 0 ? 14px : 0));
+        alignment: center;
+        spacing: 3px;
+        Text {
+            text: root.r.title;
+            font-size: 14px;
+            font-weight: Theme.fw-bold;
+            color: root.current ? Theme.accent-1 : Theme.text-primary;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 0.6 * 12px;
+            if root.r.explicit: Rectangle {
+                width: 1.6 * 12px;
+                Badge {
+                    y: (parent.height - self.height) / 2;
+                    em: 12px;
+                    tint: Theme.text-secondary;
+                }
+            }
+            who := RowLink {
+                live: ta.has-hover;
+                mx: ta.absolute-position.x + ta.mouse-x;
+                my: ta.absolute-position.y + ta.mouse-y;
+                text: root.r.sub;
+                font-size: 12px;
+                font-weight: Theme.fw-medium;
+                color: self.hit ? Theme.text-primary : Theme.text-secondary;
+            }
+        }
+    }
+    property <bool> on-album;
+    if root.wide: RowLink {
+        live: ta.has-hover;
+        mx: ta.absolute-position.x + ta.mouse-x;
+        my: ta.absolute-position.y + ta.mouse-y;
+        changed hit => { root.on-album = self.hit; }
+        x: root.width - 14px - root.tail;
+        width: root.album-w;
+        text: root.r.album;
+        font-size: 13px;
+        color: self.hit ? Theme.text-primary : Theme.text-muted;
+        vertical-alignment: center;
+    }
+    if root.plays-w > 0: Text {
+        x: root.width - 14px - root.end - root.plays-w;
+        width: root.plays-w;
+        text: root.roomy ? root.r.plays : root.r.plays-n;
+        font-size: 12px;
+        color: Theme.text-muted;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    heart := RowHeart {
+        visible: root.r.kind == "track";
+        x: root.width - 14px - root.end + 14px;
+        song: root.r.id;
+        live: ta.has-hover;
+        mx: ta.absolute-position.x + ta.mouse-x;
+        my: ta.absolute-position.y + ta.mouse-y;
+    }
+    time := Text {
+        x: root.width - 14px - self.width;
+        width: self.preferred-width;
+        height: root.height;
+        text: root.r.time;
+        font-size: 12px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+    if root.selecting && root.r.track: PickMark {
+        x: 18px;
+        y: (parent.height - self.height) / 2;
+        on: root.r.picked;
+    }
+    ta := RowPress {
+        label: root.r.title + (root.r.sub == "" ? "" : ", " + root.r.sub);
+        radius: parent.border-radius;
+        place: "library";
+        index: root.r.index;
+        count: Lib.count;
+        margin: 72px;
+        selectable: root.r.track;
+        picked: root.r.picked;
+        menu(x, y) => { TrackCtx.open("library", root.r.index, 0, x, y); }
+        enter => {
+            if root.r.track && root.selecting {
+                Lib.select(root.r.index, false, false);
+            } else {
+                Lib.open(root.r.index, false);
+            }
+        }
+        clicked => {
+            if root.r.track && (root.selecting || self.ctrl || self.shift) {
+                Lib.select(root.r.index, self.ctrl, self.shift);
+            } else if heart.hit || who.hit || (root.wide && root.on-album) {
+                TrackCtx.go("library", root.r.index, heart.hit ? "like" : who.hit ? "artist" : "album");
+            } else {
+                Lib.open(root.r.index, root.current && self.mouse-x >= num.x && self.mouse-x < num.x + num.width);
+            }
+        }
+    }
+}
+
+component LibSkeleton inherits Rectangle {
+    in property <length> num-w;
+    property <bool> songs: Lib.wait == 2;
+    property <length> tools-y: root.songs ? 72px + 24px : 0;
+    property <length> list-y: root.tools-y + 53px + 8px + (root.songs ? 12px : Lib.wait == 1 ? 40px : 0);
+    property <length> line-h: root.songs ? 58px : 68px;
+    property <int> cols: max(1, floor((root.width + 20px) / 170px));
+    property <length> card-w: (root.width + 20px) / root.cols;
+    property <length> card-h: root.card-w + 82px;
+    height: root.list-y + (Lib.grid ? 2 * root.card-h : 8 * root.line-h);
+    if root.songs: Bar { x: 14px; y: 0; width: 72px; height: 72px; border-radius: 10px * Theme.round; }
+    if root.songs: Bar { x: 102px; y: 14px; width: min(200px, parent.width - 116px); height: 22px; }
+    if root.songs: Bar { x: 102px; y: 48px; width: min(130px, parent.width - 116px); height: 12px; }
+    Bar {
+        x: 14px;
+        y: root.tools-y + 8px;
+        width: min(340px, parent.width - 28px);
+        height: 37px;
+        border-radius: 10px * Theme.round;
+    }
+    if Lib.wait == 1: Bar { x: 4px; y: root.list-y - 32px; width: 160px; height: 18px; }
+    for i in Lib.grid ? 0 : 8: RowSkeleton {
+        x: 0;
+        y: root.list-y + i * root.line-h;
+        width: parent.width;
+        height: root.line-h;
+        index: i;
+        lead: root.songs ? root.num-w : 0;
+        art: root.songs ? 44px : 50px;
+        tail: root.songs;
+    }
+    for i in Lib.grid ? 2 * root.cols : 0: Rectangle {
+        x: mod(i, root.cols) * root.card-w;
+        y: root.list-y + floor(i / root.cols) * root.card-h;
+        width: root.card-w;
+        height: root.card-h;
+        Bar { x: 0; y: 10px; width: parent.width - 20px; height: self.width; border-radius: 12px * Theme.round; }
+        Bar { x: 0; y: parent.width; width: parent.width * 65%; height: 13px; }
+        Bar { x: 0; y: parent.width + 22px; width: parent.width * 45%; height: 11px; }
+    }
+}
+
+component Hello inherits Rectangle {
+    in property <length> vw;
+    in property <length> vh;
+    min-height: vh * 60%;
+    preferred-height: max(self.min-height, col.preferred-height + 96px);
+    col := VerticalLayout {
+        y: (parent.height - self.height) / 2;
+        height: self.preferred-height;
+        alignment: center;
+        spacing: 16px;
+        Text {
+            text: Tr.get("libraryEmptyTitle", Tr.rev);
+            font-size: (clamp(root.vw * 3%, 22px, 30px)) * Theme.head-k;
+            font-family: Theme.head-font;
+            font-weight: Theme.fw-head;
+            letter-spacing: -0.5px * Theme.head-s;
+            color: Theme.text-primary;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Text {
+                width: min(360px, root.width - 48px);
+                text: Lib.hello-desc;
+                font-size: 15px;
+                color: Theme.text-secondary;
+                line-height-factor: Theme.lhf(1.6);
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 8px;
+            Rectangle {
+                width: sign.preferred-width + 64px;
+                height: 12px + Theme.lh(14px) + 12px;
+                property <bool> hover: sign-ta.has-hover;
+                Rectangle {
+                    y: parent.hover && Theme.lifts ? -2px : 0;
+                    animate y { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+                    opacity: parent.hover ? 0.88 : 1;
+                    animate opacity { duration: Theme.dur(200ms); }
+                    border-radius: min(Theme.pill, self.height / 2);
+                    background: Theme.face(Theme.primary);
+                    SkinButton {
+                        hover: sign-ta.has-hover;
+                        pressed: sign-ta.pressed;
+                        on: Theme.skin != "pixel" && !Theme.rich;
+                        cta: Theme.rich;
+                        radius: parent.border-radius;
+                    }
+                    sign := Text {
+                        text: Tr.get("signIn", Tr.rev);
+                        font-size: 14px;
+                        font-weight: Theme.fw-heavy;
+                        color: Theme.rich ? Theme.cta-ink(Theme.on-primary) : Theme.btn-ink(Theme.on-primary, true);
+                    }
+                }
+                sign-ta := Press {
+                    label: sign.text;
+                    radius: min(Theme.pill, self.height / 2);
+                    clicked => { Lib.sign-in(); }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 12px;
+            spacing: 10px;
+            RefreshBtn {
+                text: Tr.get("checkAgain", Tr.rev);
+                clicked => { Lib.refresh(); }
+            }
+            RefreshBtn {
+                icon: false;
+                text: Tr.get("biButton", Tr.rev);
+                clicked => { Lib.browser-import(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+            }
+        }
+    }
+}
+
+component DownloadsBar inherits FlexboxLayout {
+    spacing: 8px;
+    alignment: start;
+    if Lib.dl-busy != "": Text {
+        text: Lib.dl-busy;
+        font-size: 12.5px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+    if Lib.dl-busy == "" && Lib.dl-current: SmallBtn {
+        text: Tr.get("dlCurrent", Tr.rev);
+        clicked => { Lib.dl("current"); }
+    }
+    SmallBtn {
+        text: Tr.get("dlOpenFolder", Tr.rev);
+        clicked => { Lib.dl("folder"); }
+    }
+    SmallBtn {
+        text: Tr.get("settings", Tr.rev);
+        clicked => { Lib.dl("settings"); }
+    }
+    if Lib.dl-items: fmt := SmallBtn {
+        text: Lib.dl-format;
+        clicked => { Lib.dl-menu(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+    }
+    if Lib.dl-items: SmallBtn {
+        text: Lib.dl-copying != "" ? Lib.dl-copying : Tr.get("dlExportAll", Tr.rev);
+        enabled: Lib.dl-copying == "";
+        clicked => { Lib.dl("copies"); }
+    }
+    if Lib.dl-items: SmallBtn {
+        width: max(ask.preferred-width, sure.preferred-width) + 30px;
+        ask := Text { visible: false; text: Tr.get("dlClearAll", Tr.rev); font-size: 13px; font-weight: Theme.fw-bold; }
+        sure := Text { visible: false; text: Tr.get("dlClearConfirm", Tr.rev); font-size: 13px; font-weight: Theme.fw-bold; }
+        text: Lib.dl-armed ? sure.text : ask.text;
+        armed: Lib.dl-armed;
+        clicked => { Lib.dl("clear"); }
+    }
+}
+
+component EmptyMsg inherits Rectangle {
+    preferred-height: col.preferred-height;
+    property <bool> refresh: Lib.empty-refresh && Lib.up-text == "";
+    property <bool> narrow: Lib.extra == 1 && root.width < 720px;
+    col := VerticalLayout {
+        padding-top: 100px;
+        padding-bottom: 100px;
+        padding-left: 40px;
+        padding-right: 40px;
+        alignment: center;
+        if Lib.empty-title != "": VerticalLayout {
+            padding-bottom: 16px;
+            Text {
+                text: Lib.empty-title;
+                font-size: 30px;
+                font-weight: Theme.fw-heavy;
+                letter-spacing: -0.5px;
+                color: Theme.text-primary;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            Text {
+                width: min(420px, root.width - 80px);
+                text: Lib.empty-desc;
+                font-size: 15px;
+                font-weight: Theme.fw-medium;
+                color: Theme.text-secondary;
+                line-height-factor: Theme.lhf(1.6);
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            padding-top: Lib.page-downloads ? 22px : 12px;
+            spacing: 10px;
+            if Lib.page-downloads: DownloadsBar {
+                width: root.width - 80px;
+                alignment: center;
+            }
+            if Lib.extra > 0: VerticalLayout {
+                padding-top: 4px;
+                alignment: center;
+                Extra { }
+            }
+            if root.refresh && !root.narrow: RefreshBtn {
+                text: Tr.get("retry", Tr.rev);
+                clicked => { Lib.refresh(); }
+            }
+        }
+        if root.refresh && root.narrow: HorizontalLayout {
+            alignment: center;
+            padding-top: 6px;
+            RefreshBtn {
+                text: Tr.get("retry", Tr.rev);
+                clicked => { Lib.refresh(); }
+            }
+        }
+    }
+}
+
+component Tile inherits Rectangle {
+    in property <LibTile> t;
+    in property <int> index;
+    in property <int> count;
+    border-radius: 12px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.08);
+    background: ta.has-hover ? Theme.ink-a(ta.pressed ? 0.15 : 0.1) : Theme.ink-a(0.04);
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    Icon {
+        x: 15px;
+        y: (parent.height - self.height) / 2;
+        size: 20px;
+        source: root.t.icon == "all" ? @image-url("../icons/bookmark.svg") : root.t.icon == "smart" ? @image-url("../icons/list-filter.svg") : @image-url("../icons/archive.svg");
+        colorize: Theme.accent-1;
+    }
+    VerticalLayout {
+        x: 15px + 20px + 12px;
+        width: parent.width - self.x - 15px;
+        alignment: center;
+        Text {
+            text: root.t.name;
+            font-size: 14px;
+            font-weight: Theme.fw-bold;
+            color: Theme.text-primary;
+            overflow: elide;
+        }
+        if root.t.about != "": Text {
+            text: root.t.about;
+            font-size: 12px;
+            color: Theme.text-muted;
+            overflow: elide;
+        }
+    }
+    ta := RowPress {
+        label: root.t.name;
+        radius: parent.border-radius;
+        index: root.index;
+        count: root.count;
+        enter => { self.clicked(); }
+        clicked => { Lib.tile(root.t.view); }
+        menu(x, y) => { Lib.tile-menu(root.t.view, x, y); }
+    }
+}
+
+component Shelves inherits VerticalLayout {
+    FlexboxLayout {
+        alignment: start;
+        spacing: 8px;
+        padding-bottom: 18px;
+        SmallBtn {
+            has-icon: true;
+            icon: @image-url("../icons/plus.svg");
+            text: Tr.get("libNewCollection", Tr.rev);
+            clicked => { Lib.new-collection(); }
+        }
+        SmallBtn {
+            has-icon: true;
+            icon: @image-url("../icons/list-filter.svg");
+            text: Tr.get("smartNew", Tr.rev);
+            clicked => { Lib.new-smart(); }
+        }
+        SmallBtn {
+            has-icon: true;
+            icon: @image-url("../icons/file-up.svg");
+            text: Tr.get("libImportM3u", Tr.rev);
+            clicked => { Lib.import-m3u(); }
+        }
+    }
+    if Lib.shelves-empty: HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: Tr.get("libLocalEmpty", Tr.rev);
+            font-size: 14px;
+            color: Theme.text-secondary;
+            height: 12px + Theme.lh(14px) + 12px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    for g in Lib.groups: VerticalLayout {
+        padding-bottom: 28px;
+        if g.title != "": HorizontalLayout {
+            Text {
+                height: 8px + Theme.lh(17px) + 10px;
+                text: g.title;
+                font-size: 17px * Theme.head-k;
+                font-family: Theme.head-font;
+                font-weight: Theme.fw-head;
+                letter-spacing: -0.3px * Theme.head-s;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        grid := Rectangle {
+            property <int> cols: max(1, floor((self.width + 10px) / 230px));
+            property <length> cell: floor((self.width - (cols - 1) * 10px) / cols / 1phx) * 1phx;
+            property <int> rows: ceil(g.tiles.length / cols);
+            property <length> row-h: 10px + 35px + 10px + 2px;
+            property <length> first-h: g.tiles.length > 0 && g.tiles[0].about == "" && (g.tiles.length == 1 || cols == 1)
+                ? 10px + 20px + 10px + 2px : row-h;
+            height: rows == 0 ? 0 : first-h + (rows - 1) * (row-h + 10px);
+            for t[i] in g.tiles: Tile {
+                index: i;
+                count: g.tiles.length;
+                property <int> r: floor(i / grid.cols);
+                x: mod(i, grid.cols) * (grid.cell + 10px);
+                y: r == 0 ? 0 : grid.first-h + 10px + (r - 1) * (grid.row-h + 10px);
+                width: grid.cell;
+                height: r == 0 ? grid.first-h : grid.row-h;
+                t: t;
+            }
+        }
+    }
+    if Lib.tags.length > 0: VerticalLayout {
+        padding-bottom: 28px;
+        Text {
+            height: 8px + Theme.lh(17px) + 10px;
+            text: Tr.get("libTags", Tr.rev);
+            font-size: 17px * Theme.head-k;
+            font-family: Theme.head-font;
+            font-weight: Theme.fw-head;
+            letter-spacing: -0.3px * Theme.head-s;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            height: Lib.tags-h;
+            for c[i] in Lib.tags: Rectangle {
+                x: c.x;
+                y: c.y;
+                width: c.w;
+                height: 4px + Theme.lh(12px) + 4px + 2px;
+                border-radius: min(Theme.pill, self.height / 2);
+                border-width: 1px;
+                border-color: Theme.ink-a(0.12);
+                background: Theme.ink-a(tag-ta.pressed ? 0.15 : tag-ta.has-hover ? 0.1 : 0.04);
+                animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                HorizontalLayout {
+                    padding-left: 11px;
+                    spacing: 4px;
+                    Text {
+                        text: c.label;
+                        font-size: 12px;
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: c.count;
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                    }
+                }
+                tag-ta := RowPress {
+                    label: c.label + " " + c.count;
+                    radius: parent.border-radius;
+                    index: i;
+                    count: Lib.tags.length;
+                    enter => { self.clicked(); }
+                    clicked => { Lib.tile(c.id); }
+                    menu(x, y) => { Lib.tile-menu(c.id, x, y); }
+                }
+            }
+        }
+    }
+}
+
+component PageHead inherits Rectangle {
+    property <length> text-x: Lib.page-art ? 102px : 14px;
+    property <bool> split: root.width - 30px - acts.width - text-x < 160px;
+    height: split ? 128px : 72px;
+    cover := Rectangle {
+        x: 14px;
+        y: 0;
+        visible: Lib.page-art;
+        width: Lib.page-art ? 72px : 0;
+        height: 72px;
+        border-radius: 10px * Theme.round;
+        background: Theme.ink-a(0.06);
+        clip: true;
+        Thumb {
+            has: Lib.page-has-cover;
+            source: Lib.page-cover;
+        }
+        if Lib.page-cover-wait && !Theme.still: Rectangle {
+            property <float> p: mod(animation-tick() / 1400ms, 1);
+            property <float> e: p < 0.5 ? 2 * p * p : 1 - pow(2 - 2 * p, 2) / 2;
+            width: parent.width * 40%;
+            x: parent.width * (-0.42 + 1.44 * e);
+            background: @linear-gradient(90deg, Theme.ink-a(0) 0%, Theme.ink-a(0.07) 50%, Theme.ink-a(0) 100%);
+        }
+    }
+    acts := HorizontalLayout {
+        x: root.split ? 14px : root.width - 14px - self.width;
+        y: root.split ? 84px : 14px;
+        width: self.preferred-width;
+        height: 44px;
+        spacing: 10px;
+        PlayPill {
+            text: Tr.get("artistPlayAll", Tr.rev);
+            enabled: Lib.list-h > 0;
+            clicked => { Lib.play("all"); }
+        }
+        if Lib.resume != "": GhostPill {
+            icon: @image-url("../icons/mini-play.svg");
+            text: Lib.resume;
+            clicked => { Lib.play("resume"); }
+        }
+        GhostPill {
+            icon: @image-url("../icons/shuffle.svg");
+            text: Tr.get("shuffle", Tr.rev);
+            enabled: Lib.list-h > 0;
+            clicked => { Lib.play("shuffle"); }
+        }
+        IconPill {
+            icon: @image-url("../icons/list-video.svg");
+            enabled: Lib.page-empty == "";
+            label: Tr.get("ctxAddToQueue", Tr.rev);
+            clicked => { Lib.enqueue(); }
+        }
+        if Lib.can-download && Lib.dl-progress == "": IconPill {
+            icon: @image-url("../icons/download.svg");
+            label: Tr.get("dlAll", Tr.rev);
+            clicked => { Lib.download(); }
+        }
+        if Lib.dl-progress != "": GhostPill {
+            spin: true;
+            text: Lib.dl-progress;
+            clicked => { Lib.download(); }
+        }
+        IconPill {
+            icon: @image-url("../icons/ellipsis.svg");
+            label: Tr.get("more", Tr.rev);
+            clicked(x, y, w, h) => { Lib.more(x, y, w, h); }
+        }
+    }
+    VerticalLayout {
+        x: root.text-x;
+        y: 0;
+        width: root.width - 14px - self.x - (root.split ? 0px : acts.width + 16px);
+        height: 72px;
+        alignment: center;
+        spacing: 4px;
+        Rectangle {
+            height: 24px * 1.05;
+            Text {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                height: Theme.lh(24px);
+                text: Lib.page-title;
+                font-size: 24px * Theme.head-k;
+                font-family: Theme.head-font;
+                font-weight: Theme.fw-head;
+                letter-spacing: -0.5px * Theme.head-s;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        Text {
+            text: Lib.page-meta;
+            font-size: 14px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-secondary;
+            overflow: elide;
+        }
+    }
+}
+
+component SelBtn inherits Rectangle {
+    in property <string> tip;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <length> icon-size: 14px;
+    in property <string> label;
+    in property <bool> danger;
+    callback clicked(length, length, length, length);
+    width: 20px + (has-icon ? icon-size + (label != "" ? 6px : 0) : 0) + (label != "" ? txt.preferred-width : 0);
+    height: 32px;
+    border-radius: 9px * Theme.round;
+    background: ta.has-hover ? Theme.ink-a(ta.pressed ? 0.15 : 0.1) : transparent;
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    if root.has-icon: Icon {
+        x: 10px;
+        y: (parent.height - self.height) / 2;
+        size: root.icon-size;
+        source: root.icon;
+        colorize: txt.color;
+    }
+    txt := Text {
+        x: 10px + (root.has-icon ? root.icon-size + 6px : 0);
+        visible: root.label != "";
+        text: root.label;
+        font-size: 12.5px;
+        color: root.danger ? Theme.danger : Theme.text-strong;
+        vertical-alignment: center;
+    }
+    ta := Press {
+        label: root.label != "" ? root.label : root.tip;
+        radius: root.border-radius;
+        clicked => {
+            root.clicked(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+        }
+    }
+    WithTip {
+        text: root.label == "" ? root.tip : "";
+        over: ta.has-hover || ta.focused;
+    }
+}
+
+export component SelectionBar inherits Rectangle {
+    in property <string> label;
+    in property <string> remove-label;
+    callback unpick();
+    callback pick-all();
+    callback enqueue();
+    callback add(length, length, length, length);
+    callback remove();
+    in property <length> max-w: 100000px;
+    property <length> words: queue-w.preferred-width + add-w.preferred-width + (remove-label == "" ? 0 : remove-w.preferred-width);
+    property <length> spare: row.preferred-width + 14px + (tight ? words : 0);
+    property <bool> tight;
+    changed spare => { self.tight = self.spare > self.max-w; }
+    changed max-w => { self.tight = self.spare > self.max-w; }
+    init => { self.tight = self.spare > self.max-w; }
+    queue-w := Text { visible: false; text: Tr.get("ctxAddToQueue", Tr.rev); font-size: 12.5px; }
+    add-w := Text { visible: false; text: Tr.get("ctxAddToPlaylist", Tr.rev); font-size: 12.5px; }
+    remove-w := Text { visible: false; text: root.remove-label; font-size: 12.5px; }
+    width: row.preferred-width + 12px + 2px;
+    height: 32px + 12px + 2px;
+    border-radius: 14px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.12);
+    background: Theme.raised;
+    drop-shadow-offset-y: 14px;
+    drop-shadow-blur: 40px;
+    drop-shadow-color: #000000.with-alpha(0.55 * Theme.shade);
+    row := HorizontalLayout {
+        x: 7px;
+        y: 7px;
+        height: 32px;
+        spacing: 4px;
+        SelBtn {
+            has-icon: true;
+            icon: @image-url("../icons/x.svg");
+            icon-size: 16px;
+            tip: Tr.get("pmClearSelection", Tr.rev);
+            clicked => { root.unpick(); }
+        }
+        Rectangle {
+            width: count.preferred-width + 10px;
+            count := Text {
+                x: 2px;
+                text: root.label;
+                font-size: 13px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-strong;
+                vertical-alignment: center;
+            }
+        }
+        SelBtn {
+            label: Tr.get("pmSelectAll", Tr.rev);
+            clicked => { root.pick-all(); }
+        }
+        SelBtn {
+            has-icon: true;
+            icon: @image-url("../icons/list-video.svg");
+            label: root.tight ? "" : Tr.get("ctxAddToQueue", Tr.rev);
+            tip: Tr.get("ctxAddToQueue", Tr.rev);
+            clicked => { root.enqueue(); }
+        }
+        SelBtn {
+            has-icon: true;
+            icon: @image-url("../icons/list-plus.svg");
+            label: root.tight ? "" : Tr.get("ctxAddToPlaylist", Tr.rev);
+            tip: Tr.get("ctxAddToPlaylist", Tr.rev);
+            clicked(x, y, w, h) => { root.add(x, y, w, h); }
+        }
+        if root.remove-label != "": SelBtn {
+            has-icon: true;
+            icon: @image-url("../icons/trash.svg");
+            label: root.tight ? "" : root.remove-label;
+            tip: root.remove-label;
+            danger: true;
+            clicked => { root.remove(); }
+        }
+    }
+}
+
+component AccountBanner inherits Rectangle {
+    height: 14px + 40px + 14px + 2px;
+    border-radius: 16px * Theme.round;
+    background: #ffffff.with-alpha(0.04 * Theme.lift);
+    border-width: 1px;
+    border-color: Theme.ink-a(0.08);
+    Icon {
+        x: 19px;
+        y: (parent.height - self.height) / 2;
+        size: 24px;
+        source: @image-url("../icons/circle-user.svg");
+        colorize: Theme.text-primary;
+    }
+    Text {
+        x: 19px + 24px + 14px;
+        width: max(0, btn.x - 14px - self.x);
+        text: Lib.banner;
+        color: Theme.text-primary;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    btn := RefreshBtn {
+        x: parent.width - 19px - self.width;
+        y: (parent.height - self.height) / 2;
+        icon: false;
+        text: Tr.get("signIn", Tr.rev);
+        clicked => { Lib.sign-in(); }
+    }
+}
+
+component ErrorBanner inherits Rectangle {
+    height: max(msg.preferred-height, btn.height) + 28px + 2px;
+    border-radius: 12px * Theme.round;
+    background: #ef44441f;
+    border-width: 1px;
+    border-color: #ef444459;
+    msg := Text {
+        x: 19px;
+        width: max(0, btn.x - 12px - self.x);
+        text: Lib.error;
+        font-size: 13px;
+        color: Theme.danger;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    btn := RefreshBtn {
+        x: parent.width - 19px - self.width;
+        y: (parent.height - self.height) / 2;
+        text: Tr.get("retry", Tr.rev);
+        clicked => { Lib.retry(); }
+    }
+}
+
+export component LibraryView inherits Rectangle {
+    in property <length> vw;
+    in property <length> vh;
+    property <length> view-top: scroll.absolute-position.y;
+    property <length> num-w: probe.preferred-width;
+    probe := Text {
+        visible: false;
+        text: "000";
+        font-size: 14px;
+        font-weight: Theme.fw-bold;
+    }
+    time0 := Text {
+        visible: false;
+        text: Lib.time0;
+        font-size: 12px;
+    }
+    scroll := PageScroll {
+        vw: root.vw;
+        pad-top: 18px + 8px;
+        pad-bottom: Lib.mode == 5 ? 0px : 40px + 120px;
+        VerticalLayout {
+            padding-left: scroll.gutter;
+            padding-right: scroll.gutter;
+            Rectangle {
+                height: 12px + Lib.chips-h + 20px;
+                init => { Lib.layout(self.width); }
+                changed width => { Lib.layout(self.width); }
+                for c in Lib.chips: LibChipView {
+                    x: c.x;
+                    y: 12px + c.y;
+                    width: c.w;
+                    text: c.label;
+                    active: c.active;
+                    clicked => { Lib.chip(c.id); }
+                }
+            }
+            if Lib.banner != "": VerticalLayout {
+                padding-bottom: 20px;
+                AccountBanner { }
+            }
+            if Lib.error != "": VerticalLayout {
+                padding-bottom: 16px;
+                ErrorBanner { }
+            }
+            if Lib.subs.length > 0: Rectangle {
+                height: Lib.subs-h + 20px;
+                for c in Lib.subs: LibChipView {
+                    x: c.x;
+                    y: c.y;
+                    width: c.w;
+                    sub: true;
+                    text: c.label;
+                    active: c.active;
+                    clicked => { Lib.chip(c.id); }
+                }
+            }
+            @children
+            if Lib.mode == 0: LibSkeleton { num-w: root.num-w; }
+            if Lib.mode == 5: Hello {
+                vw: root.vw;
+                vh: root.vh;
+            }
+            if Lib.mode == 4: EmptyMsg { }
+            if Lib.mode == 3: Shelves { }
+            if Lib.mode == 1: Rectangle {
+                height: flow.preferred-height;
+                property <length> vis: root.view-top - list.absolute-position.y;
+                init => { Lib.scrolled(self.vis, scroll.view-h); }
+                changed vis => { Lib.scrolled(self.vis, scroll.view-h); }
+                flow := VerticalLayout {
+                    slot := Rectangle { height: Lib.tools ? Lib.tools-h + 8px : 0; }
+                    if Lib.no-match: Text {
+                        height: 100px + Theme.lh(16px) + 100px;
+                        text: Tr.get("noResults", Tr.rev);
+                        font-size: 16px;
+                        color: Theme.text-primary;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    list := Rectangle {
+                        height: Lib.list-h;
+                        if !Lib.grid: Rectangle {
+                            for r in Lib.rows: SecRow {
+                                y: r.y;
+                                width: parent.width;
+                                r: r;
+                                selecting: Lib.picked > 0;
+                            }
+                        }
+                        if Lib.grid: Rectangle {
+                            for r in Lib.rows: SecCard {
+                                x: r.x;
+                                y: r.y;
+                                r: r;
+                                title-w: parent.width - 8px;
+                            }
+                        }
+                    }
+                }
+                if Lib.tools: ToolsBar {
+                    width: parent.width;
+                    y: clamp(root.view-top - parent.absolute-position.y, slot.y, parent.height - self.height);
+                }
+            }
+            if Lib.mode == 2: Rectangle {
+                height: flow2.preferred-height;
+                property <length> vis: root.view-top - list2.absolute-position.y;
+                init => { Lib.scrolled(self.vis, scroll.view-h); }
+                changed vis => { Lib.scrolled(self.vis, scroll.view-h); }
+                flow2 := VerticalLayout {
+                    padding-bottom: 48px;
+                    PageHead { }
+                    if Lib.page-downloads: VerticalLayout {
+                        padding-top: 12px;
+                        DownloadsBar { }
+                    }
+                    if Lib.extra > 0: HorizontalLayout {
+                        padding-top: 12px;
+                        padding-right: 14px;
+                        alignment: end;
+                        Extra { }
+                    }
+                    if Lib.notice != "": HorizontalLayout {
+                        padding-top: 12px;
+                        padding-left: 14px;
+                        spacing: 8px;
+                        alignment: start;
+                        Text {
+                            text: Lib.notice;
+                            font-size: 13px;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                            accessible-role: text;
+                            accessible-live-region: polite;
+                        }
+                        SmallBtn {
+                            text: Lib.notice-btn;
+                            hint: Lib.notice-hint;
+                            clicked => { Lib.notice-clicked(); }
+                        }
+                    }
+                    Rectangle { height: 12px; }
+                    slot2 := Rectangle { height: Lib.tools ? 12px + Lib.tools-h + 8px : 0; }
+                    if Lib.page-empty != "": VerticalLayout {
+                        padding-top: 12px;
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        Text {
+                            height: 12px + Theme.lh(14px) + 12px;
+                            text: Lib.page-empty;
+                            font-size: 14px;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if Lib.no-match: VerticalLayout {
+                        padding-top: 12px;
+                        Text {
+                            height: 100px + Theme.lh(16px) + 100px;
+                            text: Tr.get("noResults", Tr.rev);
+                            font-size: 16px;
+                            color: Theme.text-primary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    VerticalLayout {
+                        padding-top: 12px;
+                        list2 := Rectangle {
+                            height: Lib.list-h;
+                            for r in Lib.rows: TrackRow {
+                                y: r.y;
+                                width: parent.width;
+                                r: r;
+                                num-w: root.num-w;
+                                time-w: time0.preferred-width;
+                                wide: root.vw > 900px;
+                                roomy: root.vw > 1100px;
+                                selecting: Lib.picked > 0;
+                            }
+                        }
+                    }
+                }
+                if Lib.tools: ToolsBar {
+                    width: parent.width;
+                    y: clamp(root.view-top - parent.absolute-position.y, slot2.y + 12px, parent.height - self.height);
+                }
+                property <int> list-rev: Lib.list-rev;
+                changed list-rev => {
+                    if slot2.absolute-position.y < root.view-top {
+                        scroll.scroll-to(scroll.top + slot2.absolute-position.y - root.view-top);
+                    }
+                }
+                property <int> to-playing: Lib.to-playing;
+                changed to-playing => {
+                    scroll.scroll-to(scroll.top + list2.absolute-position.y - root.view-top + Lib.playing-y - scroll.view-h / 2 + 29px);
+                }
+            }
+        }
+    }
+    property <float> sel: Lib.picked > 0 ? 1 : 0;
+    animate sel { duration: Theme.dur(200ms); easing: Theme.ease-out; }
+    if root.sel > 0: SelectionBar {
+        x: (root.width - self.width) / 2;
+        y: root.height - 18px - self.height + 14px * (1 - root.sel);
+        opacity: root.sel;
+        max-w: root.width - 24px;
+        label: Lib.picked-label;
+        remove-label: Lib.remove-label;
+        unpick => { Lib.unpick(); }
+        pick-all => { Lib.pick-all(); }
+        enqueue => { Lib.enqueue-picked(); }
+        add(x, y, w, h) => { Lib.add-picked(x, y, w, h); }
+        remove => { Lib.remove-picked(); }
+    }
+    keys := FocusScope {
+        width: 0;
+        height: 0;
+        key-pressed(e) => {
+            if e.text == Key.Escape && Lib.picked > 0 {
+                Lib.unpick();
+                return accept;
+            }
+            if e.modifiers.control && (e.text == "a" || e.text == "A") && Lib.picked > 0 {
+                Lib.pick-all();
+                return accept;
+            }
+            reject
+        }
+    }
+    property <int> picked: Lib.picked;
+    changed picked => {
+        if Lib.picked > 0 && !Rows.on {
+            keys.focus();
+        }
+    }
+    property <int> top-rev: Lib.top-rev;
+    changed top-rev => { scroll.to-top(); }
+}
+
+export component LibDialogLayer inherits Rectangle {
+    property <bool> shown;
+    init => { shown = true; }
+    background: #00000099.with-alpha(shown ? 0.6 : 0);
+    animate background { duration: Theme.fade-in(200ms); }
+    TouchArea {
+        clicked => { LibDlg.close(); }
+        scroll-event => { accept }
+    }
+    FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                LibDlg.close();
+                return accept;
+            }
+            reject
+        }
+        init => { self.focus(); }
+    }
+    box := Rectangle {
+        width: min(480px, root.width - 32px);
+        height: head.height + body.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + (root.shown ? 0 : 16px);
+        animate y { duration: Theme.dur(320ms); easing: Theme.ease-pop; }
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Theme.fade-in(320ms); easing: Theme.ease-pop; }
+        border-radius: Theme.sheet-r;
+        background: Theme.sheet;
+        border-width: 1px;
+        border-color: Theme.sheet-line;
+        Frost { r: parent.border-radius; }
+        drop-shadow-offset-y: 40px;
+        drop-shadow-blur: 100px;
+        drop-shadow-color: #000000.with-alpha(0.85 * Theme.shade);
+        TouchArea { }
+        head := Rectangle {
+            y: 0;
+            height: 20px + max(26px, Theme.lh(18px)) + 20px + 1px;
+            border-radius: Theme.sheet-r;
+            background: Theme.sheet-head;
+            Rectangle {
+                y: parent.height / 2;
+                height: parent.height / 2;
+                background: Theme.sheet-head;
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.ink-a(0.14);
+            }
+            Text {
+                x: 25px;
+                width: parent.width - 25px - 24px - 26px - 12px;
+                height: parent.height - 1px;
+                text: LibDlg.title;
+                font-size: 18px * Theme.head-k;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-on ? Theme.fw-head : Theme.fw-heavy;
+                color: Theme.sheet-ink;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            DlgClose {
+                x: parent.width - 25px - 26px;
+                y: (parent.height - 1px - 26px) / 2;
+                clicked => { LibDlg.close(); }
+            }
+        }
+        body := VerticalLayout {
+            y: head.height;
+            height: self.preferred-height;
+            padding-left: 25px;
+            padding-right: 25px;
+            padding-top: 24px;
+            padding-bottom: 32px;
+            spacing: 18px;
+            if LibDlg.label != "": VerticalLayout {
+                spacing: 8px;
+                Text {
+                    text: Tr.upper(LibDlg.label, Tr.rev);
+                    font-size: 11px;
+                    font-weight: Theme.fw-heavy;
+                    letter-spacing: 1.5px;
+                    color: Theme.text-muted;
+                }
+                Rectangle {
+                    height: 9px + Theme.lh(13px) + 9px + 2px;
+                    border-radius: 10px * Theme.round;
+                    border-width: 1px;
+                    border-color: Theme.rich ? transparent : input.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12);
+                    background: Theme.rich ? transparent : input.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06);
+                    if Theme.rich: SkinField {
+                        focused: input.has-focus;
+                        radius: parent.border-radius;
+                    }
+                    input := LineInput {
+                        x: 13px;
+                        width: parent.width - 26px;
+                        text <=> LibDlg.value;
+                        font-size: 13px;
+                        font-weight: Theme.fw-semi;
+                        ink: Theme.text-primary;
+                        label: LibDlg.label;
+                        init => {
+                            self.focus();
+                            self.select-all();
+                        }
+                        accepted => { LibDlg.submit(); }
+                        key-pressed(e) => {
+                            if e.text == Key.Escape {
+                                LibDlg.close();
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+                }
+            }
+            if LibDlg.label == "" && LibDlg.text != "": Text {
+                text: LibDlg.text;
+                font-size: 12px;
+                font-weight: Theme.fw-medium;
+                color: Theme.text-muted;
+                line-height-factor: Theme.lhf(1.5);
+                wrap: word-wrap;
+            }
+            if LibDlg.failed != "": Rectangle {
+                height: err.preferred-height + 20px + 2px;
+                border-radius: 10px * Theme.round;
+                background: #ff453a1f;
+                border-width: 1px;
+                border-color: #ff453a4d;
+                err := Text {
+                    x: 13px;
+                    width: parent.width - 26px;
+                    text: LibDlg.failed;
+                    font-size: 12px;
+                    font-weight: Theme.fw-semi;
+                    color: Theme.danger;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 10px;
+                padding-top: 4px;
+                DlgButton {
+                    text: LibDlg.cancel != "" ? LibDlg.cancel : Tr.get("npCancel", Tr.rev);
+                    clicked => { LibDlg.answer(0); }
+                }
+                if LibDlg.other != "": DlgButton {
+                    text: LibDlg.other;
+                    clicked => { LibDlg.answer(2); }
+                }
+                DlgButton {
+                    cta: !LibDlg.danger;
+                    danger: LibDlg.danger;
+                    text: LibDlg.ok;
+                    enabled: !LibDlg.busy && (LibDlg.label == "" || !LibDlg.value.is-empty);
+                    clicked => { LibDlg.submit(); }
+                }
+            }
+        }
+        if Theme.skin == "pixel": Bevel { }
+    }
+}

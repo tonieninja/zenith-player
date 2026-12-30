@@ -267,7 +267,7 @@ pub async fn ai_refresh(force: bool) {
                     checked_at: now_ms(),
                     ids: c.ids.clone(),
                 };
-                let _ = crate::fsx::write_atomic(&path, serde_json::to_vec(&fresh).ok()?);
+                let _ = crate::fs_util::write_atomic(&path, serde_json::to_vec(&fresh).ok()?);
             }
             return None;
         }
@@ -295,7 +295,7 @@ pub async fn ai_refresh(force: bool) {
             checked_at: now_ms(),
             ids: ids.clone(),
         };
-        crate::fsx::write_atomic(&path, serde_json::to_vec(&saved).ok()?).ok()?;
+        crate::fs_util::write_atomic(&path, serde_json::to_vec(&saved).ok()?).ok()?;
         *ai_ids().lock().unwrap_or_else(|e| e.into_inner()) = Some(ids.into_iter().collect());
         Some(())
     };

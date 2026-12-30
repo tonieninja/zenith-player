@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::js_box::{Engine, Limits};
+use crate::js_sandbox::{Engine, Limits};
 use crate::now_secs;
 use crate::player::DirectAudio;
 
@@ -106,7 +106,7 @@ async fn get(url: &str, max: usize) -> Result<Vec<u8>, String> {
 
 fn is(file: &Path, sum: &str) -> bool {
     let hex = |b: [u8; 32]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    crate::fsx::sha256(file).is_ok_and(|b| hex(b) == sum)
+    crate::fs_util::sha256(file).is_ok_and(|b| hex(b) == sum)
 }
 
 async fn download(url: &str, to: &Path) -> Result<(), String> {

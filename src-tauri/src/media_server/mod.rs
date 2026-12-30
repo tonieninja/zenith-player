@@ -426,7 +426,7 @@ fn http(url: &str) -> Result<&'static reqwest::Client, String> {
 
 async fn json_of(req: reqwest::RequestBuilder, secs: u64) -> Result<Value, String> {
     let r = send(req.timeout(Duration::from_secs(secs))).await?;
-    let b = crate::rules::body(r, MAX_JSON).await;
+    let b = crate::youtube_rules::body(r, MAX_JSON).await;
     b.and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string()))
         .map_err(|_| "unsupported".to_string())
 }
@@ -568,7 +568,7 @@ pub async fn cover(sid: &str, px: u32) -> Option<Vec<u8>> {
     let r = send(req.ok()?.timeout(Duration::from_secs(API_SECS)))
         .await
         .ok()?;
-    crate::rules::body(r, MAX_COVER).await.ok()
+    crate::youtube_rules::body(r, MAX_COVER).await.ok()
 }
 
 pub fn mime(id: &str) -> Option<&'static str> {

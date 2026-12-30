@@ -33,7 +33,7 @@ pub(crate) fn root(id: &str) -> Option<&'static Path> {
             return None;
         }
         let dir = std::env::current_exe().ok()?.with_file_name(FOLDER);
-        if !crate::single::running(id) {
+        if !crate::single_instance::running(id) {
             let asked = std::fs::remove_dir(&dir).is_ok();
             let clouds = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"];
             let clouds = clouds.iter().filter_map(std::env::var_os);
@@ -86,7 +86,7 @@ fn hand_over(dir: &Path, me: &str) {
     }
     carry(&away.join(&me), dir, true);
     let _ = std::fs::remove_dir(away.join(&me));
-    if let Err(e) = crate::fsx::write_atomic(&mark, me.as_bytes()) {
+    if let Err(e) = crate::fs_util::write_atomic(&mark, me.as_bytes()) {
         crate::diag::warn(format!("[zenith] computer name not saved: {e}"));
     }
 }

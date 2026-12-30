@@ -20,8 +20,8 @@ fn take_recent(id: &str) -> Option<String> {
 
 pub fn init(dir: PathBuf) {
     let _ = std::fs::create_dir_all(&dir);
-    crate::jsc::set_cache_dir(dir.clone());
-    crate::rules::start(dir.clone());
+    crate::js_challenge::set_cache_dir(dir.clone());
+    crate::youtube_rules::start(dir.clone());
     let _ = DIR.set(dir);
 }
 
@@ -93,12 +93,13 @@ async fn current_id() -> Option<String> {
             }
         }
     }
-    let body = crate::pace::page(http()?.get("https://www.youtube.com/iframe_api")).await?;
+    let body =
+        crate::request_throttle::page(http()?.get("https://www.youtube.com/iframe_api")).await?;
     let id = parse_player_id(&body)?;
     if let Ok(mut g) = CURRENT.lock() {
         *g = Some((id.clone(), Instant::now()));
     }
-    if crate::jsc::outdated(&id) {
+    if crate::js_challenge::outdated(&id) {
         crate::rt::spawn(prepare_ahead(id.clone()));
     }
     Some(id)
@@ -111,7 +112,7 @@ async fn prepare_ahead(id: String) {
 }
 
 pub async fn download(id: &str) -> Option<String> {
-    let js = crate::pace::page(http()?.get(player_url(id))).await?;
+    let js = crate::request_throttle::page(http()?.get(player_url(id))).await?;
     if js.len() < 100_000 {
         return None;
     }
@@ -122,7 +123,7 @@ pub async fn download(id: &str) -> Option<String> {
 }
 
 fn keep(id: &str, js: String) {
-    if crate::jsc::has_preprocessed(id) {
+    if crate::js_challenge::has_preprocessed(id) {
         return;
     }
     let at = Instant::now();
@@ -164,11 +165,12 @@ pub async fn solve(
     id: &str,
     n: Vec<String>,
     sig: Vec<String>,
-) -> Result<crate::jsc::Solved, String> {
+) -> Result<crate::js_challenge::Solved, String> {
     if n.is_empty() && sig.is_empty() {
         return Ok(Default::default());
     }
-    let first = crate::jsc::solve_async(id.to_string(), None, n.clone(), sig.clone()).await;
+    let first =
+        crate::js_challenge::solve_async(id.to_string(), None, n.clone(), sig.clone()).await;
     match first {
         Err(e) if e.contains("need player") => {
             let _one = FETCH.lock().await;
@@ -179,7 +181,7 @@ pub async fn solve(
             if let Ok(mut g) = LAST_JS.lock() {
                 *g = None;
             }
-            crate::jsc::solve_async(id.to_string(), Some(js), n, sig).await
+            crate::js_challenge::solve_async(id.to_string(), Some(js), n, sig).await
         }
         other => other,
     }

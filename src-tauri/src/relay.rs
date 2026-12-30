@@ -291,7 +291,7 @@ pub(crate) fn fresh_once(v: &Value) -> bool {
         let ok = fresh(&mut l.seen, v, now_ms());
         if let Some(p) = seen_path(l).filter(|_| ok) {
             let body = serde_json::to_string(&l.seen).unwrap_or_default();
-            let _ = crate::fsx::write_atomic(&p, body);
+            let _ = crate::fs_util::write_atomic(&p, body);
         }
         ok
     })
@@ -463,7 +463,7 @@ pub(crate) async fn catch_up(link: &Link) {
         .send()
         .await;
     let body = match r {
-        Ok(r) if r.status().is_success() => crate::rules::body(r, MAX_ATTACHMENT).await,
+        Ok(r) if r.status().is_success() => crate::youtube_rules::body(r, MAX_ATTACHMENT).await,
         _ => return,
     };
     for line in String::from_utf8_lossy(&body.unwrap_or_default()).lines() {

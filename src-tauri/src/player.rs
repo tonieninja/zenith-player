@@ -114,7 +114,8 @@ pub async fn visitor_data() -> Option<String> {
         return Some(v);
     }
     let http = client(CHROME_UA, 6, true)?;
-    let body = crate::pace::page(http.get("https://www.youtube.com/sw.js_data")).await?;
+    let body =
+        crate::request_throttle::page(http.get("https://www.youtube.com/sw.js_data")).await?;
     let vd = parse_visitor_data(&body)?;
     remember_visitor(&vd);
     cut().whole = None;
@@ -268,7 +269,10 @@ pub fn pause_left() -> Option<Duration> {
         BOT_COOLDOWN.checked_sub(at.elapsed())
     };
     let all = [left(&BOT_BLOCKED_AT), left(&RATE_LIMITED_AT)];
-    all.into_iter().flatten().chain(crate::pace::left()).max()
+    all.into_iter()
+        .flatten()
+        .chain(crate::request_throttle::left())
+        .max()
 }
 
 pub fn fresh_start() {
@@ -347,7 +351,7 @@ pub(crate) fn video_manifest(video_id: &str, moving: bool) -> Option<DirectAudio
 
 async fn hls_list(video_id: &str, small: bool) -> Option<DirectAudio> {
     let m = manifest(video_id)?;
-    let dub = crate::dubs::chosen(video_id);
+    let dub = crate::dubbing::chosen(video_id);
     let url = crate::hls::audio(&m.url, &m.user_agent, small, dub.as_deref()).await?;
     Some(DirectAudio {
         url,
@@ -386,7 +390,7 @@ pub(crate) async fn live_list(video_id: &str, fresh: bool) -> Option<DirectAudio
 }
 
 fn mark_bot_blocked() {
-    crate::pace::count_bot();
+    crate::request_throttle::count_bot();
     crate::diag::warn("[Zenith] guest cooldown: youtube asked to confirm not a bot".into());
     if let Ok(mut g) = BOT_BLOCKED_AT.lock() {
         *g = Some(Instant::now());
@@ -484,7 +488,7 @@ const IPAD_UA: &str = "Mozilla/5.0 (iPad; CPU OS 16_7_10 like Mac OS X) AppleWeb
 pub fn spec(c: Client) -> ClientSpec {
     let mut spec = built_in(c);
     if c != Client::VisionosOld {
-        crate::rules::patch(&mut spec);
+        crate::youtube_rules::patch(&mut spec);
     }
     spec
 }
@@ -642,7 +646,7 @@ fn candidates(data: &Value) -> Vec<Candidate> {
         }
     }
     let id = data.pointer("/videoDetails/videoId");
-    let chosen = id.and_then(Value::as_str).and_then(crate::dubs::chosen);
+    let chosen = id.and_then(Value::as_str).and_then(crate::dubbing::chosen);
     let mut out = Vec::new();
     for audio_only in [true, false] {
         for fmt in &formats {
@@ -998,7 +1002,7 @@ struct Embed {
 async fn embed_tokens(video_id: &str, user_agent: &str) -> Option<Embed> {
     let http = client(user_agent, 8, true)?;
     let page = http.get(format!("https://www.youtube.com/embed/{video_id}?html5=1"));
-    let html = crate::pace::page(page.header("Referer", EMBED_URL)).await?;
+    let html = crate::request_throttle::page(page.header("Referer", EMBED_URL)).await?;
     Some(Embed {
         ctx: json_str_field(&html, "embeddedPlayerEncryptedContext")?,
         flags: json_str_field(&html, "encryptedHostFlags")?,
@@ -1052,7 +1056,7 @@ async fn player_request(
         body["playbackContext"]["contentPlaybackContext"]["encryptedHostFlags"] = json!(e.flags);
     }
     let http = client(spec.user_agent, 10, true).ok_or(false)?;
-    if !crate::pace::urgent().await {
+    if !crate::request_throttle::urgent().await {
         note_kind(video_id, "ratelimit");
         return Err(false);
     }
@@ -1092,7 +1096,7 @@ async fn player_request(
     if let Some(a) = auth.filter(|_| spec.cookies) {
         crate::auth_store::take_in(&a.cookie, res.headers());
     }
-    crate::pace::seen(res.status().as_u16());
+    crate::request_throttle::seen(res.status().as_u16());
     if !res.status().is_success() {
         crate::diag::log(format!(
             "[Zenith] innertube {} {} http {}",
@@ -1271,12 +1275,12 @@ pub async fn client_once(
         }
         return None;
     }
-    crate::dubs::note(video_id, &data);
+    crate::dubbing::note(video_id, &data);
     if auth.is_none() && !spec.needs_js {
         note_manifest(video_id, &data, spec.user_agent);
     }
     if data.pointer("/videoDetails/isLive") == Some(&Value::Bool(true)) {
-        crate::live::adopt(video_id, &data);
+        crate::live_radio::adopt(video_id, &data);
         return None;
     }
     let mut data = data;
@@ -1436,7 +1440,7 @@ async fn probe(url: &str, user_agent: &str, range: &str) -> Result<reqwest::Resp
     match r.status().as_u16() {
         200 | 206 => Ok(r),
         403 => {
-            crate::pace::count(403);
+            crate::request_throttle::count(403);
             Err(true)
         }
         code => {
@@ -1578,7 +1582,7 @@ pub async fn fetch_direct_audio(video_id: &str) -> Option<DirectAudio> {
     if got.is_some() || bot_blocked() {
         return got;
     }
-    if crate::live::of_video(video_id).is_some() {
+    if crate::live_radio::of_video(video_id).is_some() {
         return None;
     }
     if !was_cut {

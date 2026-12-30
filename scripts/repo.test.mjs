@@ -7,7 +7,13 @@ const read = (file) => readFileSync(join(ROOT, file), 'utf8');
 const json = (file) => JSON.parse(read(file));
 const holes = (text) => text.match(/\{\w+\}/g) ?? [];
 
-const LOCALES = 'src/i18n/locales';
+const LOCALES = 'locales';
+const features = () =>
+  read('app/src/settings/plugins.tsv')
+    .trim()
+    .split('\n')
+    .slice(1)
+    .map((l) => l.split('\t'));
 const codes = readdirSync(join(ROOT, LOCALES)).map((f) => f.replace('.json', ''));
 const names = Object.fromEntries(
   [...read('src-tauri/src/i18n.rs').matchAll(/^ {4}"([\w-]+)" "([^"]+)",$/gm)].map((m) => [
@@ -194,11 +200,9 @@ describe('numbers in the README, docs and website', () => {
 
   it('docs/PLUGINS.md describes every optional feature', () => {
     const doc = read('docs/PLUGINS.md');
-    const ids = read('app/src/plugins-table.txt')
-      .trim()
-      .split('\n')
-      .filter((l) => l.split('\t')[4] !== 'true')
-      .map((l) => l.split('\t')[0]);
+    const ids = features()
+      .filter((f) => f[4] !== 'true')
+      .map((f) => f[0]);
     expect(ids.filter((id) => !doc.includes(`| \`${id}\``))).toEqual([]);
   });
 
@@ -219,9 +223,8 @@ describe('numbers in the README, docs and website', () => {
   });
 
   it('the website counts features and themes like the app', () => {
-    const rows = read('app/src/plugins-table.txt').trim().split('\n');
-    expect(facts.features).toBe(rows.filter((l) => l.split('\t')[4] !== 'true').length);
-    const palettes = /PALETTES: \[.*; (\d+)\]/.exec(read('app/src/appearance.rs'))[1];
+    expect(facts.features).toBe(features().filter((f) => f[4] !== 'true').length);
+    const palettes = /PALETTES: \[.*; (\d+)\]/.exec(read('app/src/appearance/mod.rs'))[1];
     expect(facts.themes).toBe(Number(palettes));
   });
 
@@ -257,7 +260,8 @@ describe('icon buttons', () => {
   it('say what they do when the cursor stops on them', () => {
     const silent = [];
     let seen = 0;
-    for (const f of readdirSync(join(ROOT, 'app/ui')).filter((x) => x.endsWith('.slint'))) {
+    const files = readdirSync(join(ROOT, 'app/ui'), { recursive: true });
+    for (const f of files.filter((x) => x.endsWith('.slint'))) {
       const s = read(`app/ui/${f}`);
       const all = elements(s);
       for (const [from, , up] of all) {

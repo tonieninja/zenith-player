@@ -12,7 +12,7 @@ const SONG_RADIO: &str = include_str!("fixtures/next_song_radio.json");
 const TUNED_RADIO: &str = include_str!("fixtures/next_radio_tuned.json");
 const SEARCH: &str = include_str!("fixtures/search_languages.json");
 
-#[path = "native_tests.rs"]
+#[path = "pages_tests.rs"]
 mod native_pages;
 
 pub const SIGNED: &str =

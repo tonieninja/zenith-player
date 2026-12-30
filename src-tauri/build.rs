@@ -30,7 +30,7 @@ fn faad2() {
 }
 
 fn texts() {
-    let dir = "../src/i18n/locales";
+    let dir = "../locales";
     println!("cargo:rerun-if-changed={dir}");
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let read = |path: &std::path::Path| -> std::collections::BTreeMap<String, String> {

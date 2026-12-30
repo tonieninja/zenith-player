@@ -18,11 +18,11 @@ use crate::scrobble_clean::credited_artist;
 pub mod channels;
 pub mod cover;
 pub mod credits;
-mod find;
-pub mod guess;
-mod native;
+mod pages;
 mod parse;
 pub mod releases;
+mod search;
+pub mod song_by_description;
 pub mod uploads;
 
 use parse::{
@@ -36,15 +36,15 @@ use parse::{
     Section, TastePick, Track, UPLOADED_ALBUM,
 };
 
-pub use find::{
-    find_on_youtube_native, near_search, search_filter_native, search_page_native,
-    suggestions_native, video_twin_native,
-};
-pub(crate) use find::{other_versions_native, similarity, song_by, song_twin_native};
-pub use native::*;
+pub use pages::*;
 pub use parse::is_generated_mix_id;
 pub(crate) use parse::is_video_id;
 pub use parse::UPLOADED_TYPE;
+pub use search::{
+    find_on_youtube_native, near_search, search_filter_native, search_page_native,
+    suggestions_native, video_twin_native,
+};
+pub(crate) use search::{other_versions_native, similarity, song_by, song_twin_native};
 pub use uploads::{uploads_native, uploads_stop};
 
 const ORIGIN: &str = "https://music.youtube.com";
@@ -174,7 +174,7 @@ fn early_key(ctx: &Ctx, action: &str, body: &Value) -> String {
 fn ask_early(action: &'static str, fields: Vec<Value>, sure: bool) {
     let mut sent = Vec::new();
     for f in fields {
-        let Ok((ctx, _)) = native::native() else {
+        let Ok((ctx, _)) = pages::native() else {
             return;
         };
         let body = request(&ctx, f);
@@ -227,7 +227,7 @@ pub fn near_page(id: &str, sure: bool) {
     if !sure
         && ["artist", "list"]
             .iter()
-            .any(|k| crate::kept::has(&format!("{k}:{id}")))
+            .any(|k| crate::offline_pages::has(&format!("{k}:{id}")))
     {
         return;
     }

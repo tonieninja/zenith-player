@@ -492,7 +492,7 @@ pub fn live_url(id: &str) -> Option<String> {
 
 async fn serve_live(Path((token, id)): Path<(String, String)>) -> Result<Response, StatusCode> {
     check_path(&token, &id)?;
-    if let Some(video) = crate::live::video(&id) {
+    if let Some(video) = crate::live_radio::video(&id) {
         let body = crate::hls::live(&video).await.ok_or_else(|| {
             crate::diag::warn(format!("[live] {video} not played"));
             StatusCode::BAD_GATEWAY
@@ -502,7 +502,7 @@ async fn serve_live(Path((token, id)): Path<(String, String)>) -> Result<Respons
             .body(Body::from_stream(body))
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
     }
-    let (r, mut strip) = crate::live::open(&id).await.map_err(|e| {
+    let (r, mut strip) = crate::live_radio::open(&id).await.map_err(|e| {
         crate::diag::warn(format!("[live] {id} not played: {e}"));
         StatusCode::BAD_GATEWAY
     })?;
@@ -910,7 +910,7 @@ async fn fetch_upstream(
             return res.map_err(|_| StatusCode::BAD_GATEWAY);
         }
         if let Ok(r) = &res {
-            crate::pace::count(r.status().as_u16());
+            crate::request_throttle::count(r.status().as_u16());
             crate::diag::log(format!(
                 "[Zenith] proxy {} from googlevideo for {}",
                 r.status().as_u16(),

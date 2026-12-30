@@ -1024,8 +1024,8 @@ pub async fn cast_load(
     crate::stream::validate_video_id(&id).map_err(|_| "not castable".to_string())?;
     let aac = AAC.load(Ordering::SeqCst);
     let ours = crate::local_files::is_local_id(&id) || crate::downloads::only_saved();
-    let live = crate::live::is_id(&id);
-    let station = crate::live::address(&id).filter(|_| live);
+    let live = crate::live_radio::is_id(&id);
+    let station = crate::live_radio::address(&id).filter(|_| live);
     let mut url = if live {
         station.clone().ok_or("no stream")?.0
     } else if ours {

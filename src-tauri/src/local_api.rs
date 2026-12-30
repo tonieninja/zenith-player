@@ -517,7 +517,7 @@ mod tests {
     #[test]
     fn every_documented_command_is_accepted_and_has_a_handler() {
         let docs = include_str!("../../docs/LOCAL-API.md");
-        let window = include_str!("../../app/src/remote.rs");
+        let window = include_str!("../../app/src/integrations/phone_remote.rs");
         let engine = include_str!("native_audio/headless/remote.rs");
         let id = json!({ "id": "dQw4w9WgXcQ", "title": "t", "artist": "a" });
         for cmd in "toggle play pause next prev mute like shuffle loop seek volume jump sleep playTrack addTrack playNextTrack"

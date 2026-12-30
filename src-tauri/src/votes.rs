@@ -25,7 +25,9 @@ pub async fn votes(id: &str) -> Option<Votes> {
     let url = format!("https://returnyoutubedislikeapi.com/votes?videoId={id}");
     let r = http.get(url).send().await.ok()?;
     let v = match r.status().is_success() {
-        true => parse(&serde_json::from_slice(&crate::rules::body(r, 1 << 20).await.ok()?).ok()?),
+        true => parse(
+            &serde_json::from_slice(&crate::youtube_rules::body(r, 1 << 20).await.ok()?).ok()?,
+        ),
         false => None,
     };
     let mut c = CACHE.lock().unwrap_or_else(|p| p.into_inner());

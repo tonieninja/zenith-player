@@ -341,16 +341,16 @@ fn open_format(buf: &Arc<Buf>) -> Result<Box<dyn FormatReader>, String> {
     buf.wait_header()?;
     let r = Reader::new(buf.clone());
     let len = r.byte_len();
-    let r = crate::probe::Checked::new(r, len);
+    let r = crate::format_probe::Checked::new(r, len);
     let opened = r.opened.clone();
-    let r = crate::probe::Adts::new(r, buf.mime().to_ascii_lowercase().contains("aac"));
+    let r = crate::format_probe::Adts::new(r, buf.mime().to_ascii_lowercase().contains("aac"));
     let mss = MediaSourceStream::new(Box::new(r), MediaSourceStreamOptions::default());
     let fo = FormatOptions {
         enable_gapless: true,
         ..Default::default()
     };
     let fmt = guard(|| {
-        crate::probe::get()
+        crate::format_probe::get()
             .format(
                 &hint_for(&buf.mime()),
                 mss,

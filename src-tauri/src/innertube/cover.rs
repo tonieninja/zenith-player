@@ -128,7 +128,7 @@ pub async fn playlist_cover_native(
     id: String,
     file: Option<std::path::PathBuf>,
 ) -> Result<String, String> {
-    let (ctx, _) = super::native::native()?;
+    let (ctx, _) = super::pages::native()?;
     if ctx.authorization().is_empty() {
         return Err(SESSION_EXPIRED.into());
     }

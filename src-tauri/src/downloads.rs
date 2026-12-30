@@ -162,7 +162,7 @@ pub(crate) fn link_index(old: &Path, new: &Path) -> std::io::Result<()> {
 }
 
 fn write_index(dir: &std::path::Path, body: &[u8]) -> bool {
-    let saved = crate::fsx::write_atomic(&dir.join("index.json"), body);
+    let saved = crate::fs_util::write_atomic(&dir.join("index.json"), body);
     if let Err(e) = &saved {
         crate::diag::warn(format!("[downloads] index not saved: {e}"));
     }
@@ -920,7 +920,7 @@ pub type Slice = (u16, Vec<u8>, u64, u64, u64, &'static str);
 
 pub fn read_slice(id: &str, range: Option<&str>) -> Option<Slice> {
     slice_of(
-        &source_for(id).or_else(|| crate::heard::file(id, true))?,
+        &source_for(id).or_else(|| crate::played_cache::file(id, true))?,
         range,
     )
 }

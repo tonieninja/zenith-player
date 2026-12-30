@@ -52,9 +52,9 @@ impl Http {
     ) -> Result<Reply, String> {
         match self {
             Http::Net(c) => {
-                let paced = crate::pace::applies(url);
+                let paced = crate::request_throttle::applies(url);
                 if paced {
-                    crate::pace::turn().await?;
+                    crate::request_throttle::turn().await?;
                 }
                 let mut rb = if post { c.post(url) } else { c.get(url) };
                 if !headers
@@ -79,7 +79,7 @@ impl Http {
                 }
                 let status = res.status().as_u16();
                 if paced {
-                    crate::pace::seen(status);
+                    crate::request_throttle::seen(status);
                 }
                 let mut buf = Vec::new();
                 while let Some(chunk) = res.chunk().await.map_err(offline)? {

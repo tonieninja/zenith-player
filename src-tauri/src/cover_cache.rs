@@ -382,7 +382,7 @@ fn local_file(px: u32, id: &str) -> Option<PathBuf> {
         mark_missing(&url);
         return None;
     };
-    crate::fsx::write_atomic(&f, out).ok()?;
+    crate::fs_util::write_atomic(&f, out).ok()?;
     trim_sometimes();
     Some(f)
 }
@@ -468,7 +468,7 @@ async fn from_server(px: u32, url: String) -> Result<Vec<u8>, u16> {
     };
     if let Some(f) = DIR.get().map(|d| d.join(format!("{}.jpg", key(px, &url)))) {
         let body = out.clone();
-        let _ = crate::rt::spawn_blocking(move || crate::fsx::write_atomic(&f, body)).await;
+        let _ = crate::rt::spawn_blocking(move || crate::fs_util::write_atomic(&f, body)).await;
         crate::rt::spawn_blocking(trim_sometimes);
     }
     Ok(out)
@@ -505,7 +505,7 @@ async fn photo(px: u32, of: &str) -> Result<String, u16> {
                 Ok(got) => {
                     if let Some(f) = file {
                         let body = got.to_string();
-                        let save = move || crate::fsx::write_atomic(&f, body);
+                        let save = move || crate::fs_util::write_atomic(&f, body);
                         let _ = crate::rt::spawn_blocking(save).await;
                     }
                     known = Some((got, true));
@@ -558,7 +558,7 @@ pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
     for u in candidates(&url) {
         match client.get(&u).send().await {
             Ok(r) if r.status().is_success() => {
-                src = crate::rules::body(r, MAX_SOURCE).await.ok();
+                src = crate::youtube_rules::body(r, MAX_SOURCE).await.ok();
                 all_404 = false;
                 break;
             }
@@ -584,7 +584,7 @@ pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
         .ok_or(415u16)?;
     if let Some(f) = file {
         let body = out.clone();
-        let _ = crate::rt::spawn_blocking(move || crate::fsx::write_atomic(&f, body)).await;
+        let _ = crate::rt::spawn_blocking(move || crate::fs_util::write_atomic(&f, body)).await;
         crate::rt::spawn_blocking(trim_sometimes);
     }
     Ok(out)
@@ -662,7 +662,7 @@ mod tests {
             img.write_to(&mut out, f).unwrap();
             out.into_inner()
         });
-        crate::mangled::bytes(&seeds, |b| {
+        crate::malformed_input_tests::bytes(&seeds, |b| {
             for px in [BACKDROP_PX, THUMB_PX, 240] {
                 resize_to_jpeg(b, px);
             }

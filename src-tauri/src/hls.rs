@@ -31,7 +31,7 @@ async fn get(url: &str, ua: &str) -> Result<Bytes, bool> {
         };
         match r.status().as_u16() {
             s @ (403 | 410 | 429) => {
-                crate::pace::count(s);
+                crate::request_throttle::count(s);
                 return Err(s != 429);
             }
             200 => {
@@ -778,7 +778,7 @@ https://manifest.googlevideo.com/v/232
         ts[TS..TS + 4].copy_from_slice(&[0x47, 0x41, 0, 0x10]);
         ts[TS + 4..TS + 13].copy_from_slice(&[0, 0, 1, 0xe0, 0, 0, 0x80, 0xc0, 10]);
         assert_eq!(Clock::default().add(&ts).len(), 3 * TS);
-        crate::mangled::bytes(&[segment(0, 3), ts], |b| {
+        crate::malformed_input_tests::bytes(&[segment(0, 3), ts], |b| {
             if let Some(p) = piece(b) {
                 cluster(&p, 0.0, 4096);
             }
