@@ -108,7 +108,7 @@ async function updateFrom5(proxy: string, version: string) {
   spawnSync('taskkill', ['/im', 'zenith-player.exe']);
 }
 
-test('the last release updates to this build and keeps the data', async () => {
+test('updates from the last release', async () => {
   test.skip(!process.env.CI || !DIR, 'instaluje prawdziwego Zenitha, więc tylko na maszynie CI');
   test.setTimeout(400_000);
   const { version } = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));

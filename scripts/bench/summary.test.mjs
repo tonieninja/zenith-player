@@ -45,19 +45,19 @@ describe('bench summary', () => {
     expect(s.samples).toBe(22);
   });
 
-  it('passes a flat run and lets the warm-up fool an unskipped one', () => {
+  it('skips the warm-up', () => {
     expect(summarize(csv(0), { skipMin: 30 }).leak).toBe(false);
     const ws = summarize(csv(0)).series.find((r) => r.col === 'ws_private_mb');
     expect(ws.slope).toBeLessThan(0);
   });
 
-  it('counts samples without the app, warm-up included', () => {
+  it('counts missing samples', () => {
     const text = `${HEAD}\nt,0,0,,,\nt,3600,6,110,2,1\nt,7200,0,,,\nt,9000,6,120,4,1\n`;
     expect(summarize(text, { skipMin: 30 }).gone).toBe(2);
     expect(summarize(csv(0)).gone).toBe(0);
   });
 
-  it('ignores empty cells instead of reading them as zero', () => {
+  it('ignores empty cells', () => {
     const text = `${HEAD}\nt,0,6,100,,1\nt,3600,6,110,2,1\nt,7200,6,120,4,1\n`;
     const cpu = summarize(text).series.find((r) => r.col === 'cpu_pct');
     expect(cpu.min).toBe(2);

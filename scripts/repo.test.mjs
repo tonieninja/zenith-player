@@ -42,7 +42,7 @@ describe('browser extension', () => {
   const manifest = json('extension/manifest.json');
   const videoId = new Function(`${read('extension/video-id.js')}; return zenithVideoId;`)();
 
-  it('finds the video in every YouTube link shape and nothing else', () => {
+  it('parses YouTube links', () => {
     const id = 'HyHNuVaZJ-k';
     for (const url of [
       `https://music.youtube.com/watch?v=${id}&list=RDAMVM`,
@@ -64,7 +64,7 @@ describe('browser extension', () => {
       expect(videoId(url), url).toBeNull();
   });
 
-  it('asks only for the two YouTube sites and points at files that exist', () => {
+  it('manifest permissions and files', () => {
     expect(manifest.permissions).toEqual(['contextMenus', 'activeTab', 'scripting', 'storage']);
     expect(manifest.host_permissions).toBeUndefined();
     expect(manifest.content_scripts.flatMap((c) => c.matches)).toEqual([
@@ -152,7 +152,7 @@ const HOSTS = [
   ['reddit.com', null],
 ];
 
-it('the privacy policy names every service the code talks to', () => {
+it('privacy policy lists every service in the code', () => {
   const privacy = read('PRIVACY.md');
   const files = ['app/src', 'src-tauri/src', 'src-tauri/remote'].flatMap((dir) =>
     readdirSync(join(ROOT, dir), { recursive: true })
@@ -177,7 +177,7 @@ it('the privacy policy names every service the code talks to', () => {
   expect([...missing]).toEqual([]);
 });
 
-it('the phone page opens what Zenith sealed and seals what Zenith opens', () => {
+it('phone page and engine use the same encryption', () => {
   const html = read('src-tauri/remote/index.html');
   const code = html.slice(html.indexOf('const H0='), html.indexOf('// /SEAL'));
   const Seal = new Function(`${code}; return Seal;`)();
@@ -257,7 +257,7 @@ describe('icon buttons', () => {
     return out;
   };
 
-  it('say what they do when the cursor stops on them', () => {
+  it('have tooltips', () => {
     const silent = [];
     let seen = 0;
     const files = readdirSync(join(ROOT, 'app/ui'), { recursive: true });

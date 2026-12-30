@@ -14,7 +14,7 @@ const lib = (over) => ({
 });
 
 describe('dependencies', () => {
-  it('takes no npm licenses from a package without dependencies', () => {
+  it('no npm licenses without dependencies', () => {
     expect(licenseList('No licenses in packages found\n')).toEqual([]);
     expect(licenseList('{"MIT":[{"name":"a"}],"ISC":[{"name":"b"}]}')).toHaveLength(2);
   });
@@ -33,7 +33,7 @@ describe('dependencies', () => {
       expect(allowed(bad), String(bad)).toBe(false);
   });
 
-  it('fails on a shipped vulnerability and only mentions tools and abandoned libraries', () => {
+  it('fails only on shipped vulnerabilities', () => {
     const info = [{ database_specific: { informational: 'unmaintained' } }];
     const { bad, notes } = sortOut([
       { id: 'RUSTSEC-1', summary: 'overflow', hit: [lib()] },
@@ -46,7 +46,7 @@ describe('dependencies', () => {
     expect(notes).toEqual(['serde 1.0.0: RUSTSEC-2 abandoned', 'eslint 1.0.0: GHSA-3 tool']);
   });
 
-  it('forgives a harmless advisory only in the version it was checked in', () => {
+  it('ignored advisories are tied to a version', () => {
     const at = (version) =>
       sortOut([
         { id: 'RUSTSEC-2026-0293', summary: 's', hit: [lib({ name: 'ringbuf', version })] },
@@ -55,7 +55,7 @@ describe('dependencies', () => {
     expect(at('0.4.9').bad).toHaveLength(1);
   });
 
-  it('writes a component once and marks our changed copies', () => {
+  it('lists a component once, marks patched ones', () => {
     const scoped = lib({ ecosystem: 'npm', name: '@tauri-apps/api' });
     const { components } = sbom(
       [lib(), lib(), scoped, lib({ name: 'wry', vendored: true }), lib({ shipped: false })],

@@ -80,7 +80,7 @@ describe('update-packaging', () => {
     expect(choco).toContain(`  checksum64     = '${EXE}'\n`);
   });
 
-  it('is idempotent and leaves other lines alone', () => {
+  it('is idempotent', () => {
     const once = fill();
     expect(fill(once)).toEqual(once);
     expect(once.pkgbuild.split('\n').length).toBe(files.pkgbuild.split('\n').length);

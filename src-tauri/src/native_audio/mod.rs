@@ -11,7 +11,7 @@ mod duck;
 #[cfg(test)]
 mod engine_tests;
 mod exclusive;
-mod faad;
+pub(crate) mod faad;
 #[cfg(test)]
 mod fade_tests;
 mod gapless;

@@ -11,6 +11,7 @@ use axum::http::{header, StatusCode};
 use axum::response::Response;
 use futures_util::{Stream, StreamExt};
 
+use crate::native_audio::faad::RATES;
 use crate::player::DirectAudio;
 use crate::stream_proxy::{allowed_upstream, other_host, parse_range, send_upstream};
 
@@ -162,9 +163,6 @@ struct Aac {
     channels: u8,
 }
 
-const RATES: [u32; 13] = [
-    96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350,
-];
 const FRAME: f64 = 1024.0;
 
 impl Aac {

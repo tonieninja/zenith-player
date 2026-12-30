@@ -6,13 +6,13 @@ const read = (p) => readFileSync(join(import.meta.dirname, '..', p), 'utf8').rep
 const workflow = read('.github/workflows/build.yml');
 const appimage = read('scripts/build-appimage.sh');
 
-it('release signatures carry the version the updater asks for', () => {
+it('signatures carry the version', () => {
   const signs = `${workflow}\n${appimage}`.split('\n').filter((l) => /signer sign /.test(l));
   expect(signs.length).toBeGreaterThan(3);
   expect(signs.filter((l) => !l.includes('--app-version'))).toEqual([]);
 });
 
-it('releases carry the native window with the real profile', () => {
+it('release builds use the real app id', () => {
   expect(workflow).not.toMatch(/tauri build/);
   const steps = workflow.split(/\n {6}- /).filter((s) => /\$APP_BUILD/.test(s));
   expect(steps).toHaveLength(3);
@@ -24,7 +24,7 @@ it('releases carry the native window with the real profile', () => {
   expect(read('app/Cargo.toml')).toMatch(/\[\[bin\]\]\nname = "zenith-player"/);
 });
 
-it('the rustc wrapper still knows the crate with the generated window code', () => {
+it('rustc wrapper matches the ui crate name', () => {
   const crate = /^name = "(.+)"/m.exec(read('app/ui/Cargo.toml'))[1].replaceAll('-', '_');
   expect(read('scripts/rustc-ui.rs')).toContain(`name == "${crate}"`);
   expect(read('scripts/release-flags.sh')).toContain('export RUSTC_WRAPPER=');

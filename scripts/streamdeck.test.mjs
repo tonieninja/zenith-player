@@ -80,7 +80,7 @@ describe('Stream Deck plugin', () => {
     for (const a of manifest.Actions) expect(a.UUID.startsWith(`${manifest.UUID}.`)).toBe(true);
   });
 
-  it('shows what Zenith plays, also when an event comes in two pieces', async () => {
+  it('shows the current song, joins split events', async () => {
     const d = run();
     expect(d.sent[0]).toEqual({ event: 'reg', uuid: 'me' });
     d.event('willAppear', 'k1', 'play');
@@ -101,7 +101,7 @@ describe('Stream Deck plugin', () => {
     expect(d.last('setImage', 'k2').payload).toEqual({});
   });
 
-  it('every key sends a command and quick turns of the dial add up', async () => {
+  it('keys send commands, dial turns add up', async () => {
     const d = run();
     d.token('secret');
     await settle();
@@ -121,7 +121,7 @@ describe('Stream Deck plugin', () => {
     expect(d.sent.some((m) => m.event === 'showAlert')).toBe(false);
   });
 
-  it('tells the settings about a wrong token and marks a refused command', async () => {
+  it('reports a wrong token and a refused command', async () => {
     const d = run({ refuse: 409 });
     d.event('propertyInspectorDidAppear', 'k', 'like');
     d.token('wrong');

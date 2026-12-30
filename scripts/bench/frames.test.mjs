@@ -44,13 +44,13 @@ describe('frames.mjs', () => {
     expect(table({ info, rows })).toContain('200 Hz');
   });
 
-  it('says where a late frame spent its time', () => {
+  it('splits a late frame by stage', () => {
     const frames = ['frame,3000,0,1,0,1000,2500', 'frame,17000,0,0,15000,9000,12000'];
     const text = ['info,1000000,0,5000,200000,1x1', 'mark,a,0,0,0,0', ...frames].join('\n');
     expect(measure(text, 1000).late).toEqual(['a, 17.0 ms: 2 lost, 14.0 = 6.0 + 3.0 + 5.0']);
   });
 
-  it('follows the refresh as the screen drifts away from its nominal rate', () => {
+  it('tracks refresh rate drift', () => {
     const frames = Array.from(
       { length: 200 },
       (_, i) => `frame,${i * 5010 + 4990},${i},1,${i * 5010}`
@@ -67,7 +67,7 @@ describe('frames.mjs', () => {
     expect(rows[0]).toMatchObject({ shown: 60, lost: 0, twice: 0 });
   });
 
-  it('counts a second window apart from the first one', () => {
+  it('counts windows separately', () => {
     const at = (ms, window) => `frame,${ms * 1000},0,1,0,0,0,${window}`;
     const frames = [at(1, 0), at(2, 1), at(6, 0), at(11, 0), at(12, 1), at(16, 0)];
     const text = [
@@ -81,7 +81,7 @@ describe('frames.mjs', () => {
     expect(mini).toMatchObject({ name: 'mini (window 2)', shown: 2, lost: 1, first: 2, cpu: 0 });
   });
 
-  it('reports only what is over its limit', () => {
+  it('reports values over the limit', () => {
     const { rows } = measure(log(), 1000);
     expect(broken(rows)).toEqual([]);
     expect(broken(rows, { idleCpu: 0.1, playCpu: 3, mb: 30, trayMb: 40 })).toHaveLength(3);
@@ -92,7 +92,7 @@ describe('frames.mjs', () => {
     expect(broken([{ ...tray, cpu: 2.5 }])).toEqual(['tray: CPU 2.5%, limit 2%']);
   });
 
-  it('compares a run with an older one, with room for noise', () => {
+  it('compares two runs with tolerance', () => {
     const { rows } = measure(log(), 1000);
     const moving = { ...rows[0], shown: 40, lostPct: 5, p50: 4, p99: 7 };
     expect(slow([moving, rows[0]])).toHaveLength(1);

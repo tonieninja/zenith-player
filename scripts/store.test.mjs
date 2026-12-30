@@ -20,7 +20,7 @@ function run(code) {
   return { done, emit: (e, v) => on[e].forEach((f) => f(v)) };
 }
 
-test('a plugin that does not say what it needs stays out', () => {
+test('rejects a plugin without permissions', () => {
   const ok = byId('skip-short');
   assert.throws(() => item('other', ok, 'x'), /must match the folder/);
   assert.throws(
@@ -30,7 +30,7 @@ test('a plugin that does not say what it needs stays out', () => {
   assert.throws(() => item('skip-short', { ...ok, minZenith: '' }, 'x'), /minZenith/);
 });
 
-test('a theme needs a skin Zenith has and two plain colors', () => {
+test('checks theme skin and colors', () => {
   const { themes } = store('store');
   assert.equal(new Set(themes.map((t) => t.name)).size, themes.length);
   assert.throws(() => look({ ...themes[0], skin: 'winamp' }), /unknown skin/);
@@ -38,7 +38,7 @@ test('a theme needs a skin Zenith has and two plain colors', () => {
   assert.throws(() => look({ ...themes[0], tint: 'red' }), /tint/);
 });
 
-test('skip-short skips a skit once and leaves songs alone', () => {
+test('skip-short skips a skit once', () => {
   const p = run(byId('skip-short').code);
   p.emit('track', { id: 'a' });
   p.emit('state', { playing: true, position: 0, duration: 0 });
@@ -49,7 +49,7 @@ test('skip-short skips a skit once and leaves songs alone', () => {
   assert.deepEqual(p.done, ['next']);
 });
 
-test('skip-intro-memory repeats your jump and not its own', () => {
+test('skip-intro-memory repeats the jump', () => {
   const p = run(byId('skip-intro-memory').code);
   p.emit('track', { id: 'a' });
   p.emit('tick', { position: 1 });

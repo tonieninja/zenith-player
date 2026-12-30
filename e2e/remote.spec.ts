@@ -57,7 +57,7 @@ async function watchUrls(page: Page, pair: boolean) {
   };
 }
 
-test('the QR code and the phone key never leave the phone', async ({ page }) => {
+test('QR code and phone key are not sent', async ({ page }) => {
   const sent = await watchUrls(page, true);
   const code = '0123456789abcdef01234567';
   await page.goto(`/#pair=${code}`);
@@ -70,7 +70,7 @@ test('the QR code and the phone key never leave the phone', async ({ page }) => 
   expect(sent.all()).not.toContain(key);
 });
 
-test('the PIN never leaves the phone', async ({ page }) => {
+test('PIN is not sent', async ({ page }) => {
   const sent = await watchUrls(page, false);
   const pin = 'zażółć ' + 'x'.repeat(70);
   await page.addInitScript((p) => localStorage.setItem('zenithRemotePin', p), pin);
@@ -216,7 +216,7 @@ test('a frame without the session key is ignored', async ({ page }) => {
   await expect(page.locator('#title')).toHaveText('E2E Song');
 });
 
-test('lyrics of the previous song do not follow the next one', async ({ page }) => {
+test('lyrics reset on track change', async ({ page }) => {
   const push = await tap(page);
   await unlock(page);
   await page.click('button[data-tab="lyrics"]');
@@ -234,7 +234,7 @@ test('lyrics of the previous song do not follow the next one', async ({ page }) 
   await expect(page.locator('#lyr .on')).toHaveCount(0);
 });
 
-test('search results are buttons and tabs follow the tab pattern', async ({ page }) => {
+test('search results and tabs roles', async ({ page }) => {
   const push = await tap(page);
   await unlock(page);
   await expect(page.locator('[role="tablist"] [role="tab"]')).toHaveCount(3);
@@ -289,7 +289,7 @@ test('controls fit a 320 px screen', async ({ page }) => {
 
 test.describe('on a Polish phone', () => {
   test.use({ locale: 'pl-PL' });
-  test('the page speaks the phone language', async ({ page }) => {
+  test('uses the phone language', async ({ page }) => {
     await unlock(page);
     await expect(page.locator('html')).toHaveAttribute('lang', 'pl');
     await expect(page.locator('#t-queue')).toHaveText('Kolejka');
@@ -347,7 +347,7 @@ const stream = async (...msgs: object[]) =>
     .map((m) => `data: ${JSON.stringify({ event: 'message', message: m })}\n\n`)
     .join('');
 
-test('over the internet the page reconnects after the relay refuses', async ({ page }) => {
+test('relay: reconnect after a refusal', async ({ page }) => {
   const body = await stream({ type: 'state', track: null, queue: [] });
   const blocked: string[] = [];
   page.on('console', (m) => {
@@ -366,7 +366,7 @@ test('over the internet the page reconnects after the relay refuses', async ({ p
   await expect.poll(relay.opens).toBeGreaterThan(before);
 });
 
-test('over the internet the home-screen app keeps the link', async ({ page }) => {
+test('relay: home-screen app keeps the link', async ({ page }) => {
   const body = await stream({ type: 'state', track: null, queue: [] });
   await site(page, () => ({ status: 200, body }));
   await page.goto(LINK);
@@ -380,7 +380,7 @@ test('over the internet the home-screen app keeps the link', async ({ page }) =>
   expect(m.icons.every((i: { src: string }) => i.src.startsWith(SITE))).toBe(true);
 });
 
-test('over the internet hello waits for the time Zenith keeps the phone', async ({ page }) => {
+test('relay: hello interval', async ({ page }) => {
   await page.clock.install();
   const body = await stream({ type: 'state', track: null, queue: [], attach: 900 });
   const relay = await site(page, (n) =>
@@ -462,7 +462,7 @@ test('reconnect after a drop keeps a single socket', async ({ page }) => {
   await expect(page.locator('#dot')).toHaveClass(/on/);
 });
 
-test('a screen reader gets a name, a role and enough contrast everywhere', async ({ page }) => {
+test('names, roles and contrast (axe)', async ({ page }) => {
   await unlock(page);
   await page.evaluate(axe.source);
   for (const scheme of ['dark', 'light'] as const) {

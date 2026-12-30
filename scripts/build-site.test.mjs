@@ -164,7 +164,7 @@ describe('pages', () => {
     }
   });
 
-  it('says nothing about the playback check when there was none', () => {
+  it('no playback line without a check', () => {
     const also = (html) =>
       [...parse(html).querySelectorAll('.also')].map((p) => p.textContent).join(' ');
     expect(also(pages['index.html'])).toContain('5 March 2030');
@@ -173,7 +173,7 @@ describe('pages', () => {
     expect(without).not.toContain('5 March 2030');
   });
 
-  it('the list of features can be searched in English in every language', () => {
+  it('feature search in English', () => {
     const items = (root) => [
       ...parse(pages[`${root.slice(1)}features/index.html`]).querySelectorAll('.grupy li'),
     ];
@@ -185,7 +185,7 @@ describe('pages', () => {
       ).toEqual(english);
   });
 
-  it('404 knows every language of the site', () => {
+  it('404 in every language', () => {
     for (const [lang, t] of Object.entries(loadTexts(release)))
       expect(pages['404.html'], lang).toContain(`"${lang}":["${t.zgubiona.h1}"`);
   });
@@ -216,7 +216,7 @@ describe('llms.txt', () => {
   });
 });
 
-it('structured data names the page it stands on', () => {
+it('structured data uses the page url', () => {
   for (const [path, html] of Object.entries(pages).filter(([p]) => p !== '404.html')) {
     const data = JSON.parse(parse(html).querySelector('[type="application/ld+json"]').textContent);
     const url = `${ORIGIN}/${path.replace(/index\.html$/, '')}`;
@@ -225,7 +225,7 @@ it('structured data names the page it stands on', () => {
   }
 });
 
-it('questions in the data are the questions and answers on the page', () => {
+it('FAQ data matches the page', () => {
   const words = (s) => s.replace(/\s+/g, '');
   let count = 0;
   for (const [path, html] of Object.entries(pages)) {
@@ -247,7 +247,7 @@ it('questions in the data are the questions and answers on the page', () => {
   expect(count).toBe(Object.keys(LANGS).length + guides);
 });
 
-it('a guide offers only the languages it is written in', () => {
+it('guide language links', () => {
   for (const [slug, names] of Object.entries(GUIDES))
     for (const lang of Object.keys(names)) {
       const dom = parse(pages[`${LANGS[lang].slice(1)}${slug}/index.html`]);
@@ -272,13 +272,13 @@ describe('markdown', () => {
     expect(md('| A | B |\n| - | - |\n| 1 | 2 |')).toContain('<tbody><tr><td>1</td><td>2</td></tr>');
   });
 
-  it('keeps links to pages of the site on the site and sends the rest to GitHub', () => {
+  it('site links stay, others go to GitHub', () => {
     expect(md('[c](/compare/)')).toContain('href="/compare/"');
     expect(md('[p](../PRIVACY.md#contact)')).toContain('href="/privacy/#contact"');
     expect(md('[b](B.md)')).toContain('/blob/main/docs/B.md"');
   });
 
-  it('stops the build on syntax it does not know', () => {
+  it('throws on unknown syntax', () => {
     expect(() => md('> quote')).toThrow(/docs\/A\.md/);
     expect(() => md('* one')).toThrow();
   });
@@ -315,7 +315,7 @@ describe('fillRelease', () => {
     expect(html).not.toContain('tree/main');
   });
 
-  it('fails loudly when a release lacks a file the page links to', () => {
+  it('throws when a release file is missing', () => {
     const missing = { ...release, assets: release.assets.filter((a) => !a.name.endsWith('.dmg')) };
     expect(() => renderPages(missing, null)).toThrow(/universal\.dmg/);
   });
@@ -352,7 +352,7 @@ describe('daily playback check', () => {
   const run = { id: 7, conclusion: 'success', run_started_at: '2026-12-12T05:17:00Z' };
   const played = [{ name: 'playback-works', conclusion: 'success' }];
 
-  it('counts only a fresh run in which songs played', async () => {
+  it('counts only a fresh successful run', async () => {
     const at = await lastPlaybackCheck(api(run, played), now);
     expect(at.toISOString()).toBe('2026-12-12T05:17:00.000Z');
     const skipped = [{ name: 'playback-works', conclusion: 'skipped' }];
@@ -363,7 +363,7 @@ describe('daily playback check', () => {
   });
 });
 
-it('feeds the beta channel the newest release candidate until the finished version is out', () => {
+it('beta channel gets the newest rc', () => {
   const rel = (tag_name, prerelease = true, name = 'latest.json') => ({
     tag_name,
     prerelease,
@@ -378,7 +378,7 @@ it('feeds the beta channel the newest release candidate until the finished versi
   expect(pick('v4.10.3', rel('v5.0.0', false))).toBe('v4.10.3');
 });
 
-it('puts the dnf index from the release on the website, and skips a release without one', async () => {
+it('copies the dnf index', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'zenith-rpm-'));
   try {
     mkdirSync(join(dir, 'made', 'repodata'), { recursive: true });

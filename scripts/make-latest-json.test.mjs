@@ -37,7 +37,7 @@ const platforms = updaterPlatforms(dir, 'https://dl');
 const file = (key) => platforms[key]?.url.replace('https://dl/', '');
 
 describe('updaterPlatforms', () => {
-  it('gives each Linux architecture its own AppImage, deb and rpm', () => {
+  it('separate Linux files per architecture', () => {
     expect(file('linux-x86_64')).toBe('Zenith_9.8.7_amd64.AppImage');
     expect(file('linux-x86_64-appimage')).toBe('Zenith_9.8.7_amd64.AppImage');
     expect(file('linux-x86_64-deb')).toBe('Zenith_9.8.7_amd64.deb');
@@ -49,7 +49,7 @@ describe('updaterPlatforms', () => {
     expect(platforms['linux-aarch64-deb'].signature).toBe(sig('Zenith_9.8.7_arm64.deb', '9.8.7'));
   });
 
-  it('names every key a release must carry, so an unsigned file fails the build', () => {
+  it('lists required keys', () => {
     expect(REQUIRED).toHaveLength(19);
     expect(missingPlatforms(platforms)).toEqual(
       REQUIRED.filter((k) => /^windows-/.test(k) && k !== 'windows-x86_64-nsis')
@@ -74,7 +74,7 @@ describe('signed versions', () => {
     expect(signedVersion(real)).toBe('4.10.2');
   });
 
-  it('finds signatures the app would refuse', () => {
+  it('finds bad signatures', () => {
     expect(wrongVersion(platforms, '9.8.7')).toEqual([]);
     const old = { a: { signature: sig('x', '9.8.6') }, b: { signature: sig('x') } };
     expect(wrongVersion(old, '9.8.7')).toEqual(['a', 'b']);
@@ -96,7 +96,7 @@ describe('changelogNotes', () => {
     '- old change',
   ].join('\n');
 
-  it('takes the bullets of that version only, with links as plain text', () => {
+  it('bullets of one version, links as text', () => {
     expect(changelogNotes(md, '9.8.7')).toBe(
       '- first change, see docs/PLUGINS.md\n- second change'
     );
@@ -104,7 +104,7 @@ describe('changelogNotes', () => {
     expect(changelogNotes(md, '9.8.6-rc.2')).toBe('- old change');
   });
 
-  it('caps the list and gives nothing for an unknown version', () => {
+  it('list limit and unknown version', () => {
     expect(changelogNotes(md, '9.8.7', 1)).toBe('- first change, see docs/PLUGINS.md');
     expect(changelogNotes(md, '1.0.0')).toBe('');
     expect(changelogNotes(md, '9.8')).toBe('');
@@ -123,7 +123,7 @@ describe('changelogNotes', () => {
   });
 });
 
-it('counts the hold from publishing, not from the build', () => {
+it('hold starts at publishing', () => {
   const built = {
     version: '9.8.7',
     pub_date: '2026-01-01T00:00:00.000Z',
