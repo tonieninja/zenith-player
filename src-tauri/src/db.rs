@@ -376,6 +376,21 @@ pub fn with<R>(f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> Result<R, 
     })
 }
 
+static ASIDE: AtomicI64 = AtomicI64::new(0);
+
+pub fn with_aside<R>(f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> Result<R, String> {
+    with(|c| {
+        let before = c.total_changes();
+        let out = f(c);
+        ASIDE.fetch_add((c.total_changes() - before) as i64, Ordering::Relaxed);
+        out
+    })
+}
+
+pub(crate) fn written() -> i64 {
+    with(|c| Ok(c.total_changes() as i64 - ASIDE.load(Ordering::Relaxed))).unwrap_or(0)
+}
+
 fn refused(e: &rusqlite::Error) -> bool {
     use rusqlite::ErrorCode::{DiskFull, ReadOnly};
     matches!(e.sqlite_error_code(), Some(DiskFull | ReadOnly))
@@ -575,7 +590,7 @@ pub fn log_play(p: &PlayIn) -> Result<(), String> {
     }
     let at = p.at.unwrap_or_else(now_ms);
     let artist = crate::scrobble_clean::credited_artist(&p.artist);
-    with(|c| {
+    with_aside(|c| {
         c.execute(
             "INSERT INTO plays(video_id,title,artist,album,duration,listened,at,skipped,artist_key,title_key)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
@@ -1543,6 +1558,22 @@ mod tests {
         assert_eq!(known().as_deref(), Some("1"));
         with(|c| c.execute("UPDATE prefs SET value='2' WHERE key='zenith_known'", [])).unwrap();
         assert_eq!(known().as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn sync_counts_library_writes() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        let _ = DB.set(Mutex::new(c));
+        let adds = |key: &str, rows: i64| {
+            (0..100).any(|n| {
+                let was = written();
+                crate::prefs::put(key, &n.to_string());
+                written() == was + rows
+            })
+        };
+        assert!(adds("zenith_recent", 0));
+        assert!(adds(crate::sync::EPISODES, 1));
     }
 
     #[test]

@@ -72,7 +72,7 @@ pub async fn feel(
             .ok_or("decode")?;
         let id = id.to_string();
         known.bpm = t.map(|t| t.bpm);
-        crate::db::with(move |c| {
+        crate::db::with_aside(move |c| {
             crate::db::feel_put_tempo(c, &id, t.map(|t| t.bpm), t.map(|t| t.beat))
         })?;
     }
@@ -80,7 +80,7 @@ pub async fn feel(
     if let Some((artist, title)) = song.filter(|_| missing) {
         let (g, y) = crate::link_import::deezer_album(artist, title).await?;
         let (id, g2) = (id.to_string(), g.clone());
-        crate::db::with(move |c| crate::db::feel_put_genre(c, &id, &g2, y))?;
+        crate::db::with_aside(move |c| crate::db::feel_put_genre(c, &id, &g2, y))?;
         known.genre = Some(g);
     }
     Ok(Feel {

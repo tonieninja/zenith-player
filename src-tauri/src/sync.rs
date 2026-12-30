@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS sync_peers(
 
 const PREF: &str = "zenith_sync_library";
 const AAD: &str = "l";
-const EPISODES: &str = "zenith_episodes";
+pub(crate) const EPISODES: &str = "zenith_episodes";
 const TICK: Duration = Duration::from_secs(60);
 const PLAYS_GAP: Duration = Duration::from_secs(600);
 const ASK_GAP: Duration = Duration::from_secs(60);
@@ -893,8 +893,7 @@ fn take(d: &Delta, items: &[Item]) -> Result<bool, String> {
 }
 
 fn written() -> i64 {
-    let db = with(|c| c.query_row("SELECT total_changes()", [], |r| r.get::<_, i64>(0)));
-    db.unwrap_or(0) - crate::db::played() + crate::prefs::favorites_rev()
+    crate::db::written() + crate::prefs::favorites_rev()
 }
 
 fn link() -> Option<relay::Link> {

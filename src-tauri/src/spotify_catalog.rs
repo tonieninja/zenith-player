@@ -361,7 +361,7 @@ pub async fn youtube(track: &Value) -> Result<Option<Value>, String> {
     };
     found["spotify"] = id.clone().into();
     let body = found.to_string();
-    let saved = crate::rt::spawn_blocking(move || crate::db::with(|c| match_put(c, &id, &body)));
+    let saved = crate::rt::spawn_blocking(move || crate::db::with_aside(|c| match_put(c, &id, &body)));
     if let Ok(Err(e)) = saved.await {
         crate::diag::warn(format!("[spotify] match not saved: {e}"));
     }

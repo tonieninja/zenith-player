@@ -300,7 +300,13 @@ pub fn put_later(key: &'static str, value: impl Into<String>) {
 pub fn put(key: &str, value: &str) {
     debug_assert!(native_key(key), "{key} would be dropped");
     let changes = HashMap::from([(key.to_string(), Some(value.to_string()))]);
-    if let Err(e) = crate::db::with(|c| apply(c, changes, native_key)) {
+    let save = |c: &Connection| apply(c, changes, native_key);
+    let saved = if key == crate::sync::EPISODES {
+        crate::db::with(save)
+    } else {
+        crate::db::with_aside(save)
+    };
+    if let Err(e) = saved {
         crate::diag::warn(format!("[Zenith] pref {key} not saved: {e}"));
     }
 }
