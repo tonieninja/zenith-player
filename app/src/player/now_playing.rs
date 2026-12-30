@@ -786,7 +786,7 @@ fn add_related(w: &AppWindow, gen: u64, from: usize) {
     let rows = part.into_iter().map(|(head, first, t)| RelRow { head, first, item: up_row(w, &t) });
     REL.with(|m| m.extend(rows));
     if more {
-        crate::lyricsview::after_frame(w, move |w| add_related(w, gen, from + 4));
+        crate::lyrics::view::after_frame(w, move |w| add_related(w, gen, from + 4));
     }
 }
 

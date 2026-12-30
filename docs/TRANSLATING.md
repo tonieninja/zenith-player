@@ -5,7 +5,7 @@ as you see it and how you'd say it. No Weblate and no pull requests, translation
 
 ## Files
 
-- `src/i18n/locales/<code>.json`: interface, one flat file per language. `en.json` is the source, the rest have the same keys. A missing
+- `locales/<code>.json`: interface, one flat file per language. `en.json` is the source, the rest have the same keys. A missing
   key shows the English text
 - `extension/_locales/<code>/messages.json`: four texts of the browser extension, underscore in the code (`pt_BR`)
 - `site/_src/text/<code>.json`: website

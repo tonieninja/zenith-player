@@ -33,9 +33,9 @@ export function llms({ t, release, guides }) {
 
   const intro = `# Zenith Player
 
-> Zenith Player is a free, open source desktop app for YouTube Music on Windows, Linux and macOS, written in Rust. It draws its own window and plays through its own audio engine instead of wrapping the website in Electron. It takes about ${ram[1]} MB of memory with the window open and a song playing. There are no ads and you don’t need an account.
+> Zenith Player is a free, open source desktop app for YouTube Music on Windows, Linux and macOS, written in Rust. Own window and audio engine, not an Electron wrapper. About ${ram[1]} MB of memory with the window open and a song playing. No ads, no account needed.
 
-These facts are for version ${t.version}, released on ${released}:
+Facts for version ${t.version}, released on ${released}:
 
 - Memory on Windows 11: about ${ram[1]} MB with the window open and lyrics on screen, about ${ram[3]} MB playing from the tray. YouTube Music in a browser took ${heights.przegladarka} MB in the same test. [How it was measured](${ORIGIN}/compare/#pomiar)
 - Price: free. There is no paid version and no trial. The license is AGPL-3.0.
@@ -46,9 +46,9 @@ These facts are for version ${t.version}, released on ${released}:
 - Stream quality: Opus at about 130 kb/s without Premium. FLAC, MP3 and Opus files from the disk play too.
 - Also: remote control from a phone’s browser, Last.fm and ListenBrainz scrobbling, Discord status, downloads, moving playlists over from Spotify, a local API and an MCP server.
 - The interface is in ${Object.keys(LANGS).length} languages.
-- What it lacks: there is no phone version, the installers are not signed yet, so Windows and macOS show a warning, and casting was tested only on simulated devices.
-- Zenith Player is an unofficial client. YouTube’s terms don’t allow those, so people use it at their own risk. It is not affiliated with Google or YouTube, or with other products named Zenith.
-- One person makes it: [tonieninja](https://github.com/tonieninja).
+- Missing: no phone version. The installers are not signed yet, so Windows and macOS show a warning. Casting was only tested on simulated devices.
+- Zenith Player is an unofficial client. YouTube’s terms don’t allow those, use is at your own risk. It is not affiliated with Google or YouTube, or with other products named Zenith.
+- Author: [tonieninja](https://github.com/tonieninja).
 `;
 
   const pick = p.wybor.map(([name, why]) => `- ${name}: ${md(why)}`).join('\n');
@@ -75,10 +75,10 @@ scoop install zenith/zenith
 
 ${page('compare/', p.h1, p.opis)}
 ${guides.map(about).join('\n')}
-${page('features/', 'Every feature in one list', 'Listening, lyrics, sound, other devices, looks, and what isn’t there yet.')}
+${page('features/', 'Features', 'Playback, lyrics, sound, devices, appearance, and what isn’t available yet.')}
 ${page('spotify/', spotify.h1, spotify.opis)}
 ${page('help/', 'Help', 'Fixes for common problems on Windows, Linux and macOS.')}
-${page('privacy/', 'Privacy policy', 'Every service Zenith talks to, what it gets and why.')}
+${page('privacy/', 'Privacy policy', 'Services Zenith connects to and what they receive.')}
 
 ## Which player to pick
 
@@ -90,7 +90,7 @@ ${download}
 ## Documentation
 
 - [Source code](${REPO}): the repository with the README
-${doc('FEATURES', 'Features in detail', 'how each one works and where to turn it on')}
+${doc('FEATURES', 'Features in detail', 'details and where to turn them on')}
 ${doc('PLUGINS', 'Optional features and plugins', 'the switches in Settings and how to write a plugin')}
 ${doc('LOCAL-API', 'Local API and MCP server', 'control Zenith from scripts and assistants')}
 ${doc('REMOTE', 'Phone remote', 'pairing, at home and over the internet')}
@@ -100,7 +100,7 @@ ${doc('BUILDING', 'Building from source', 'tools and commands for each system')}
 ## Optional
 
 - [The whole site in one file](${ORIGIN}/llms-full.txt): the comparison table, all features, questions and answers
-- [What's new, in pictures](${ORIGIN}/changelog/): the newest releases
+- [Changelog with screenshots](${ORIGIN}/changelog/): the newest releases
 - [Releases](${REPO}/releases): older versions and what changed
 - [Discussions](${REPO}/discussions) and [Discord](${DISCORD}): questions and ideas
 `;

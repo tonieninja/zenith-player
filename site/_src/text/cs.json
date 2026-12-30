@@ -1,13 +1,13 @@
 {
   "name": "Čeština",
-  "tytul": "Zenith Player, lehký desktopový přehrávač pro YouTube Music",
-  "opis": "Bezplatný přehrávač YouTube Music s otevřeným kódem pro Windows, Linux a macOS. Vlastní okno a vlastní zvuk, s otevřeným oknem asi {ram} MB paměti, synchronizované texty a žádné reklamy.",
+  "tytul": "Zenith Player: aplikace pro YouTube Music na Windows, Linux a macOS",
+  "opis": "Bezplatný přehrávač YouTube Music s otevřeným kódem pro Windows, Linux a macOS. Synchronizované texty, ekvalizér, crossfade, karaoke a ovládání z telefonu. Bez reklam. Asi {ram} MB paměti s otevřeným oknem.",
   "pomin": "Přejít na obsah",
   "menu": "Nabídka",
   "nawig": {
     "funkcje": "Funkce",
     "porownanie": "Srovnání",
-    "spotify": "Ze Spotify",
+    "spotify": "Import ze Spotify",
     "pomoc": "Nápověda",
     "pobierz": "Stáhnout"
   },
@@ -21,10 +21,16 @@
     "podpis": "Zatím není podepsaný, takže se objeví varování. <a>Na co kliknout</a>"
   },
   "systemy": {
-    "windows-x64": ["Stáhnout pro Windows", "Pro 64bitové Windows 10 a 11, verze {wersja}, {exe} MB"],
+    "windows-x64": [
+      "Stáhnout pro Windows",
+      "Pro 64bitové Windows 10 a 11, verze {wersja}, {exe} MB"
+    ],
     "windows-arm64": ["Stáhnout pro Windows na ARM", "Pro Windows na ARM64, verze {wersja}"],
     "windows-x86": ["Stáhnout pro 32bitové Windows", "Pro 32bitové Windows 10, verze {wersja}"],
-    "mac": ["Stáhnout pro macOS", "Jeden soubor .dmg pro Apple silicon i Intel, verze {wersja}, {dmg} MB"],
+    "mac": [
+      "Stáhnout pro macOS",
+      "Jeden soubor .dmg pro Apple silicon i Intel, verze {wersja}, {dmg} MB"
+    ],
     "linux": ["Stáhnout pro Linux", "Vyberte deb, rpm, Arch nebo AppImage, verze {wersja}"],
     "telefon": ["Stáhněte si ho do počítače", "Sdílejte nebo zkopírujte odkaz"]
   },
@@ -34,49 +40,62 @@
       "przegladarka": "YouTube Music v prohlížeči",
       "zenith": "Zenith 5"
     },
-    "skala": "Obdélníky velké podle toho, kolik paměti přehrávač zabírá",
-    "jak": "Jak jsem to měřil",
+    "skala": "Paměť jednotlivých přehrávačů v měřítku",
+    "jak": "Jak se měřilo",
     "pomiar": "Windows 11, otevřené okno, hraje jedna skladba s textem na obrazovce, součet všech procesů aplikace. Prohlížečem bylo Chromium 159 s jednou kartou, novým profilem a bez rozšíření. Čísla jsou ze sloupce Paměť ve Správci úloh.",
     "robocze": "Číslo u Zenithu 5 pochází z testovacího sestavení. Po vydání ho změřím znovu."
   },
   "muzyka": {
-    "h2": "Všechna vaše hudba na jednom místě",
-    "p": "Vaše knihovna YouTube Music, playlisty, které si <a>přenesete ze Spotify</a>, a soubory FLAC a MP3 z disku.",
+    "h2": "Knihovna",
+    "p": "Vaše knihovna YouTube Music, playlisty <a>importované ze Spotify</a> a soubory FLAC a MP3 z disku.",
     "okno": "Obaly alb v mřížce a vedle nich fronta, pokud si ji připnete."
   },
   "tekst": {
-    "p": "Když chcete, slovo po slovu a s překladem pod řádkem. Malé okno je drží nad vším ostatním.",
+    "p": "Po řádcích nebo po slovech, volitelně s překladem. Mini přehrávač je drží nad ostatními okny.",
     "okna": ["Minipřehrávač", "Čtvercový obal"]
   },
   "wyglad": {
-    "h2": "Dvanáct stylů okna",
+    "h2": "12 stylů okna",
     "wybor": "Styl okna",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Černobílý", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
+    "style": [
+      "Zenith",
+      "Coral",
+      "Fjord",
+      "Pixel",
+      "Černobílý",
+      "Mono",
+      "Gazette",
+      "Brut",
+      "Clear Glass",
+      "Hi-Fi",
+      "Mochi",
+      "Blueprint"
+    ],
     "alt": "Přehrávač Zenithu ve vybraném stylu: vlevo obal a fronta, vpravo synchronizovaný text",
     "pora": ["Světlý", "Tmavý"],
     "pokaz": "Vzhled okna"
   },
   "dzwiek": {
-    "p": "Když melodie hraje, tahejte za sluneční erupce.",
+    "p": "Spusťte melodii a táhněte za pásma.",
     "graj": "Přehrát",
     "pauza": "Pozastavit",
     "ustawienia": "Předvolby ekvalizéru",
     "presety": ["Teplý", "Rovný", "Více basů", "Hlas vpředu", "Staré rádio"],
     "pasmo": "{hz}, zesílení v decibelech"
   },
-  "pudelko": "Co ještě umí",
+  "pudelko": "Další funkce",
   "lista": {
-    "h2": "Umí i tohle?",
-    "podpis": "Napište slovo nebo dvě",
+    "h2": "Všechny funkce",
+    "podpis": "Hledat funkci",
     "przyklad": "flac, vypnutí, discord",
-    "brak": "Nic tu neodpovídá. <a>Zeptejte se v diskuzích</a>, možná se to jmenuje jinak.",
-    "reszta": "{dodatki} funkcí má vlastní vypínač a většina je na začátku vypnutá. <a>Všechny funkce podrobně</a>",
+    "brak": "Nic nenalezeno. Zkuste jiné slovo nebo se <a>zeptejte v diskuzích</a>.",
+    "reszta": "{dodatki} funkcí jde zapnout a vypnout, většina je ve výchozím stavu vypnutá. <a>Celý seznam</a>",
     "grupy": [
       [
         "Poslech",
         [
-          ["Rádio, které nekončí", "podobné skladby po poslední skladbě ve frontě"],
-          ["Shovívavé hledání", "překlepy, chybějící háčky a slova psaná podle sluchu"],
+          ["Hrát dál podobnou hudbu", "podobné skladby po poslední skladbě ve frontě"],
+          ["Hledání s překlepy", "i bez háčků nebo podle sluchu"],
           ["Rozpoznání skladby", "pojmenuje, co hraje v jiné aplikaci, na Windows a Linuxu"],
           ["Žebříčky", "podle zemí, k tomu nálady, žánry a novinky"],
           ["Podcasty", "díly si pamatují, kde jste skončili"],
@@ -96,14 +115,17 @@
         [
           ["Synchronizované texty", "řádek po řádku nebo slovo po slovu"],
           ["Překlad", "pod každým řádkem"],
-          ["Přepis do latinky a furigana", "abyste mohli zpívat i v jiném písmu"],
+          [
+            "Přepis do latinky a furigana",
+            "pro japonštinu, korejštinu, čínštinu, cyrilici a další"
+          ],
           ["Editor textů", "opravte časování nebo napište vlastní"],
           ["Plovoucí text", "nad ostatními okny"],
           ["Druhá obrazovka", "velký text ve vlastním okně"]
         ]
       ],
       [
-        "Klid",
+        "Filtry a soukromí",
         [
           ["Bez reklam", "a bez účtu Zenith"],
           ["SponsorBlock", "přeskakuje řeči a sponzory ve videoklipech"],
@@ -114,17 +136,20 @@
         ]
       ],
       [
-        "Vaše hudba",
+        "Knihovna a import",
         [
-          ["Knihovna YouTube Music", "oblíbené, playlisty a nahrané skladby, jakmile se přihlásíte"],
+          [
+            "Knihovna YouTube Music",
+            "oblíbené, playlisty a nahrané skladby, jakmile se přihlásíte"
+          ],
           ["Funguje bez účtu", "co si uložíte, zůstane v počítači"],
           ["Soubory FLAC, MP3 a Opus", "z vašeho disku, i s texty .lrc"],
           ["Stahování", "pro přehrávání offline, nebo kopie v MP3, FLAC a WAV"],
           ["Chytré playlisty", "plní se samy podle pravidla, i podle tempa a žánru"],
           ["Kolekce a štítky", "vlastní složky pro libovolnou skladbu"],
-          ["Spotify", "oblíbené skladby a playlisty se přenesou sem i zpět"],
-          ["Apple Music, Deezer a TIDAL", "z odkazů se stanou playlisty"],
-          ["Aeri a limusic", "playlisty a historie se přenesou na stejném počítači"],
+          ["Spotify", "import oblíbených a playlistů, i export zpět"],
+          ["Apple Music, Deezer a TIDAL", "import z odkazů"],
+          ["Aeri a limusic", "import playlistů a historie na stejném počítači"],
           ["Plex, Jellyfin a Navidrome", "skladby z vlastního serveru"],
           ["Shrnutí", "minuty, nejhranější interpreti a série za měsíc, rok i celou dobu"],
           ["Počty přehrání", "vaše vedle těch z YouTube"]
@@ -136,11 +161,14 @@
           ["15pásmový ekvalizér", "s předvolbami, AutoEq a profily Equalizer APO"],
           ["Prolínání a přehrávání bez mezer", "1 až 15 sekund, nebo úplně bez mezery"],
           ["Vyrovnání hlasitosti", "každá skladba na úrovni, kterou zvolíte"],
-          ["Karaoke", "odstraní zpěv přímo ve vašem počítači"],
+          ["Karaoke", "odstraní zpěv, běží na vašem počítači"],
           ["Režim cvičení", "ztlumí zpěv, bicí, basu nebo zbytek"],
           ["Efekty VST3", "až čtyři vlastní, na Windows"],
           ["Rychlost a tónina", "každá zvlášť, k tomu dozvuk, Slowed a Nightcore"],
-          ["Bitově přesný výstup", "v původní vzorkovací frekvenci skladby, na Windows, na Linuxu pokusně"],
+          [
+            "Bitově přesný výstup",
+            "v původní vzorkovací frekvenci skladby, na Windows, na Linuxu pokusně"
+          ],
           ["Noční režim", "tichá místa nahlas, hlasitá potichu"],
           ["Přeskakování ticha", "delšího než 0,3 sekundy"],
           ["Mono a vyvážení", "stejný zvuk do obou uší, nebo víc na jednu stranu"],
@@ -149,12 +177,12 @@
         ]
       ],
       [
-        "Další zařízení a aplikace",
+        "Zařízení a integrace",
         [
           ["Ovládání z telefonu", "v prohlížeči telefonu, doma i přes internet"],
           ["Chromecast, DLNA a AirPlay", "do televize nebo reproduktoru"],
           ["Přenos z YouTube Music", "z aplikace v telefonu do Zenithu"],
-          ["Pokračovat jinde", "předá skladbu Zenithu na vašem druhém počítači"],
+          ["Pokračovat jinde", "pokračování skladby v Zenithu na jiném počítači"],
           ["Discord", "ukáže, co posloucháte, i s obalem"],
           ["Last.fm, Libre.fm a ListenBrainz", "scrobbling, i pro jiné aplikace"],
           ["OBS a Stream Deck", "karta s právě hrající skladbou do streamu a tlačítka"],
@@ -179,7 +207,7 @@
         ]
       ],
       [
-        "Zatím ne",
+        "Zatím není",
         [
           ["Android a iOS", "verze pro telefon přijde později"],
           ["Flathub a AUR", "balíčky jsou připravené, ale nezveřejněné"],
@@ -189,7 +217,7 @@
     ]
   },
   "pytania": {
-    "h2": "Otázky",
+    "h2": "Časté dotazy",
     "lista": [
       [
         "Potřebuji Premium nebo účet Google?",
@@ -207,13 +235,13 @@
       [
         "Je to povolené? Můžou mi zablokovat účet?",
         [
-          "Podmínky YouTube neoficiální klienty nepovolují, takže Zenith používáte na vlastní riziko. S YouTube Music komunikuje stejně jako web a vaše cookies jdou jen Googlu. Pokud nechcete riskovat hlavní účet, nepřihlašujte se."
+          "Podmínky YouTube neoficiální klienty nepovolují, používáte ho na vlastní riziko. Zenith komunikuje s YouTube Music stejně jako web a cookies jdou jen Googlu. Bojíte se o hlavní účet? Nepřihlašujte se."
         ]
       ],
       [
         "Co odchází z mého počítače?",
         [
-          "Požadavky na hudbu do YouTube Music, název, interpret a délka skladby do zdrojů textů, které necháte zapnuté, a dotaz na GitHub, jestli existuje novější verze nebo oprava něčeho, co YouTube změnil. Po pádu Zenith pošle hlášení bez vašeho jména a účtu a jednou za verzi započítá instalaci. Obojí vypnete jedním přepínačem. Všechno ostatní se děje, až když to sami zapnete. <a>Zásady ochrany soukromí</a>"
+          "Požadavky na hudbu do YouTube Music. Název, interpret a délka skladby do zapnutých zdrojů textů. Dotaz na GitHub na aktualizace a opravy pro YouTube. Po pádu hlášení bez jména a účtu a jednou za verzi se započítá instalace. Obojí je ve výchozím stavu zapnuté, vypíná to jeden přepínač. Ostatní je vypnuté, dokud to nezapnete. <a>Zásady ochrany soukromí</a>"
         ]
       ],
       [
@@ -226,7 +254,7 @@
       [
         "Kdo to dělá?",
         [
-          "Jeden člověk, tonieninja, a pomáhají lidé, kteří program testují. Celý zdrojový kód je na <a>GitHubu</a> pod licencí AGPL-3.0. Je zdarma a placená verze neexistuje.",
+          "Já, tonieninja, s pomocí lidí, kteří testují. Kód je na <a>GitHubu</a>, AGPL-3.0. Zdarma, placená verze není.",
           "Otázky, chyby a nápady pište na <a>Discord</a> nebo do <a>issues na GitHubu</a>."
         ]
       ]
@@ -284,7 +312,7 @@
   },
   "stopka": {
     "zastrzezenie": "Zenith je nezávislý projekt, není spojený s Googlem ani YouTube a ty ho neschvalují ani nesponzorují. YouTube, YouTube Music a Google jsou ochranné známky společnosti Google LLC.",
-    "zmyslone": "Skladby, obaly a texty na tomto webu jsou vymyšlené. Melodii vytváří přímo váš prohlížeč.",
+    "zmyslone": "Skladby, obaly a texty na snímcích jsou jen ukázky. Melodii vytváří prohlížeč.",
     "kod": "Zdrojový kód",
     "rozmowy": "Diskuze",
     "prywatnosc": "Soukromí",
@@ -296,7 +324,7 @@
     "h1": "Zenith Player, Aeri (ytm-rs), limusic a Pear Desktop: srovnání",
     "opis": "Zenith Player, Aeri, limusic a Pear Desktop vedle sebe: paměť, texty, zvuk, přenos do zařízení, motivy a co Zenith nemá.",
     "wstep": "Čtyři bezplatné přehrávače YouTube Music s otevřeným kódem pro Windows, Linux a macOS. Jeden z nich dělám já, proto jsou tu i řádky, ve kterých vedou ostatní.",
-    "co": "Co",
+    "co": "Funkce",
     "wiersze": [
       [
         "Z čeho je",
@@ -327,21 +355,21 @@
         "Plugin"
       ],
       [
-        "Mezi skladbami",
+        "Přechody",
         "Prolínání, bez mezer, nástup do rytmu",
         "Prolínání a bez mezer",
         "Prolínání a přehrávání bez mezer",
         "Prolínání jako plugin"
       ],
       [
-        "Odstranění zpěvu",
+        "Karaoke (odstranění zpěvu)",
         "Ano, ve vašem počítači",
         "Ano, ve vašem počítači",
         "Ano, ve vašem počítači",
         "Ne"
       ],
       [
-        "Televize a reproduktory",
+        "Přehrávání na TV a reproduktorech",
         "Chromecast, DLNA a AirPlay, vyzkoušené jen na simulovaných zařízeních",
         "Reproduktory AirPlay a Chromecast",
         "Ne",
@@ -362,21 +390,21 @@
         "Ano, plugin"
       ],
       [
-        "Přechod ze Spotify",
+        "Import ze Spotify",
         "Oblíbené skladby a playlisty",
         "Oblíbené skladby a playlisty",
         "Playlisty, z odkazu nebo z vašeho souboru s daty",
         "Ne"
       ],
       [
-        "Vlastní soubory",
+        "Místní soubory",
         "Přehrává je z disku a umí je nahrát",
         "Nahrává je do YouTube Music",
         "Přehrává je z disku",
         "Nahrává je, stejně jako web"
       ],
       [
-        "Vzhled",
+        "Motivy",
         "12 stylů okna, 6 rozložení přehrávače, {motywy} barevných motivů",
         "30 motivů a web, kde lidé sdílejí další",
         "Barevné palety, písma, barvy z obalu",
@@ -396,34 +424,28 @@
     "data": "Ověřeno {data} podle README, zdrojového kódu a poznámek k vydání jednotlivých programů.",
     "ktory": "Který si vybrat",
     "wybor": [
-      [
-        "Pear Desktop",
-        "Samotný web YouTube Music se vším, co do něj Google dává, a pluginy navíc."
-      ],
+      ["Pear Desktop", "Když chcete přímo web YouTube Music, s pluginy."],
       [
         "Aeri",
-        "Velká sada motivů, které lidé sdílejí, nebo místnost, kde přidávají skladby i přátelé."
+        "Když chcete hodně motivů od ostatních nebo místnost, kam skladby přidávají i hosté."
       ],
       [
         "limusic",
         "Když posloucháte i na Androidu a chcete hudbu přesouvat mezi telefonem a počítačem."
       ],
-      [
-        "Zenith",
-        "Když má přehrávač celý den zabírat málo paměti, poslouchat telefon nebo přizpůsobit zvuk vašim sluchátkům."
-      ]
+      ["Zenith", "Malá spotřeba paměti, ovládání z telefonu, korekce zvuku pro sluchátka."]
     ],
-    "jak": "Odkud čísla pocházejí",
+    "jak": "Jak se měřila paměť",
     "blad": "Je tu něco špatně nebo zastaralé? <a>Založte issue</a> a opravím to."
   },
   "spotify": {
     "h1": "Přechod ze Spotify na YouTube Music",
     "opis": "Přeneste oblíbené skladby a playlisty ze Spotify do YouTube Music zdarma: ve stejném pořadí a s nejistými shodami, které zkontrolujete sami.",
-    "wstep": "Otevřete Nastavení, Knihovna a filtry, Přesun hudby. Je to zdarma, počet skladeb není omezený a všechno probíhá ve vašem počítači.",
-    "drogi": "Tři způsoby",
+    "wstep": "V Zenithu: Nastavení, Knihovna a filtry, Přesun hudby. Zdarma, bez limitu skladeb, vše běží na vašem počítači.",
+    "drogi": "Možnosti importu",
     "sposoby": [
       [
-        "Váš soubor s daty",
+        "Soubor s daty",
         "Požádejte o „Údaje o účtu“ na <a>stránce Spotify o soukromí</a>. Za pár dní přijde e-mailem ZIP s oblíbenými skladbami a všemi playlisty. Vyberte ho v Zenithu. Fungují i soubory CSV z Exportify a TuneMyMusic."
       ],
       [
@@ -431,22 +453,22 @@
         "Vložte odkaz na veřejný playlist nebo album. Bez připojeného účtu ukáže Spotify jen prvních 100 skladeb seznamu."
       ],
       [
-        "Váš účet",
+        "Účet Spotify",
         "Připojte Spotify pomocí client ID bezplatné aplikace, kterou si vytvoříte na developer.spotify.com. Zenith pak čte vaše oblíbené skladby a playlisty přímo."
       ]
     ],
-    "dalej": "Co bude dál",
+    "dalej": "Jak to funguje",
     "kroki": [
       "Zenith vyhledá každou skladbu na YouTube Music. Skladbu, která je v pěti playlistech, hledá jen jednou.",
       "Když žádný výsledek jasně neodpovídá, uvidíte ty nejbližší a vyberete správnou skladbu, nebo ji vynecháte. Na konci dostanete seznam skladeb, které YouTube Music nemá.",
       "Můžete zavřít okno i celou aplikaci. Přenos pokračuje od skladby, na které skončil.",
       "Když jste přihlášení, skladby přibudou mezi oblíbené a do playlistů na YouTube Music. Bez účtu zůstanou v Zenithu ve vašem počítači."
     ],
-    "inne": "Odjinud",
+    "inne": "Další zdroje",
     "zrodla": "Stejné okno přijme odkazy z Apple Music, Deezeru a TIDALu, vložený seznam skladeb, playlisty a historii YouTube Music z Google Takeout i složky s vlastními soubory."
   },
   "zgubiona": {
-    "h1": "Tady je noc",
+    "h1": "Stránka nenalezena",
     "p": "Na této adrese žádná stránka není. <a>Přejít na hlavní stránku</a>."
   }
 }

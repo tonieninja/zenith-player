@@ -1,13 +1,13 @@
 {
   "name": "Română",
-  "tytul": "Zenith Player, o aplicație de desktop ușoară pentru YouTube Music",
-  "opis": "Player gratuit și open source pentru YouTube Music pe Windows, Linux și macOS. Fereastră și motor audio proprii, cam {ram} MB de memorie cu fereastra deschisă, versuri sincronizate și fără reclame.",
+  "tytul": "Zenith Player: aplicație YouTube Music pentru Windows, Linux și macOS",
+  "opis": "Player YouTube Music gratuit și open source pentru Windows, Linux și macOS. Versuri sincronizate, egalizator, crossfade, karaoke și telecomandă pe telefon. Fără reclame. Cam {ram} MB de memorie cu fereastra deschisă.",
   "pomin": "Sari la conținut",
   "menu": "Meniu",
   "nawig": {
     "funkcje": "Funcții",
     "porownanie": "Comparație",
-    "spotify": "De la Spotify",
+    "spotify": "Import din Spotify",
     "pomoc": "Ajutor",
     "pobierz": "Descarcă"
   },
@@ -21,10 +21,22 @@
     "podpis": "Încă nu e semnat, așa că va apărea un avertisment. <a>Pe ce să apeși</a>"
   },
   "systemy": {
-    "windows-x64": ["Descarcă pentru Windows", "Pentru Windows 10 și 11 pe 64 de biți, versiunea {wersja}, {exe} MB"],
-    "windows-arm64": ["Descarcă pentru Windows pe ARM", "Pentru Windows pe ARM64, versiunea {wersja}"],
-    "windows-x86": ["Descarcă pentru Windows pe 32 de biți", "Pentru Windows 10 pe 32 de biți, versiunea {wersja}"],
-    "mac": ["Descarcă pentru macOS", "Un singur .dmg pentru Apple silicon și Intel, versiunea {wersja}, {dmg} MB"],
+    "windows-x64": [
+      "Descarcă pentru Windows",
+      "Pentru Windows 10 și 11 pe 64 de biți, versiunea {wersja}, {exe} MB"
+    ],
+    "windows-arm64": [
+      "Descarcă pentru Windows pe ARM",
+      "Pentru Windows pe ARM64, versiunea {wersja}"
+    ],
+    "windows-x86": [
+      "Descarcă pentru Windows pe 32 de biți",
+      "Pentru Windows 10 pe 32 de biți, versiunea {wersja}"
+    ],
+    "mac": [
+      "Descarcă pentru macOS",
+      "Un singur .dmg pentru Apple silicon și Intel, versiunea {wersja}, {dmg} MB"
+    ],
     "linux": ["Descarcă pentru Linux", "Alege deb, rpm, Arch sau AppImage, versiunea {wersja}"],
     "telefon": ["Descarcă-l pe calculator", "Trimite sau copiază linkul"]
   },
@@ -34,49 +46,62 @@
       "przegladarka": "YouTube Music în browser",
       "zenith": "Zenith 5"
     },
-    "skala": "Dreptunghiuri pe măsura memoriei ocupate de fiecare player",
-    "jak": "Cum am măsurat",
+    "skala": "Memoria folosită de fiecare player, la scară",
+    "jak": "Cum s-a măsurat",
     "pomiar": "Windows 11, fereastra deschisă, o piesă care cântă cu versurile pe ecran, toate procesele aplicației adunate. Browserul a fost Chromium 159 cu o singură filă, profil nou și fără extensii. Cifrele sunt din coloana Memorie din Manager de activități.",
     "robocze": "Cifra pentru Zenith 5 vine dintr-o versiune de test. O voi măsura din nou la lansare."
   },
   "muzyka": {
-    "h2": "Toată muzica ta la un loc",
-    "p": "Biblioteca ta YouTube Music, playlisturile pe care le <a>aduci de la Spotify</a> și fișierele FLAC și MP3 de pe disc.",
+    "h2": "Bibliotecă",
+    "p": "Biblioteca ta YouTube Music, playlisturi <a>importate din Spotify</a> și fișiere FLAC și MP3 de pe disc.",
     "okno": "Coperte de albume într-o grilă, iar lângă ele coada, dacă o fixezi."
   },
   "tekst": {
-    "p": "Cuvânt cu cuvânt, dacă vrei, cu traducerea dedesubt. O fereastră mică le ține deasupra a orice altceva.",
+    "p": "Rând cu rând sau cuvânt cu cuvânt, cu traducere dacă vrei. Mini-playerul le ține deasupra celorlalte ferestre.",
     "okna": ["Player mini", "Copertă pătrată"]
   },
   "wyglad": {
-    "h2": "Douăsprezece stiluri de fereastră",
+    "h2": "12 stiluri de fereastră",
     "wybor": "Stilul ferestrei",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Alb-negru", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
+    "style": [
+      "Zenith",
+      "Coral",
+      "Fjord",
+      "Pixel",
+      "Alb-negru",
+      "Mono",
+      "Gazette",
+      "Brut",
+      "Clear Glass",
+      "Hi-Fi",
+      "Mochi",
+      "Blueprint"
+    ],
     "alt": "Playerul Zenith în stilul ales: coperta și coada în stânga, versurile sincronizate în dreapta",
     "pora": ["Luminos", "Întunecat"],
     "pokaz": "Tema ferestrei"
   },
   "dzwiek": {
-    "p": "Trage de erupțiile solare cât timp cântă melodia.",
+    "p": "Pornește melodia și trage de benzi.",
     "graj": "Redă",
     "pauza": "Pauză",
     "ustawienia": "Presetări pentru egalizator",
     "presety": ["Cald", "Plat", "Mai mult bas", "Vocea în față", "Radio vechi"],
     "pasmo": "{hz}, amplificare în decibeli"
   },
-  "pudelko": "Ce mai are",
+  "pudelko": "Mai multe funcții",
   "lista": {
-    "h2": "Face și asta?",
-    "podpis": "Scrie un cuvânt sau două",
+    "h2": "Toate funcțiile",
+    "podpis": "Caută o funcție",
     "przyklad": "flac, somn, discord",
-    "brak": "Nimic nu se potrivește aici. <a>Întreabă în discuții</a>, poate se numește altfel.",
-    "reszta": "{dodatki} funcții au propriul comutator, iar cele mai multe sunt oprite la început. <a>Toate funcțiile în detaliu</a>",
+    "brak": "Niciun rezultat. Încearcă alt cuvânt sau <a>întreabă în discuții</a>.",
+    "reszta": "{dodatki} funcții se pot porni și opri, cele mai multe sunt oprite implicit. <a>Lista completă</a>",
     "grupy": [
       [
         "Ascultare",
         [
-          ["Radio care nu se oprește", "piese asemănătoare după ultima din coadă"],
-          ["Căutare îngăduitoare", "greșeli de scriere, diacritice lipsă și cuvinte scrise după ureche"],
+          ["Continuă cu muzică asemănătoare", "piese asemănătoare după ultima din coadă"],
+          ["Căutare cu greșeli de scriere", "și fără diacritice sau scris după ureche"],
           ["Recunoașterea pieselor", "spune ce cântă în altă aplicație, pe Windows și Linux"],
           ["Topuri", "pe țări, plus stări, genuri și noutăți"],
           ["Podcasturi", "episoadele țin minte unde ai rămas"],
@@ -85,10 +110,16 @@
           ["Capitole", "pentru mixuri lungi și concerte"],
           ["Bară de progres cu formă de undă", "forma întregii piese"],
           ["Videoclipuri", "în locul copertei, sau o buclă scurtă fără sunet"],
-          ["Temporizator de somn", "între 5 și 120 de minute, după piesa asta sau la sfârșitul cozii"],
+          [
+            "Temporizator de somn",
+            "între 5 și 120 de minute, după piesa asta sau la sfârșitul cozii"
+          ],
           ["Buclă A-B", "între oricare două puncte ale piesei"],
           ["Comentarii", "de pe YouTube, lângă coadă"],
-          ["Cameră de ascultare", "aceeași piesă în același timp cu prietenii, printr-un cod de cameră"]
+          [
+            "Cameră de ascultare",
+            "aceeași piesă în același timp cu prietenii, printr-un cod de cameră"
+          ]
         ]
       ],
       [
@@ -96,14 +127,17 @@
         [
           ["Versuri sincronizate", "rând cu rând sau cuvânt cu cuvânt"],
           ["Traducere", "sub fiecare rând"],
-          ["Transcriere cu litere latine și furigana", "ca să cânți și în altă scriere"],
+          [
+            "Transcriere cu litere latine și furigana",
+            "pentru japoneză, coreeană, chineză, chirilică și altele"
+          ],
           ["Editor de versuri", "corectează sincronizarea sau scrie propriile versuri"],
           ["Versuri suprapuse", "peste celelalte ferestre"],
           ["Al doilea ecran", "versuri mari într-o fereastră separată"]
         ]
       ],
       [
-        "Liniște",
+        "Filtre și confidențialitate",
         [
           ["Fără reclame", "și fără cont Zenith"],
           ["SponsorBlock", "sare peste vorbărie și sponsori în videoclipuri"],
@@ -114,19 +148,25 @@
         ]
       ],
       [
-        "Muzica ta",
+        "Bibliotecă și import",
         [
           ["Biblioteca YouTube Music", "aprecieri, playlisturi și încărcări, după ce te conectezi"],
           ["Merge și fără cont", "ce salvezi rămâne pe calculatorul tău"],
           ["Fișiere FLAC, MP3 și Opus", "de pe disc, cu versuri .lrc"],
           ["Descărcări", "pentru ascultare offline, sau copii MP3, FLAC și WAV"],
-          ["Playlisturi inteligente", "se completează singure după o regulă, și după tempo sau gen"],
+          [
+            "Playlisturi inteligente",
+            "se completează singure după o regulă, și după tempo sau gen"
+          ],
           ["Colecții și etichete", "dosarele tale pentru orice piesă"],
-          ["Spotify", "piesele apreciate și playlisturile se mută aici, și înapoi"],
-          ["Apple Music, Deezer și TIDAL", "linkuri transformate în playlisturi"],
-          ["Aeri și limusic", "playlisturile și istoricul se mută pe același calculator"],
+          ["Spotify", "importă piese apreciate și playlisturi, le și exportă"],
+          ["Apple Music, Deezer și TIDAL", "import din linkuri"],
+          ["Aeri și limusic", "importă playlisturi și istoric pe același calculator"],
           ["Plex, Jellyfin și Navidrome", "piese de pe propriul server"],
-          ["Retrospectivă", "minute, artiști preferați și serii pe lună, pe an sau din toate timpurile"],
+          [
+            "Retrospectivă",
+            "minute, artiști preferați și serii pe lună, pe an sau din toate timpurile"
+          ],
           ["Număr de redări", "ale tale lângă cele de pe YouTube"]
         ]
       ],
@@ -136,11 +176,14 @@
           ["Egalizator cu 15 benzi", "cu presetări, profiluri AutoEq și Equalizer APO"],
           ["Tranziție lină și redare fără pauze", "între 1 și 15 secunde, sau nicio pauză"],
           ["Normalizarea volumului", "fiecare piesă la nivelul ales de tine"],
-          ["Karaoke", "scoate vocea chiar pe calculatorul tău"],
+          ["Karaoke", "scoate vocea, rulează pe calculatorul tău"],
           ["Mod de exersare", "dă mai încet vocea, tobele, basul sau restul"],
           ["Efecte VST3", "până la patru ale tale, pe Windows"],
           ["Viteză și tonalitate", "fiecare separat, plus reverberație, Slowed și Nightcore"],
-          ["Ieșire identică la nivel de bit", "la frecvența de eșantionare a piesei, pe Windows, experimental pe Linux"],
+          [
+            "Ieșire identică la nivel de bit",
+            "la frecvența de eșantionare a piesei, pe Windows, experimental pe Linux"
+          ],
           ["Mod de noapte", "părțile încete mai tare, cele tari mai încet"],
           ["Sari peste liniște", "mai lungă de 0,3 secunde"],
           ["Mono și balans", "același sunet în ambele urechi, sau mai mult într-o parte"],
@@ -149,12 +192,12 @@
         ]
       ],
       [
-        "Alte dispozitive și aplicații",
+        "Dispozitive și integrări",
         [
           ["Telecomandă de pe telefon", "în browserul telefonului, acasă sau prin internet"],
           ["Chromecast, DLNA și AirPlay", "pe un televizor sau o boxă"],
           ["Trimite din YouTube Music", "din aplicația de pe telefon în Zenith"],
-          ["Continuă în altă parte", "dă piesa mai departe către Zenith de pe celălalt calculator"],
+          ["Continuă în altă parte", "continuă piesa în Zenith pe alt calculator"],
           ["Discord", "arată ce asculți, cu tot cu copertă"],
           ["Last.fm, Libre.fm și ListenBrainz", "scrobbling, și pentru alte aplicații"],
           ["OBS și Stream Deck", "un card cu piesa curentă pentru streamul tău, plus taste"],
@@ -173,13 +216,16 @@
           ["Player mini", "mereu deasupra"],
           ["Paleta de comenzi", "Ctrl+K găsește piese, comenzi și setări"],
           ["Taste globale", "merg în orice fereastră și le poți schimba"],
-          ["Propriile pluginuri", "scripturi într-un mediu izolat și un magazin cu unele gata făcute"],
+          [
+            "Propriile pluginuri",
+            "scripturi într-un mediu izolat și un magazin cu unele gata făcute"
+          ],
           ["{jezyki} de limbi", "inclusiv araba, de la dreapta la stânga"],
           ["Actualizări", "se descarcă singure și se instalează când închizi Zenith"]
         ]
       ],
       [
-        "Încă nu",
+        "Încă indisponibil",
         [
           ["Android și iOS", "versiunea pentru telefon vine mai târziu"],
           ["Flathub și AUR", "pachetele sunt pregătite, dar nepublicate"],
@@ -189,7 +235,7 @@
     ]
   },
   "pytania": {
-    "h2": "Întrebări",
+    "h2": "Întrebări frecvente",
     "lista": [
       [
         "Îmi trebuie Premium sau un cont Google?",
@@ -207,13 +253,13 @@
       [
         "E permis? Îmi poate fi blocat contul?",
         [
-          "Termenii YouTube nu permit clienți neoficiali, așa că folosești Zenith pe propriul risc. Comunică cu YouTube Music la fel ca site-ul, iar cookie-urile tale ajung doar la Google. Dacă nu vrei să-ți riști contul principal, nu te conecta."
+          "Termenii YouTube nu permit clienți neoficiali, îl folosești pe propriul risc. Zenith comunică cu YouTube Music ca site-ul, iar cookie-urile ajung doar la Google. Dacă ți-e teamă pentru contul principal, nu te conecta."
         ]
       ],
       [
         "Ce pleacă de pe calculatorul meu?",
         [
-          "Cereri pentru muzică la YouTube Music, titlul, artistul și durata piesei la sursele de versuri pe care le lași pornite și o întrebare către GitHub dacă există o versiune mai nouă sau o reparație pentru ceva schimbat de YouTube. După o cădere, Zenith trimite un raport fără numele sau contul tău, iar o dată pe versiune numără instalarea. Un singur comutator le oprește pe amândouă. Restul se întâmplă doar după ce îl pornești tu. <a>Politica de confidențialitate</a>"
+          "Cereri de muzică la YouTube Music. Titlul, artistul și durata la sursele de versuri pornite. O verificare la GitHub pentru actualizări și corecții pentru YouTube. După o eroare gravă, un raport fără numele sau contul tău, iar o dată pe versiune se numără instalarea. Ambele sunt pornite implicit, un singur comutator le oprește. Restul e oprit până îl pornești. <a>Politica de confidențialitate</a>"
         ]
       ],
       [
@@ -226,7 +272,7 @@
       [
         "Cine îl face?",
         [
-          "O singură persoană, tonieninja, cu ajutorul celor care îl testează. Tot codul sursă este pe <a>GitHub</a>, sub AGPL-3.0. E gratuit și nu există versiune cu plată.",
+          "Eu, tonieninja, cu ajutorul celor care testează. Codul e pe <a>GitHub</a>, AGPL-3.0. Gratuit, fără versiune plătită.",
           "Întrebările, erorile și ideile sunt binevenite pe <a>Discord</a> și în <a>issues pe GitHub</a>."
         ]
       ]
@@ -284,7 +330,7 @@
   },
   "stopka": {
     "zastrzezenie": "Zenith este un proiect independent, fără legătură cu Google sau YouTube, neaprobat și nesponsorizat de acestea. YouTube, YouTube Music și Google sunt mărci comerciale ale Google LLC.",
-    "zmyslone": "Piesele, copertele și versurile de pe acest site sunt inventate. Melodia este sintetizată în browserul tău.",
+    "zmyslone": "Piesele, copertele și versurile din capturi sunt exemple. Melodia e generată în browser.",
     "kod": "Cod sursă",
     "rozmowy": "Discuții",
     "prywatnosc": "Confidențialitate",
@@ -296,7 +342,7 @@
     "h1": "Zenith Player, Aeri (ytm-rs), limusic și Pear Desktop comparate",
     "opis": "Zenith Player, Aeri, limusic și Pear Desktop alături: memorie, versuri, sunet, trimitere pe alte dispozitive, teme și ce nu are Zenith.",
     "wstep": "Patru playere gratuite și open source pentru YouTube Music pe Windows, Linux și macOS. Unul dintre ele e făcut de mine, așa că apar și rândurile în care celelalte sunt înainte.",
-    "co": "Ce",
+    "co": "Funcție",
     "wiersze": [
       [
         "Construit cu",
@@ -327,28 +373,28 @@
         "Un plugin"
       ],
       [
-        "Între piese",
+        "Tranziții",
         "Tranziție lină, fără pauze, intrare pe ritm",
         "Tranziție lină și fără pauze",
         "Tranziție lină și redare fără pauze",
         "Tranziție lină ca plugin"
       ],
       [
-        "Eliminarea vocii",
+        "Karaoke (eliminarea vocii)",
         "Da, pe calculatorul tău",
         "Da, pe calculatorul tău",
         "Da, pe calculatorul tău",
         "Nu"
       ],
       [
-        "Televizoare și boxe",
+        "Redare pe TV și boxe",
         "Chromecast, DLNA și AirPlay, testate doar pe dispozitive simulate",
         "Boxe AirPlay și Chromecast",
         "Nu",
         "Nu"
       ],
       [
-        "Telefonul tău",
+        "Telefon",
         "Telecomandă în browserul telefonului, cu versuri",
         "Prin propria aplicație Android, în versiune alfa",
         "Propria aplicație Android poate prelua muzica",
@@ -362,21 +408,21 @@
         "Da, un plugin"
       ],
       [
-        "Mutarea de la Spotify",
+        "Import din Spotify",
         "Piese apreciate și playlisturi",
         "Piese apreciate și playlisturi",
         "Playlisturi, dintr-un link sau din fișierul tău de date",
         "Nu"
       ],
       [
-        "Fișierele tale",
+        "Fișiere locale",
         "Le redă de pe disc și le încarcă",
         "Le încarcă în YouTube Music",
         "Le redă de pe disc",
         "Le încarcă, la fel ca site-ul"
       ],
       [
-        "Aspect",
+        "Teme",
         "12 stiluri de fereastră, 6 aranjamente ale playerului, {motywy} de teme de culoare",
         "30 de teme și un site unde oamenii împart altele",
         "Palete de culori, fonturi, culori din copertă",
@@ -396,57 +442,48 @@
     "data": "Verificat pe {data}, din README, codul sursă și notele de lansare ale fiecărui program.",
     "ktory": "Pe care să-l alegi",
     "wybor": [
-      [
-        "Pear Desktop",
-        "Chiar site-ul YouTube Music, cu tot ce pune Google în el și cu pluginuri deasupra."
-      ],
+      ["Pear Desktop", "Dacă vrei chiar site-ul YouTube Music, cu pluginuri."],
       [
         "Aeri",
-        "O mulțime de teme împărțite de oameni, sau o cameră în care și prietenii adaugă piese."
+        "Dacă vrei multe teme făcute de alții sau o cameră în care și invitații adaugă piese."
       ],
-      [
-        "limusic",
-        "Dacă asculți și pe Android și vrei ca muzica să treacă de pe telefon pe calculator și înapoi."
-      ],
-      [
-        "Zenith",
-        "Dacă vrei un player care ocupă puțină memorie toată ziua, ascultă de telefon sau își potrivește sunetul la căștile tale."
-      ]
+      ["limusic", "Dacă asculți și pe Android și vrei să muți muzica între telefon și calculator."],
+      ["Zenith", "Consum mic de memorie, telecomandă pe telefon, corecție de sunet pentru căști."]
     ],
-    "jak": "De unde sunt cifrele",
+    "jak": "Cum s-a măsurat memoria",
     "blad": "Ceva e greșit sau depășit? <a>Deschide un issue</a> și corectez."
   },
   "spotify": {
     "h1": "Mutarea de la Spotify la YouTube Music",
     "opis": "Mută gratuit piesele apreciate și playlisturile de la Spotify la YouTube Music: în aceeași ordine, iar potrivirile nesigure le verifici tu.",
-    "wstep": "Deschide Setări, Bibliotecă și filtre, Mută-ți muzica. E gratuit, fără limită de piese, iar totul se face pe calculatorul tău.",
-    "drogi": "Trei căi",
+    "wstep": "În Zenith: Setări, Bibliotecă și filtre, Mută-ți muzica. Gratuit, fără limită de piese, totul rulează pe calculatorul tău.",
+    "drogi": "Opțiuni de import",
     "sposoby": [
       [
-        "Fișierul tău de date",
+        "Fișier de date",
         "Cere „Datele contului” pe <a>pagina de confidențialitate Spotify</a>. În câteva zile primești pe e-mail un ZIP cu piesele apreciate și toate playlisturile. Alege-l în Zenith. Merg și fișierele CSV din Exportify și TuneMyMusic."
       ],
       [
-        "Un link",
+        "Link",
         "Lipește linkul unui playlist public sau al unui album. Fără un cont conectat, Spotify arată doar primele 100 de piese dintr-o listă."
       ],
       [
-        "Contul tău",
+        "Cont Spotify",
         "Conectează Spotify cu client ID-ul unei aplicații gratuite pe care o creezi pe developer.spotify.com. Zenith citește apoi direct piesele apreciate și playlisturile."
       ]
     ],
-    "dalej": "Ce urmează",
+    "dalej": "Cum funcționează",
     "kroki": [
       "Zenith caută fiecare piesă pe YouTube Music. O piesă aflată în cinci playlisturi e căutată o singură dată.",
       "Când niciun rezultat nu se potrivește clar, vezi cele mai apropiate și alegi piesa corectă sau o lași deoparte. La final primești lista pieselor pe care YouTube Music nu le are.",
       "Poți închide fereastra sau toată aplicația. Treaba continuă de la piesa la care s-a oprit.",
       "Dacă ești conectat, piesele ajung în aprecierile și playlisturile tale din YouTube Music. Fără cont, rămân în Zenith, pe calculatorul tău."
     ],
-    "inne": "Din alte locuri",
+    "inne": "Alte surse",
     "zrodla": "Aceeași fereastră primește linkuri de la Apple Music, Deezer și TIDAL, o listă de piese lipită, playlisturile și istoricul YouTube Music din Google Takeout și dosare cu fișierele tale."
   },
   "zgubiona": {
-    "h1": "Aici e noapte",
+    "h1": "Pagina nu există",
     "p": "Nu există nicio pagină la această adresă. <a>Mergi la pagina principală</a>."
   }
 }

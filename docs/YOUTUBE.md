@@ -30,7 +30,7 @@ The solver is [yt-dlp/ejs](https://github.com/yt-dlp/ejs). The daily check warns
    `THIRD_PARTY_NOTICES.md`.
 3. Run `daily_player_script` from above with the old and the new files. The answers must be the same.
 
-QuickJS has no `require` or `structuredClone`, `HOST` in `jsc.rs` fills them in. A new release may need more. The player script is
+QuickJS has no `require` or `structuredClone`, `HOST` in `js_challenge.rs` fills them in. A new release may need more. The player script is
 code from the internet, so it runs in a separate process without files or network (`js_box`), which exits 10 s after the last
 use.
 

@@ -1,13 +1,13 @@
 {
   "name": "Deutsch",
-  "tytul": "Zenith Player, schlanke Desktop-App für YouTube Music",
-  "opis": "Kostenloser Open-Source-Player für YouTube Music unter Windows, Linux und macOS. Eigenes Fenster und eigene Audio-Engine, rund {ram} MB Arbeitsspeicher bei offenem Fenster, synchrone Songtexte und keine Werbung.",
+  "tytul": "Zenith Player: Desktop-App für YouTube Music unter Windows, Linux und macOS",
+  "opis": "Kostenloser Open-Source-Player für YouTube Music unter Windows, Linux und macOS. Synchrone Songtexte, Equalizer, Crossfade, Karaoke und Handy-Fernbedienung. Keine Werbung. Etwa {ram} MB RAM bei offenem Fenster.",
   "pomin": "Zum Inhalt springen",
   "menu": "Menü",
   "nawig": {
     "funkcje": "Funktionen",
     "porownanie": "Vergleich",
-    "spotify": "Von Spotify",
+    "spotify": "Spotify-Import",
     "pomoc": "Hilfe",
     "pobierz": "Herunterladen"
   },
@@ -30,7 +30,10 @@
       "Für 32-Bit-Windows herunterladen",
       "Für Windows 10 mit 32 Bit, Version {wersja}"
     ],
-    "mac": ["Für macOS herunterladen", "Eine .dmg für Apple Silicon und Intel, Version {wersja}, {dmg} MB"],
+    "mac": [
+      "Für macOS herunterladen",
+      "Eine .dmg für Apple Silicon und Intel, Version {wersja}, {dmg} MB"
+    ],
     "linux": ["Für Linux herunterladen", "deb, rpm, Arch oder AppImage, Version {wersja}"],
     "telefon": ["Auf den Computer holen", "Teile oder kopiere den Link"]
   },
@@ -40,49 +43,62 @@
       "przegladarka": "YouTube Music im Browser",
       "zenith": "Zenith 5"
     },
-    "skala": "Rechtecke, so groß wie der Speicher, den jeder Player belegt",
-    "jak": "Wie ich gemessen habe",
+    "skala": "Speicherverbrauch der Player, maßstäblich",
+    "jak": "So wurde gemessen",
     "pomiar": "Windows 11, Fenster offen, ein Song läuft mit Songtext auf dem Bildschirm, alle Prozesse der App zusammengezählt. Der Browser war Chromium 159 mit einem Tab, neuem Profil und ohne Erweiterungen. Die Zahlen stammen aus der Spalte „Arbeitsspeicher“ im Task-Manager.",
     "robocze": "Die Zahl für Zenith 5 stammt aus einer Testversion. Mit der fertigen Version messe ich noch einmal."
   },
   "muzyka": {
-    "h2": "Deine ganze Musik an einem Ort",
-    "p": "Deine Mediathek aus YouTube Music, die Playlists, die du <a>von Spotify mitbringst</a>, und die FLAC- und MP3-Dateien auf deiner Festplatte.",
+    "h2": "Mediathek",
+    "p": "Deine YouTube-Music-Mediathek, <a>aus Spotify importierte</a> Playlists und FLAC- und MP3-Dateien von der Festplatte.",
     "okno": "Albumcover im Raster, und daneben die Warteschlange, wenn du sie anheftest."
   },
   "tekst": {
-    "p": "Auf Wunsch Wort für Wort und mit Übersetzung darunter. Ein kleines Fenster hält sie über allem anderen.",
+    "p": "Zeile für Zeile oder Wort für Wort, auf Wunsch mit Übersetzung. Der Mini-Player hält sie über anderen Fenstern.",
     "okna": ["Mini-Player", "Quadratisches Cover"]
   },
   "wyglad": {
-    "h2": "Zwölf Fensterstile",
+    "h2": "12 Fensterstile",
     "wybor": "Fensterstil",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Schwarz-Weiß", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
+    "style": [
+      "Zenith",
+      "Coral",
+      "Fjord",
+      "Pixel",
+      "Schwarz-Weiß",
+      "Mono",
+      "Gazette",
+      "Brut",
+      "Clear Glass",
+      "Hi-Fi",
+      "Mochi",
+      "Blueprint"
+    ],
     "alt": "Der Player von Zenith im gewählten Stil: links Cover und Warteschlange, rechts der synchrone Songtext",
     "pora": ["Hell", "Dunkel"],
     "pokaz": "Design des Fensters"
   },
   "dzwiek": {
-    "p": "Zieh an den Eruptionen, während die Melodie läuft.",
+    "p": "Melodie starten und die Bänder ziehen.",
     "graj": "Abspielen",
     "pauza": "Pause",
     "ustawienia": "Voreinstellungen des Equalizers",
     "presety": ["Warm", "Neutral", "Mehr Bass", "Stimme nach vorn", "Altes Radio"],
     "pasmo": "{hz}, Verstärkung in Dezibel"
   },
-  "pudelko": "Was Zenith noch kann",
+  "pudelko": "Weitere Funktionen",
   "lista": {
-    "h2": "Kann es auch das?",
-    "podpis": "Tippe ein oder zwei Wörter",
+    "h2": "Alle Funktionen",
+    "podpis": "Funktionen durchsuchen",
     "przyklad": "flac, timer, discord",
-    "brak": "Dazu passt hier nichts. <a>Frag in den Discussions</a>, vielleicht heißt es nur anders.",
-    "reszta": "{dodatki} Funktionen haben einen eigenen Schalter, die meisten sind anfangs aus. <a>Alle Funktionen im Detail</a>",
+    "brak": "Keine Treffer. Versuch ein anderes Wort oder <a>frag in den Discussions</a>.",
+    "reszta": "{dodatki} Funktionen lassen sich ein- und ausschalten, die meisten sind standardmäßig aus. <a>Vollständige Liste</a>",
     "grupy": [
       [
         "Hören",
         [
-          ["Radio, das weiterspielt", "ähnliche Songs nach dem letzten in der Warteschlange"],
-          ["Nachsichtige Suche", "Tippfehler, fehlende Akzente und nach Gehör geschriebene Wörter"],
+          ["Ähnliche Musik weiterspielen", "ähnliche Songs nach dem letzten in der Warteschlange"],
+          ["Suche trotz Tippfehlern", "auch bei fehlenden Akzenten oder Schreibung nach Gehör"],
           ["Songerkennung", "sagt, was in einer anderen App läuft, unter Windows und Linux"],
           ["Charts", "nach Land, dazu Stimmungen, Genres und Neuerscheinungen"],
           ["Podcasts", "Folgen merken sich, wo du aufgehört hast"],
@@ -102,14 +118,14 @@
         [
           ["Synchrone Songtexte", "Zeile für Zeile oder Wort für Wort"],
           ["Übersetzung", "unter jeder Zeile"],
-          ["Umschrift und Furigana", "zum Mitsingen in einer anderen Schrift"],
+          ["Umschrift und Furigana", "für Japanisch, Koreanisch, Chinesisch, Kyrillisch und mehr"],
           ["Songtext-Editor", "das Timing korrigieren oder einen eigenen Text schreiben"],
           ["Songtext-Overlay", "über deinen anderen Fenstern"],
           ["Zweiter Bildschirm", "großer Songtext in einem eigenen Fenster"]
         ]
       ],
       [
-        "Ruhe und Frieden",
+        "Filter und Privatsphäre",
         [
           ["Keine Werbung", "und kein Zenith-Konto"],
           ["SponsorBlock", "überspringt Gerede und Sponsoren in Musikvideos"],
@@ -120,7 +136,7 @@
         ]
       ],
       [
-        "Deine Musik",
+        "Mediathek und Import",
         [
           ["YouTube-Music-Mediathek", "Likes, Playlists und Uploads, sobald du dich anmeldest"],
           ["Geht ohne Konto", "was du speicherst, bleibt auf deinem Computer"],
@@ -128,9 +144,9 @@
           ["Downloads", "zum Offline-Hören oder als Kopie in MP3, FLAC und WAV"],
           ["Intelligente Playlists", "füllen sich nach einer Regel, auch nach Tempo und Genre"],
           ["Sammlungen und Tags", "eigene Ordner für beliebige Songs"],
-          ["Spotify", "Lieblingssongs und Playlists ziehen um, und auch wieder zurück"],
-          ["Apple Music, Deezer und TIDAL", "Links werden zu Playlists"],
-          ["Aeri und limusic", "Playlists und Verlauf ziehen auf demselben Computer um"],
+          ["Spotify", "Import von Lieblingssongs und Playlists, Export zurück"],
+          ["Apple Music, Deezer und TIDAL", "Import über Links"],
+          ["Aeri und limusic", "Import von Playlists und Verlauf auf demselben Computer"],
           ["Plex, Jellyfin und Navidrome", "Songs von deinem eigenen Server"],
           ["Rückblick", "Minuten, Top-Künstler und Serien nach Monat, Jahr oder insgesamt"],
           ["Wiedergabezähler", "deiner neben dem von YouTube"]
@@ -142,7 +158,7 @@
           ["15-Band-Equalizer", "mit Voreinstellungen, AutoEq- und Equalizer-APO-Profilen"],
           ["Überblenden und lückenlos", "1 bis 15 Sekunden oder gar keine Lücke"],
           ["Lautstärkeangleichung", "jeder Song auf dem Pegel, den du wählst"],
-          ["Karaoke", "nimmt den Gesang auf deinem Computer heraus"],
+          ["Karaoke", "entfernt den Gesang, läuft auf deinem Computer"],
           ["Übungsmodus", "macht Gesang, Schlagzeug, Bass oder den Rest leiser"],
           ["VST3-Effekte", "bis zu vier eigene, unter Windows"],
           ["Tempo und Tonart", "jedes für sich, dazu Hall, Slowed und Nightcore"],
@@ -155,12 +171,12 @@
         ]
       ],
       [
-        "Andere Geräte und Apps",
+        "Geräte und Integrationen",
         [
           ["Handy als Fernbedienung", "im Browser des Handys, zu Hause oder über das Internet"],
           ["Chromecast, DLNA und AirPlay", "auf einen Fernseher oder Lautsprecher"],
           ["Von YouTube Music streamen", "aus der App auf dem Handy zu Zenith"],
-          ["Überall abspielen", "gibt den Song an Zenith auf deinem anderen Computer weiter"],
+          ["Überall abspielen", "Song in Zenith auf einem anderen Computer weiterhören"],
           ["Discord", "zeigt, was du hörst, mit Cover"],
           ["Last.fm, Libre.fm und ListenBrainz", "Scrobbling, auch für andere Apps"],
           ["OBS und Stream Deck", "eine „Läuft gerade“-Karte für deinen Stream und Tasten"],
@@ -185,7 +201,7 @@
         ]
       ],
       [
-        "Noch nicht",
+        "Noch nicht verfügbar",
         [
           ["Android und iOS", "eine Version fürs Handy kommt später"],
           ["Flathub und AUR", "Pakete sind vorbereitet, aber nicht veröffentlicht"],
@@ -195,7 +211,7 @@
     ]
   },
   "pytania": {
-    "h2": "Fragen",
+    "h2": "FAQ",
     "lista": [
       [
         "Brauche ich Premium oder ein Google-Konto?",
@@ -213,13 +229,13 @@
       [
         "Ist das erlaubt? Kann mein Konto gesperrt werden?",
         [
-          "Die Nutzungsbedingungen von YouTube erlauben keine inoffiziellen Clients, du nutzt Zenith also auf eigenes Risiko. Es spricht mit YouTube Music genauso wie die Website, und deine Cookies gehen nur an Google. Wenn du dein Hauptkonto nicht riskieren willst, melde dich nicht an."
+          "Die Nutzungsbedingungen von YouTube erlauben keine inoffiziellen Clients, Nutzung auf eigenes Risiko. Zenith spricht mit YouTube Music wie die Website, deine Cookies gehen nur an Google. Wenn du dir Sorgen um dein Hauptkonto machst, melde dich nicht an."
         ]
       ],
       [
         "Was verlässt meinen Computer?",
         [
-          "Musikanfragen an YouTube Music, Titel, Künstler und Länge eines Songs an die Songtext-Quellen, die du eingeschaltet lässt, und die Frage an GitHub, ob es eine neue Version oder eine Korrektur für eine Änderung bei YouTube gibt. Nach einem Absturz schickt Zenith einen Bericht ohne deinen Namen und dein Konto, und einmal pro Version zählt es die Installation. Ein Schalter stellt beides ab. Alles andere passiert erst, wenn du es einschaltest. <a>Datenschutzerklärung</a>"
+          "Musikanfragen an YouTube Music. Titel, Interpret und Länge an die aktivierten Songtext-Quellen. Eine Abfrage bei GitHub nach Updates und YouTube-Fixes. Nach einem Absturz ein Bericht ohne Namen und Konto, und einmal pro Version wird die Installation gezählt. Beides ist standardmäßig an, ein Schalter stellt es ab. Alles andere ist aus, bis du es einschaltest. <a>Datenschutzerklärung</a>"
         ]
       ],
       [
@@ -232,7 +248,7 @@
       [
         "Wer macht das?",
         [
-          "Eine Person, tonieninja, mit Hilfe von Leuten, die testen. Der ganze Quellcode liegt auf <a>GitHub</a> unter AGPL-3.0. Es ist kostenlos, und es gibt keine Bezahlversion.",
+          "Ich, tonieninja, mit Hilfe von Leuten, die testen. Quellcode auf <a>GitHub</a>, AGPL-3.0. Kostenlos, keine Bezahlversion.",
           "Fragen, Fehler und Ideen kannst du auf <a>Discord</a> oder als <a>Issue auf GitHub</a> loswerden."
         ]
       ]
@@ -293,7 +309,7 @@
   },
   "stopka": {
     "zastrzezenie": "Zenith ist ein unabhängiges Projekt und steht in keiner Verbindung zu Google oder YouTube, wird von ihnen weder unterstützt noch gesponsert. YouTube, YouTube Music und Google sind Marken von Google LLC.",
-    "zmyslone": "Songs, Cover und Songtexte auf dieser Seite sind erfunden. Die Melodie entsteht in deinem Browser.",
+    "zmyslone": "Songs, Cover und Texte auf den Screenshots sind Platzhalter. Die Melodie wird im Browser erzeugt.",
     "kod": "Quellcode",
     "rozmowy": "Discussions",
     "prywatnosc": "Datenschutz",
@@ -305,7 +321,7 @@
     "h1": "Zenith Player neben Aeri (ytm-rs), limusic und Pear Desktop",
     "opis": "Zenith Player, Aeri, limusic und Pear Desktop nebeneinander: Arbeitsspeicher, Songtexte, Ton, Übertragung, Themen und das, was Zenith nicht hat.",
     "wstep": "Vier kostenlose Open-Source-Player für YouTube Music unter Windows, Linux und macOS. Einen davon mache ich, deshalb stehen hier auch die Zeilen, in denen die anderen vorn liegen.",
-    "co": "Was",
+    "co": "Funktion",
     "wiersze": [
       [
         "Gebaut mit",
@@ -336,28 +352,28 @@
         "Ein Plugin"
       ],
       [
-        "Zwischen den Songs",
+        "Übergänge",
         "Überblenden, lückenlos, Einstieg im Takt",
         "Überblenden und lückenlos",
         "Überblenden und lückenlos",
         "Überblenden als Plugin"
       ],
       [
-        "Gesang herausnehmen",
+        "Karaoke (Gesang entfernen)",
         "Ja, auf deinem Computer",
         "Ja, auf deinem Computer",
         "Ja, auf deinem Computer",
         "Nein"
       ],
       [
-        "Fernseher und Lautsprecher",
+        "Streamen auf TV und Lautsprecher",
         "Chromecast, DLNA und AirPlay, nur mit simulierten Geräten getestet",
         "AirPlay- und Chromecast-Lautsprecher",
         "Nein",
         "Nein"
       ],
       [
-        "Dein Handy",
+        "Handy",
         "Fernbedienung im Browser des Handys, mit Songtext",
         "Über die eigene Android-App, noch Alpha",
         "Die eigene Android-App kann die Musik übernehmen",
@@ -371,21 +387,21 @@
         "Ja, ein Plugin"
       ],
       [
-        "Umzug von Spotify",
+        "Import aus Spotify",
         "Lieblingssongs und Playlists",
         "Lieblingssongs und Playlists",
         "Playlists, per Link oder aus deiner Datendatei",
         "Nein"
       ],
       [
-        "Eigene Dateien",
+        "Lokale Dateien",
         "Spielt sie von der Festplatte und lädt sie hoch",
         "Lädt sie zu YouTube Music hoch",
         "Spielt sie von der Festplatte",
         "Lädt sie hoch, wie die Website"
       ],
       [
-        "Aussehen",
+        "Designs",
         "12 Fensterstile, 6 Layouts, {motywy} Farbthemen",
         "30 Themen und eine Seite, auf der Leute weitere teilen",
         "Farbpaletten, Schriften, Farben vom Cover",
@@ -405,57 +421,51 @@
     "data": "Geprüft am {data}, anhand der READMEs, des Quellcodes und der Versionshinweise jedes Programms.",
     "ktory": "Welchen du nehmen solltest",
     "wybor": [
-      [
-        "Pear Desktop",
-        "Die Website von YouTube Music selbst, mit allem, was Google hineinpackt, und mit Plugins."
-      ],
+      ["Pear Desktop", "Wenn du die YouTube-Music-Website selbst willst, plus Plugins."],
       [
         "Aeri",
-        "Viele Themen aus der Community oder ein Raum, in dem auch Freunde Songs hinzufügen."
+        "Wenn du viele geteilte Designs willst, oder einen Hörraum, in dem Gäste Songs hinzufügen."
       ],
       [
         "limusic",
-        "Wenn du auch auf Android hörst und die Musik zwischen Handy und Computer wandern soll."
+        "Wenn du auch auf Android hörst und Musik zwischen Handy und Computer verschieben willst."
       ],
-      [
-        "Zenith",
-        "Wenn der Player den ganzen Tag wenig Speicher brauchen, auf dein Handy hören oder den Klang an deine Kopfhörer anpassen soll."
-      ]
+      ["Zenith", "Wenig Speicherverbrauch, Fernbedienung per Handy, Klangkorrektur für Kopfhörer."]
     ],
-    "jak": "Woher die Zahlen kommen",
+    "jak": "Wie der Speicher gemessen wurde",
     "blad": "Etwas ist falsch oder veraltet? <a>Eröffne ein Issue</a>, dann korrigiere ich es."
   },
   "spotify": {
     "h1": "Umzug von Spotify zu YouTube Music",
     "opis": "Lieblingssongs und Playlists kostenlos von Spotify zu YouTube Music umziehen: in derselben Reihenfolge, unsichere Treffer prüfst du selbst.",
-    "wstep": "Öffne Einstellungen, Mediathek und Filter, Musik umziehen. Es ist kostenlos, ohne Obergrenze für Songs, und die Arbeit läuft auf deinem Computer.",
-    "drogi": "Drei Wege",
+    "wstep": "In Zenith: Einstellungen, Mediathek und Filter, Musik umziehen. Kostenlos, keine Obergrenze für Songs, alles läuft auf deinem Computer.",
+    "drogi": "Import-Möglichkeiten",
     "sposoby": [
       [
-        "Deine Datendatei",
+        "Datendatei",
         "Fordere auf der <a>Datenschutzseite von Spotify</a> die „Kontodaten“ an. Nach ein paar Tagen kommt per E-Mail ein ZIP mit deinen Lieblingssongs und allen Playlists. Wähle es in Zenith aus. CSV-Dateien von Exportify und TuneMyMusic gehen auch."
       ],
       [
-        "Ein Link",
+        "Link",
         "Füge den Link zu einer öffentlichen Playlist oder einem Album ein. Ohne verbundenes Konto zeigt Spotify nur die ersten 100 Songs einer Liste."
       ],
       [
-        "Dein Konto",
+        "Spotify-Konto",
         "Verbinde Spotify mit der Client-ID einer kostenlosen App, die du auf developer.spotify.com anlegst. Dann liest Zenith deine Lieblingssongs und Playlists direkt."
       ]
     ],
-    "dalej": "Was danach passiert",
+    "dalej": "So funktioniert es",
     "kroki": [
       "Zenith sucht jeden Song bei YouTube Music. Ein Song, der in fünf Playlists steckt, wird nur einmal gesucht.",
       "Wenn kein Ergebnis eindeutig passt, siehst du die ähnlichsten und wählst den richtigen Song oder lässt ihn weg. Am Ende steht eine Liste der Songs, die YouTube Music nicht hat.",
       "Du kannst das Fenster oder die ganze App schließen. Es geht bei dem Song weiter, bei dem es stehen blieb.",
       "Wenn du angemeldet bist, landen die Songs in deinen Likes und Playlists bei YouTube Music. Ohne Konto bleiben sie in Zenith auf deinem Computer."
     ],
-    "inne": "Von anderswo",
+    "inne": "Andere Quellen",
     "zrodla": "Dasselbe Fenster nimmt Links von Apple Music, Deezer und TIDAL, eine eingefügte Songliste, deine YouTube-Music-Playlists und den Verlauf aus Google Takeout und Ordner mit eigenen Dateien."
   },
   "zgubiona": {
-    "h1": "Hier ist gerade Nacht",
+    "h1": "Seite nicht gefunden",
     "p": "Unter dieser Adresse gibt es keine Seite. <a>Zur Startseite</a>."
   }
 }

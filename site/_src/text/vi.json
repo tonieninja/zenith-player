@@ -1,13 +1,13 @@
 {
   "name": "Tiếng Việt",
-  "tytul": "Zenith Player, trình phát YouTube Music nhỏ gọn cho máy tính",
-  "opis": "Trình phát YouTube Music miễn phí, mã nguồn mở cho Windows, Linux và macOS. Cửa sổ riêng và bộ xử lý âm thanh riêng, khoảng {ram} MB bộ nhớ khi mở cửa sổ, lời bài hát đồng bộ và không quảng cáo.",
+  "tytul": "Zenith Player: ứng dụng YouTube Music cho Windows, Linux và macOS",
+  "opis": "Trình phát YouTube Music miễn phí, mã nguồn mở cho Windows, Linux và macOS. Lời đồng bộ, bộ chỉnh âm, crossfade, karaoke và điều khiển từ điện thoại. Không quảng cáo. Khoảng {ram} MB bộ nhớ khi mở cửa sổ.",
   "pomin": "Đến phần nội dung",
   "menu": "Menu",
   "nawig": {
     "funkcje": "Tính năng",
     "porownanie": "So sánh",
-    "spotify": "Từ Spotify",
+    "spotify": "Nhập từ Spotify",
     "pomoc": "Trợ giúp",
     "pobierz": "Tải xuống"
   },
@@ -24,7 +24,10 @@
     "windows-x64": ["Tải cho Windows", "Cho Windows 10 và 11 64 bit, phiên bản {wersja}, {exe} MB"],
     "windows-arm64": ["Tải cho Windows ARM", "Cho Windows trên ARM64, phiên bản {wersja}"],
     "windows-x86": ["Tải cho Windows 32 bit", "Cho Windows 10 32 bit, phiên bản {wersja}"],
-    "mac": ["Tải cho macOS", "Một tệp .dmg cho Apple silicon và Intel, phiên bản {wersja}, {dmg} MB"],
+    "mac": [
+      "Tải cho macOS",
+      "Một tệp .dmg cho Apple silicon và Intel, phiên bản {wersja}, {dmg} MB"
+    ],
     "linux": ["Tải cho Linux", "deb, rpm, Arch hoặc AppImage, phiên bản {wersja}"],
     "telefon": ["Gửi sang máy tính", "Chia sẻ hoặc sao chép liên kết"]
   },
@@ -34,49 +37,62 @@
       "przegladarka": "YouTube Music trong trình duyệt",
       "zenith": "Zenith 5"
     },
-    "skala": "Các hình chữ nhật lớn đúng bằng bộ nhớ mà mỗi trình phát chiếm",
-    "jak": "Tôi đo thế nào",
+    "skala": "Bộ nhớ từng trình phát dùng, theo tỷ lệ",
+    "jak": "Cách đo",
     "pomiar": "Windows 11, cửa sổ đang mở, một bài đang phát với lời trên màn hình, cộng mọi tiến trình của ứng dụng. Trình duyệt là Chromium 159 với một thẻ, hồ sơ mới và không có tiện ích. Các con số lấy từ cột Bộ nhớ trong Trình quản lý tác vụ.",
     "robocze": "Con số của Zenith 5 lấy từ bản thử nghiệm. Tôi sẽ đo lại trên bản chính thức."
   },
   "muzyka": {
-    "h2": "Toàn bộ nhạc của bạn ở một nơi",
-    "p": "Thư viện YouTube Music của bạn, các playlist <a>chuyển từ Spotify</a>, và tệp FLAC, MP3 trên ổ đĩa.",
+    "h2": "Thư viện",
+    "p": "Thư viện YouTube Music của bạn, playlist <a>nhập từ Spotify</a>, tệp FLAC và MP3 trên ổ đĩa.",
     "okno": "Bìa album xếp thành lưới, và danh sách chờ nằm cạnh nếu bạn ghim."
   },
   "tekst": {
-    "p": "Từng từ một nếu bạn muốn, kèm bản dịch bên dưới. Một cửa sổ nhỏ giữ lời bài hát luôn nằm trên cùng.",
+    "p": "Theo từng dòng hoặc từng từ, có thể kèm bản dịch. Trình phát mini giữ lời nằm trên các cửa sổ khác.",
     "okna": ["Trình phát thu nhỏ", "Ảnh bìa vuông"]
   },
   "wyglad": {
-    "h2": "Mười hai phong cách cửa sổ",
+    "h2": "12 kiểu cửa sổ",
     "wybor": "Phong cách cửa sổ",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Đen và trắng", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
+    "style": [
+      "Zenith",
+      "Coral",
+      "Fjord",
+      "Pixel",
+      "Đen và trắng",
+      "Mono",
+      "Gazette",
+      "Brut",
+      "Clear Glass",
+      "Hi-Fi",
+      "Mochi",
+      "Blueprint"
+    ],
     "alt": "Trình phát Zenith theo phong cách đã chọn: bên trái là ảnh bìa và danh sách chờ, bên phải là lời đồng bộ",
     "pora": ["Sáng", "Tối"],
     "pokaz": "Chủ đề của cửa sổ"
   },
   "dzwiek": {
-    "p": "Kéo các ngọn lửa trong lúc giai điệu phát.",
+    "p": "Bấm phát rồi kéo các dải tần.",
     "graj": "Phát",
     "pauza": "Tạm dừng",
     "ustawienia": "Thiết lập sẵn của bộ chỉnh âm",
     "presety": ["Ấm", "Phẳng", "Thêm trầm", "Giọng hát nổi", "Radio cũ"],
     "pasmo": "{hz}, độ khuếch đại tính bằng decibel"
   },
-  "pudelko": "Zenith còn làm được gì",
+  "pudelko": "Tính năng khác",
   "lista": {
-    "h2": "Nó có làm được cả việc này?",
-    "podpis": "Gõ một hai từ",
+    "h2": "Tất cả tính năng",
+    "podpis": "Tìm tính năng",
     "przyklad": "flac, hẹn giờ, discord",
-    "brak": "Không có gì khớp. <a>Hỏi trong Discussions</a>, có thể nó mang tên khác.",
-    "reszta": "{dodatki} tính năng có công tắc riêng, và phần lớn lúc đầu đang tắt. <a>Chi tiết mọi tính năng</a>",
+    "brak": "Không có kết quả. Thử từ khác hoặc <a>hỏi trong Discussions</a>.",
+    "reszta": "{dodatki} tính năng có thể bật tắt, phần lớn mặc định tắt. <a>Danh sách đầy đủ</a>",
     "grupy": [
       [
         "Nghe nhạc",
         [
-          ["Radio phát mãi", "những bài tương tự sau bài cuối trong danh sách chờ"],
-          ["Tìm kiếm dễ tính", "lỗi gõ, thiếu dấu và từ viết theo cách nghe"],
+          ["Phát tiếp nhạc tương tự", "những bài tương tự sau bài cuối trong danh sách chờ"],
+          ["Tìm kiếm khi gõ sai", "cả khi thiếu dấu hoặc viết theo cách nghe"],
           ["Nhận diện bài hát", "cho biết ứng dụng khác đang phát gì, trên Windows và Linux"],
           ["Bảng xếp hạng", "theo quốc gia, cùng tâm trạng, thể loại và bản phát hành mới"],
           ["Podcast", "mỗi tập nhớ chỗ bạn đã dừng"],
@@ -96,14 +112,14 @@
         [
           ["Lời đồng bộ", "từng dòng hoặc từng từ một"],
           ["Bản dịch", "dưới mỗi dòng"],
-          ["Phiên âm Latinh và furigana", "để hát theo bằng chữ viết khác"],
+          ["Phiên âm Latinh và furigana", "cho tiếng Nhật, Hàn, Trung, chữ Kirin và các chữ khác"],
           ["Trình sửa lời", "chỉnh lại thời gian hoặc tự viết lời"],
           ["Lời bài hát nổi", "trên các cửa sổ khác"],
           ["Màn hình thứ hai", "lời cỡ lớn trong cửa sổ riêng"]
         ]
       ],
       [
-        "Yên tĩnh",
+        "Bộ lọc và quyền riêng tư",
         [
           ["Không quảng cáo", "và không cần tài khoản Zenith"],
           ["SponsorBlock", "bỏ qua đoạn nói chuyện và tài trợ trong video ca nhạc"],
@@ -114,7 +130,7 @@
         ]
       ],
       [
-        "Nhạc của bạn",
+        "Thư viện và nhập dữ liệu",
         [
           ["Thư viện YouTube Music", "lượt thích, playlist và nhạc tải lên, khi bạn đăng nhập"],
           ["Dùng được khi không có tài khoản", "những gì bạn lưu ở lại trên máy của bạn"],
@@ -122,9 +138,9 @@
           ["Nhạc đã tải", "để nghe khi không có mạng, hoặc bản sao MP3, FLAC và WAV"],
           ["Playlist thông minh", "tự đầy lên theo quy tắc, kể cả theo nhịp độ và thể loại"],
           ["Bộ sưu tập và thẻ", "thư mục riêng cho mọi bài hát"],
-          ["Spotify", "bài đã thích và playlist chuyển sang đây, và cả chiều ngược lại"],
-          ["Apple Music, Deezer và TIDAL", "liên kết biến thành playlist"],
-          ["Aeri và limusic", "playlist và lịch sử chuyển sang trên cùng máy tính"],
+          ["Spotify", "nhập bài đã thích và playlist, xuất ngược lại cũng được"],
+          ["Apple Music, Deezer và TIDAL", "nhập từ liên kết"],
+          ["Aeri và limusic", "nhập playlist và lịch sử trên cùng máy tính"],
           ["Plex, Jellyfin và Navidrome", "nhạc từ máy chủ của chính bạn"],
           [
             "Tổng kết",
@@ -139,7 +155,7 @@
           ["Bộ chỉnh âm 15 dải", "có thiết lập sẵn, cấu hình AutoEq và Equalizer APO"],
           ["Chuyển tiếp và liền mạch", "từ 1 đến 15 giây, hoặc không có khoảng lặng nào"],
           ["Cân bằng độ to", "mọi bài ở mức bạn chọn"],
-          ["Karaoke", "tách giọng hát ngay trên máy của bạn"],
+          ["Karaoke", "tách giọng hát, chạy trên máy của bạn"],
           ["Chế độ luyện tập", "giảm giọng hát, trống, bass hoặc phần còn lại"],
           ["Hiệu ứng VST3", "tối đa bốn hiệu ứng của bạn, trên Windows"],
           ["Tốc độ và tông", "chỉnh riêng từng thứ, thêm vang, Slowed và Nightcore"],
@@ -152,12 +168,12 @@
         ]
       ],
       [
-        "Thiết bị và ứng dụng khác",
+        "Thiết bị và tích hợp",
         [
           ["Điều khiển từ điện thoại", "trong trình duyệt của điện thoại, ở nhà hoặc qua internet"],
           ["Chromecast, DLNA và AirPlay", "đến TV hoặc loa"],
           ["Truyền từ YouTube Music", "từ ứng dụng trên điện thoại sang Zenith"],
-          ["Play Anywhere", "chuyển bài hát sang Zenith trên máy tính khác của bạn"],
+          ["Play Anywhere", "nghe tiếp trên Zenith ở máy tính khác"],
           ["Discord", "cho thấy bạn đang nghe gì, kèm ảnh bìa"],
           ["Last.fm, Libre.fm và ListenBrainz", "scrobble, kể cả cho ứng dụng khác"],
           ["OBS và Stream Deck", "thẻ “đang phát” cho buổi stream, và các phím"],
@@ -192,7 +208,7 @@
     ]
   },
   "pytania": {
-    "h2": "Câu hỏi",
+    "h2": "Câu hỏi thường gặp",
     "lista": [
       [
         "Có cần Premium hay tài khoản Google không?",
@@ -210,13 +226,13 @@
       [
         "Có được phép không? Tài khoản của tôi có bị khóa không?",
         [
-          "Điều khoản của YouTube không cho phép ứng dụng không chính thức, nên bạn tự chịu rủi ro khi dùng Zenith. Nó nói chuyện với YouTube Music giống như trang web, và cookie của bạn chỉ gửi đến Google. Nếu không muốn mạo hiểm tài khoản chính, đừng đăng nhập."
+          "Điều khoản của YouTube không cho phép ứng dụng không chính thức, bạn tự chịu rủi ro. Zenith kết nối với YouTube Music giống trang web, cookie chỉ gửi đến Google. Nếu lo cho tài khoản chính thì đừng đăng nhập."
         ]
       ],
       [
         "Những gì rời khỏi máy tính của tôi?",
         [
-          "Yêu cầu nhạc gửi đến YouTube Music, tên bài, nghệ sĩ và độ dài bài hát gửi đến các nguồn lời mà bạn để bật, và câu hỏi gửi GitHub xem có phiên bản mới hay bản sửa cho thứ YouTube vừa thay đổi không. Sau khi bị lỗi, Zenith gửi báo cáo không có tên hay tài khoản của bạn, và mỗi phiên bản đếm lượt cài đặt một lần. Một công tắc tắt được cả hai. Những thứ khác chỉ xảy ra khi bạn bật chúng. <a>Chính sách quyền riêng tư</a>"
+          "Yêu cầu nhạc gửi đến YouTube Music. Tên bài, nghệ sĩ và độ dài gửi đến các nguồn lời đang bật. Hỏi GitHub về bản cập nhật và bản sửa cho YouTube. Sau khi gặp sự cố, một báo cáo không có tên hay tài khoản của bạn, và mỗi phiên bản đếm lượt cài đặt một lần. Cả hai mặc định bật, một công tắc tắt cả hai. Mọi thứ khác đều tắt cho đến khi bạn bật. <a>Chính sách quyền riêng tư</a>"
         ]
       ],
       [
@@ -229,7 +245,7 @@
       [
         "Ai làm ra nó?",
         [
-          "Một người, tonieninja, cùng những người giúp thử nghiệm. Toàn bộ mã nguồn nằm trên <a>GitHub</a> theo giấy phép AGPL-3.0. Miễn phí và không có bản trả tiền.",
+          "Tôi, tonieninja, cùng những người giúp thử nghiệm. Mã nguồn trên <a>GitHub</a>, AGPL-3.0. Miễn phí, không có bản trả phí.",
           "Câu hỏi, lỗi và ý tưởng xin gửi lên <a>Discord</a> hoặc <a>GitHub issues</a>."
         ]
       ]
@@ -284,7 +300,7 @@
   },
   "stopka": {
     "zastrzezenie": "Zenith là dự án độc lập, không liên kết với Google hay YouTube, không được họ xác nhận hay tài trợ. YouTube, YouTube Music và Google là nhãn hiệu của Google LLC.",
-    "zmyslone": "Bài hát, ảnh bìa và lời trên trang này đều là hư cấu. Giai điệu được tạo ngay trong trình duyệt của bạn.",
+    "zmyslone": "Bài hát, ảnh bìa và lời trong ảnh chụp màn hình chỉ là ví dụ. Giai điệu được tạo trong trình duyệt.",
     "kod": "Mã nguồn",
     "rozmowy": "Discussions",
     "prywatnosc": "Quyền riêng tư",
@@ -296,7 +312,7 @@
     "h1": "Zenith Player bên cạnh Aeri (ytm-rs), limusic và Pear Desktop",
     "opis": "Zenith Player, Aeri, limusic và Pear Desktop đặt cạnh nhau: bộ nhớ, lời, âm thanh, truyền phát, chủ đề và những gì Zenith không có.",
     "wstep": "Bốn trình phát YouTube Music miễn phí, mã nguồn mở cho Windows, Linux và macOS. Tôi làm một trong số đó, nên ở đây có cả những dòng mà các trình phát kia dẫn trước.",
-    "co": "Mục",
+    "co": "Tính năng",
     "wiersze": [
       [
         "Xây bằng",
@@ -327,28 +343,28 @@
         "Một plugin"
       ],
       [
-        "Giữa các bài",
+        "Chuyển bài",
         "Chuyển tiếp, liền mạch, vào đúng nhịp",
         "Chuyển tiếp và liền mạch",
         "Chuyển tiếp và liền mạch",
         "Chuyển tiếp dưới dạng plugin"
       ],
       [
-        "Tách giọng hát",
+        "Karaoke (tách giọng hát)",
         "Có, trên máy của bạn",
         "Có, trên máy của bạn",
         "Có, trên máy của bạn",
         "Không"
       ],
       [
-        "TV và loa",
+        "Phát lên TV và loa",
         "Chromecast, DLNA và AirPlay, mới thử với thiết bị mô phỏng",
         "Loa AirPlay và Chromecast",
         "Không",
         "Không"
       ],
       [
-        "Điện thoại của bạn",
+        "Điện thoại",
         "Điều khiển trong trình duyệt điện thoại, có lời bài hát",
         "Qua ứng dụng Android riêng, còn ở bản alpha",
         "Ứng dụng Android riêng của nó có thể tiếp nhận nhạc",
@@ -362,21 +378,21 @@
         "Có, một plugin"
       ],
       [
-        "Chuyển từ Spotify",
+        "Nhập từ Spotify",
         "Bài đã thích và playlist",
         "Bài đã thích và playlist",
         "Playlist, qua liên kết hoặc tệp dữ liệu của bạn",
         "Không"
       ],
       [
-        "Tệp của riêng bạn",
+        "Tệp trên máy",
         "Phát từ ổ đĩa và tải lên",
         "Tải lên YouTube Music",
         "Phát từ ổ đĩa",
         "Tải lên, giống như trang web"
       ],
       [
-        "Giao diện",
+        "Chủ đề",
         "12 phong cách cửa sổ, 6 bố cục, {motywy} chủ đề màu",
         "30 chủ đề và một trang để mọi người chia sẻ thêm",
         "Bảng màu, phông chữ, màu từ ảnh bìa",
@@ -396,34 +412,28 @@
     "data": "Kiểm tra ngày {data}, theo README, mã nguồn và ghi chú phát hành của từng chương trình.",
     "ktory": "Nên chọn cái nào",
     "wybor": [
-      [
-        "Pear Desktop",
-        "Chính trang web YouTube Music, với mọi thứ Google đặt vào đó và thêm plugin."
-      ],
+      ["Pear Desktop", "Nếu bạn muốn chính trang web YouTube Music, kèm plugin."],
       [
         "Aeri",
-        "Nhiều chủ đề do cộng đồng chia sẻ, hoặc một phòng mà bạn bè cũng thêm bài được."
+        "Nếu bạn muốn nhiều chủ đề do người khác chia sẻ, hoặc phòng nghe mà khách cũng thêm được bài."
       ],
       [
         "limusic",
-        "Nếu bạn cũng nghe trên Android và muốn nhạc di chuyển giữa điện thoại và máy tính."
+        "Nếu bạn cũng nghe trên Android và muốn chuyển nhạc giữa điện thoại và máy tính."
       ],
-      [
-        "Zenith",
-        "Nếu trình phát cần tốn ít bộ nhớ cả ngày, nghe lệnh từ điện thoại, hoặc chỉnh âm thanh hợp với tai nghe của bạn."
-      ]
+      ["Zenith", "Ít tốn bộ nhớ, điều khiển từ điện thoại, chỉnh âm theo tai nghe."]
     ],
-    "jak": "Các con số lấy từ đâu",
+    "jak": "Cách đo bộ nhớ",
     "blad": "Có gì sai hoặc đã cũ? <a>Mở một issue</a>, tôi sẽ sửa."
   },
   "spotify": {
     "h1": "Chuyển từ Spotify sang YouTube Music",
     "opis": "Chuyển bài hát đã thích và playlist từ Spotify sang YouTube Music miễn phí: giữ nguyên thứ tự, những kết quả chưa chắc do bạn kiểm tra.",
-    "wstep": "Mở Cài đặt, Thư viện và bộ lọc, Chuyển nhạc của bạn. Miễn phí, không giới hạn số bài, và mọi việc diễn ra trên máy của bạn.",
-    "drogi": "Ba cách",
+    "wstep": "Trong Zenith: Cài đặt, Thư viện và bộ lọc, Chuyển nhạc của bạn. Miễn phí, không giới hạn số bài, mọi thứ chạy trên máy của bạn.",
+    "drogi": "Các cách nhập",
     "sposoby": [
       [
-        "Tệp dữ liệu của bạn",
+        "Tệp dữ liệu",
         "Yêu cầu “Dữ liệu tài khoản” ở <a>trang quyền riêng tư của Spotify</a>. Trong vài ngày, một tệp ZIP chứa bài hát đã thích và mọi playlist sẽ đến qua email. Chọn tệp đó trong Zenith. Tệp CSV từ Exportify và TuneMyMusic cũng dùng được."
       ],
       [
@@ -431,22 +441,22 @@
         "Dán liên kết đến playlist hoặc album công khai. Khi chưa kết nối tài khoản, Spotify chỉ hiện 100 bài đầu của một danh sách."
       ],
       [
-        "Tài khoản của bạn",
+        "Tài khoản Spotify",
         "Kết nối Spotify bằng Client ID của ứng dụng miễn phí mà bạn tạo trên developer.spotify.com. Khi đó Zenith đọc thẳng bài đã thích và playlist của bạn."
       ]
     ],
-    "dalej": "Sau đó thì sao",
+    "dalej": "Cách hoạt động",
     "kroki": [
       "Zenith tìm từng bài trên YouTube Music. Một bài nằm trong năm playlist chỉ được tìm một lần.",
       "Khi không có kết quả nào khớp rõ ràng, bạn thấy những bài gần nhất rồi chọn bài đúng hoặc bỏ qua. Cuối cùng là danh sách những bài mà YouTube Music không có.",
       "Bạn có thể đóng cửa sổ hoặc cả ứng dụng. Công việc tiếp tục từ bài đang dở.",
       "Nếu bạn đã đăng nhập, bài hát sẽ vào mục đã thích và playlist trên YouTube Music. Không có tài khoản, chúng ở lại trong Zenith trên máy của bạn."
     ],
-    "inne": "Từ nơi khác",
+    "inne": "Nguồn khác",
     "zrodla": "Cũng cửa sổ này nhận liên kết Apple Music, Deezer và TIDAL, danh sách bài hát dán vào, playlist và lịch sử YouTube Music từ Google Takeout và thư mục chứa tệp của bạn."
   },
   "zgubiona": {
-    "h1": "Ở đây đang là đêm",
+    "h1": "Không tìm thấy trang",
     "p": "Không có trang nào ở địa chỉ này. <a>Về trang chính</a>."
   }
 }

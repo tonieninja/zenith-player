@@ -12,14 +12,14 @@ export const LANGS = Object.fromEntries(
 export const GUIDES = {
   about: { en: 'About Zenith Player' },
   'youtube-music-desktop-app': {
-    en: 'YouTube Music on a computer',
+    en: 'YouTube Music desktop apps',
     pl: 'YouTube Music na komputerze',
     de: 'YouTube Music am PC',
   },
   'youtube-music-windows': { en: 'YouTube Music on Windows' },
   'youtube-music-linux': { en: 'YouTube Music on Linux' },
-  'youtube-music-mac': { en: 'YouTube Music on a Mac' },
-  'lightweight-youtube-music-player': { en: 'Memory compared' },
+  'youtube-music-mac': { en: 'YouTube Music on Mac' },
+  'lightweight-youtube-music-player': { en: 'Memory usage' },
   'pear-desktop-alternative': { en: 'Pear Desktop alternative' },
   'ytmdesktop-alternative': { en: 'YTMDesktop alternative' },
   'ytm-rs-alternative': { en: 'Zenith or Aeri (ytm-rs)' },

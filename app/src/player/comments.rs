@@ -308,7 +308,7 @@ fn render() {
             n.is_some()
         });
         if more {
-            crate::lyricsview::after_frame(w, |_| render());
+            crate::lyrics::view::after_frame(w, |_| render());
         }
         let s = ST.with(|s| {
             let s = s.borrow();

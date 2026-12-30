@@ -770,7 +770,7 @@ pub(crate) fn submit(w: &AppWindow, raw: &str) {
     ST.with(|st| st.borrow_mut().text = query.clone());
     save_history(&add_history(&load_history(), &query));
     set_open(w, false);
-    crate::lyricsview::after_frame(w, move |w| w.global::<Nav>().invoke_go(format!("search:{query}").into()));
+    crate::lyrics::view::after_frame(w, move |w| w.global::<Nav>().invoke_go(format!("search:{query}").into()));
 }
 
 pub fn near(i: usize) -> Option<String> {

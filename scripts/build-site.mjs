@@ -142,15 +142,14 @@ const DOCS = [
     file: 'PRIVACY.md',
     page: 'privacy/',
     title: 'Privacy policy, Zenith Player',
-    description:
-      'What data Zenith Player and its website touch, where it goes and how to delete it.',
+    description: 'What data Zenith Player and its website use, where it goes and how to delete it.',
   },
   {
     file: 'docs/TROUBLESHOOTING.md',
     page: 'help/',
     title: 'YouTube Music problems and fixes | Zenith Player',
     description:
-      'Songs that don’t play, sign-in, an empty library, sound, Linux and starting over: fixes for common problems with Zenith Player, a YouTube Music app for the desktop.',
+      'Fixes for songs not playing, sign-in, an empty library, sound and Linux problems in Zenith Player, a YouTube Music desktop app.',
   },
 ];
 

@@ -1,13 +1,13 @@
 {
   "name": "Magyar",
-  "tytul": "Zenith Player, könnyű asztali lejátszó a YouTube Musichoz",
-  "opis": "Ingyenes, nyílt forráskódú YouTube Music-lejátszó Windowsra, Linuxra és macOS⁠-⁠re. Saját ablak és saját hangmotor, nyitott ablakkal kb. {ram} MB memória, szinkronizált dalszövegek, reklám nélkül.",
+  "tytul": "Zenith Player: YouTube Music asztali alkalmazás Windowsra, Linuxra és macOS⁠-⁠re",
+  "opis": "Ingyenes, nyílt forráskódú YouTube Music-lejátszó Windowsra, Linuxra és macOS⁠-⁠re. Szinkronizált dalszövegek, hangszínszabályzó, áttűnés, karaoke, telefonos távirányító. Reklám nélkül. Nyitott ablakkal kb. {ram} MB memória.",
   "pomin": "Ugrás a tartalomhoz",
   "menu": "Menü",
   "nawig": {
     "funkcje": "Funkciók",
     "porownanie": "Összehasonlítás",
-    "spotify": "Spotifyról",
+    "spotify": "Spotify-import",
     "pomoc": "Súgó",
     "pobierz": "Letöltés"
   },
@@ -21,10 +21,16 @@
     "podpis": "Még nincs aláírva, ezért figyelmeztetés jelenik meg. <a>Hova kattints</a>"
   },
   "systemy": {
-    "windows-x64": ["Letöltés Windowsra", "64 bites Windows 10-hez és 11-hez, {wersja} verzió, {exe} MB"],
+    "windows-x64": [
+      "Letöltés Windowsra",
+      "64 bites Windows 10-hez és 11-hez, {wersja} verzió, {exe} MB"
+    ],
     "windows-arm64": ["Letöltés ARM-os Windowsra", "ARM64-es Windowshoz, {wersja} verzió"],
     "windows-x86": ["Letöltés 32 bites Windowsra", "32 bites Windows 10-hez, {wersja} verzió"],
-    "mac": ["Letöltés macOS⁠-⁠re", "Egyetlen .dmg Apple siliconhoz és Intelhez, {wersja} verzió, {dmg} MB"],
+    "mac": [
+      "Letöltés macOS⁠-⁠re",
+      "Egyetlen .dmg Apple siliconhoz és Intelhez, {wersja} verzió, {dmg} MB"
+    ],
     "linux": ["Letöltés Linuxra", "Válassz: deb, rpm, Arch vagy AppImage, {wersja} verzió"],
     "telefon": ["Töltsd le a számítógépedre", "Oszd meg vagy másold ki a linket"]
   },
@@ -34,49 +40,62 @@
       "przegladarka": "YouTube Music böngészőben",
       "zenith": "Zenith 5"
     },
-    "skala": "Akkora téglalapok, amennyi memóriát az egyes lejátszók foglalnak",
+    "skala": "A lejátszók memóriahasználata méretarányosan",
     "jak": "Hogyan mértem",
     "pomiar": "Windows 11, nyitott ablak, egy dal szól, a szövege a képernyőn, az alkalmazás összes folyamata összeadva. A böngésző Chromium 159 volt egy lappal, új profillal és bővítmények nélkül. A számok a Feladatkezelő Memória oszlopából valók.",
     "robocze": "A Zenith 5 száma egy tesztváltozatból származik. A kiadáson újra megmérem."
   },
   "muzyka": {
-    "h2": "Minden zenéd egy helyen",
-    "p": "A YouTube Music-könyvtárad, a <a>Spotifyról áthozott</a> lejátszási listáid, meg a lemezeden lévő FLAC- és MP3-fájlok.",
+    "h2": "Könyvtár",
+    "p": "A YouTube Music-könyvtárad, a <a>Spotifyból importált</a> listák, meg a FLAC- és MP3-fájlok a lemezedről.",
     "okno": "Albumborítók rácsban, mellettük a várólista, ha kitűzöd."
   },
   "tekst": {
-    "p": "Ha úgy szereted, szóról szóra, alatta fordítással. Egy kis ablak minden más fölött tartja.",
+    "p": "Soronként vagy szavanként, ha kell, fordítással. A minilejátszó a többi ablak fölött tartja.",
     "okna": ["Minilejátszó", "Négyzetes borító"]
   },
   "wyglad": {
-    "h2": "Tizenkét ablakstílus",
+    "h2": "12 ablakstílus",
     "wybor": "Ablakstílus",
-    "style": ["Zenith", "Coral", "Fjord", "Pixel", "Fekete-fehér", "Mono", "Gazette", "Brut", "Clear Glass", "Hi-Fi", "Mochi", "Blueprint"],
+    "style": [
+      "Zenith",
+      "Coral",
+      "Fjord",
+      "Pixel",
+      "Fekete-fehér",
+      "Mono",
+      "Gazette",
+      "Brut",
+      "Clear Glass",
+      "Hi-Fi",
+      "Mochi",
+      "Blueprint"
+    ],
     "alt": "A Zenith lejátszója a kiválasztott stílusban: balra a borító és a várólista, jobbra a szinkronizált dalszöveg",
     "pora": ["Világos", "Sötét"],
     "pokaz": "Az ablak témája"
   },
   "dzwiek": {
-    "p": "Húzogasd a napkitöréseket, amíg szól a dallam.",
+    "p": "Indítsd el a dallamot, és húzd a sávokat.",
     "graj": "Lejátszás",
     "pauza": "Szünet",
     "ustawienia": "Hangszínbeállítások",
     "presety": ["Meleg", "Lineáris", "Több basszus", "Ének előtérben", "Régi rádió"],
     "pasmo": "{hz}, erősítés decibelben"
   },
-  "pudelko": "Mit tud még",
+  "pudelko": "További funkciók",
   "lista": {
-    "h2": "Ezt is tudja?",
-    "podpis": "Írj be egy-két szót",
+    "h2": "Minden funkció",
+    "podpis": "Funkció keresése",
     "przyklad": "flac, elalvás, discord",
-    "brak": "Itt semmi sem egyezik. <a>Kérdezz a beszélgetésekben</a>, talán más néven szerepel.",
-    "reszta": "{dodatki} funkciónak saját kapcsolója van, és a legtöbb kezdetben ki van kapcsolva. <a>Minden funkció részletesen</a>",
+    "brak": "Nincs találat. Próbálj másik szót, vagy <a>kérdezz a beszélgetésekben</a>.",
+    "reszta": "{dodatki} funkció ki- és bekapcsolható, a legtöbb alapból ki van kapcsolva. <a>Teljes lista</a>",
     "grupy": [
       [
         "Zenehallgatás",
         [
-          ["Rádió, ami nem áll meg", "hasonló dalok a várólista utolsó száma után"],
-          ["Elnéző keresés", "elírások, hiányzó ékezetek és hallás után írt szavak"],
+          ["Hasonló zene a sor után", "hasonló dalok a várólista utolsó száma után"],
+          ["Keresés elírásokkal", "ékezetek nélkül vagy hallás után írva is"],
           ["Dalfelismerés", "megnevezi, mi szól egy másik alkalmazásban, Windowson és Linuxon"],
           ["Toplisták", "országonként, mellette hangulatok, műfajok és újdonságok"],
           ["Podcastok", "az epizódok megjegyzik, hol tartottál"],
@@ -88,7 +107,10 @@
           ["Elalvásidőzítő", "5–120 perc, a dal után vagy a várólista végén"],
           ["A-B ismétlés", "a dal bármely két pontja között"],
           ["Hozzászólások", "a YouTube-ról, a várólista mellett"],
-          ["Közös hallgatás", "ugyanaz a dal ugyanabban a pillanatban a barátaiddal, egy szobakóddal"]
+          [
+            "Közös hallgatás",
+            "ugyanaz a dal ugyanabban a pillanatban a barátaiddal, egy szobakóddal"
+          ]
         ]
       ],
       [
@@ -96,14 +118,14 @@
         [
           ["Szinkronizált dalszövegek", "soronként vagy szóról szóra"],
           ["Fordítás", "minden sor alatt"],
-          ["Latin betűs átírás és furigana", "hogy más írásrendszerben is énekelhess"],
+          ["Latin betűs átírás és furigana", "japán, koreai, kínai, cirill és más íráshoz"],
           ["Dalszövegszerkesztő", "igazítsd az időzítést, vagy írj sajátot"],
           ["Lebegő dalszöveg", "a többi ablak fölött"],
           ["Második képernyő", "nagy betűs dalszöveg külön ablakban"]
         ]
       ],
       [
-        "Nyugalom",
+        "Szűrők és adatvédelem",
         [
           ["Nincs reklám", "és Zenith-fiók sem"],
           ["SponsorBlock", "átugorja a beszédet és a szponzorokat a videoklipekben"],
@@ -114,17 +136,20 @@
         ]
       ],
       [
-        "A te zenéd",
+        "Könyvtár és importálás",
         [
           ["YouTube Music-könyvtár", "kedvelések, listák és feltöltések, ha bejelentkezel"],
           ["Fiók nélkül is működik", "amit elmentesz, a gépeden marad"],
           ["FLAC-, MP3- és Opus-fájlok", "a lemezedről, .lrc dalszöveggel"],
           ["Letöltések", "offline lejátszáshoz, vagy másolatok MP3, FLAC és WAV formátumban"],
-          ["Okos lejátszási listák", "egy szabály szerint maguktól telnek, tempó és műfaj szerint is"],
+          [
+            "Okos lejátszási listák",
+            "egy szabály szerint maguktól telnek, tempó és műfaj szerint is"
+          ],
           ["Gyűjtemények és címkék", "saját mappák bármelyik dalhoz"],
-          ["Spotify", "a kedvelt dalok és a listák átjönnek, és vissza is"],
-          ["Apple Music, Deezer és TIDAL", "a linkekből lejátszási lista lesz"],
-          ["Aeri és limusic", "a listák és az előzmények ugyanazon a gépen átjönnek"],
+          ["Spotify", "kedvelt dalok és listák importja, exportja is"],
+          ["Apple Music, Deezer és TIDAL", "importálás linkekből"],
+          ["Aeri és limusic", "listák és előzmények importja ugyanazon a gépen"],
           ["Plex, Jellyfin és Navidrome", "dalok a saját szerveredről"],
           ["Összefoglaló", "percek, kedvenc előadók és sorozatok havonta, évente vagy összesen"],
           ["Lejátszások száma", "a tiéd a YouTube-é mellett"]
@@ -136,11 +161,14 @@
           ["15 sávos hangszínszabályzó", "beállításokkal, AutoEq- és Equalizer APO-profilokkal"],
           ["Átúsztatás és szünet nélküli lejátszás", "1–15 másodperc, vagy semmi szünet"],
           ["Hangerő-kiegyenlítés", "minden dal az általad választott szinten"],
-          ["Karaoke", "a saját gépeden veszi ki az éneket"],
+          ["Karaoke", "eltávolítja az éneket, a saját gépeden fut"],
           ["Gyakorló mód", "lehalkítja az éneket, a dobot, a basszust vagy a többit"],
           ["VST3-effektek", "legfeljebb négy sajátod, Windowson"],
           ["Sebesség és hangnem", "külön-külön, plusz visszhang, Slowed és Nightcore"],
-          ["Bitpontos kimenet", "a dal saját mintavételi frekvenciáján, Windowson, Linuxon kísérleti"],
+          [
+            "Bitpontos kimenet",
+            "a dal saját mintavételi frekvenciáján, Windowson, Linuxon kísérleti"
+          ],
           ["Éjszakai mód", "a halk részek hangosabban, a hangosak halkabban"],
           ["Csend átugrása", "ha 0,3 másodpercnél hosszabb"],
           ["Monó és egyensúly", "ugyanaz a hang mindkét fülben, vagy több az egyik oldalon"],
@@ -149,12 +177,12 @@
         ]
       ],
       [
-        "Más eszközök és alkalmazások",
+        "Eszközök és integrációk",
         [
           ["Telefonos távirányító", "a telefon böngészőjében, otthon vagy az interneten át"],
           ["Chromecast, DLNA és AirPlay", "tévére vagy hangszóróra"],
           ["Átküldés a YouTube Musicból", "a telefonos alkalmazásból a Zenithre"],
-          ["Folytatás máshol", "átadja a dalt a másik gépeden futó Zenithnek"],
+          ["Folytatás máshol", "a dal folytatása egy másik gépen futó Zenithben"],
           ["Discord", "megmutatja, mit hallgatsz, borítóval"],
           ["Last.fm, Libre.fm és ListenBrainz", "scrobbling, más alkalmazásokhoz is"],
           ["OBS és Stream Deck", "az éppen szóló dal kártyája a közvetítésedhez, és gombok"],
@@ -179,7 +207,7 @@
         ]
       ],
       [
-        "Még nincs",
+        "Még nem érhető el",
         [
           ["Android és iOS", "a telefonos változat később jön"],
           ["Flathub és AUR", "a csomagok készen állnak, de még nincsenek közzétéve"],
@@ -189,7 +217,7 @@
     ]
   },
   "pytania": {
-    "h2": "Kérdések",
+    "h2": "Gyakori kérdések",
     "lista": [
       [
         "Kell hozzá Premium vagy Google-fiók?",
@@ -207,13 +235,13 @@
       [
         "Szabad ezt? Letilthatják a fiókomat?",
         [
-          "A YouTube feltételei nem engedik a nem hivatalos klienseket, ezért a Zenithet a saját felelősségedre használod. Úgy beszél a YouTube Musickal, ahogy a weboldal, és a sütijeid csak a Google-höz jutnak el. Ha nem akarod kockáztatni a fő fiókodat, ne jelentkezz be."
+          "A YouTube feltételei nem engedik a nem hivatalos klienseket, saját felelősségre használod. A Zenith úgy beszél a YouTube Musickal, mint a weboldal, a sütik csak a Google-höz mennek. Ha félted a fő fiókodat, ne jelentkezz be."
         ]
       ],
       [
         "Mi hagyja el a gépemet?",
         [
-          "A zenére vonatkozó kérések a YouTube Musichoz, a dal címe, előadója és hossza a bekapcsolva hagyott dalszövegforrásokhoz, és egy kérdés a GitHubhoz, van-e újabb verzió vagy javítás arra, amit a YouTube megváltoztatott. Összeomlás után a Zenith jelentést küld a neved és a fiókod nélkül, és verziónként egyszer megszámolja a telepítést. Mindkettő egyetlen kapcsolóval kikapcsolható. A többi csak akkor történik meg, ha bekapcsolod. <a>Adatvédelmi irányelvek</a>"
+          "Zenekérések a YouTube Musicnak. A dal címe, előadója és hossza a bekapcsolt szövegforrásoknak. Kérdés a GitHubnak, van-e frissítés vagy YouTube-javítás. Összeomlás után egy jelentés név és fiók nélkül, és verziónként egyszer megszámolja a telepítést. Mindkettő alapból be van kapcsolva, egy kapcsoló állítja le. Minden más ki van kapcsolva, amíg be nem kapcsolod. <a>Adatvédelmi irányelvek</a>"
         ]
       ],
       [
@@ -226,7 +254,7 @@
       [
         "Ki készíti?",
         [
-          "Egy ember, tonieninja, a tesztelők segítségével. A teljes forráskód a <a>GitHubon</a> van, AGPL-3.0 licenc alatt. Ingyenes, és nincs fizetős változata.",
+          "Én, tonieninja, azok segítségével, akik tesztelik. A forráskód a <a>GitHubon</a> van, AGPL-3.0. Ingyenes, fizetős változat nincs.",
           "Kérdéseket, hibákat és ötleteket szívesen látok a <a>Discordon</a> és a <a>GitHub issues oldalán</a>."
         ]
       ]
@@ -268,7 +296,10 @@
     "ostrzezenie": {
       "p": "A Zenith még nincs tanúsítvánnyal aláírva, ezért a Windows és a macOS nem tudja megmondani, ki készítette.",
       "lista": [
-        ["Windows", "A kék ablakban kattints a További információ, majd a Futtatás mindenképpen gombra."],
+        [
+          "Windows",
+          "A kék ablakban kattints a További információ, majd a Futtatás mindenképpen gombra."
+        ],
         [
           "macOS",
           "Nyisd meg egyszer, aztán menj a Rendszerbeállítások, Adatvédelem és biztonság részhez, és kattints a Megnyitás mindenképp gombra."
@@ -284,7 +315,7 @@
   },
   "stopka": {
     "zastrzezenie": "A Zenith független projekt, nem áll kapcsolatban a Google-lel vagy a YouTube-bal, és azok nem hagyták jóvá és nem támogatják. A YouTube, a YouTube Music és a Google a Google LLC védjegyei.",
-    "zmyslone": "Az oldalon szereplő dalok, borítók és dalszövegek kitaláltak. A dallamot a böngésződ állítja elő.",
+    "zmyslone": "A képernyőképeken lévő dalok, borítók és szövegek csak példák. A dallamot a böngésző állítja elő.",
     "kod": "Forráskód",
     "rozmowy": "Beszélgetések",
     "prywatnosc": "Adatvédelem",
@@ -296,7 +327,7 @@
     "h1": "Zenith Player, Aeri (ytm-rs), limusic és Pear Desktop összehasonlítva",
     "opis": "Zenith Player, Aeri, limusic és Pear Desktop egymás mellett: memória, dalszövegek, hang, átküldés, témák, és ami a Zenithből hiányzik.",
     "wstep": "Négy ingyenes, nyílt forráskódú YouTube Music-lejátszó Windowsra, Linuxra és macOS⁠-⁠re. Az egyiket én készítem, ezért azok a sorok is itt vannak, ahol a többi jár elöl.",
-    "co": "Mi",
+    "co": "Funkció",
     "wiersze": [
       [
         "Miből készült",
@@ -327,28 +358,28 @@
         "Bővítmény"
       ],
       [
-        "A dalok között",
+        "Átmenetek",
         "Átúsztatás, szünet nélküli lejátszás, indítás ütemre",
         "Átúsztatás és szünet nélküli lejátszás",
         "Átúsztatás és szünet nélküli lejátszás",
         "Átúsztatás bővítményként"
       ],
       [
-        "Az ének eltávolítása",
+        "Karaoke (ének eltávolítása)",
         "Igen, a gépeden",
         "Igen, a gépeden",
         "Igen, a gépeden",
         "Nem"
       ],
       [
-        "Tévék és hangszórók",
+        "Lejátszás tévén és hangszórón",
         "Chromecast, DLNA és AirPlay, csak szimulált eszközökön kipróbálva",
         "AirPlay- és Chromecast-hangszórók",
         "Nem",
         "Nem"
       ],
       [
-        "A telefonod",
+        "Telefon",
         "Távirányítás a telefon böngészőjében, dalszöveggel",
         "Saját androidos alkalmazásán át, alfa állapotban",
         "Saját androidos alkalmazása átveheti a zenét",
@@ -362,21 +393,21 @@
         "Igen, bővítmény"
       ],
       [
-        "Átköltözés a Spotifyról",
+        "Importálás Spotifyból",
         "Kedvelt dalok és lejátszási listák",
         "Kedvelt dalok és lejátszási listák",
         "Lejátszási listák, linkből vagy az adatfájlodból",
         "Nem"
       ],
       [
-        "Saját fájljaid",
+        "Helyi fájlok",
         "Lejátssza a lemezedről, és fel is tölti",
         "Feltölti a YouTube Musicba",
         "Lejátssza a lemezedről",
         "Feltölti, ahogy a weboldal"
       ],
       [
-        "Kinézet",
+        "Témák",
         "12 ablakstílus, 6 lejátszóelrendezés, {motywy} színtéma",
         "30 téma, és egy oldal, ahol az emberek továbbiakat osztanak meg",
         "Színpaletták, betűtípusok, színek a borítóról",
@@ -396,57 +427,48 @@
     "data": "Ellenőrizve: {data}, az egyes programok README-je, forráskódja és kiadási megjegyzései alapján.",
     "ktory": "Melyiket válaszd",
     "wybor": [
-      [
-        "Pear Desktop",
-        "Maga a YouTube Music weboldala, mindennel, amit a Google beletesz, és bővítményekkel rajta."
-      ],
+      ["Pear Desktop", "Ha magát a YouTube Music weboldalát szeretnéd, bővítményekkel."],
       [
         "Aeri",
-        "Sok, mások által megosztott téma, vagy egy szoba, ahol a barátaid is adhatnak hozzá dalokat."
+        "Ha sok, mások által megosztott témát szeretnél, vagy olyan szobát, ahol a vendégek is adnak hozzá dalokat."
       ],
-      [
-        "limusic",
-        "Ha Androidon is hallgatsz zenét, és szeretnéd átvinni a telefon és a számítógép között."
-      ],
-      [
-        "Zenith",
-        "Ha a lejátszó egész nap kevés memóriát foglaljon, a telefonodról is irányítható legyen, vagy a fejhallgatódhoz igazítsa a hangot."
-      ]
+      ["limusic", "Ha Androidon is hallgatsz zenét, és át akarod vinni a telefon és a gép között."],
+      ["Zenith", "Kis memóriahasználat, telefonos távirányító, hangkorrekció a fejhallgatódhoz."]
     ],
-    "jak": "Honnan vannak a számok",
+    "jak": "Hogyan mértem a memóriát",
     "blad": "Valami hibás vagy elavult? <a>Nyiss egy issue-t</a>, és kijavítom."
   },
   "spotify": {
     "h1": "Átköltözés a Spotifyról a YouTube Musicra",
     "opis": "Vidd át ingyen a kedvelt dalokat és a lejátszási listákat a Spotifyról a YouTube Musicra: ugyanabban a sorrendben, a bizonytalan találatokat te ellenőrzöd.",
-    "wstep": "Nyisd meg a Beállítások, Könyvtár és szűrők, Zenéid áthozása részt. Ingyenes, nincs korlát a dalok számára, és minden a gépeden történik.",
-    "drogi": "Három út",
+    "wstep": "A Zenithben: Beállítások, Könyvtár és szűrők, Zenéid áthozása. Ingyenes, nincs dalkorlát, minden a gépeden fut.",
+    "drogi": "Importálási módok",
     "sposoby": [
       [
-        "Az adatfájlod",
+        "Adatfájl",
         "Kérd le a „Fiókadatokat” a <a>Spotify adatvédelmi oldalán</a>. Néhány napon belül e-mailben kapsz egy ZIP-et a kedvelt dalaiddal és minden listáddal. Válaszd ki a Zenithben. Az Exportify és a TuneMyMusic CSV-fájljai is jók."
       ],
       [
-        "Egy link",
+        "Link",
         "Illeszd be egy nyilvános lista vagy album linkjét. Csatlakoztatott fiók nélkül a Spotify csak a lista első 100 dalát mutatja."
       ],
       [
-        "A fiókod",
+        "Spotify-fiók",
         "Csatlakoztasd a Spotifyt egy ingyenes alkalmazás client ID-jával, amelyet a developer.spotify.com oldalon hozol létre. A Zenith ezután közvetlenül olvassa a kedvelt dalaidat és a listáidat."
       ]
     ],
-    "dalej": "Mi történik ezután",
+    "dalej": "Hogyan működik",
     "kroki": [
       "A Zenith minden dalt megkeres a YouTube Musicon. Ha egy dal öt listában szerepel, csak egyszer keresi meg.",
       "Ha egyik találat sem egyértelmű, a legközelebbieket látod, és kiválasztod a megfelelőt, vagy kihagyod. A végén listát kapsz azokról a dalokról, amelyek nincsenek meg a YouTube Musicon.",
       "Bezárhatod az ablakot vagy az egész alkalmazást. A munka annál a dalnál folytatódik, ahol megállt.",
       "Ha be vagy jelentkezve, a dalok a YouTube Music-kedveléseid és -listáid közé kerülnek. Fiók nélkül a Zenithben maradnak, a gépeden."
     ],
-    "inne": "Máshonnan",
+    "inne": "Más források",
     "zrodla": "Ugyanez az ablak elfogadja az Apple Music, a Deezer és a TIDAL linkjeit, egy beillesztett dallistát, a Google Takeoutból származó YouTube Music-listáidat és előzményeidet, meg a saját fájljaidat tartalmazó mappákat."
   },
   "zgubiona": {
-    "h1": "Itt most éjszaka van",
+    "h1": "Az oldal nem található",
     "p": "Ezen a címen nincs oldal. <a>Ugrás a főoldalra</a>."
   }
 }
