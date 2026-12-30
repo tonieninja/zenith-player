@@ -125,13 +125,20 @@ fn jump_list_later(titles: Option<[String; 3]>) {
 const ARGS: [&str; 3] = ["--toggle", "--next", "--prev"];
 
 fn saved(titles: &[String; 3]) -> bool {
-    let dir = std::env::var_os("APPDATA").map(std::path::PathBuf::from);
-    let file = dir.map(|d| {
-        d.join(r"Microsoft\Windows\Recent\CustomDestinations")
-            .join(list_file(crate::engine::ID))
-    });
-    let bytes = file.and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
+    let bytes = list_path().and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
     std::env::current_exe().is_ok_and(|e| e.to_str().is_some_and(|e| lists(&bytes, e, titles)))
+}
+
+fn list_path() -> Option<std::path::PathBuf> {
+    let dir = std::env::var_os("APPDATA").map(std::path::PathBuf::from)?;
+    Some(dir.join(r"Microsoft\Windows\Recent\CustomDestinations").join(list_file(crate::engine::ID)))
+}
+
+pub fn forget() {
+    if zp::updater::is_portable() {
+        let _ = list_path().map(std::fs::remove_file);
+        zp::forget_app_id();
+    }
 }
 
 fn list_file(id: &str) -> String {

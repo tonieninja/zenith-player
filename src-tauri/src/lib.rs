@@ -127,6 +127,8 @@ pub use login_nav::{
 };
 pub use lounge::{lounge_start, lounge_status, lounge_stop, LoungeStatus};
 pub use m3u::import as m3u_import;
+#[cfg(windows)]
+pub use notify::forget_app_id;
 pub use notify::{song_notify_blocked, COVER as NOTIFY_COVER, FRONT as NOTIFY_FRONT};
 pub use openrgb::lights;
 pub use other_apps::{other_app_plays, other_apps, Found as OtherApp};

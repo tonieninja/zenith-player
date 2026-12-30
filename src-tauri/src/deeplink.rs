@@ -48,13 +48,13 @@ pub(crate) fn forget(exe: &std::path::Path) {
 }
 
 #[cfg(windows)]
-pub(crate) use imp::set as set_user_value;
+pub(crate) use imp::{forget_app, set as set_user_value};
 
 #[cfg(windows)]
 mod imp {
     use windows_sys::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyW, RegDeleteTreeW, RegGetValueW, RegSetValueExW, HKEY,
-        HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
+        RegCloseKey, RegCreateKeyW, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW,
+        RegSetValueExW, HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
     };
 
     const KEY: &str = r"Software\Classes\zenith";
@@ -86,6 +86,22 @@ mod imp {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn app_key(id: &str) -> Option<String> {
+        let one = !id.is_empty() && !id.contains('\\');
+        one.then(|| format!(r"Software\Classes\AppUserModelId\{id}"))
+    }
+
+    pub fn forget_app(id: &str) {
+        let Some(key) = app_key(id) else { return };
+        let key = wide(&key);
+        let lists = wide(r"Software\Microsoft\Windows\CurrentVersion\Search\JumplistData");
+        // SAFETY: napisy kończą się zerem i żyją przez oba wywołania
+        unsafe {
+            RegDeleteTreeW(HKEY_CURRENT_USER, key.as_ptr());
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, lists.as_ptr(), wide(id).as_ptr());
+        }
     }
 
     pub fn command(exe: &std::path::Path) -> String {
@@ -194,6 +210,17 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn forgetting_an_app_touches_only_its_own_entry() {
+        assert_eq!(imp::app_key(""), None);
+        assert_eq!(imp::app_key(r"a\b"), None);
+        assert_eq!(
+            imp::app_key("com.example.app").as_deref(),
+            Some(r"Software\Classes\AppUserModelId\com.example.app")
+        );
+    }
 
     #[test]
     fn only_play_links_with_a_valid_id_pass() {

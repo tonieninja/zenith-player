@@ -113,6 +113,11 @@ pub fn song_notify_blocked() -> bool {
 }
 
 #[cfg(windows)]
+pub fn forget_app_id() {
+    crate::deeplink::forget_app(crate::host::id());
+}
+
+#[cfg(windows)]
 mod imp {
     use super::*;
     use std::sync::atomic::AtomicBool;

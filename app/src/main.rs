@@ -415,6 +415,8 @@ fn main() -> Result<(), slint::PlatformError> {
     std::thread::spawn(zenith_player_lib::from4::retire_webview);
     let out = slint::run_event_loop_until_quit();
     zenith_player_lib::safe_mode_closed();
+    #[cfg(windows)]
+    zenith::taskbar::forget();
     let updating = zenith_player_lib::updater::waiting().is_some();
     if updating && zenith::shell::restarting() {
         zenith_player_lib::updater::relaunch();
