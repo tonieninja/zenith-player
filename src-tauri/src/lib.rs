@@ -143,6 +143,7 @@ pub use remote::{
     DEFAULT_PORT as REMOTE_DEFAULT_PORT, PAIR_KEY as REMOTE_PAIR_KEY, PIN_KEY as REMOTE_PIN_KEY,
     PORT_KEY as REMOTE_PORT_KEY,
 };
+pub use remux::front as mp4_front;
 pub use report::{bug_url, native_logs, native_text as report_text};
 pub use rhythm::listening_rhythm;
 pub use romanize::{furigana_lyrics, known_langs, romanize_lyrics, translate_lyrics, KNOWN_LANGS};

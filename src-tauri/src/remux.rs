@@ -80,6 +80,7 @@ fn timescale(body: &[u8]) -> Option<u32> {
 
 const MAX_SAMPLES: usize = 1 << 17;
 const MAX_BOX: u64 = 32 << 20;
+const MAX_SPANS: usize = 400;
 
 type Chunk = (u64, u32);
 type Edit<'a> = &'a dyn Fn(&[u8; 4], &[u8]) -> Option<Option<Vec<u8>>>;
@@ -357,6 +358,88 @@ pub fn defragment(path: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
+pub fn front(
+    head: &[u8],
+    total: u64,
+    read: impl Fn(u64, u64) -> io::Result<Vec<u8>> + Sync,
+) -> io::Result<Option<Vec<u8>>> {
+    let bad = |what: &str| io::Error::new(io::ErrorKind::InvalidData, what);
+    let mut end = 0u64;
+    let (mut moov, mut sidx) = (None, None);
+    for (kind, body) in children(head) {
+        end += body.len() as u64 + 8;
+        match &kind {
+            b"moov" => moov = Some(body),
+            b"sidx" => {
+                sidx = Some(body);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let (Some(moov), Some(sidx)) = (moov, sidx) else {
+        return Ok(None);
+    };
+    let spans = fragments(sidx, end, total).ok_or_else(|| bad("sidx"))?;
+    if spans.len() > MAX_SPANS {
+        return Err(bad("length"));
+    }
+    let moofs = std::sync::Mutex::new(Vec::with_capacity(spans.len()));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        let work = || -> io::Result<()> {
+            while let Some(&(at, size)) =
+                spans.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+            {
+                let mut b = read(at, size.min(16 << 10))?;
+                let len = be32(&b, 0).unwrap_or(0) as u64;
+                if len < 8 || len > size.min(MAX_BOX) || b.get(4..8) != Some(b"moof") {
+                    return Err(bad("moof"));
+                }
+                if len > b.len() as u64 {
+                    b = read(at, len)?;
+                }
+                let body = b.get(8..len as usize).ok_or_else(|| bad("moof"))?;
+                moofs
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .push((at, body.to_vec()));
+            }
+            Ok(())
+        };
+        let all: Vec<_> = (0..6).map(|_| s.spawn(work)).collect();
+        all.into_iter()
+            .try_for_each(|t| t.join().unwrap_or_else(|_| Err(bad("moof"))))
+    })?;
+    let mut moofs = moofs.into_inner().unwrap_or_else(|p| p.into_inner());
+    moofs.sort_unstable_by_key(|m| m.0);
+    let ftyp = bx(b"ftyp", b"mp42\0\0\0\0mp42isom");
+    let size = rebuild(moov, &moofs).ok_or_else(|| bad("moov"))?.len();
+    let shift = (ftyp.len() + size + 16) as u64;
+    moofs.iter_mut().for_each(|m| m.0 += shift);
+    let moov = rebuild(moov, &moofs).ok_or_else(|| bad("moov"))?;
+    let mut out = [ftyp, moov, 1u32.to_be_bytes().to_vec(), b"mdat".to_vec()].concat();
+    out.extend((total + 16).to_be_bytes());
+    Ok(Some(out))
+}
+
+fn fragments(sidx: &[u8], end: u64, total: u64) -> Option<Vec<(u64, u64)>> {
+    let (skip, at) = match sidx.first()? {
+        0 => (be32(sidx, 16)? as u64, 22),
+        _ => (be64(sidx, 20)?, 30),
+    };
+    let n = u16::from_be_bytes(sidx.get(at..at + 2)?.try_into().ok()?);
+    let mut from = end.checked_add(skip)?;
+    (0..n as usize)
+        .map(|i| {
+            let size = be32(sidx, at + 2 + i * 12)?;
+            let one = (from, size as u64);
+            from += size as u64;
+            (size >> 31 == 0 && from <= total).then_some(one)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,6 +526,54 @@ mod tests {
             file.extend(bx(b"mdat", &vec![7u8; (sizes[0] + sizes[1]) as usize]));
         }
         file
+    }
+
+    #[test]
+    fn a_fragmented_mp4_from_the_net_plays_through_a_front_with_its_sample_table() {
+        let plain = fragmented();
+        let boxes = children(&plain);
+        let at = 16 + boxes[0].1.len() + boxes[1].1.len();
+        let sizes: Vec<u32> = (0..2)
+            .map(|i| (boxes[2 + i * 2].1.len() + boxes[3 + i * 2].1.len() + 16) as u32)
+            .collect();
+        let mut index = [
+            [1u32, 90000, 0, 0].map(u32::to_be_bytes).concat(),
+            vec![0, 0, 0, 2],
+        ]
+        .concat();
+        for s in &sizes {
+            index.extend([*s, 3000, 0].map(u32::to_be_bytes).concat());
+        }
+        let file = [&plain[..at], &full(b"sidx", 0, &index), &plain[at..]].concat();
+        let read = |from: u64, n: u64| {
+            let from = from as usize;
+            Ok(file[from..(from + n as usize).min(file.len())].to_vec())
+        };
+        let total = file.len() as u64;
+        let front = super::front(&file, total, read).unwrap().unwrap();
+        let whole = [front.clone(), file.clone()].concat();
+        let top: Vec<[u8; 4]> = children(&front).iter().map(|(k, _)| *k).collect();
+        assert_eq!(
+            top,
+            [*b"ftyp", *b"moov"],
+            "mdat header needs the file behind it"
+        );
+        assert_eq!(children(&whole).last().unwrap().0, *b"mdat");
+        let moov = children(&whole)[1].1;
+        let trak = find(moov, b"trak").unwrap();
+        let minf = find(find(trak, b"mdia").unwrap(), b"minf").unwrap();
+        let co64 = find(find(minf, b"stbl").unwrap(), b"co64").unwrap();
+        for i in 0..2 {
+            let from = be64(co64, 8 + i * 8).unwrap() as usize;
+            assert_eq!(
+                whole[from - 4..from + 8],
+                *b"mdat\x07\x07\x07\x07\x07\x07\x07\x07"
+            );
+        }
+        assert!(super::front(&plain, plain.len() as u64, read)
+            .unwrap()
+            .is_none());
+        assert!(super::front(&file, total - 1, read).is_err());
     }
 
     #[test]
