@@ -308,7 +308,7 @@ async fn fetch(mark: &str, tracks: Vec<Value>, have: &mut HashSet<String>, on: i
     let (mut saved, mut in_row) = (0, 0);
     for t in add {
         while downloads::running() {
-            let _ = zp::rt::spawn(tokio::time::sleep(Duration::from_secs(5))).await;
+            let _ = zp::rt::spawn(async { tokio::time::sleep(Duration::from_secs(5)).await }).await;
         }
         if !on() || !can_download().await {
             break;
