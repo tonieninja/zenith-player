@@ -947,6 +947,14 @@ fn no_video_known(map: &mut HashMap<String, u64>, video_id: &str, now: u64) -> b
     map.contains_key(video_id)
 }
 
+pub fn no_decoder(codec: &str, height: u32) -> bool {
+    let new = player::no_decoder(codec, height);
+    if new {
+        stream_proxy::forget_card_videos();
+    }
+    new
+}
+
 pub async fn zvideo_stream(
     video_id: String,
     max_height: u32,

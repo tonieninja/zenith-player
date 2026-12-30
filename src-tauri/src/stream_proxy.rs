@@ -316,6 +316,15 @@ pub fn store_video(key: &str, upstream: Upstream, fetched_at: u64) {
     }
 }
 
+pub fn forget_card_videos() {
+    let high = |key: &str| {
+        let h = key.rsplit('/').next();
+        h.and_then(|h| h.parse().ok()).is_some_and(|h: u32| h > 720)
+    };
+    let mut map = video_map().lock().unwrap_or_else(|e| e.into_inner());
+    map.retain(|key, _| !high(key));
+}
+
 pub fn video_upstream(key: &str) -> Option<(Upstream, u64)> {
     video_map().lock().ok()?.get(key).cloned()
 }

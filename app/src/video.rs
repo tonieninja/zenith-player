@@ -443,6 +443,11 @@ pub(crate) fn on_event(gen: u64, ev: Ev) {
             }
             paint();
         }
+        #[cfg(windows)]
+        Ev::OtherCodec => {
+            let (key, height) = ST.with(|s| (s.borrow().asked.clone(), s.borrow().height));
+            on_card(gen, key.trim_start_matches('~').to_string(), height);
+        }
         Ev::Dropped(real) => {
             let (from, to) = lighter(ST.with(|s| s.borrow().height), real);
             if from > SOFT {
@@ -464,6 +469,8 @@ fn lighter(asked: u32, real: u32) -> (u32, u32) {
 pub(crate) enum Ev {
     Playing,
     Failed,
+    #[cfg(windows)]
+    OtherCodec,
     Dropped(u32),
 }
 
@@ -876,7 +883,9 @@ mod imp {
             };
             if let Err(e) = crate::video_card::watch(&url, surface.raw(), &s, &real, shown) {
                 zenith_player_lib::diag::warn(format!("[app] video: {e}"));
-                let _ = slint::invoke_from_event_loop(move || on_event(gen, Ev::Dropped(real.load(Ordering::Relaxed))));
+                let other = e.starts_with(crate::video_card::NO_DECODER);
+                let ev = if other { Ev::OtherCodec } else { Ev::Dropped(real.load(Ordering::Relaxed)) };
+                let _ = slint::invoke_from_event_loop(move || on_event(gen, ev));
             }
         });
         if spawned.is_err() {

@@ -1,6 +1,7 @@
 use crate::quality::Tier;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 pub static PREFER_V4: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -684,7 +685,15 @@ fn candidates(data: &Value) -> Vec<Candidate> {
     out
 }
 
-fn video_candidates(data: &Value, max_h: u32) -> Vec<Candidate> {
+const CODECS: [&str; 4] = ["avc1", "vp9", "av01", "vp09"];
+static REFUSED: [AtomicU32; 3] = [const { AtomicU32::new(u32::MAX) }; 3];
+
+pub fn no_decoder(codec: &str, height: u32) -> bool {
+    let known = REFUSED.iter().zip(CODECS).find(|(_, c)| *c == codec);
+    known.is_some_and(|(r, _)| r.fetch_min(height, Ordering::SeqCst) > height)
+}
+
+fn video_candidates(data: &Value, max_h: u32, refused: [u32; 3]) -> Vec<Candidate> {
     let num = |f: &Value, k: &str| f.get(k).and_then(Value::as_i64).unwrap_or(0);
     let mut out: Vec<(i64, bool, i64, Candidate)> = Vec::new();
     let list = ["/streamingData/adaptiveFormats", "/streamingData/formats"].map(|p| {
@@ -700,6 +709,10 @@ fn video_candidates(data: &Value, max_h: u32) -> Vec<Candidate> {
         let codecs = mime.split("codecs=").nth(1).unwrap_or("").trim_matches('"');
         let height = num(fmt, "height");
         let av1 = codecs.starts_with("av01");
+        let codec = CODECS.iter().position(|c| codecs.starts_with(c));
+        if height > 720 && codec.is_some_and(|c| height >= refused[c.min(2)] as i64) {
+            continue;
+        }
         let base = if !mime.starts_with("video/") {
             continue;
         } else if codecs.starts_with("avc1") {
@@ -1507,8 +1520,10 @@ async fn guest_once(
 }
 
 pub async fn fetch_video(video_id: &str, max_h: u32, moving: bool) -> Option<DirectAudio> {
+    let refused = REFUSED.each_ref().map(|r| r.load(Ordering::SeqCst));
     let pick = |d: &Value| {
-        (!still_image_upload(d) && !(moving && barely_moves(d))).then(|| video_candidates(d, max_h))
+        (!still_image_upload(d) && !(moving && barely_moves(d)))
+            .then(|| video_candidates(d, max_h, refused))
     };
     let pick = Pick {
         budget: format!("{max_h}:{video_id}"),
@@ -1807,7 +1822,7 @@ mod tests {
                     .iter()
                     .filter(|f| f.get("signatureCipher").is_some())
                     .count();
-                let picked = video_candidates(&data, 720);
+                let picked = video_candidates(&data, 720, [u32::MAX; 3]);
                 let mut reach = "-".to_string();
                 if let Some(cand) = picked.first() {
                     reach = match super::finish_url(cand, player.as_ref(), None).await {
@@ -2261,7 +2276,7 @@ mod tests {
     #[test]
     fn video_picker_prefers_avc1_up_to_max_height() {
         let itags = |max_h| -> Vec<String> {
-            super::video_candidates(&video_fixture(), max_h)
+            super::video_candidates(&video_fixture(), max_h, [u32::MAX; 3])
                 .iter()
                 .map(|c| super::query_param(&c.url, "itag").unwrap_or_default())
                 .collect()
@@ -2293,11 +2308,41 @@ mod tests {
             all.push(webm);
             all.iter_mut()
                 .for_each(|f| f["approxDurationMs"] = json!((minutes * 60_000).to_string()));
-            [1080, 720].map(|h| super::query_param(&super::video_candidates(&d, h)[0].url, "itag"))
+            [1080, 720].map(|h| {
+                super::query_param(
+                    &super::video_candidates(&d, h, [u32::MAX; 3])[0].url,
+                    "itag",
+                )
+            })
         };
         let itags = |a: &str, b: &str| [Some(a.to_string()), Some(b.to_string())];
         assert_eq!(first(4), itags("137", "136"));
         assert_eq!(first(90), itags("248", "136"), "a long WebM needs no index");
+    }
+
+    #[test]
+    fn video_picker_skips_codecs_the_card_cannot_decode() {
+        let first = |max_h, refused| {
+            let c = super::video_candidates(&video_fixture(), max_h, refused);
+            super::query_param(&c[0].url, "itag").unwrap()
+        };
+        let any = u32::MAX;
+        assert_eq!(first(1440, [any, 1440, any]), "400", "av1 instead of vp9");
+        assert_eq!(first(1440, [any, 0, 1440]), "137", "every card has h264");
+        assert_eq!(
+            first(4320, [any, any, 4320]),
+            "315",
+            "no 8K decoder leaves 4K"
+        );
+        assert_eq!(first(1440, [any, 4320, any]), "271", "only 8K was refused");
+        assert_eq!(
+            first(720, [720, 720, 720]),
+            "136",
+            "the processor does 720p"
+        );
+        assert!(super::no_decoder("vp9", 4320));
+        assert!(!super::no_decoder("vp9", 4320), "asked once");
+        assert!(!super::no_decoder("hev1", 1080));
     }
 
     #[test]
@@ -2307,7 +2352,7 @@ mod tests {
               "signatureCipher": "s=QQ&sp=sig&url=https%3A%2F%2Fr1.googlevideo.com%2Fvideoplayback%3Fitag%3D136" },
             { "itag": 247, "mimeType": "video/webm; codecs=\"vp9\"", "height": 720, "signatureCipher": "url=https%3A%2F%2Fx" }
         ]}});
-        let c = super::video_candidates(&data, 720);
+        let c = super::video_candidates(&data, 720, [u32::MAX; 3]);
         assert_eq!(c.len(), 1, "a cipher without s is dropped");
         assert_eq!(c[0].sig, Some(("QQ".into(), "sig".into())));
     }

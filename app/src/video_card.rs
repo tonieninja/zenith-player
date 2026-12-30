@@ -12,7 +12,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use windows::core::{implement, w, Interface, Ref, Result as Win, HRESULT, HSTRING};
+use windows::core::{implement, w, Interface, GUID, Ref, Result as Win, HRESULT, HSTRING};
 use windows::Win32::Foundation::{
     DuplicateHandle, DUPLICATE_SAME_ACCESS, E_FAIL, E_NOTIMPL, HANDLE, HMODULE, RECT, S_OK,
 };
@@ -38,6 +38,8 @@ const HEAVY: f64 = 6e8;
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+pub(crate) const NO_DECODER: &str = "no decoder: ";
 
 struct Kid(Child);
 
@@ -99,7 +101,11 @@ pub(crate) fn watch(
                     }
                     why = Some(TOO_SLOW.to_string());
                 }
-                Some(("e", e)) => why = Some(e.to_string()),
+                Some(("e", e)) => {
+                    let what = e.strip_prefix(NO_DECODER).and_then(|w| w.split_once(' '));
+                    let known = what.is_some_and(|(c, h)| !h.parse().is_ok_and(|h| zp::stream::no_decoder(c, h)));
+                    why = Some(if known { format!("still {e}") } else { e.to_string() });
+                }
                 _ => {}
             }
         }
@@ -311,11 +317,37 @@ unsafe fn open(dev: &ID3D11Device, net: &Arc<Net>) -> Result<Mf, String> {
     unsafe {
         let reader = reader(dev, net).map_err(at("open"))?;
         let kind = reader.GetNativeMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, 0);
-        if let Ok(size) = kind.and_then(|k| k.GetUINT64(&MF_MT_FRAME_SIZE)) {
+        let kind = kind.and_then(|k| Ok((k.GetGUID(&MF_MT_SUBTYPE)?, k.GetUINT64(&MF_MT_FRAME_SIZE)?)));
+        let mut codec = None;
+        if let Ok((format, size)) = kind {
             say(format_args!("tall {}", size as u32));
+            codec = CODECS.iter().find(|c| c.0 == format);
+            if let Some((_, name, profile)) = codec.filter(|c| !decodes(dev, &c.2, size)) {
+                let any = decodes(dev, profile, 1280 << 32 | 720);
+                return Err(format!("{NO_DECODER}{name} {}", if any { size as u32 } else { 0 }));
+            }
         }
-        Mf::of(reader, &[MFVideoFormat_NV12, MFVideoFormat_P010]).map_err(at("format"))
+        Mf::of(reader, &[MFVideoFormat_NV12, MFVideoFormat_P010]).map_err(|e| match codec {
+            Some(c) if e.code() == MF_E_TOPO_CODEC_NOT_FOUND => format!("{NO_DECODER}{} 0", c.1),
+            _ => at("format")(e),
+        })
     }
+}
+
+const CODECS: [(GUID, &str, GUID); 2] = [
+    (MFVideoFormat_VP90, "vp9", D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0),
+    (MFVideoFormat_AV1, "av01", D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0),
+];
+
+fn decodes(dev: &ID3D11Device, profile: &GUID, size: u64) -> bool {
+    let desc = D3D11_VIDEO_DECODER_DESC {
+        Guid: *profile,
+        SampleWidth: (size >> 32) as u32,
+        SampleHeight: size as u32,
+        OutputFormat: DXGI_FORMAT_NV12,
+    };
+    // SAFETY: urządzenie i opis żyją przez całe wywołanie
+    dev.cast::<ID3D11VideoDevice>().and_then(|v| unsafe { v.GetVideoDecoderConfigCount(&desc) }).is_ok_and(|n| n > 0)
 }
 
 struct Card {
