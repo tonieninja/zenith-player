@@ -101,7 +101,7 @@ mod imp {
         // SAFETY: wskaźnik na lokalną zmienną, identyfikator bieżącego procesu
         unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) };
         let user = std::env::var("USERNAME").unwrap_or_default();
-        wide(&format!(r"\\.\pipe\{id}.{user}.{session}"))
+        wide(format!(r"\\.\pipe\{id}.{user}.{session}"))
     }
 
     pub(super) struct Handle(isize);
@@ -238,7 +238,7 @@ mod imp {
     }
 
     fn shut_out_old(id: &str) -> bool {
-        let name = |end: &str| wide(&format!("{id}-{end}"));
+        let name = |end: &str| wide(format!("{id}-{end}"));
         // SAFETY: nazwy zakończone zerem żyją do końca bloku, muteks i okno mają trwać do końca procesu
         unsafe {
             let mutex = CreateMutexW(std::ptr::null(), 1, name("sim").as_ptr());

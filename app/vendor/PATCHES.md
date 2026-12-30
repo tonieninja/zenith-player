@@ -364,6 +364,10 @@ każdego elementu okna, na Głównej to ponad połowa czasu wątku okna podczas 
 `update()` próbuje `NIM_MODIFY`, a gdy pasek nie zna ikony, dodaje ją przez `NIM_ADD`. Przy starcie pasek bywa jeszcze
 niegotowy, odrzucona ikona nie pokazywała się już do końca pracy programu.
 
+Oba wywołania idą z osobnego wątku (`Turn`): powłoka czeka w nich na Eksploratora 7 s, a dopóki system nie uzna go za
+zawieszony, bez końca. W 5.1.1 zmiana utworu zatrzymała tak okno na 50 s. Z czekających zmian rusza tylko ostatnia,
+`NIM_DELETE` przy zamykaniu dalej idzie z wątku okna. Test: `only_newest_change_waits`.
+
 ## Spowolnienie animacji czytane raz (i-slint-core: animations.rs)
 
 `SLINT_SLOW_ANIMATIONS` jest brane ze środowiska raz. Slint czyta je w każdej klatce, na Windowsie to za każdym razem

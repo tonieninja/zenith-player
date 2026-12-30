@@ -18,6 +18,7 @@ use crate::menus::MenuVTable;
 
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -54,6 +55,42 @@ const TRAY_UID: u32 = 1;
 // stays valid while the `PlatformTray` is alive.
 // ---------------------------------------------------------------------------
 
+// Zenith: zajęty Eksplorator trzyma Shell_NotifyIconW 7 s i dłużej, więc zmiany ikony idą poza wątkiem okna.
+#[derive(Clone, Default)]
+struct Turn(Arc<(Mutex<()>, AtomicU32)>);
+
+impl Turn {
+    // Po kolei, a z czekających rusza tylko ostatnia, bo każda niesie cały stan.
+    fn run(&self, f: impl FnOnce() + Send + 'static) {
+        let (turn, n) = (self.clone(), self.next());
+        let _ = std::thread::Builder::new().name("zenith-tray".into()).spawn(move || {
+            let _one = turn.lock();
+            if turn.0.1.load(Ordering::Relaxed) == n {
+                f();
+            }
+        });
+    }
+
+    fn next(&self) -> u32 {
+        self.0.1.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.0.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+struct IconData(NOTIFYICONDATAW);
+
+// SAFETY: uchwyty okna i ikony ważne są w całym procesie
+unsafe impl Send for IconData {}
+
+impl IconData {
+    fn send(&self, message: NOTIFY_ICON_MESSAGE) -> bool {
+        unsafe { Shell_NotifyIconW(message, &self.0) }.as_bool()
+    }
+}
+
 struct Inner {
     hwnd: HWND,
     hicon: Cell<HICON>,
@@ -61,18 +98,19 @@ struct Inner {
     hmenu: Cell<Option<HMENU>>,
     tip: RefCell<HSTRING>,
     visible: Cell<bool>,
+    turn: Turn,
 }
 
 impl Inner {
-    // Sends the whole cached state, so any message fully restores the icon.
-    fn notify(&self, message: NOTIFY_ICON_MESSAGE) -> bool {
+    // The whole cached state, so any message fully restores the icon.
+    fn data(&self) -> IconData {
         let tip = self.tip.borrow();
         let mut sz_tip = [0u16; 128];
         let n = tip.len().min(sz_tip.len() - 1);
         sz_tip[..n].copy_from_slice(&tip[..n]);
         // The unused trailing fields (`szInfo`, `szInfoTitle`, `guidItem`, …) stay
         // zero, which also NUL-terminates `szTip` past the copy.
-        let data = NOTIFYICONDATAW {
+        IconData(NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: self.hwnd,
             uID: TRAY_UID,
@@ -83,15 +121,17 @@ impl Inner {
             dwState: if self.visible.get() { NOTIFY_ICON_STATE(0) } else { NIS_HIDDEN },
             dwStateMask: NIS_HIDDEN,
             ..Default::default()
-        };
-        unsafe { Shell_NotifyIconW(message, &data) }.as_bool()
+        })
     }
 
     // Zenith: zajęty Eksplorator potrafi odrzucić dodanie, a wtedy sama zmiana nie ma czego zmieniać.
     fn update(&self) {
-        if !self.notify(NIM_MODIFY) {
-            self.notify(NIM_ADD);
-        }
+        let data = self.data();
+        self.turn.run(move || {
+            if !data.send(NIM_MODIFY) {
+                data.send(NIM_ADD);
+            }
+        });
     }
 
     fn activate(&self, entry_index: usize) {
@@ -168,6 +208,7 @@ impl PlatformTray {
                 hmenu: Cell::new(None),
                 tip: RefCell::new(HSTRING::from(params.tooltip)),
                 visible: Cell::new(params.visible),
+                turn: Turn::default(),
             }),
         };
         unsafe {
@@ -180,7 +221,7 @@ impl PlatformTray {
 
         // The taskbar may not exist yet, such as at login.
         // `TaskbarCreated` adds the icon once it does.
-        tray.inner.notify(NIM_ADD);
+        tray.inner.update();
 
         if let Some((menu, entries_out)) = params.menu {
             tray.rebuild_menu(menu, entries_out);
@@ -244,7 +285,9 @@ impl Drop for PlatformTray {
         // which is the same thread running Drop. The `Box<Inner>` field drops
         // after this body, freeing the heap allocation only once the wnd proc
         // can no longer reach it (USERDATA cleared, HWND destroyed).
-        self.inner.notify(NIM_DELETE);
+        self.inner.turn.next();
+        let _one = self.inner.turn.lock();
+        self.inner.data().send(NIM_DELETE);
         unsafe {
             // Detach from the window before destroying it so any pending messages
             // resolve through DefWindowProc.
@@ -290,11 +333,7 @@ unsafe extern "system" fn wnd_proc(
     if msg == taskbar_created_message() && msg != 0 {
         let inner_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const Inner;
         if !inner_ptr.is_null() {
-            let inner = unsafe { &*inner_ptr };
-            // The icon may still exist, such as when the broadcast follows a DPI change.
-            if !inner.notify(NIM_ADD) {
-                inner.notify(NIM_MODIFY);
-            }
+            unsafe { &*inner_ptr }.update();
         }
         return LRESULT(0);
     }
@@ -478,5 +517,27 @@ fn append_menu_entry(
             }
         }
         let _ = unsafe { AppendMenuW(parent, flags, cmd as usize, &title) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    #[test]
+    fn only_newest_change_waits() {
+        let (turn, (go, wait), (say, said)) = (Turn::default(), channel::<()>(), channel());
+        let (first, second, last) = (say.clone(), say.clone(), say);
+        turn.run(move || {
+            first.send(1).unwrap();
+            let _ = wait.recv();
+        });
+        assert_eq!(said.recv(), Ok(1));
+        turn.run(move || second.send(2).unwrap());
+        turn.run(move || last.send(3).unwrap());
+        assert!(said.try_recv().is_err());
+        go.send(()).unwrap();
+        assert_eq!(said.iter().collect::<std::vec::Vec<_>>(), [3]);
     }
 }

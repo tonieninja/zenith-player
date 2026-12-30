@@ -116,7 +116,7 @@ mod imp {
         let r = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
-                wide(&format!(r"{KEY}\shell\open\command")).as_ptr(),
+                wide(format!(r"{KEY}\shell\open\command")).as_ptr(),
                 std::ptr::null(),
                 RRF_RT_REG_SZ,
                 std::ptr::null_mut(),
