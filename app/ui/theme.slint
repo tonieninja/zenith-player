@@ -68,8 +68,9 @@ export global Theme {
     public pure function head-lhf(css: float) -> float {
         return !head-on ? lhf(css) : css / (hifi ? 1.422 : mochi ? 1.364 : 1.191);
     }
+    in property <bool> dyed;
     public pure function dur(d: duration) -> duration {
-        return skin == "pixel" ? 0ms : d;
+        return dyed || skin == "pixel" ? 0ms : d;
     }
     out property <easing> ease-out: cubic-bezier(0.25, 1, 0.5, 1);
     out property <easing> ease-spring: spring(0.2);

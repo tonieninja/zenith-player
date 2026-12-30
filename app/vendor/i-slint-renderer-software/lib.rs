@@ -1975,7 +1975,8 @@ fn gradient_commands(
                 g.stops().map(|s| (alpha_color(s.color, alpha).into(), s.position)),
             );
             let radial_grad = RadialGradientCommand {
-                runs: draw_functions::radial_runs(&stops, radius_x as usize / 2),
+                // poświata jasnego motywu ma 256 pierścieni na 392 px, a liczona po pikselu obejmowała też resztę okna
+                runs: draw_functions::radial_runs(&stops, 2 * radius_x as usize),
                 stops,
                 center_x,
                 center_y,

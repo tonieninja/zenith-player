@@ -61,6 +61,10 @@ sterownik i wątek od nowa po kilka razy na sekundę. Gdy inny program zajmuje k
 
 - `phase`: przy 200 Hz piksele mają być gotowe 1 ms po odświeżeniu, a nie w połowie odstępu, więc na dłuższą klatkę
   zostają 4 ms zamiast 2,5. Na ekranach do 125 Hz zostaje połowa odstępu.
+- `LEAD`: składanie rusza co najmniej 4 ms przed chwilą z `phase`. Po lekkich klatkach (2 ms) średnia kazała czekać do
+  ostatniej chwili, a cięższa po nich, zwykle dwa razy dłuższa, omijała odświeżenie. W scenariuszu i na 16 stronach
+  zostaje teraz co najmniej 1 ms zapasu, wcześniej bywało 0,3. Oddanie pikseli i tak wstrzymuje `not_before`, a pierwsza
+  klatka po wejściu nadal nie czeka. Przypadek w teście `frames_near_the_usual_time_keep_every_refresh`.
 - `not_before` (bands.rs): malowanie nie zaczyna się przed swoim odświeżeniem, bo klatka gotowa za wcześnie zastąpiłaby
   poprzednią, zanim ekran ją pokaże.
 - `frame_due`: klatka jest już wezwana, a okno jej nie złożyło. Szyna tekstu rysuje wtedy kolejny wiersz dopiero po niej,
@@ -177,6 +181,8 @@ Kopia bez przykładów, testów, listy zmian i platform `android`, `ios`, `orbit
 - `draw_functions.rs`, `radial_runs` i `draw_radial_runs`, pole `runs` w `scene.rs`: gradient radialny jest liczony raz
   na klatkę jako pierścienie jednego koloru, a wiersz to kilka odcinków zamiast pierwiastka na każdy piksel. Dwie
   poświaty tła zajmowały większość klatki przewijania 1920x1080. Bufor RGB565 z ditheringiem idzie starą drogą.
+  Limit pierścieni to średnica w pikselach: przy połowie promienia jasny motyw liczył poświatę po pikselu w całym oknie
+  i pełna klatka malowała się 7 ms zamiast 2.
   Test `radial_runs_match_every_pixel`.
 - `draw_functions.rs`, `blend_argb` i `blend_argb_slice` (SSE2, wołane z `renderer/sw.rs` backendu): cztery piksele naraz
   zamiast kanał po kanale, wynik co do bitu ten sam. Test `argb_blending_matches_the_channels`. Procesor z AVX2 dostaje
@@ -372,6 +378,12 @@ animacja, której cel równa się obecnej wartości, chyba że sprężyna niesie
 Skończona animacja zostawała też zależna od zegara, więc w następnej klatce element malował się drugi raz z tą samą wartością.
 Przy przezroczystości całej strony (`fresh`, 0 ms pod zasłoną) było to 1,5 mln pikseli w klatce tuż po otwarciu listy.
 Ostatni krok (`step`) zegara już nie śledzi. Test: `a_finished_animation_is_drawn_once`.
+
+## Wciśnięcie krótsze niż klik (i-slint-core: animations.rs, window.rs, properties_animations.rs)
+
+Klik trwa ok. 90 ms, animacja przycisku 150 ms. Praca po puszczeniu (7–14 ms) ucinała ją i gubiła 1–2 klatki.
+Animacje zaczęte wciśnięciem trwają najwyżej 60 ms, sprężynowe 40 ms (dobiegają końca ok. 1,4 raza później).
+Test: `a_press_ends_before_the_release`.
 
 ## Ramka z gradientem (renderer-software: scene.rs, lib.rs, draw_functions.rs)
 

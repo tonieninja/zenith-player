@@ -239,6 +239,12 @@ pub fn all(w: &AppWindow) {
     start(w, [0.0, 0.0, size.width, size.height], Kind::Fade);
 }
 
+pub fn dye(w: &AppWindow) {
+    all(w);
+    let t = w.global::<Theme>();
+    t.set_dyed(t.get_veils());
+}
+
 pub fn install(w: &AppWindow) {
     #[cfg(windows)]
     crate::aside::ready(w, |w| {
@@ -419,7 +425,9 @@ mod layers {
         i_slint_backend_winit::after_frame(owner.0 as isize, move || {
             STAY.with(|t| t.start(slint::TimerMode::SingleShot, Duration::from_secs_f64(time::SLIDE), move || {
                 if let Some(w) = weak.upgrade() {
-                    w.global::<crate::ui::Theme>().set_entering(false);
+                    let t = w.global::<crate::ui::Theme>();
+                    t.set_entering(false);
+                    t.set_dyed(false);
                 }
             }));
         });

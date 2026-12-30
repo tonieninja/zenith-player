@@ -2226,6 +2226,7 @@ pub(crate) fn applied(id: &str) {
             crate::update::choice_changed()
         }
         "theme" | "skin" | "window-glass" | "font" | "lyrics-font" | "colors" | "starred" | "ambient-glow" => {
+            with_window(crate::veil::dye);
             #[cfg(windows)]
             if matches!(id, "theme" | "window-glass") {
                 with_window(crate::chrome::refresh);
