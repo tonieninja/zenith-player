@@ -1,6 +1,6 @@
 [package]
 name = "zenith"
-version = "5.1.1"
+version = "5.2.0"
 authors = ["tonieninja"]
 edition = "2021"
 license = "AGPL-3.0-only"

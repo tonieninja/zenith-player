@@ -19,6 +19,18 @@ const crossfade = `<div class="przejscie">${row('5.0.2', 'the old song ends, sil
 
 const RELEASES = [
   {
+    version: '5.2.0',
+    date: '2026-12-30',
+    lead: 'Music videos up to 8K on Windows.',
+    body: `<ul>
+<li>music videos in 1080p, 1440p, 4K and 8K on Windows, decoded by the graphics card</li>
+<li>1080p and 1440p fit in 60 MB, and before 4K or 8K Zenith tells you how much more they need</li>
+<li>when the graphics card can't keep up, the video loads one step lower</li>
+<li>a video no longer drops to 360p at random</li>
+<li>jumping to the end of a video no longer takes the picture away</li>
+</ul>`,
+  },
+  {
     version: '5.1.1',
     date: '2026-12-29',
     lead: 'A portable version you can put on a USB stick.',

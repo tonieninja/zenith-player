@@ -1,5 +1,18 @@
 # ![Changelog](assets/docs/changelog.webp)
 
+## 5.2.0 (2026-12-30)
+
+- Windows: music videos in 1080p, 1440p, 4K and 8K, in _Settings → Language and look → Player → Picture quality_. The graphics card decodes them, so the processor has little to do. In 1080p and 1440p Zenith stays under 60 MB in the _Memory_ column. 4K and 8K can go over that while the video plays, so it tells you how much more before you turn one on ([#23](https://github.com/tonieninja/zenith-player/issues/23))
+- Windows: when the graphics card can't keep up with a video, Zenith loads it one step lower and says so
+- Windows: a music video no longer drops to 360p at random when Zenith is close to its own 60 MB limit
+- Windows: jumping to the last second of a music video, or past its end, no longer takes the picture away
+- a music video keeps loading when many songs download at the same time
+- 360p stays the default. macOS and Linux go up to 720p
+- artist pages, search results, the charts and your recap open more smoothly: on a 200 Hz screen, 16 pages opened twice drop one frame at most, it was 7 to 12
+- covers and banners fade in with less work for the processor
+- playing music takes 4 to 9% less processor time, depending on the page, and 10% less in the tray
+- the player bar reacts to media keys and to your phone at once, it could take half a second
+
 ## 5.1.1 (2026-12-29)
 
 - the portable version keeps everything in a `Zenith data` folder next to the .exe: settings, playlists, sign-in and downloads. The first start copies what you had in the Windows profile and leaves the old folders alone. Songs you downloaded earlier stay there and still play ([#26](https://github.com/tonieninja/zenith-player/issues/26))

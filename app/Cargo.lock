@@ -11731,7 +11731,7 @@ dependencies = [
 
 [[package]]
 name = "zenith"
-version = "5.1.1"
+version = "5.2.0"
 dependencies = [
  "arboard",
  "flate2",
@@ -11768,7 +11768,7 @@ dependencies = [
 
 [[package]]
 name = "zenith-player"
-version = "5.1.1"
+version = "5.2.0"
 dependencies = [
  "aes",
  "alsa",
@@ -11849,7 +11849,7 @@ dependencies = [
 
 [[package]]
 name = "zenith-ui"
-version = "5.1.1"
+version = "5.2.0"
 dependencies = [
  "slint",
  "slint-build",
