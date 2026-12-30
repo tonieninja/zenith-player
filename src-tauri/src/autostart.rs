@@ -393,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn launch_command_points_at_what_the_user_runs() {
+    fn command_path() {
         assert_eq!(cmd(None, None, false), ["/opt/Zenith/zenith"]);
         assert_eq!(
             cmd(Some("/home/a/Zenith 4.7.AppImage"), None, true),
@@ -406,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn windows_line_quotes_the_portable_path() {
+    fn windows_quoting() {
         let line = windows_line(&[
             r"D:\Apps\Zenith Portable\Zenith.exe".into(),
             MINIMIZED_ARG.into(),
@@ -417,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn desktop_entry_round_trips_through_a_temp_dir() {
+    fn desktop_entry_roundtrip() {
         let dir = std::env::temp_dir().join(format!("zautostart_{}", std::process::id()));
         let entry = desktop_body(&cmd(Some("/home/a/My Apps/Zenith.AppImage"), None, true));
         assert!(entry.contains("Exec=\"/home/a/My Apps/Zenith.AppImage\" --minimized\n"));
@@ -452,7 +452,7 @@ mod tests {
     }
 
     #[test]
-    fn the_program_is_read_back_from_every_entry() {
+    fn read_program_back() {
         for path in ["/opt/zenith", "/a b/100%", r#"/a$b/"c"\d"#] {
             let body = desktop_body(&[path.into(), MINIMIZED_ARG.into()]);
             assert_eq!(desktop_state(Some(body)).program, path);
@@ -463,7 +463,7 @@ mod tests {
     }
 
     #[test]
-    fn only_an_entry_to_a_missing_file_is_repaired() {
+    fn repair_missing_only() {
         let here = std::env::current_exe().unwrap();
         assert!(!gone(&here.display().to_string()));
         assert!(gone(&here.with_extension("moved").display().to_string()));
@@ -475,7 +475,7 @@ mod tests {
     }
 
     #[test]
-    fn launch_agent_runs_at_load_with_escaped_args() {
+    fn launch_agent_plist() {
         let body = plist_body(&[
             "/Applications/A&B.app/Contents/MacOS/zenith".into(),
             MINIMIZED_ARG.into(),
@@ -493,7 +493,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_flag_after_the_program_starts_hidden() {
+    fn hidden_flag() {
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(launched_minimized(&args(&["zenith", "--minimized"])));
         assert!(!launched_minimized(&args(&["--minimized"])));

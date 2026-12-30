@@ -659,7 +659,7 @@ mod tests {
     }
 
     #[test]
-    fn decrypts_gcm_cookie_and_reports_app_bound() {
+    fn gcm_and_app_bound() {
         use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
         let k = [7u8; 32];
         let nonce = [3u8; 12];
@@ -676,7 +676,7 @@ mod tests {
     }
 
     #[test]
-    fn decrypts_cbc_cookie_with_peanuts_key() {
+    fn cbc_peanuts() {
         use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
         let k = pbkdf2_key(b"peanuts", 1);
         let ct = cbc::Encryptor::<aes::Aes128>::new(&k.into(), &[b' '; 16].into())
@@ -720,7 +720,7 @@ mod tests {
     const YT: &str = ".youtube.com";
 
     #[test]
-    fn firefox_session_comes_from_one_container() {
+    fn firefox_container() {
         let work = "^userContextId=2";
         let rows = [
             ("SAPISID", "work", YT, work, 60),
@@ -745,7 +745,7 @@ mod tests {
     }
 
     #[test]
-    fn firefox_skips_expired_cookies_in_both_units() {
+    fn firefox_expiry_units() {
         let rows = [
             ("SAPISID", "live", YT, "", 60),
             ("SID", "expired", YT, "", -60),
@@ -782,14 +782,14 @@ mod tests {
     }
 
     #[test]
-    fn one_bad_cookie_does_not_stop_the_import() {
+    fn bad_cookie_skipped() {
         let ok = ("SAPISID", "plain", &b""[..]);
         let got = chromium("cr-one-bad", &[("NID", "", b"v10garbage"), ok]);
         assert_eq!(got.unwrap(), ["plain"]);
     }
 
     #[test]
-    fn a_missing_login_reports_why_its_cookie_failed() {
+    fn missing_login_reason() {
         let pref = ("PREF", "plain", &b""[..]);
         let odd = ("NID", "", &b"v10garbage"[..]);
         let got = chromium("cr-keyring", &[odd, ("SAPISID", "", b"v11secret"), pref]);
@@ -800,7 +800,7 @@ mod tests {
     }
 
     #[test]
-    fn sweeps_copies_left_by_a_crash() {
+    fn leftover_copies_removed() {
         let dir = test_dir("sweep");
         let left = dir.join("zenith-import-1-2");
         std::fs::create_dir(&left).unwrap();
@@ -813,7 +813,7 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_is_private_and_goes_away() {
+    fn private_copy_removed() {
         let dir = test_dir("copy");
         std::fs::write(dir.join("Cookies"), "x").unwrap();
         let (copy, path) = DbCopy::new(&dir.join("Cookies")).unwrap();

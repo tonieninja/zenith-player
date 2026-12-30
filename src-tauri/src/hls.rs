@@ -708,7 +708,7 @@ https://manifest.googlevideo.com/v/232
 ";
 
     #[test]
-    fn the_right_track_comes_out_of_the_manifest() {
+    fn pick_audio_track() {
         let tail = |u: Option<&str>| u.map(|u| u.rsplit("com/").next().unwrap().to_string());
         let audio = |small, track| tail(audio_uri(MASTER, small, track));
         assert_eq!(audio(false, None).as_deref(), Some("a/234/en"));
@@ -721,7 +721,7 @@ https://manifest.googlevideo.com/v/232
     }
 
     #[test]
-    fn a_live_piece_is_found_by_its_number_and_loses_only_its_tag() {
+    fn live_segment_tag() {
         let url = "https://a.googlevideo.com/videoplayback/itag/234/playlist/index.m3u8/sq/937960/goap/x/file/seg.ts";
         let (head, n, tail) = numbered(url).unwrap();
         assert_eq!((format!("{head}{n}{tail}").as_str(), n), (url, 937960));
@@ -733,7 +733,7 @@ https://manifest.googlevideo.com/v/232
     }
 
     #[test]
-    fn only_a_finished_list_is_taken() {
+    fn finished_list_only() {
         let body = "#EXTM3U\n#EXTINF:5.25,\nhttps://a/1\n#EXTINF:4.75,\nhttps://a/2\n";
         assert!(list(body).is_none(), "transmisja na żywo");
         let l = list(&format!("{body}#EXT-X-ENDLIST\n")).unwrap();
@@ -811,7 +811,7 @@ https://manifest.googlevideo.com/v/232
     }
 
     #[test]
-    fn the_pieces_make_one_file_with_a_length_and_exact_seeking() {
+    fn matroska_seek() {
         use symphonia::core::formats::{SeekMode, SeekTo};
         use symphonia::core::io::MediaSourceStream;
         let src = MediaSourceStream::new(Box::new(io::Cursor::new(whole())), Default::default());
@@ -851,7 +851,7 @@ https://manifest.googlevideo.com/v/232
     }
 
     #[tokio::test]
-    async fn any_range_reads_the_same_bytes() {
+    async fn range_reads() {
         let (s, _) = song();
         let all = whole();
         let end = s.slots[1] as usize;
@@ -871,7 +871,7 @@ https://manifest.googlevideo.com/v/232
     }
 
     #[test]
-    fn the_small_track_says_it_is_he_aac() {
+    fn he_aac_flag() {
         let a = |object, rate, channels| Aac {
             object,
             rate,

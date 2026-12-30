@@ -1454,7 +1454,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn removed_rows_slide_and_other_changes_fade() {
+    fn row_animations() {
         let v = |s: &str| s.chars().map(String::from).collect::<Vec<_>>();
         assert_eq!(shift(&v("abcd"), &v("abcd")), None);
         assert_eq!(shift(&v("abcd"), &v("acd")), Some((1, Some(1))));
@@ -1465,7 +1465,7 @@ mod tests {
     }
 
     #[test]
-    fn sort_keeps_added_and_unknown_last() {
+    fn sort_unknown_last() {
         let t = |id: &str, added: bool| json!({ "id": id, "added": added });
         let q = vec![
             t("x", false),
@@ -1522,7 +1522,7 @@ mod tests {
     }
 
     #[test]
-    fn drop_keeps_current_or_takes_next() {
+    fn drop_current() {
         let set = |v: &[usize]| v.iter().copied().collect::<BTreeSet<_>>();
         assert_eq!(drop_rows(4, 2, &set(&[0])), (1, false, true));
         assert_eq!(drop_rows(4, 2, &set(&[2])), (2, true, true));
@@ -1533,7 +1533,7 @@ mod tests {
     }
 
     #[test]
-    fn undo_puts_rows_back_after_other_changes() {
+    fn undo_after_changes() {
         let q = |s: &str| s.chars().map(|c| json!({ "id": c.to_string() })).collect::<Vec<_>>();
         let back = |before: &str, gone: &[usize], now: &str, index: usize| {
             let gone: BTreeSet<usize> = gone.iter().copied().collect();
@@ -1569,7 +1569,7 @@ mod tests {
     }
 
     #[test]
-    fn a_block_moves_together_and_keeps_the_playing_song() {
+    fn move_block() {
         let ids = |q: &[Value]| q.iter().map(|t| t["id"].as_str().unwrap().to_string()).collect::<String>();
         let queue = || "abcdef".chars().map(|c| json!({ "id": c.to_string() })).collect::<Vec<_>>();
         let mut q = queue();
@@ -1582,7 +1582,7 @@ mod tests {
     }
 
     #[test]
-    fn search_in_the_queue_ignores_accents_and_keeps_numbers() {
+    fn queue_search() {
         let q = [json!({ "title": "Żółw", "artist": "A" }), json!({ "title": "B", "artist": "Zolw" }), json!({ "title": "C" })];
         assert_eq!(matching(&q, " zolw "), [0, 1]);
         assert_eq!(matching(&q, "zolw a"), [0]);

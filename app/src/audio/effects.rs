@@ -383,7 +383,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_song_reads_back_only_effects_the_panel_can_show() {
+    fn song_effects_filtered() {
         let saved = json!({ "a": [1.25, 4.0, 0.12, 1], "b": [9, -3, null, 77], "c": "x" });
         let all = saved.as_object().unwrap();
         assert_eq!(own_of(all, "a"), Some(([1.25, 4.0, 0.12], "8d")));
@@ -392,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn presets_and_loop_cycle_like_the_web() {
+    fn preset_and_loop_cycle() {
         assert_eq!(preset_of([0.85, -3.0, 0.35]), "slowed");
         assert_eq!(preset_of([0.85, 0.0, 0.0]), "custom");
         for (name, v) in PRESETS {

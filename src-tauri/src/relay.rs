@@ -1168,7 +1168,7 @@ mod tests {
     }
 
     #[test]
-    fn a_computer_clock_far_from_the_relay_is_reported_in_minutes() {
+    fn clock_skew() {
         let now = 1_700_000_000_000;
         assert_eq!(own_clock_off(1_700_000_000, now), None);
         assert_eq!(own_clock_off(1_700_000_000 - 59, now), None);
@@ -1178,7 +1178,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_broken_connection_remembers_how_far_it_got() {
+    async fn resume_after_drop() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/zh0/json", server.local_addr().unwrap());
@@ -1195,7 +1195,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_hello_from_outside_the_window_reports_the_clock() {
+    fn clock_from_outside_hello() {
         let now = now_ms();
         let hello = |ts: i64| json!({ "cmd": "hello", "ts": ts, "n": "1" });
         assert_eq!(clock_off(&hello(now - 5 * 60_000), now), Some(-5));
@@ -1210,7 +1210,7 @@ mod tests {
     }
 
     #[test]
-    fn sealed_messages_open_only_with_the_same_key_and_direction() {
+    fn seal_key_and_direction() {
         let r = room();
         let m = seal(&r, "u", &json!({ "cmd": "next" })).unwrap();
         let v = open_raw(&r, "u", &m).unwrap();
@@ -1225,7 +1225,7 @@ mod tests {
     }
 
     #[test]
-    fn replayed_and_old_messages_are_dropped() {
+    fn replay_dropped() {
         let mut seen = VecDeque::new();
         let now = 1_000_000_000;
         let v = json!({ "ts": now - 1000, "n": "7" });
@@ -1244,7 +1244,7 @@ mod tests {
     }
 
     #[test]
-    fn the_phone_gets_a_small_queue_window_that_fits_one_message() {
+    fn phone_queue_size() {
         let q: Vec<Value> = (0..300)
             .map(|i| json!({ "id": format!("id{i:09}"), "title": "x".repeat(120), "artist": "y".repeat(60), "cover": "https://i.ytimg.com/vi/abc/mqdefault.jpg" }))
             .collect();
@@ -1267,7 +1267,7 @@ mod tests {
     }
 
     #[test]
-    fn only_real_changes_and_seeks_go_out_again() {
+    fn change_filter() {
         let a = json!({ "track": { "id": "a" }, "isPlaying": true, "position": 10.0, "volume": 0.5, "sleepLeft": 100 });
         let at = Instant::now() - Duration::from_secs(4);
         let mut b = a.clone();
@@ -1283,7 +1283,7 @@ mod tests {
     }
 
     #[test]
-    fn handoff_keeps_only_youtube_songs_and_safe_fields() {
+    fn handoff_fields() {
         let view = json!({
             "track": { "id": "dQw4w9WgXcQ", "title": "T", "artist": "A", "cover": "https://x/c.jpg", "coverLarge": "javascript:alert(1)", "durationSec": 212.0, "extra": "drop" },
             "next": [
@@ -1302,7 +1302,7 @@ mod tests {
     }
 
     #[test]
-    fn link_codes_carry_server_and_room_and_reject_junk() {
+    fn link_codes() {
         let g = room();
         let code = group_code("https://ntfy.example.org", &g);
         assert_eq!(
@@ -1342,7 +1342,7 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_remembers_messages_it_already_took() {
+    fn seen_after_restart() {
         let now = 1_000_000_000_000;
         let v = json!({ "ts": now - 60_000, "n": "18446744073709551615" });
         let mut seen = VecDeque::new();
@@ -1359,7 +1359,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_greeting_through_a_fake_ntfy_gets_an_encrypted_answer() {
+    async fn hello_through_ntfy() {
         use axum::extract::Path;
         use axum::http::HeaderMap;
         use axum::routing::{get, post};

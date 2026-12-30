@@ -52,7 +52,7 @@ fn by_page(pages: Vec<(&'static str, Value)>) -> (Http, Log) {
 }
 
 #[test]
-fn shelves_with_a_repeated_or_empty_title_go_and_repeated_items_stay_once() {
+fn shelf_dedupe() {
     let out = dedupe_sections(vec![
         shelf("Hits", &["a", "b", "a"]),
         shelf(" hits ", &["c"]),
@@ -64,7 +64,7 @@ fn shelves_with_a_repeated_or_empty_title_go_and_repeated_items_stay_once() {
 }
 
 #[tokio::test]
-async fn explore_puts_the_chosen_country_on_trending_and_orders_shelves_like_the_app() {
+async fn explore_order() {
     let album = card("Album", LH3, browse_ep("MPREb_a", "MUSIC_PAGE_TYPE_ALBUM"));
     let page = list_page(json!([
         carousel("Moods & genres", vec![list("VLPLmood", "Chill")]),
@@ -116,7 +116,7 @@ async fn explore_puts_the_chosen_country_on_trending_and_orders_shelves_like_the
 }
 
 #[tokio::test]
-async fn a_home_page_without_shelves_gives_way_to_explore_and_then_to_an_error() {
+async fn empty_home_falls_back() {
     let empty = || {
         let text = json!({ "runs": [{ "text": "Not available" }] });
         list_page(json!([{ "messageRenderer": { "text": text } }]))
@@ -137,7 +137,7 @@ async fn a_home_page_without_shelves_gives_way_to_explore_and_then_to_an_error()
 }
 
 #[tokio::test]
-async fn charts_open_the_trending_20_list_above_the_shelves_for_the_picked_country() {
+async fn charts_with_trending() {
     let page = list_page(json!([carousel(
         "Top playlists",
         vec![
@@ -157,7 +157,7 @@ async fn charts_open_the_trending_20_list_above_the_shelves_for_the_picked_count
 }
 
 #[tokio::test]
-async fn a_mood_page_gets_the_home_chip_mixes_on_top_only_with_an_account() {
+async fn mood_page_mixes() {
     let chip = json!({ "chipCloudChipRenderer": {
         "text": text("Chill"),
         "navigationEndpoint": { "browseEndpoint": { "browseId": "FEmusic_home", "params": "CHILL" } },
@@ -192,7 +192,7 @@ async fn a_mood_page_gets_the_home_chip_mixes_on_top_only_with_an_account() {
 }
 
 #[test]
-fn the_fixed_mood_list_has_translated_moods_and_polish_genre_names() {
+fn mood_list_names() {
     let pl = fallback_mood_groups("pl");
     assert_eq!(pl[0].title, "Nastroje i chwile");
     assert_eq!(pl[0].items[0].title, "Spokój");
@@ -216,7 +216,7 @@ fn the_fixed_mood_list_has_translated_moods_and_polish_genre_names() {
 }
 
 #[tokio::test]
-async fn a_collection_reads_its_pages_once_each_and_names_the_album_artist() {
+async fn collection_pages() {
     let mut album = playlist_page_of(
         vec![row("aaaaaaaaaaa", "One", &[]), cont_item("c1")],
         vec![],
@@ -262,7 +262,7 @@ async fn a_collection_reads_its_pages_once_each_and_names_the_album_artist() {
 }
 
 #[tokio::test]
-async fn a_page_of_unavailable_songs_does_not_end_the_list() {
+async fn unavailable_page_continues() {
     let grey = |id: &str| {
         let mut r = item(id, "Gone");
         r["musicResponsiveListItemRenderer"]["musicItemRendererDisplayPolicy"] =
@@ -296,7 +296,7 @@ async fn a_page_of_unavailable_songs_does_not_end_the_list() {
 }
 
 #[tokio::test]
-async fn an_empty_list_is_not_a_failure_and_a_mix_without_a_page_comes_from_the_queue() {
+async fn empty_list_and_mix() {
     let quiet = &mut |_: &PlaylistLoad| {};
     let empty = playlist_page_of(vec![], vec![item("ccccccccccc", "Sug")]);
     let (http, _) = by_page(vec![("VLPLempty", empty)]);
@@ -317,7 +317,7 @@ async fn an_empty_list_is_not_a_failure_and_a_mix_without_a_page_comes_from_the_
 }
 
 #[test]
-fn album_rows_get_the_album_artist_cover_and_id_from_the_card() {
+fn album_row_metadata() {
     let card = json!({
         "id": "MPREb_x", "type": "album", "title": "Album", "artist": "Album • Band • 2015",
         "cover": "https://lh3/card", "coverSmall": "https://lh3/small", "coverLarge": "https://lh3/large",
@@ -375,7 +375,7 @@ fn album_rows_get_the_album_artist_cover_and_id_from_the_card() {
 }
 
 #[tokio::test]
-async fn library_reads_two_pages_once_each_and_hides_playlists_changed_here() {
+async fn library_pages() {
     let mut first = carousel(
         "Playlists",
         vec![list("VLPLlibA", "A"), list("VLPLlibB", "B")],
@@ -440,7 +440,7 @@ async fn library_reads_two_pages_once_each_and_hides_playlists_changed_here() {
 }
 
 #[tokio::test]
-async fn a_library_cut_short_is_an_error_and_one_bad_page_is_read_again() {
+async fn library_retry() {
     let page = |id: &str, next: &str| {
         let mut shelf = carousel("Songs", vec![list(id, id)]);
         shelf["musicCarouselShelfRenderer"]["continuations"] =
@@ -473,7 +473,7 @@ async fn a_library_cut_short_is_an_error_and_one_bad_page_is_read_again() {
 }
 
 #[tokio::test]
-async fn account_playlists_merge_the_library_and_its_landing_page_once_each() {
+async fn account_playlists_merged() {
     let album = card("Album", LH3, browse_ep("MPREb_u", "MUSIC_PAGE_TYPE_ALBUM"));
     let own = carousel("Playlists", vec![list("VLPLu1", "Road"), album]);
     let landing = carousel(
@@ -495,7 +495,7 @@ async fn account_playlists_merge_the_library_and_its_landing_page_once_each() {
 }
 
 #[tokio::test]
-async fn an_artist_page_that_fails_is_empty_instead_of_an_error() {
+async fn artist_page_failure() {
     let (http, _) = answering(load(ARTIST));
     let page = json!(artist_page(&ctx("", http, "en"), &l(), "UCdaft").await);
     assert_eq!(page["header"]["name"], "Daft Punk");
@@ -506,7 +506,7 @@ async fn an_artist_page_that_fails_is_empty_instead_of_an_error() {
 }
 
 #[tokio::test]
-async fn an_artist_photo_comes_from_the_page_header_alone() {
+async fn artist_photo_header() {
     let thumbs = |urls: &[(&str, u32, u32)]| {
         let all: Vec<Value> = urls
             .iter()
@@ -539,7 +539,7 @@ async fn an_artist_photo_comes_from_the_page_header_alone() {
 }
 
 #[test]
-fn an_artist_subpage_keeps_the_visitor_of_its_artist_page() {
+fn subpage_visitor() {
     let more = |id: &str, params: Option<&str>| Section {
         title: "x".into(),
         more: Some(More {
@@ -556,7 +556,7 @@ fn an_artist_subpage_keeps_the_visitor_of_its_artist_page() {
 }
 
 #[test]
-fn followed_artists_are_channels_once_each_and_a_lone_untitled_grid_takes_the_page_name() {
+fn followed_artists() {
     let a = |id: &str, kind: &str, title: &str| json!({ "id": id, "type": kind, "title": title });
     let all = [
         a("UC1", "artist", "One"),

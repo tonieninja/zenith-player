@@ -1182,7 +1182,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_concert_link_is_known_only_on_its_own_site() {
+    fn concert_link_host() {
         let concert = "https://archive.org/details/gd77-05-08.sbd";
         assert_eq!(parse_link(concert), Some(Link::Concert(concert.into())));
         assert_eq!(parse_link("https://zlo.example/archive.org/details/x"), None);
@@ -1235,7 +1235,7 @@ mod tests {
     }
 
     #[test]
-    fn history_moves_a_repeat_to_the_top() {
+    fn history_move_to_top() {
         let list = vec!["a".to_string(), "Bach".to_string()];
         assert_eq!(add_history(&list, "bach"), vec!["bach", "a"]);
     }

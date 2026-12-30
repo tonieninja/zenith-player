@@ -89,7 +89,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_sharp_edge_below_the_top_counts() {
+    fn sharp_edge() {
         let near = |got: Option<u32>, want: u32| got.is_some_and(|g| g.abs_diff(want) < 300);
         assert!(near(wall(&music(44_100, 16_000.0, 2.0), 44_100), 16_000));
         assert!(near(wall(&music(44_100, 19_000.0, 2.0), 44_100), 19_000));
@@ -115,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wav_made_from_an_mp3_gives_itself_away() {
+    fn wav_from_mp3() {
         let dir = std::env::temp_dir().join(format!("zenith-cutoff-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut x = 7u32;

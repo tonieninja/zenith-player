@@ -614,7 +614,7 @@ mod tests {
     }
 
     #[test]
-    fn covers_scale_like_the_image_library() {
+    fn resize_matches_image_crate() {
         let img = RgbImage::from_fn(97, 61, |x, y| {
             image::Rgb([(x * 2) as u8, (y * 4) as u8, (x * y % 251) as u8])
         });
@@ -637,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cover_address_cannot_reach_into_the_home_network() {
+    fn private_hosts_refused() {
         let public = |u: &str| public(&url::Url::parse(u).unwrap());
         assert!(public("https://i.scdn.co/image/1"));
         for u in [
@@ -687,7 +687,7 @@ mod tests {
     }
 
     #[test]
-    fn the_backdrop_is_blurred_and_keeps_its_color() {
+    fn backdrop_blur() {
         let cover = image::RgbImage::from_fn(240, 240, |x, _| {
             image::Rgb(if x < 120 {
                 [200, 40, 40]
@@ -711,7 +711,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_youtube_sizes_fall_back_in_order() {
+    fn size_fallback() {
         let c = candidates("https://i.ytimg.com/vi/K4DyBUG242c/hq720.jpg");
         assert_eq!(c.len(), 5);
         assert_eq!(c[2], "https://i.ytimg.com/vi/K4DyBUG242c/sddefault.jpg");
@@ -734,7 +734,7 @@ mod tests {
     }
 
     #[test]
-    fn crops_letterbox_bars_but_not_dark_frames() {
+    fn letterbox_crop() {
         let sized = |w: u32, h: u32, f: &dyn Fn(u32, u32) -> u8| {
             let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([f(x, y); 3]));
             let mut out = Vec::new();
@@ -784,7 +784,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cover_read_again_outlives_newer_unread_ones() {
+    fn lru_order() {
         let d = std::env::temp_dir().join(format!("zcover_lru_{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let week = SystemTime::now() - Duration::from_secs(7 * 86_400);
@@ -804,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cover_missing_everywhere_is_not_asked_for_again() {
+    fn missing_cover_remembered() {
         let url = "https://i.ytimg.com/vi/gone0000000/hq720.jpg";
         assert!(!missing(url));
         mark_missing(url);
@@ -813,7 +813,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tiny_file_with_a_giant_picture_is_refused() {
+    fn image_bomb() {
         let big = image::DynamicImage::new_luma8(12_000, 12_000);
         let mut png = std::io::Cursor::new(Vec::new());
         big.write_to(&mut png, image::ImageFormat::Png).unwrap();

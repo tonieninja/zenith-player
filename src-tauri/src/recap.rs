@@ -264,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn recap_counts_minutes_tops_streaks_and_new_artists() {
+    fn recap_totals() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         add(
@@ -338,7 +338,7 @@ mod tests {
     }
 
     #[test]
-    fn recap_keeps_fifty_tracks_for_the_playlist_and_five_artists() {
+    fn recap_limits() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         for i in 0..60i64 {
@@ -358,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn top_albums_skip_singles_and_know_a_track() {
+    fn top_albums() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         for (n, (id, title, album)) in [

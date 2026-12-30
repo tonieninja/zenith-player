@@ -449,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn addresses_with_and_without_a_scheme_port_and_login() {
+    fn parse_address() {
         let plain = |kind, host: &str, port| Upstream {
             kind,
             host: host.into(),
@@ -472,7 +472,7 @@ mod tests {
     }
 
     #[test]
-    fn the_password_is_hidden_and_comes_back_when_left_alone() {
+    fn password_hidden() {
         let full = "socks5://me:secret@host:1080";
         let shown = masked(full);
         assert_eq!(shown, "socks5://me:•••@host:1080");
@@ -490,7 +490,7 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_request_loses_the_host_and_the_proxy_headers() {
+    fn plain_request_headers() {
         let head = "GET http://radio.example:8000/live?x=1 HTTP/1.1\r\nHost: radio.example:8000\r\n\
                     Proxy-Connection: keep-alive\r\nConnection: keep-alive\r\nRange: bytes=0-\r\n\r\n";
         let (host, port, out) = route(head).unwrap();
@@ -537,7 +537,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn socks5_with_a_password_lets_the_server_resolve_the_name() {
+    async fn socks5_remote_dns() {
         let ok = vec![5, 0, 0, 1, 0, 0, 0, 0, 0, 0];
         let port = fake(vec![
             (vec![5, 2, 0, 2], vec![5, 2]),
@@ -551,7 +551,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn http_connect_sends_the_login_and_reports_a_wrong_one() {
+    async fn http_connect_login() {
         let hello = b"CONNECT song.example:443 HTTP/1.1\r\nHost: song.example:443\r\nProxy-Authorization: Basic bWU6cHc=\r\n\r\n";
         let go = |reply: &str| vec![(hello.to_vec(), reply.as_bytes().to_vec())];
         let mut good = go("HTTP/1.1 200 OK\r\nX: y\r\n\r\n");
@@ -564,7 +564,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn reqwest_goes_through_the_relay_but_home_addresses_stay_direct() {
+    async fn relay_skips_lan() {
         let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let to = target.local_addr().unwrap();
         tokio::spawn(async move {

@@ -1342,7 +1342,7 @@ mod tests {
     }
 
     #[test]
-    fn spots_decoys_and_tokens_that_cannot_work() {
+    fn decoys_and_bad_tokens() {
         let d = decoy_macro();
         let c = &d["message"]["body"]["macro_calls"];
         let lyr = Some(&c["track.lyrics.get"]["message"]);
@@ -1370,7 +1370,7 @@ mod tests {
     }
 
     #[test]
-    fn ranks_the_cut_of_the_same_length_first() {
+    fn same_length_first() {
         let list = search_list();
         let ranked = rank_versions(&radio_edit(), track_list(&list["message"]));
         assert_eq!(ranked[0].0["track_id"], 12);
@@ -1384,7 +1384,7 @@ mod tests {
     }
 
     #[test]
-    fn matches_a_full_credit_against_the_lead_artist() {
+    fn full_credit() {
         let q = MxmQuery {
             title: "Get Lucky (Radio Edit)".into(),
             artist: "Daft Punk, Pharrell Williams & Nile Rodgers".into(),
@@ -1402,7 +1402,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn talks_like_the_app_without_a_webview_origin() {
+    async fn request_headers() {
         let (http, log) = serve(|r| {
             assert_eq!(r.header("origin"), None);
             assert!(r.header("user-agent").unwrap().starts_with("Musixmatch/"));
@@ -1423,14 +1423,14 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn gives_up_on_a_reply_that_never_arrives() {
+    async fn reply_timeout() {
         let (http, _) = serve(|_| later(60_000, reply(200, "{}")));
         let err = mxm().lyrics(http, song()).await.unwrap_err();
         assert!(err.message().contains("timed out"), "{}", err.message());
     }
 
     #[tokio::test]
-    async fn finds_the_radio_edit_sync_when_the_matcher_returns_the_album_cut() {
+    async fn radio_edit_sync() {
         let (http, log) = serve(|r| match endpoint(r) {
             "token.get" => jreply(200, token_ok()),
             "macro.subtitles.get" => {
@@ -1455,7 +1455,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_player_call_sends_the_cleaned_title_and_the_whole_credit() {
+    async fn macro_call_params() {
         let (http, _) = serve(|r| match endpoint(r) {
             "token.get" => jreply(200, token_ok()),
             "macro.subtitles.get" => {
@@ -1507,7 +1507,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn is_not_held_back_by_what_an_older_build_saved() {
+    async fn old_pause_ignored() {
         let m = mxm();
         m.with(|st| {
             st.saved.client = "desktop".into();
@@ -1533,7 +1533,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn gives_the_web_api_another_go_when_the_saved_pause_is_nonsense() {
+    async fn bad_pause_ignored() {
         let m = mxm();
         m.with(|st| st.saved.web_down = now_ms() + 24 * 60 * 60 * 1000);
         let (http, _) = serve(|r| match host(r).as_str() {
@@ -1545,7 +1545,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn answers_a_repeated_question_without_another_request() {
+    async fn request_cache() {
         let (http, log) = serve(|r| match endpoint(r) {
             "token.get" => jreply(200, token_ok()),
             "macro.subtitles.get" => jreply(200, song_macro()),
@@ -1562,7 +1562,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn uses_the_other_host_with_the_same_token_when_the_first_is_down() {
+    async fn second_host() {
         let (http, log) = serve(|r| match (host(r).as_str(), endpoint(r)) {
             ("apic-appmobile", "token.get") => jreply(200, token_ok()),
             ("apic-appmobile", "macro.subtitles.get") => reply(502, "bad gateway"),
@@ -1584,7 +1584,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn gets_a_new_token_when_the_answer_is_the_decoy() {
+    async fn decoy_renews_token() {
         let issued = Arc::new(AtomicUsize::new(0));
         let n = issued.clone();
         let (http, _) = serve(move |r| match endpoint(r) {
@@ -1610,7 +1610,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn moves_to_the_android_app_when_ios_keeps_getting_the_decoy() {
+    async fn decoy_switches_app() {
         let (http, _) = serve(|r| match endpoint(r) {
             "token.get" => jreply(200, token_ok()),
             "macro.subtitles.get" if android(r) => jreply(200, song_macro()),
@@ -1626,7 +1626,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sits_out_a_captcha_then_tries_the_same_app_again() {
+    async fn captcha_pause() {
         let captcha = Arc::new(AtomicBool::new(true));
         let flag = captcha.clone();
         let (http, log) = serve(move |r| match endpoint(r) {
@@ -1666,7 +1666,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn renews_the_token_once_when_the_api_says_renew() {
+    async fn token_renewal() {
         let m = mxm();
         m.with(|st| {
             st.saved.tokens.insert(
@@ -1697,7 +1697,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn never_accepts_a_wrong_song_from_the_matcher() {
+    async fn wrong_song_rejected() {
         let (http, log) = serve(|r| match endpoint(r) {
             "token.get" => jreply(200, token_ok()),
             "macro.subtitles.get" => jreply(200, song_macro()),
@@ -1735,7 +1735,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_build_id_and_orders_the_bundles() {
+    fn build_id_and_bundles() {
         let html = r#"<script src="https://s.mxmcdn.net/mxm-com/prod/1.43.0/_next/static/chunks/0a3swv2oz8k_v.js"></script><script src="/_next/static/chunks/pages/_app-1.js"></script>"#;
         assert_eq!(build_id(html), "1.43.0");
         let urls = collect_bundle_urls(html);
@@ -1747,7 +1747,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_web_api_is_the_last_resort_and_caches_the_secret_per_build() {
+    async fn web_api_secret_cache() {
         let secret = "fixture-secret-123";
         let payload: String = base64::engine::general_purpose::STANDARD
             .encode(secret)
@@ -1801,7 +1801,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reports_both_sides_then_leaves_the_web_api_alone_after_two_failures() {
+    async fn web_api_disabled_after_failures() {
         let (http, log) = serve(|r| match host(r).as_str() {
             "apic" | "apic-appmobile" => jreply(200, token_zero()),
             _ => reply(503, ""),
@@ -1829,7 +1829,7 @@ mod tests {
     }
 
     #[test]
-    fn state_round_trips_through_the_encrypted_file() {
+    fn encrypted_state() {
         let dir = std::env::temp_dir().join(format!("zenith-mxm-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("musixmatch.bin");

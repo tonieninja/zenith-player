@@ -149,7 +149,7 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
-    fn every_file_is_read_and_an_unknown_language_is_english() {
+    fn unknown_language_falls_back() {
         for (lang, ..) in FILES {
             let text = std::fs::read_to_string(format!("../locales/{lang}.json")).unwrap();
             let own: HashMap<String, String> = serde_json::from_str(&text).expect(lang);

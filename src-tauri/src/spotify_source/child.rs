@@ -177,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn the_best_ogg_file_wins_also_from_another_release() {
+    fn best_ogg() {
         use Format::*;
         let mut t = track(1, &[(MP3_320, 1), (OGG_VORBIS_160, 2), (OGG_VORBIS_320, 3)]);
         assert_eq!(best(&t).unwrap().1, FileId([3; 20]));

@@ -268,7 +268,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_custom_server_address_is_kept_clean_or_refused() {
+    fn custom_server_url() {
         assert_eq!(normalize_api(""), Ok(String::new()));
         assert_eq!(
             normalize_api(" https://api.listenbrainz.org/1/ "),
@@ -296,7 +296,7 @@ mod tests {
     }
 
     #[test]
-    fn single_listens_carry_a_timestamp_and_playing_now_does_not() {
+    fn listen_payload() {
         let t = Listen {
             duration: Some(200),
             timestamp: Some(1_700_000_000),

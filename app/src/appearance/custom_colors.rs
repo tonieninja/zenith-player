@@ -405,7 +405,7 @@ pub fn press(id: &str, which: i32) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn of_two_equal_themes_only_the_chosen_one_is_worn() {
+    fn equal_themes_single_active() {
         let look = |name: &str| super::Look {
             name: name.into(),
             skin: String::new(),
@@ -420,7 +420,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shared_theme_may_carry_a_panel_tint() {
+    fn shared_theme_panel_tint() {
         let with = |tint: &str| format!(r##"{{"name":"A","primary":"#112233","secondary":"#445566"{tint}}}"##);
         let tint = |t: &str| super::pasted(&with(t)).map(|l| l.tint);
         assert_eq!(tint("").as_deref(), Some(""));

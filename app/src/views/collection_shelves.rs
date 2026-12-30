@@ -206,7 +206,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_shelf_shows_one_page_of_cards_and_knows_when_it_ends() {
+    fn shelf_paging() {
         let items: Vec<Value> = (0..10).map(|n| json!({ "id": n.to_string(), "title": "x" })).collect();
         let mut r = Row::of(&json!({ "title": "Other versions", "items": items }));
         assert!(r.shown().is_empty() && !r.shelf().can_next);

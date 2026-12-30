@@ -277,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn lrclib_gets_word_times_only_when_every_line_is_timed() {
+    fn lrclib_enhanced_lrc() {
         let track = json!({ "title": "It's", "artist": "A: B", "durationSec": 10.4 });
         let mut rows = vec![
             row("Don't stop now", 1.5, &[1.5, 2.0, 2.75]),
@@ -300,7 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fixed_line_loses_its_time_and_the_rest_keep_theirs() {
+    fn edit_clears_line_time() {
         let old = vec![row("a", 1.0, &[]), row("b", 2.0, &[]), row("a", 3.0, &[])];
         let new = retext(&old, "a\nB\n\na\nc");
         let times: Vec<_> = new.iter().map(|r| r.time).collect();
@@ -310,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn the_challenge_answer_is_below_the_target() {
+    fn challenge_answer() {
         use sha2::{Digest, Sha256};
         let target =
             hex("00FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF").unwrap();

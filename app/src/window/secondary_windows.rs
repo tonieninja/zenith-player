@@ -161,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn the_place_is_known_before_the_window_is_visible() {
+    fn place_before_show() {
         let log = Rc::new(RefCell::new(Vec::new()));
         slint::platform::set_platform(Box::new(FakePlatform(log.clone()))).unwrap();
         let m = crate::ui::MiniWindow::new().unwrap();

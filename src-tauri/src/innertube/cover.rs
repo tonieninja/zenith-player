@@ -166,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn crops_the_middle_to_a_square_and_shrinks_it() {
+    fn square_crop() {
         let out = image::load_from_memory(&square(&picture(3000, 1500)).unwrap())
             .unwrap()
             .to_rgb8();
@@ -179,7 +179,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sends_the_picture_in_two_steps_and_returns_its_id() {
+    async fn two_step_upload() {
         type Seen = Arc<Mutex<Vec<(String, String, usize)>>>;
         let seen: Seen = Arc::default();
         let log = seen.clone();
@@ -222,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_new_cover_from_the_answer() {
+    fn new_cover_url() {
         let data = json!({ "newHeader": { "musicEditablePlaylistDetailHeaderRenderer": { "header": {
             "musicResponsiveHeaderRenderer": { "thumbnail": { "musicThumbnailRenderer": { "thumbnail": {
                 "thumbnails": [{ "url": "mała", "width": 60 }, { "url": "duża", "width": 544 }]

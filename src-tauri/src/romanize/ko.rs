@@ -331,7 +331,7 @@ mod tests {
     use super::romanize;
 
     #[test]
-    fn words_are_written_the_way_they_are_said() {
+    fn pronunciation() {
         for (text, want) in [
             ("안녕하세요", "annyeonghaseyo"),
             ("사랑해요", "saranghaeyo"),

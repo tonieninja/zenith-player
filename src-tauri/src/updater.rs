@@ -716,7 +716,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_newer_build_for_this_install_is_offered() {
+    fn newer_build_only() {
         let key = "windows-x86_64-nsis";
         let p = offer(manifest("5.0.1"), "5.0.0", key).unwrap();
         assert_eq!(p.published, Some(1_796_597_802));
@@ -731,7 +731,7 @@ mod tests {
     }
 
     #[test]
-    fn the_newer_of_the_two_channels_wins_and_one_silent_feed_is_not_enough() {
+    fn two_channels() {
         let p = |v: &str| offer(manifest(v), "5.0.0", "windows-x86_64-nsis");
         let v = |r: Found| r.map(|p| p.map(|p| p.version));
         let some = |s: &str| Ok(Some(s.to_string()));
@@ -752,7 +752,7 @@ mod tests {
     }
 
     #[test]
-    fn keys_match_the_ones_in_latest_json() {
+    fn latest_json_keys() {
         let k = |kind, arch| key(kind, arch).unwrap_or_default();
         assert_eq!(k(Kind::Nsis, "x86_64"), "windows-x86_64-nsis");
         assert_eq!(k(Kind::Portable, "x86"), "windows-i686-portable");
@@ -763,7 +763,7 @@ mod tests {
     }
 
     #[test]
-    fn a_32_bit_copy_moves_to_x64_only_where_it_can() {
+    fn x86_to_x64() {
         let x64 = Some("AMD64");
         assert_eq!(arch_for(Kind::Nsis, "x86", x64, false), "x86_64");
         assert_eq!(arch_for(Kind::Portable, "x86", x64, false), "x86_64");
@@ -775,7 +775,7 @@ mod tests {
     }
 
     #[test]
-    fn a_signature_is_bound_to_its_version() {
+    fn signed_version() {
         assert!(signature(SIG_4102, "4.10.2").is_ok());
         assert!(
             signature(SIG_4102, "5.0.1").is_err(),
@@ -791,7 +791,7 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "downloads a release"]
-    async fn live_the_released_package_passes_the_signature() {
+    async fn live_release_signature() {
         use futures_util::StreamExt;
         let url = "https://github.com/tonieninja/zenith-player/releases/download/v4.10.2/Zenith_4.10.2_x64-setup.exe";
         let sig = signature(SIG_4102, "4.10.2").unwrap();
@@ -808,7 +808,7 @@ mod tests {
     }
 
     #[test]
-    fn the_package_type_comes_from_the_bundler_mark() {
+    fn bundle_type() {
         if cfg!(target_os = "macos") {
             let app = Path::new("/Applications/Zenith.app/Contents/MacOS/zenith-player");
             assert_eq!(kind_of("UNK", app), Kind::Mac);
@@ -826,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn the_installer_reopens_zenith_only_after_a_restart_for_the_update() {
+    fn installer_restart() {
         let quiet = installer_script(Kind::Nsis, 7, false);
         assert!(quiet.starts_with("Wait-Process -Id 7 ") && quiet.ends_with("'/S','/UPDATE'"));
         let back = installer_script(Kind::Nsis, 7, true);
@@ -841,7 +841,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_install_tells_why_after_the_next_start() {
+    fn failed_install_reason() {
         let why = |tried: &str| unfinished(tried, "5.0.1");
         assert_eq!(why(""), None);
         assert_eq!(
@@ -868,7 +868,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn the_elevated_script_keeps_the_reason_and_always_reopens_zenith() {
+    fn elevated_script() {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("zenith-pkexec-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -911,7 +911,7 @@ mod tests {
     }
 
     #[test]
-    fn scoop_is_recognised_by_its_apps_and_shims_folders() {
+    fn scoop_folders() {
         let root = std::env::temp_dir().join(format!("zenith-scoop5-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let exe = root.join("Apps/zenith/current/zenith-player.exe");
@@ -925,7 +925,7 @@ mod tests {
     }
 
     #[test]
-    fn swap_puts_the_new_file_in_place_and_a_changed_one_is_refused() {
+    fn swap_file() {
         let dir = std::env::temp_dir().join(format!("zenith-swap5-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -946,7 +946,7 @@ mod tests {
     }
 
     #[test]
-    fn the_mac_script_puts_the_old_app_back_when_the_move_fails() {
+    fn mac_script_rollback() {
         let s = swap_script(Path::new("/A/It's.app"), Path::new("/n"), Path::new("/o"));
         assert!(s.contains(r"mv '/A/It'\''s.app' '/o' && "));
         assert!(s.contains(r"|| { mv '/o' '/A/It'\''s.app'; exit 1; }"));

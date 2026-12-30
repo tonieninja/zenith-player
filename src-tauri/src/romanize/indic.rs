@@ -306,7 +306,7 @@ mod tests {
     use super::latin;
 
     #[test]
-    fn common_words_read_the_way_people_write_them() {
+    fn common_words() {
         for (text, want) in [
             ("तुम ही हो", "tum hi ho"),
             ("ज़िंदगी प्यार", "zindagi pyaar"),

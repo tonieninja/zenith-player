@@ -574,7 +574,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_song_is_offered_only_places_other_than_its_own() {
+    fn offered_targets() {
         assert_eq!(places(4, 0), [("moveDown", 2), ("moveBottom", 4)]);
         assert_eq!(places(4, 2), [("moveTop", 0), ("moveUp", 1), ("moveDown", 4)]);
         assert_eq!(places(4, 3), [("moveTop", 0), ("moveUp", 2)]);
@@ -582,7 +582,7 @@ mod tests {
     }
 
     #[test]
-    fn links_and_names_follow_track_link_and_open_track_artist() {
+    fn link_and_artist_names() {
         assert_eq!(link("abc-_123456", None), "https://music.youtube.com/watch?v=abc-_123456");
         assert_eq!(link("abc-_123456", Some(75.9)), "https://music.youtube.com/watch?v=abc-_123456&t=75");
         assert_eq!(link("abc-_123456", Some(0.4)), "https://music.youtube.com/watch?v=abc-_123456");

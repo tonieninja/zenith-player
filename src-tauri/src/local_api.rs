@@ -484,7 +484,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_event_stream_opens_with_the_key_and_ends_with_a_new_token() {
+    async fn event_stream_auth() {
         let _turn = TURN.lock().await;
         serve_with("first");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -515,7 +515,7 @@ mod tests {
     }
 
     #[test]
-    fn every_documented_command_is_accepted_and_has_a_handler() {
+    fn documented_commands() {
         let docs = include_str!("../../docs/LOCAL-API.md");
         let window = include_str!("../../app/src/integrations/phone_remote.rs");
         let engine = include_str!("native_audio/headless/remote.rs");
@@ -532,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn auth_needs_local_host_origin_and_token() {
+    fn auth_checks() {
         let _turn = TURN.blocking_lock();
         serve_with(&"a".repeat(64));
         let good = format!("Bearer {}", "a".repeat(64));
@@ -572,7 +572,7 @@ mod tests {
     }
 
     #[test]
-    fn events_skip_the_running_clock_but_not_a_seek() {
+    fn event_filter() {
         let at = |position: f64, playing: bool, title: &str| json!({ "position": position, "playing": playing, "track": { "title": title } });
         let after = Duration::from_secs(10);
         let old = at(5.0, true, "A");
@@ -588,7 +588,7 @@ mod tests {
     }
 
     #[test]
-    fn mcp_answers_requests_and_skips_notifications() {
+    fn mcp_requests() {
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();

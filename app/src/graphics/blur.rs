@@ -123,7 +123,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn columns_at_once_give_the_same_pixels() {
+    fn column_batch_same_pixels() {
         let (w, h) = (37, 21);
         let img: Vec<f32> = (0..w * h).map(|i| (i * 7919 % 256) as f32).collect();
         let mut turned = vec![0.0; w * h];
@@ -138,7 +138,7 @@ mod tests {
     }
 
     #[test]
-    fn blur_keeps_energy_and_spreads_like_gauss() {
+    fn blur_matches_gauss() {
         let (w, h) = (101, 101);
         let mut img = vec![0.0; w * h];
         img[50 * w + 50] = 1.0;

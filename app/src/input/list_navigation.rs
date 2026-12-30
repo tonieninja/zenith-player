@@ -382,14 +382,14 @@ mod tests {
     use i_slint_core::lengths::{LogicalPoint, LogicalSize};
 
     #[test]
-    fn a_shelf_turns_by_whole_pages() {
+    fn shelf_page_step() {
         assert_eq!(turn(0, 1, 5, 20), 5);
         assert_eq!((turn(10, 1, 5, 17), turn(12, -1, 5, 17), turn(3, -1, 5, 17)), (12, 7, 0));
         assert_eq!((turn(0, 1, 5, 4), turn(0, 1, 0, 3)), (0, 1), "krótka półka i półka przed układem");
     }
 
     #[test]
-    fn a_list_starts_over_only_without_common_rows() {
+    fn reset_without_common_rows() {
         assert!(apart((0, 0), (0, 14)), "otwarcie");
         assert!(apart((0, 14), (14, 30)) && apart((900, 930), (0, 14)), "skok");
         assert!(!apart((0, 14), (13, 30)) && !apart((13, 30), (0, 14)), "przewinięcie");
@@ -397,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_window_keeps_the_rows_it_shares() {
+    fn moved_window_shared_rows() {
         for (from, to) in [(3, 9), (0, 6), (2, 4), (20, 26), (5, 5), (4, 12)] {
             let m = VecModel::from((3..9).collect::<Vec<_>>());
             sync(&m, (from..to).collect());
@@ -406,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn arrows_go_to_the_next_row_and_the_nearest_card() {
+    fn arrow_targets() {
         let r = |x: f32, y: f32| LogicalRect::new(LogicalPoint::new(x, y), LogicalSize::new(100.0, 50.0));
         let mut all = vec![r(0.0, 0.0), r(110.0, 0.0), r(220.0, 0.0), r(0.0, 80.0), r(110.0, 80.0)];
         all.push(LogicalRect::new(LogicalPoint::new(0.0, 140.0), LogicalSize::new(320.0, 50.0)));

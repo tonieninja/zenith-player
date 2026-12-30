@@ -255,7 +255,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_chosen_channel_shows_as_picked() {
+    fn picked_channel() {
         let place = |id: &str| dv::Place { guild: "1".into(), id: id.into(), name: format!("S: {id}"), bitrate: 64_000 };
         ST.with(|s| s.borrow_mut().places = Some(vec![place("5"), place("6")]));
         assert!(choose("discord-voice:channel", "1"));

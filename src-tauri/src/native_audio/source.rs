@@ -681,7 +681,7 @@ pub(super) mod tests {
     use super::*;
 
     #[test]
-    fn reader_seeks_and_reads_from_memory() {
+    fn memory_reader() {
         let b = Buf::from_bytes((0u8..=255).collect(), "audio/webm");
         let mut r = Reader::new(b.clone());
         let mut x = [0u8; 4];
@@ -709,7 +709,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn interrupt_wakes_only_a_waiting_read() {
+    fn interrupt_waiting_read() {
         let b = Arc::new(Buf::default());
         let b2 = b.clone();
         let t = std::thread::spawn(move || b2.read_at(0, &mut [0u8; 4]));
@@ -769,7 +769,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_station_that_hangs_up_is_called_again_and_a_song_just_ends() {
+    fn station_reconnect() {
         use std::io::{BufRead, BufReader, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let at = l.local_addr().unwrap();
@@ -795,7 +795,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn far_read_jumps_instead_of_waiting() {
+    fn far_read() {
         let body: Vec<u8> = (0..4_000_000u32).map(|i| (i % 251) as u8).collect();
         let url = slow_server(body.clone());
         let b = open(&url);
@@ -819,7 +819,7 @@ pub(super) mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_spotify_file_decodes_and_never_lies_open_on_disk() {
+    async fn spotify_file() {
         use crate::spotify_source as spotify;
         let _one = spotify::tests::ONE.lock().await;
         let plain = include_bytes!("../../tests/fixtures/surround51.ogg").to_vec();
@@ -861,7 +861,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn fork_reads_on_after_the_original_is_cancelled() {
+    fn fork_after_cancel() {
         let body: Vec<u8> = (0..300_000u32).map(|i| (i % 239) as u8).collect();
         let b = Buf::from_bytes(body.clone(), "audio/webm");
         let f = b.fork().unwrap();
@@ -879,7 +879,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn spooled_download_reads_back_from_disk() {
+    fn spooled_download() {
         let dir = std::env::temp_dir().join(format!("zspool-{}", std::process::id()));
         set_spool_dir(dir.clone());
         let body: Vec<u8> = (0..1_500_000u32).map(|i| (i % 241) as u8).collect();

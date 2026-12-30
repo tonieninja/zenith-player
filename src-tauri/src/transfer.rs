@@ -240,7 +240,7 @@ mod tests {
     }
 
     #[test]
-    fn the_account_archive_gives_liked_songs_first_and_then_playlists() {
+    fn account_archive() {
         let dir = std::env::temp_dir().join(format!("zenith-spotify-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("my_spotify_data.zip");
@@ -273,7 +273,7 @@ mod tests {
     }
 
     #[test]
-    fn a_table_keeps_the_order_quotes_and_lengths() {
+    fn csv_table() {
         let text = "\u{feff}Track URI,Track Name,Artist Name(s),Duration (ms)\r\n\
                     u,\"Say \"\"Hi\"\", you\",Ann;Bob,215400\r\nu,,Nobody,1\r\nu,Last,Cleo,";
         let l = &from_csv("x/Liked_Songs.csv", text)[0];
@@ -302,7 +302,7 @@ mod tests {
     }
 
     #[test]
-    fn one_table_may_hold_many_playlists() {
+    fn csv_playlists() {
         let text = "Track name,Artist name,Album,Playlist name,Type\n\
                     A,Ann,,Run,Playlist\nB,Bob,,Liked Songs,Favorite\nC,Cleo,,Run,Playlist\n";
         let lists = from_csv("My Spotify Library.csv", text);

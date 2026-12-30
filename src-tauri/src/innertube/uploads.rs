@@ -241,7 +241,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn files_go_one_by_one_and_only_to_the_same_server() {
+    async fn upload_queue() {
         let dir = std::env::temp_dir().join(format!("zenith-uploads-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let put = |name: &str, body: &[u8]| {

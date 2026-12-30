@@ -777,7 +777,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clock_fields_and_numbers_parse_like_the_web_dialogs() {
+    fn parse_clock_and_numbers() {
         assert_eq!(parse_clock(""), Ok(None));
         assert_eq!(parse_clock(" 1:05 "), Ok(Some(65.0)));
         assert_eq!(parse_clock("1:02:05"), Ok(Some(3725.0)));
@@ -794,7 +794,7 @@ mod tests {
     }
 
     #[test]
-    fn tags_of_many_songs_keep_what_only_one_of_them_has() {
+    fn bulk_tags_keep_unique() {
         let v = |s: &str| s.chars().map(String::from).collect::<Vec<_>>();
         let both = common(vec![v("abc"), v("cab"), v("xba")]);
         assert_eq!(both, v("ab"));

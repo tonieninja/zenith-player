@@ -292,7 +292,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_fresh_square_cover_takes_off() {
+    fn takeoff_needs_fresh_square() {
         assert!(square([0.0, 0.0, 173.0, 173.0]));
         assert!(!square([0.0, 0.0, 280.0, 157.5]), "kadr teledysku");
         assert!(!square([0.0; 4]), "strona bez ułożonej okładki");
@@ -301,7 +301,7 @@ mod tests {
     }
 
     #[test]
-    fn a_small_cover_does_not_fly_but_stands_on_the_new_page_once() {
+    fn small_cover_no_flight() {
         let img = Image::from_rgb8(slint::SharedPixelBuffer::new(44, 44));
         take(img.clone(), [0.0; 4], String::new());
         assert!(ST.with_borrow(|s| s.taken.is_none()));
@@ -313,7 +313,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn a_wide_thumbnail_flies_as_its_middle_square() {
+    fn wide_thumbnail_center_square() {
         let px: Vec<u32> = (0..8).collect();
         let cut = |w, h| layers::middle(&px, w, h).0.copied().collect::<Vec<_>>();
         assert_eq!(cut(4, 2), [1, 2, 5, 6]);

@@ -396,7 +396,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seek_steps_count_from_the_moving_position_and_stop_at_zero() {
+    fn seek_steps() {
         PLAYING.store(false, Ordering::SeqCst);
         *CLOCK.lock().unwrap() = Some((42.0, Instant::now(), 1.0));
         assert_eq!(seek_by(SeekDirection::Forward, SEEK_STEP), "seek:52");
@@ -412,7 +412,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn media_panel_jobs_keep_their_order() {
+    fn job_order() {
         let (tx, rx) = std::sync::mpsc::channel();
         for i in 0..200 {
             let tx = tx.clone();
@@ -425,7 +425,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     #[ignore = "na chwilę dodaje wpis do panelu multimediów"]
-    fn media_panel_shows_a_session_made_beside_the_window_thread() {
+    fn live_session() {
         use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Manager;
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             DispatchMessageW, PeekMessageW, PM_REMOVE,
@@ -475,7 +475,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn media_panel_reads_the_cover_from_its_file() {
+    fn cover_from_file() {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             DispatchMessageW, PeekMessageW, PM_REMOVE,
         };
@@ -510,7 +510,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn smtc_repeat_modes_match_the_app_loop_modes() {
+    fn repeat_modes() {
         for m in ["off", "one", "all"] {
             assert_eq!(more::repeat_action(more::repeat_of(m)), format!("loop:{m}"));
         }

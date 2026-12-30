@@ -61,7 +61,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_changed_lists_are_kept_and_old_text_still_reads() {
+    fn stores_changed_lists_only() {
         let mut all: All = serde_json::from_str(r#"{"a":{"by":"title","desc":true},"b":{"grid":true}}"#).unwrap();
         assert_eq!(all["a"], Saved { by: "title".into(), desc: true, grid: false });
         set(&mut all, "a", Saved::default());

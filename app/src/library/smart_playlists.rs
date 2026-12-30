@@ -469,7 +469,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_language_names_genres_tempos_and_periods() {
+    fn all_languages_have_labels() {
         for (lang, _) in PERIODS {
             assert_eq!(words("smartGenres", lang).len(), GENRES.len(), "{lang}");
             assert_eq!(words("smartTempos", lang).len(), TEMPOS.len(), "{lang}");
@@ -484,7 +484,7 @@ mod tests {
     }
 
     #[test]
-    fn typed_fields_become_a_rule_and_come_back() {
+    fn fields_to_rule_roundtrip() {
         let mut rule = json!({ "pick": "added", "days": 0, "bpm": null, "genre": null, "limit": 50, "noSkips": true });
         let mut texts = vec![String::new(); LABELS.len()];
         typed_into(&mut rule, &texts);

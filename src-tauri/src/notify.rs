@@ -358,7 +358,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_notification_per_song_and_none_for_the_one_already_playing() {
+    fn one_per_song() {
         let mut last = String::new();
         assert!(!is_new(&mut last, "First", "Band"));
         assert!(!is_new(&mut last, "First", "Band"));

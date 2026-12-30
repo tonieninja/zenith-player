@@ -83,7 +83,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_file_beside_the_song_wins_over_its_tags_and_keeps_its_timing() {
+    fn lrc_beside_song() {
         let dir = std::env::temp_dir().join(format!("zk-own-lyrics-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let song = dir.join("Tester - Song.mp3");
@@ -109,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_encodings_lrc_files_come_in() {
+    fn lrc_encodings() {
         let utf16: Vec<u8> = [0xfeff]
             .into_iter()
             .chain("Zażółć".encode_utf16())

@@ -325,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn two_rows_fill_one_after_another_like_the_web() {
+    fn two_row_fill() {
         let rows = rows(
             &[[0.0, 300.0, 0.0, 36.0], [0.0, 100.0, 36.0, 72.0]],
             300.0,
@@ -346,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn curve_starts_from_the_playing_position() {
+    fn curve_from_position() {
         let frames = row_frames(&[(0.0, 0.0), (2.0, 1.0), (4.0, 3.0)], 4.0, 0.0, 3.0);
         let value = |p: f32| 10.0 + 100.0 * p;
         let (now, parts) = curve(&frames, 4.0, 1.0, 1.0, value);
@@ -372,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn the_edge_hits_every_word_on_time_and_never_jumps_in_speed_or_goes_back() {
+    fn edge_hits_words_monotonic() {
         let marks = [(0.0, 0.0), (0.3, 10.0), (1.4, 60.0), (2.0, 80.0), (2.6, 80.0), (3.0, 100.0)];
         let frames = row_frames(&marks, 3.0, 0.0, 100.0);
         let at = |t: f64| f64::from(part_at(&frames, 3.0, t)) * 100.0;
@@ -389,7 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn long_syllables_swell_and_short_ones_stay() {
+    fn swell_long_syllables() {
         let row = Row { x: 4.0, w: 200.0, y0: 0.0, y1: 30.0, at: 100.0 };
         let marks = [(0.0, 90.0), (1.5, 120.0), (2.0, 160.0), (3.5, 200.0), (9.5, 240.0)];
         let all = swells(&marks, &row, 60.0);
@@ -401,14 +401,14 @@ mod tests {
     }
 
     #[test]
-    fn a_growing_word_leaves_the_gaps_next_to_it() {
+    fn swell_keeps_gaps() {
         let side = |w: f32| lift(w, 40.0) * w / 2.0;
         assert_eq!(lift(40.0, 40.0), 0.05);
         assert!([40.0, 80.0, 160.0, 200.0].iter().all(|&w| side(w) <= 0.045 * 40.0 + 1e-3));
     }
 
     #[test]
-    fn the_rest_of_the_tile_covers_everything_but_the_cuts() {
+    fn tile_rest_rects() {
         let cuts = [[10.0, 0.0, 20.0, 30.0], [40.0, 0.0, 60.0, 30.0], [0.0, 30.0, 5.0, 60.0]];
         let rest = outside(&cuts, 100.0, 80.0);
         let area = |r: &[f32; 4]| (r[2] - r[0]) * (r[3] - r[1]);
@@ -417,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn a_break_becomes_three_dots_until_the_next_line() {
+    fn break_dots() {
         let line = |t: f64, s: &str| (t, s.to_string(), Vec::new());
         let all = with_breaks(vec![line(6.0, "raz"), line(9.0, "♪"), line(18.0, "dwa")]);
         assert_eq!(all.iter().map(|l| (l.0, l.1.as_str())).collect::<Vec<_>>(), [
@@ -432,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn a_line_before_a_solo_fills_at_the_pace_of_the_song() {
+    fn line_before_solo_pace() {
         let at = [0.0, 2.0, 4.0, 6.0, 8.0, 30.0];
         let lines: Vec<Line> = at.iter().map(|&t| (t, "dwadzieścia znaków!!".into(), Vec::new())).collect();
         let t = timings(&lines);

@@ -730,7 +730,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_layer_is_as_big_as_its_ink() {
+    fn layer_size_from_ink() {
         let px = [0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         assert_eq!(inked(&px, 4), (2, 1));
         assert_eq!(inked(&[0; 12], 4), (1, 1));

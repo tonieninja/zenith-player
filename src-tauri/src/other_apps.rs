@@ -397,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn limusic_gives_playlists_plays_and_switches() {
+    fn limusic_import() {
         let (_home, d) = home("limusic");
         put(&d, "com.limusic.desktop/x", "");
         let c = Connection::open(d.data.join("com.limusic.desktop/limusic.sqlite")).unwrap();
@@ -449,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn aeri_gives_offline_playlists_downloads_and_plays() {
+    fn aeri_import() {
         let (_home, d) = home("aeri");
         let song = |id: &str| {
             json!({ "id": id, "title": id, "artists": [{ "name": "Ann", "id": null }, { "name": "Bob" }],

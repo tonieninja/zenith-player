@@ -115,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn chapters_of_the_author_and_the_heatmap_are_read() {
+    fn chapters_and_heatmap() {
         let bar = json!([
             { "key": "AUTO_CHAPTERS", "value": { "chapters": [chapter("Auto", 0)] } },
             { "key": "DESCRIPTION_CHAPTERS", "value": { "chapters": [chapter("Intro ", 0), chapter("Second", 194_000)] } }

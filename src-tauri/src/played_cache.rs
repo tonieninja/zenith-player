@@ -193,7 +193,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_played_song_comes_back_in_the_same_or_better_quality() {
+    fn quality_match() {
         let dir = std::env::temp_dir().join(format!("zenith-heard-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let s = Shelf::open(dir.clone()).unwrap();

@@ -2968,13 +2968,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_text_size_of_windows_picks_the_nearest_zoom() {
+    fn zoom_from_text_scale() {
         let got = [100, 104, 110, 120, 140, 225].map(zoom_for);
         assert_eq!(got, [1.0, 1.0, 1.1, 1.25, 1.5, 1.5]);
     }
 
     #[test]
-    fn search_ignores_accents_and_finds_words_inside() {
+    fn search_matching() {
         let t = search_text(&["Wyłącznik czasowy".into(), "Crossfade".into()]);
         assert!(matches(&t, &words("wylacz")));
         assert!(matches(&t, &words("fade")));
@@ -2987,7 +2987,7 @@ mod tests {
     }
 
     #[test]
-    fn only_new_and_moved_rows_are_built_again() {
+    fn rebuild_changed_rows() {
         let rows = |ids: &str| -> Vec<SetRow> {
             let items = || ModelRc::new(VecModel::from(vec![SetItem::default()]));
             ids.chars().map(|c| SetRow { id: c.to_string().into(), items: items(), ..Default::default() }).collect()
@@ -3009,7 +3009,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shorter_list_stays_the_same_model() {
+    fn shrink_keeps_model() {
         let live = ModelRc::new(VecModel::from(vec![1, 2, 3]));
         let mut new = ModelRc::new(VecModel::from(vec![1, 3]));
         reuse(&live, &mut new);

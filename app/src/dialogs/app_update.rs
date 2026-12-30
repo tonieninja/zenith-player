@@ -381,7 +381,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_note_opens_with_its_first_sentence() {
+    fn note_first_sentence() {
         let n = note("less memory. The column shows 15 MB. It was 28");
         assert_eq!((n.lead.as_str(), n.text.as_str()), ("Less memory", "The column shows 15 MB. It was 28"));
         let n = note("Undo works.");

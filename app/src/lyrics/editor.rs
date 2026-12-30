@@ -499,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn taps_time_the_lines_one_after_another() {
+    fn tap_timing() {
         let mut s = st(false);
         for t in [1.0, 2.0, 3.0] {
             s.tap(t);
@@ -514,7 +514,7 @@ mod tests {
     }
 
     #[test]
-    fn cleared_times_come_back_only_to_the_same_words() {
+    fn undo_clear_same_text_only() {
         let mut s = st(false);
         s.tap(1.0);
         let was = s.rows.clone();

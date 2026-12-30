@@ -277,7 +277,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_page_decides_what_a_token_belongs_to() {
+    fn token_binding() {
         let page = |f: &str| format!(r#""serializedExperimentFlags":"a=1\u0026{f}""#);
         let on = r"html5_generate_content_po_token\u003dtrue\u0026b=1";
         let off = page(&on.replace("true", "false"));
@@ -295,7 +295,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_refusal_changes_only_a_guess() {
+    fn refusal_updates_guess() {
         refused("guessed");
         assert_eq!(owner("song", "guessed"), "guessed");
         refused("guessed");
@@ -307,7 +307,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_long_download_keeps_a_short_list() {
+    fn download_list_limit() {
         let mut all = Tokens::new();
         for n in 0..500 {
             add(&mut all, &n.to_string(), "tok".into(), 1000 + n);
@@ -317,7 +317,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_token_serves_its_own_id_until_it_gets_old() {
+    fn token_expiry() {
         let all = Tokens::from([(key("guest"), ("tok".to_string(), 1000))]);
         assert_eq!(find(&all, "guest", 1500, 600).as_deref(), Some("tok"));
         assert_eq!(find(&all, "guest", 1600, 600), None);
@@ -327,14 +327,14 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_kept_token_works_while_the_page_is_off() {
+    async fn kept_token() {
         let run = async { (ready(), mint("kept-token-test").await) };
         let got = with_tokens(&[("kept-token-test", "tok")], run).await;
         assert_eq!(got, (false, Some("tok".into())));
     }
 
     #[test]
-    fn a_page_without_the_client_ends_the_run() {
+    fn page_without_client() {
         let ids = ["a".to_string(), "b".to_string()];
         let said = "{\"e\":\"webpo client missing\"}\n{\"i\":1,\"t\":\"x\"}\n";
         assert_eq!(read(said.as_bytes(), &ids), Ok(0));

@@ -1348,7 +1348,7 @@ fn pick_alternates(
 #[cfg(test)]
 mod tests {
     #[test]
-    fn two_slow_premium_starts_pause_it_for_a_while_not_for_the_session() {
+    fn slow_premium_pause() {
         use super::{note_premium, premium_paused, PREMIUM_PAUSE};
         let t = 1_000_000;
         note_premium(false, t);
@@ -1364,7 +1364,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_cut_address_is_dropped() {
+    fn cut_address() {
         use super::*;
         let (id, url) = ("cutcutcut01", "https://x.googlevideo.com/a");
         let kept = (url.to_string(), String::new(), 1, Tier::High);
@@ -1376,7 +1376,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_that_used_to_hold_premium_back_does_it_now() {
+    fn old_premium_blocks() {
         use super::*;
         let a = Auth {
             cookie: "SAPISID=premium-test".into(),
@@ -1529,7 +1529,7 @@ mod tests {
     }
 
     #[test]
-    fn alternates_match_length_and_prefer_topic() {
+    fn alternates() {
         let found = vec![
             (
                 "aaaaaaaaaaa".to_string(),
@@ -1627,7 +1627,7 @@ mod tests {
     }
 
     #[test]
-    fn a_youtube_verdict_beats_an_old_network_error() {
+    fn verdict_over_network_error() {
         use super::reported_failure;
         assert_eq!(
             reported_failure(Some("age"), false, 1000, 1010),

@@ -1082,7 +1082,7 @@ mod tests {
     }
 
     #[test]
-    fn a_busy_connection_is_passed_over() {
+    fn busy_connection() {
         let [a, b, c] = ['a', 'b', 'c'].map(Mutex::new);
         let pick = || *idle(&a, [Some(&b), Some(&c)]);
         assert_eq!(pick(), 'a');
@@ -1093,7 +1093,7 @@ mod tests {
     }
 
     #[test]
-    fn a_full_disk_or_a_read_only_file_is_worth_a_word() {
+    fn disk_errors_reported() {
         let c = mem();
         c.execute_batch("CREATE TABLE t(a TEXT); PRAGMA max_page_count=1;")
             .unwrap();
@@ -1105,7 +1105,7 @@ mod tests {
     }
 
     #[test]
-    fn own_plays_count_every_release_of_a_song_but_not_skips() {
+    fn plays_across_releases() {
         let c = mem();
         play(&c, "a", "Song", "Band", 10, false);
         play(&c, "b", "Song (Live)", "Band & Friend", 30, false);
@@ -1134,7 +1134,7 @@ mod tests {
     }
 
     #[test]
-    fn feel_keeps_tempo_and_genre_apart() {
+    fn feel_tempo_and_genre() {
         let c = mem();
         assert_eq!(feel_get(&c, "x").unwrap(), Feel::default());
         feel_put_genre(&c, "x", "Pop", 1999).unwrap();
@@ -1157,7 +1157,7 @@ mod tests {
     }
 
     #[test]
-    fn an_artist_counts_heard_plays_from_the_first_one() {
+    fn artist_play_count() {
         let c = mem();
         play(&c, "a", "One", "Band", 30, false);
         play(&c, "b", "Two", "band, Guest", 20, false);
@@ -1168,7 +1168,7 @@ mod tests {
     }
 
     #[test]
-    fn recent_plays_give_one_row_per_album_or_artist_from_the_newest() {
+    fn recent_sources() {
         let c = mem();
         play(&c, "a", "One", "Band", 10, false);
         play(&c, "b", "Two", "Band", 20, false);
@@ -1183,7 +1183,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_seeds_one_track_per_artist_and_skips_what_was_skipped() {
+    fn profile_seeds() {
         let c = mem();
         let now = 200 * DAY_MS;
         for d in 0..5 {
@@ -1202,7 +1202,7 @@ mod tests {
     }
 
     #[test]
-    fn history_lists_every_song_once_with_the_latest_play_first() {
+    fn history_unique() {
         let c = mem();
         play(&c, "aaaaaaaaaaA", "Song A", "Band", 10, false);
         play(&c, "bbbbbbbbbbA", "Song B", "Band", 20, false);
@@ -1214,7 +1214,7 @@ mod tests {
     }
 
     #[test]
-    fn discovery_leaves_out_songs_heard_under_another_id() {
+    fn discovery_skips_known() {
         let c = mem();
         let now = 200 * DAY_MS;
         play(&c, "aaaaaaaaaaA", "Song A", "Band", now - DAY_MS, false);
@@ -1236,7 +1236,7 @@ mod tests {
     }
 
     #[test]
-    fn a_database_from_4_8_gets_every_new_column_and_keeps_its_rows() {
+    fn migrate_4_8() {
         let dir = std::env::temp_dir().join(format!("zenith-db48-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1273,7 +1273,7 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_file_comes_back_from_the_daily_copy() {
+    fn restore_daily_copy() {
         let dir = std::env::temp_dir().join(format!("zenith-repair-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1327,7 +1327,7 @@ mod tests {
     }
 
     #[test]
-    fn a_4x_database_is_copied_once_before_the_first_change() {
+    fn backup_before_migration() {
         let dir = std::env::temp_dir().join(format!("zenith-old-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1346,7 +1346,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_damaged_inside_the_file_is_noticed() {
+    fn corrupt_page_detected() {
         let dir = std::env::temp_dir().join(format!("zenith-inside-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1362,7 +1362,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn a_locked_file_is_reported_and_left_alone() {
+    fn locked_file_kept() {
         use std::os::windows::fs::OpenOptionsExt;
         let dir = std::env::temp_dir().join(format!("zenith-locked-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1386,7 +1386,7 @@ mod tests {
     }
 
     #[test]
-    fn reader_does_not_wait_for_an_open_write() {
+    fn reader_during_write() {
         let p = std::env::temp_dir().join(format!("zenith-read-{}.db", std::process::id()));
         {
             let w = open(&p).unwrap();
@@ -1416,7 +1416,7 @@ mod tests {
     }
 
     #[test]
-    fn upgrade_drops_duplicates_from_earlier_imports_once() {
+    fn import_duplicates_removed() {
         let c = mem();
         let add = |source: &str, title: &str, at: i64| {
             c.execute(
@@ -1454,7 +1454,7 @@ mod tests {
     }
 
     #[test]
-    fn variants_of_one_song_share_a_key() {
+    fn variant_key() {
         let k = title_key("Pobij Mnie");
         assert_eq!(title_key("Pobij Mnie (Sped Up)"), k);
         assert_eq!(title_key("Pobij mnie - Slowed + Reverb"), k);
@@ -1482,7 +1482,7 @@ mod tests {
     }
 
     #[test]
-    fn short_listen_is_a_skip_only_for_real_tracks() {
+    fn short_listen_skip() {
         assert!(was_skipped(12.0, Some(200.0)));
         assert!(!was_skipped(45.0, Some(200.0)));
         assert!(!was_skipped(12.0, Some(30.0)));
@@ -1490,7 +1490,7 @@ mod tests {
     }
 
     #[test]
-    fn radio_full_of_remixes_turns_into_different_songs() {
+    fn radio_variants() {
         let seed = c("s", "Pobij Mnie", "Michał Szczygieł");
         let mut cands = vec![
             c("r1", "Pobij Mnie (Sped Up)", "Michał Szczygieł"),
@@ -1515,7 +1515,7 @@ mod tests {
     }
 
     #[test]
-    fn history_and_dislikes_steer_the_pick() {
+    fn pick_weights() {
         let seed = c("s", "Seed", "A");
         let cands = vec![
             c("x1", "One", "B"),
@@ -1534,7 +1534,7 @@ mod tests {
     }
 
     #[test]
-    fn a_setting_already_read_shows_every_later_write() {
+    fn setting_cache() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(SCHEMA).unwrap();
         let _ = DB.set(Mutex::new(c));
@@ -1546,7 +1546,7 @@ mod tests {
     }
 
     #[test]
-    fn plays_and_ratings_feed_the_taste() {
+    fn taste_from_plays() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(SCHEMA).unwrap();
         let _ = DB.set(Mutex::new(c));

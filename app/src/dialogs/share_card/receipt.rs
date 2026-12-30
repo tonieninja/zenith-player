@@ -122,7 +122,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_paper_grows_with_the_list_and_has_torn_edges() {
+    fn paper_height_and_edges() {
         let r = Receipt { inks: Vec::new(), rules: vec![200.0], code: 300.0, height: 500.0, seed: 7 };
         let map = draw(&r).unwrap();
         let red = |x: u32, y: u32| map.pixel(x, y).unwrap().red();

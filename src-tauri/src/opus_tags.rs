@@ -344,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn a_song_with_a_broken_header_has_no_lyrics_instead_of_a_panic() {
+    fn broken_header() {
         let mut wav = b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
         wav.extend([0; 8]);
         wav.extend(b"\x02\0\x10\0data\x04\0\0\0\0\0\0\0");
@@ -364,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn ogg_output_reads_back_with_tags_cover_and_every_packet() {
+    fn ogg_roundtrip() {
         let mut jpeg = Vec::new();
         image::RgbImage::from_pixel(300, 300, image::Rgb([200, 40, 90]))
             .write_to(
@@ -499,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn m4a_gets_tags_and_cover_while_audio_stays_byte_identical() {
+    fn m4a_audio_unchanged() {
         let audio: Vec<u8> = (0..4000u32).map(|i| (i * 7) as u8).collect();
         let jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
         let src = mp4(None, &audio);
@@ -575,7 +575,7 @@ mod tests {
     }
 
     #[test]
-    fn ogg_crc_matches_the_spec_check_value() {
+    fn ogg_crc() {
         assert_eq!(crc32(b"123456789"), 0x89A1_897F);
     }
 }

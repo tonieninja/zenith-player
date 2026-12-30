@@ -463,7 +463,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fake_player_goes_through_the_whole_pipeline() {
+    fn fake_player_pipeline() {
         let player = r#"var _yt_player={};(function(g){var window=this;
 var Xy=function(a){this.u=new URLSearchParams(a.split('?')[1]||'');};
 Xy.prototype.set=function(k,v){this.u.set(k,v)};
@@ -486,7 +486,7 @@ g.foo=function(a,b,c){a.set("alr","yes");return g.mk(a,b,c)};
     }
 
     #[test]
-    fn a_script_cut_short_on_disk_is_not_used() {
+    fn truncated_script_ignored() {
         let path = std::env::temp_dir().join(format!("zenith-jsc-{}.js", std::process::id()));
         let text = "abcdef".to_string();
         let whole = Script {
@@ -503,7 +503,7 @@ g.foo=function(a,b,c){a.set("alr","yes");return g.mk(a,b,c)};
     }
 
     #[test]
-    fn a_script_in_parts_gives_the_same_answer_as_the_whole_one() {
+    fn split_script_same_answer() {
         let player = r#"var p={};(function(g){var window=this;
 g.Xy=function(a){this.u={};this.u.a=a;this.u.b='long enough to be taken out'};
 g.Xy.prototype={set:function(k,v){this.u[k]=v},get:function(k){return this.u[k]},
@@ -533,7 +533,7 @@ g.foo=function(a,b,c){a=new g.Xy(a);a.set("alr","yes");if(c)a.set(b,c);return a}
     }
 
     #[test]
-    fn output_parser_keeps_answers_and_reports_errors() {
+    fn output_parser() {
         let s = parse_out(r#"{"n":{"a":"b"},"sig":{},"err":[]}"#).unwrap();
         assert_eq!(s.n.get("a").map(String::as_str), Some("b"));
         assert!(parse_out(r#"{"n":{},"sig":{},"err":["n function missing"]}"#).is_err());
@@ -548,7 +548,7 @@ g.foo=function(a,b,c){a=new g.Xy(a);a.set("alr","yes");if(c)a.set(b,c);return a}
     }
 
     #[test]
-    fn only_a_script_needed_before_is_prepared_ahead() {
+    fn prewarm_known_script() {
         let dir = std::env::temp_dir().join(format!("zenith-jsc-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert!(!outdated_in(&dir, "0badcafe"));

@@ -145,7 +145,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn a_tv_gets_the_whole_file_or_the_range_it_asked_for() {
+    async fn range_requests() {
         let all: Vec<u8> = (0..700_000u32).map(|i| (i % 251) as u8).collect();
         let all = [b"fLaC".to_vec(), all].concat();
         let p = std::env::temp_dir().join(format!("zenith-share-{}.flac", std::process::id()));
@@ -175,7 +175,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_two_last_songs_open_and_only_with_the_key() {
+    async fn key_and_song_limit() {
         let s = Arc::new(Share {
             at: "127.0.0.1:1".parse().unwrap(),
             key: "k".into(),

@@ -393,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_file_is_an_error() {
+    fn damaged_dictionary() {
         assert!(unpack(&b"not gzip"[..], &mut Vec::new()).is_err());
     }
 }

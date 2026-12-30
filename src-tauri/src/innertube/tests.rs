@@ -24,7 +24,7 @@ fn load(raw: &str) -> Value {
 }
 
 #[test]
-fn unread_fields_are_skipped_and_the_rest_stays_as_it_was() {
+fn skip_unread_fields() {
     let raw = r#"{"a":[1,-2,1.5,true,null,"\u0105"],"trackingParams":{"x":[1]},
         "b":{"queueAddEndpoint":{"videoId":"no"},"videoId":"yes"}}"#;
     let kept = json!({ "a": [1, -2, 1.5, true, null, "ą"], "b": { "videoId": "yes" } });
@@ -168,7 +168,7 @@ fn answering(body: Value) -> (Http, Log) {
 }
 
 #[test]
-fn artist_header_reads_name_counts_banner_and_play_endpoints() {
+fn artist_header_fields() {
     let h = artist_header(&load(ARTIST)).unwrap();
     assert_eq!(h.name, "Daft Punk");
     assert_eq!(h.subscribers, "7.22M");
@@ -188,7 +188,7 @@ fn artist_header_reads_name_counts_banner_and_play_endpoints() {
 }
 
 #[test]
-fn page_library_knows_what_to_save_and_whether_it_is_saved() {
+fn library_toggle() {
     let page = |buttons: Value| json!({ "x": { "musicResponsiveHeaderRenderer": { "buttons": buttons } } });
     let play = |nav: Value| json!({ "musicPlayButtonRenderer": { "playNavigationEndpoint": nav } });
     let mark = |on: bool, click: &str| {
@@ -223,7 +223,7 @@ fn page_library_knows_what_to_save_and_whether_it_is_saved() {
 }
 
 #[test]
-fn artist_banner_is_the_widest_one_up_to_1920_px() {
+fn artist_banner_size() {
     let mut page = load(ARTIST);
     let thumbs: Vec<Value> = [2880, 540, 1920, 1440]
         .iter()
@@ -235,13 +235,13 @@ fn artist_banner_is_the_widest_one_up_to_1920_px() {
 }
 
 #[test]
-fn artist_header_is_none_without_one() {
+fn artist_header_missing() {
     assert!(artist_header(&json!({ "header": {} })).is_none());
     assert!(artist_header(&Value::Null).is_none());
 }
 
 #[test]
-fn artist_has_no_songs_list_without_a_show_all_link() {
+fn artist_songs_link_missing() {
     let mut page = load(ARTIST);
     let shelf = &mut page["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]
         ["tabRenderer"]["content"]["sectionListRenderer"]["contents"][0]["musicShelfRenderer"];
@@ -254,7 +254,7 @@ fn artist_has_no_songs_list_without_a_show_all_link() {
 }
 
 #[test]
-fn artist_top_songs_keep_the_header_title_and_their_artist_and_album_ids() {
+fn artist_top_songs() {
     let page = load(ARTIST);
     let h = artist_header(&page).unwrap();
     let sections = parse_shelves(&page, &l());
@@ -270,7 +270,7 @@ fn artist_top_songs_keep_the_header_title_and_their_artist_and_album_ids() {
 }
 
 #[test]
-fn home_page_has_quick_picks_straplines_chips_and_a_next_page() {
+fn home_first_page() {
     let fx = load(HOME);
     let page = &fx["pl"][0];
     let sections = parse_shelves(page, &l());
@@ -291,7 +291,7 @@ fn home_page_has_quick_picks_straplines_chips_and_a_next_page() {
 }
 
 #[test]
-fn home_continuations_bring_new_releases_and_the_last_one_has_no_token() {
+fn home_continuations() {
     let fx = load(HOME);
     let second = parse_shelves(&fx["pl"][1], &l());
     let releases = section(&second, "Nowości");
@@ -305,7 +305,7 @@ fn home_continuations_bring_new_releases_and_the_last_one_has_no_token() {
 }
 
 #[test]
-fn english_quick_picks_come_with_the_continuation_page() {
+fn quick_picks_in_continuation() {
     let fx = load(HOME);
     let first = parse_shelves(&fx["en"][0], &l());
     assert!(first.iter().all(|s| s.title != "Quick picks"));
@@ -318,7 +318,7 @@ fn english_quick_picks_come_with_the_continuation_page() {
 }
 
 #[test]
-fn podcast_chip_episodes_carry_the_show_name() {
+fn podcast_chip() {
     let s = parse_shelves(&load(HOME)["podcasts"], &l());
     assert_eq!(s[0].title, "History");
     let ep = &s[0].items[0];
@@ -328,7 +328,7 @@ fn podcast_chip_episodes_carry_the_show_name() {
 }
 
 #[test]
-fn an_episode_keeps_its_show_date_and_length_apart() {
+fn episode_fields() {
     let show = json!({ "text": "The Show", "navigationEndpoint": { "browseEndpoint": { "browseId": "MPSPPLshow" } } });
     let watch = json!({ "watchEndpoint": { "videoId": "eeeeeeeeeee", "watchEndpointMusicSupportedConfigs": {
         "watchEndpointMusicConfig": { "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" } } } });
@@ -367,7 +367,7 @@ fn an_episode_keeps_its_show_date_and_length_apart() {
 }
 
 #[test]
-fn credits_keep_every_name_under_its_heading() {
+fn credit_groups() {
     let part = |title: &str, names: Value| {
         json!({ "dismissableDialogContentSectionRenderer": {
             "title": { "runs": [{ "text": title }] }, "subtitle": { "runs": names } } })
@@ -385,7 +385,7 @@ fn credits_keep_every_name_under_its_heading() {
 }
 
 #[test]
-fn the_taste_page_lists_artists_with_their_form_values() {
+fn taste_page() {
     let item = |name: &str| {
         json!({ "tastebuilderItemRenderer": {
             "title": { "runs": [{ "text": name }] },
@@ -411,7 +411,7 @@ fn the_taste_page_lists_artists_with_their_form_values() {
 }
 
 #[test]
-fn an_episode_description_gets_its_full_links_back() {
+fn description_links() {
     let link = json!({ "text": "https://example.com/very-long…", "navigationEndpoint": {
         "urlEndpoint": { "url": "https://example.com/very-long-address" } } });
     let page = json!({ "contents": { "twoColumnBrowseResultsRenderer": { "secondaryContents": {
@@ -427,7 +427,7 @@ fn an_episode_description_gets_its_full_links_back() {
 }
 
 #[test]
-fn mood_page_grid_keeps_its_title_and_wraps() {
+fn mood_grid() {
     let s = parse_shelves(&load(HOME)["christmas"], &l());
     let got: Vec<(&str, Option<&str>)> = s.iter().map(|x| (x.title.as_str(), x.layout)).collect();
     assert_eq!(
@@ -438,7 +438,7 @@ fn mood_page_grid_keeps_its_title_and_wraps() {
 }
 
 #[test]
-fn mood_groups_have_names_colours_and_category_ids() {
+fn mood_group_fields() {
     let groups = mood_groups(&load(HOME)["moods"]);
     let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
     assert_eq!(titles, ["Moods & moments", "Genres"]);
@@ -476,7 +476,7 @@ fn carousel(title: &str, contents: Vec<Value>) -> Value {
 }
 
 #[test]
-fn mixed_shelf_items_get_their_kind_and_sized_covers() {
+fn mixed_shelf() {
     let lh3 = "https://lh3.googleusercontent.com/cover=w226-h226-l90-rj";
     let watch = |id: &str| json!({ "watchEndpoint": { "videoId": id } });
     let shelf = carousel(
@@ -541,7 +541,7 @@ fn mixed_shelf_items_get_their_kind_and_sized_covers() {
 }
 
 #[test]
-fn covers_fall_back_to_the_video_frame_and_then_to_letters() {
+fn cover_fallback() {
     let bare = |nav: Value| {
         json!({ "musicTwoRowItemRenderer": {
             "title": text("&źrebak"), "subtitle": text("A"), "navigationEndpoint": nav
@@ -571,7 +571,7 @@ fn covers_fall_back_to_the_video_frame_and_then_to_letters() {
 }
 
 #[test]
-fn clock_durations_and_created_playlist_ids() {
+fn durations_and_new_playlist_id() {
     assert_eq!(clock_duration("6:09"), Some(369.0));
     assert_eq!(clock_duration("1:02:03"), Some(3723.0));
     assert_eq!(clock_duration("2013"), None);
@@ -590,7 +590,7 @@ fn clock_durations_and_created_playlist_ids() {
 }
 
 #[test]
-fn feed_items_open_the_page_their_row_points_at() {
+fn feed_item_targets() {
     let r = |v: Option<&str>, b: Option<&str>, page: &str, sub: &str, primary: Option<bool>| {
         resolve_feed_item(v, b, page, sub, primary).map(|(id, kind)| (id, kind.to_string()))
     };
@@ -687,7 +687,7 @@ fn feed_items_open_the_page_their_row_points_at() {
 }
 
 #[test]
-fn bylines_join_credits_and_drop_type_words_and_lengths() {
+fn bylines() {
     let runs =
         |parts: &[&str]| -> Vec<Value> { parts.iter().map(|p| json!({ "text": p })).collect() };
     let credits = [
@@ -757,7 +757,7 @@ fn bylines_join_credits_and_drop_type_words_and_lengths() {
 }
 
 #[test]
-fn song_rows_keep_only_the_artist_in_the_added_languages() {
+fn song_row_artist_languages() {
     for (kind, views) in [
         ("動画", "1.1万回視聴"),
         ("동영상", "조회수 1.1만회"),
@@ -781,7 +781,7 @@ fn song_rows_keep_only_the_artist_in_the_added_languages() {
 }
 
 #[test]
-fn tidy_byline_drops_play_counts_and_lengths_like_the_frontend() {
+fn byline_without_counts() {
     let cases = [
         (
             "Daft Punk • , • Pharrell Williams • & • Nile Rodgers",
@@ -824,7 +824,7 @@ fn tidy_byline_drops_play_counts_and_lengths_like_the_frontend() {
 }
 
 #[tokio::test]
-async fn a_history_entry_can_be_removed_and_a_refusal_is_an_error() {
+async fn remove_history_entry() {
     let mut row = item("aaaaaaaaaaa", "Song");
     let service = |icon: &str, token: &str| {
         json!({ "menuServiceItemRenderer": {
@@ -867,7 +867,7 @@ async fn a_history_entry_can_be_removed_and_a_refusal_is_an_error() {
 }
 
 #[test]
-fn play_counts_come_from_the_row_in_every_language() {
+fn play_count_languages() {
     let row = |cols: Vec<Value>| {
         json!({ "musicResponsiveListItemRenderer": {
             "playlistItemData": { "videoId": "aaaaaaaaaaa" },
@@ -933,7 +933,7 @@ fn all_items(data: &Value) -> Vec<Track> {
 }
 
 #[test]
-fn search_results_read_the_same_in_every_interface_language() {
+fn search_result_languages() {
     let by_language = load(SEARCH);
     for (lang, data) in by_language.as_object().unwrap() {
         let items = all_items(data);
@@ -970,7 +970,7 @@ fn search_results_read_the_same_in_every_interface_language() {
 }
 
 #[test]
-fn top_result_songs_get_the_card_artist_instead_of_their_length() {
+fn top_result_artist() {
     let card = top_card(
         browse_ep("UCdaft", "MUSIC_PAGE_TYPE_ARTIST"),
         vec![row(
@@ -987,7 +987,7 @@ fn top_result_songs_get_the_card_artist_instead_of_their_length() {
 }
 
 #[test]
-fn album_card_songs_have_no_artist_and_the_songs_filter_knows_it() {
+fn album_card_songs() {
     let card = top_card(
         browse_ep("MPREb_tron", "MUSIC_PAGE_TYPE_ALBUM"),
         vec![row(
@@ -1018,7 +1018,7 @@ fn chip(title: &str, params: Option<&str>) -> Value {
 }
 
 #[test]
-fn a_typo_brings_the_fixed_query_and_the_way_back() {
+fn typo_correction() {
     let runs = |t: &str| json!({ "runs": [{ "text": t }] });
     let ask = |q: &str| json!({ "searchEndpoint": { "query": q } });
     let page = |r: Value| json!({ "contents": [{ "itemSectionRenderer": { "contents": [r] } }] });
@@ -1043,7 +1043,7 @@ fn a_typo_brings_the_fixed_query_and_the_way_back() {
 }
 
 #[test]
-fn search_chips_keep_their_params_and_drop_clear_filters() {
+fn search_chip_params() {
     let mut data = list_page(json!([]));
     data["header"] = json!({ "chipCloudRenderer": { "chips": [
         chip("Songs", Some("P_SONGS")), chip("Albums", Some("P_ALB")), chip("", None)
@@ -1058,7 +1058,7 @@ fn search_chips_keep_their_params_and_drop_clear_filters() {
 }
 
 #[test]
-fn suggestions_split_into_bold_runs_and_quick_results() {
+fn suggestion_runs() {
     let data = json!({ "contents": [
         { "searchSuggestionsSectionRenderer": { "contents": [{ "searchSuggestionRenderer": {
             "suggestion": { "runs": [{ "text": "daft", "bold": true }, { "text": " punk" }] },
@@ -1083,7 +1083,7 @@ fn suggestions_split_into_bold_runs_and_quick_results() {
 }
 
 #[tokio::test]
-async fn search_pages_a_filter_with_tokens_and_reads_only_the_continuation() {
+async fn search_continuation() {
     let first = list_page(json!([{ "musicShelfRenderer": {
         "contents": [item("ccccccccccc", "One")],
         "continuations": [{ "nextContinuationData": { "continuation": "TOK1" } }],
@@ -1122,7 +1122,7 @@ async fn search_pages_a_filter_with_tokens_and_reads_only_the_continuation() {
 }
 
 #[tokio::test]
-async fn search_fails_loudly_on_a_rate_limit_and_on_an_api_error() {
+async fn search_errors() {
     let (http, log) = server(|_, _| fake::reply(429, ""));
     let c = ctx("", http, "en");
     let err = search(&c, &l(), Some("Hello Adele".into()), None, None)
@@ -1138,7 +1138,7 @@ async fn search_fails_loudly_on_a_rate_limit_and_on_an_api_error() {
 }
 
 #[test]
-fn radio_chips_have_labels_selection_and_tuned_endpoints() {
+fn radio_chip_fields() {
     let chips = radio_chips(&load(SONG_RADIO));
     let labels: Vec<&str> = chips.iter().take(4).map(|c| c.label.as_str()).collect();
     assert_eq!(labels, ["All", "Popular", "Discover", "Deep cuts"]);
@@ -1157,7 +1157,7 @@ fn radio_chips_have_labels_selection_and_tuned_endpoints() {
 }
 
 #[tokio::test]
-async fn radio_queue_sends_the_tune_and_reads_tracks_and_chips() {
+async fn radio_queue_request() {
     let (http, log) = answering(load(SONG_RADIO));
     let c = ctx("", http, "pl");
     let seed = Some("5NV6Rdv1a3I".to_string());
@@ -1192,7 +1192,7 @@ async fn radio_queue_sends_the_tune_and_reads_tracks_and_chips() {
 }
 
 #[test]
-fn a_radio_started_from_a_song_has_no_videos_in_it() {
+fn song_radio_no_videos() {
     let item = |id: &str, kind: &str| {
         json!({ "playlistPanelVideoRenderer": { "videoId": id, "title": text(id),
             "navigationEndpoint": { "watchEndpoint": { "watchEndpointMusicSupportedConfigs": {
@@ -1217,7 +1217,7 @@ fn a_radio_started_from_a_song_has_no_videos_in_it() {
 }
 
 #[tokio::test]
-async fn radio_queue_errors_when_youtube_refuses_or_there_is_no_network() {
+async fn radio_queue_errors() {
     for status in [429, 401, 500] {
         let (http, _) = server(move |_, _| fake::reply(status, ""));
         let res = next_queue(&ctx("", http, "en"), &l(), None, "RDx".into(), None).await;
@@ -1229,7 +1229,7 @@ async fn radio_queue_errors_when_youtube_refuses_or_there_is_no_network() {
 }
 
 #[test]
-fn greyed_out_tracks_stay_out_and_episodes_name_their_show() {
+fn greyed_out_and_episodes() {
     let row = |id: &str, grey: bool| {
         let mut r = json!({
             "playlistItemData": { "videoId": id },
@@ -1264,7 +1264,7 @@ fn greyed_out_tracks_stay_out_and_episodes_name_their_show() {
 }
 
 #[test]
-fn radio_keeps_the_song_and_skips_its_music_video_twin() {
+fn radio_video_twin() {
     let panel = |id: &str, title: &str| json!({ "playlistPanelVideoRenderer": { "videoId": id, "title": text(title) } });
     let data = json!({ "contents": [
         { "playlistPanelVideoWrapperRenderer": {
@@ -1280,7 +1280,7 @@ fn radio_keeps_the_song_and_skips_its_music_video_twin() {
 }
 
 #[tokio::test]
-async fn watch_queue_reads_panel_tracks_without_a_seed_video() {
+async fn watch_queue_panel() {
     let (http, log) = answering(
         json!({ "contents": { "playlistPanelRenderer": { "contents": [
             { "playlistPanelVideoRenderer": {
@@ -1317,7 +1317,7 @@ async fn watch_queue_reads_panel_tracks_without_a_seed_video() {
 }
 
 #[test]
-fn playlist_root_skips_the_suggestions_shelf_but_reads_mixes_from_a_plain_shelf() {
+fn playlist_root_shelf() {
     let page = playlist_page_of(
         vec![item("aaaaaaaaaaa", "Mine")],
         vec![item("bbbbbbbbbbb", "Suggested")],
@@ -1345,7 +1345,7 @@ fn playlist_root_skips_the_suggestions_shelf_but_reads_mixes_from_a_plain_shelf(
 }
 
 #[tokio::test]
-async fn playlist_page_tells_empty_from_failed() {
+async fn playlist_empty_or_failed() {
     let (http, _) = answering(playlist_page_of(vec![], vec![item("bbbbbbbbbbb", "Sug")]));
     let page = playlist_page(&ctx("", http, "en"), &l(), "VLPLempty", None)
         .await
@@ -1362,7 +1362,7 @@ async fn playlist_page_tells_empty_from_failed() {
 }
 
 #[tokio::test]
-async fn playlist_page_reads_episodes_for_later() {
+async fn episodes_for_later() {
     let episode = json!({ "musicMultiRowListItemRenderer": {
         "title": text("Episode 1"), "subtitle": text("Show"),
         "onTap": { "watchEndpoint": { "videoId": "ccccccccccc" } },
@@ -1378,7 +1378,7 @@ async fn playlist_page_reads_episodes_for_later() {
 }
 
 #[tokio::test]
-async fn own_uploaded_files_keep_their_album_cover_and_delete_id() {
+async fn uploaded_files() {
     let cover = "https://i9.ytimg.com/vi_locker/uuuuuuuuuuu/locker.png?sqp=abc&rs=def";
     let album = format!("{UPLOADED_ALBUM}b_po_1");
     let link = |id: &str| json!({ "browseEndpoint": { "browseId": id } });
@@ -1454,7 +1454,7 @@ async fn own_uploaded_files_keep_their_album_cover_and_delete_id() {
 }
 
 #[tokio::test]
-async fn album_page_gives_the_header_artist_for_tracks_without_one() {
+async fn album_page_artist() {
     let no_artist = json!({ "musicResponsiveListItemRenderer": {
         "playlistItemData": { "videoId": "aaaaaaaaaaa" },
         "flexColumns": [{ "musicResponsiveListItemFlexColumnRenderer": { "text": text("Usseewa") } }],
@@ -1475,7 +1475,7 @@ async fn album_page_gives_the_header_artist_for_tracks_without_one() {
 }
 
 #[tokio::test]
-async fn own_playlist_gives_a_token_for_suggestions_and_they_can_be_refreshed() {
+async fn playlist_suggestions() {
     let mut data = playlist_page_of(vec![item("aaaaaaaaaaa", "Own")], vec![]);
     data["contents"]["twoColumnBrowseResultsRenderer"]["secondaryContents"]
         ["sectionListRenderer"]["continuations"] =
@@ -1521,7 +1521,7 @@ async fn own_playlist_gives_a_token_for_suggestions_and_they_can_be_refreshed() 
 }
 
 #[tokio::test]
-async fn playlist_continuation_reads_appended_items_and_the_next_token() {
+async fn playlist_continuation() {
     let items = [
         item("mix00000001", "A"),
         item("mix00000002", "B"),
@@ -1550,7 +1550,7 @@ fn entry_row(video: &str, set: &str, title: &str, artist: &str, dur: &str) -> Va
 }
 
 #[test]
-fn playlist_entries_keep_slot_ids_and_skip_suggestions() {
+fn playlist_entry_ids() {
     let page = json!({ "contents": [
         { "musicPlaylistShelfRenderer": { "contents": [
             entry_row("aaaaaaaaaaa", "s1", "One", "Ado", "3:05"),
@@ -1603,7 +1603,7 @@ fn playlist_entries_keep_slot_ids_and_skip_suggestions() {
 }
 
 #[test]
-fn playlist_head_treats_an_edit_header_as_ownership() {
+fn playlist_ownership() {
     let own = playlist_head(&json!({ "header": { "musicPlaylistEditHeaderRenderer": {
         "privacy": "PRIVATE", "title": text("Mine")
     }}}));
@@ -1622,7 +1622,7 @@ fn playlist_head_treats_an_edit_header_as_ownership() {
 }
 
 #[test]
-fn a_list_names_its_author_year_and_shelves() {
+fn playlist_head_fields() {
     let l = Labels::default();
     let page = |head: Value, below: Value| {
         list_info(
@@ -1697,7 +1697,7 @@ async fn playlist_details_pages_through_continuations() {
 }
 
 #[test]
-fn like_status_comes_from_the_player_overlay() {
+fn like_status_overlay() {
     let overlays = json!({ "playerOverlayRenderer": { "actions": [
         { "likeButtonRenderer": { "likeStatus": "LIKE", "likesAllowed": true } }
     ]}});
@@ -1709,7 +1709,7 @@ fn like_status_comes_from_the_player_overlay() {
 }
 
 #[tokio::test]
-async fn like_status_needs_a_session_and_reads_only_player_overlays() {
+async fn like_status_session() {
     let thumb = json!({ "likeButtonRenderer": { "likeStatus": "LIKE" } });
     let answer = json!({
         "contents": { "likeStatus": "DISLIKE" },
@@ -1735,7 +1735,7 @@ async fn like_status_needs_a_session_and_reads_only_player_overlays() {
 }
 
 #[tokio::test]
-async fn signed_in_requests_carry_the_account_headers_and_guests_none() {
+async fn account_headers() {
     let (http, log) = answering(json!({}));
     let c = ctx(SIGNED, http, "pl");
     let body = request(&c, json!({ "browseId": "FEmusic_home" }));
@@ -1771,7 +1771,7 @@ async fn signed_in_requests_carry_the_account_headers_and_guests_none() {
 }
 
 #[tokio::test]
-async fn charts_ask_for_the_country_and_other_pages_do_not() {
+async fn charts_country_param() {
     let (http, log) = answering(json!({}));
     let c = ctx("", http, "de");
     for id in ["FEmusic_charts", "FEmusic_explore"] {
@@ -1790,7 +1790,7 @@ async fn session_with(status: u16, body: Value) -> &'static str {
 }
 
 #[tokio::test]
-async fn session_check_tells_signed_out_from_network_trouble() {
+async fn session_check() {
     let menu = json!([{ "multiPageMenuRenderer": {} }]);
     let out = json!({ "responseContext": logged_in("0"), "actions": menu });
     assert_eq!(session_with(200, out).await, "out");
@@ -1811,7 +1811,7 @@ async fn session_check_tells_signed_out_from_network_trouble() {
 }
 
 #[tokio::test]
-async fn account_name_comes_from_the_active_account_header() {
+async fn account_name() {
     let header = json!({ "activeAccountHeaderRenderer": {
         "accountName": text("Ada Lovelace"),
         "email": { "simpleText": "ada@example.com" },
@@ -1832,7 +1832,7 @@ async fn account_name_comes_from_the_active_account_header() {
 }
 
 #[tokio::test]
-async fn actions_send_the_session_and_return_a_created_playlist_id() {
+async fn action_requests() {
     let (http, log) = answering(json!({
         "responseContext": logged_in("1"),
         "status": "STATUS_SUCCEEDED",
@@ -1867,7 +1867,7 @@ async fn act(
 }
 
 #[tokio::test]
-async fn actions_map_a_lost_session_and_api_errors() {
+async fn action_errors() {
     let expired = Err(SESSION_EXPIRED.to_string());
     let out = json!({ "responseContext": logged_in("0"), "status": "STATUS_SUCCEEDED" });
     assert_eq!(
@@ -1921,7 +1921,7 @@ async fn actions_map_a_lost_session_and_api_errors() {
 }
 
 #[tokio::test]
-async fn browse_continuation_sends_the_token_and_visitor_in_the_body() {
+async fn continuation_body() {
     let fx = load(HOME);
     let (http, log) = answering(fx["pl"][1].clone());
     let c = ctx("", http, "pl");
@@ -1946,7 +1946,7 @@ async fn browse_continuation_sends_the_token_and_visitor_in_the_body() {
 }
 
 #[tokio::test]
-async fn browse_page_gives_shelves_chips_visitor_and_artist_header() {
+async fn browse_page_fields() {
     let (http, log) = answering(load(HOME)["pl"][0].clone());
     let home = Some("FEmusic_home".to_string());
     let got = browse_page(
@@ -1973,7 +1973,7 @@ async fn browse_page_gives_shelves_chips_visitor_and_artist_header() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn browse_retries_a_dropped_request_once_and_reports_errors() {
+async fn browse_retry() {
     let tries = Arc::new(Mutex::new(0));
     let n = tries.clone();
     let (http, _) = server(move |_, _| {
@@ -2002,7 +2002,7 @@ async fn browse_retries_a_dropped_request_once_and_reports_errors() {
 }
 
 #[tokio::test]
-async fn library_pages_map_artists_to_channels_and_follow_continuations() {
+async fn library_continuations() {
     let lib_row = |id: &str, title: &str| {
         json!({ "musicResponsiveListItemRenderer": {
             "navigationEndpoint": { "browseEndpoint": { "browseId": id } },
@@ -2046,7 +2046,7 @@ async fn library_pages_map_artists_to_channels_and_follow_continuations() {
 }
 
 #[test]
-fn library_playlists_come_from_the_grid_shape() {
+fn library_playlist_grid() {
     let two_row = |id: &str, title: &str| {
         let nav = json!({ "browseEndpoint": { "browseId": format!("VL{id}") } });
         json!({ "musicTwoRowItemRenderer": {
@@ -2076,7 +2076,7 @@ fn library_playlists_come_from_the_grid_shape() {
 }
 
 #[tokio::test]
-async fn home_shelves_follow_the_requested_language() {
+async fn live_home_language() {
     let hit = json!({ "musicTwoRowItemRenderer": {
         "title": text("A Hit"), "subtitle": text("Artist"),
         "navigationEndpoint": { "watchEndpoint": { "videoId": "abcdefghijk" } },
@@ -2094,7 +2094,7 @@ async fn home_shelves_follow_the_requested_language() {
 
 #[tokio::test]
 #[ignore = "talks to youtube"]
-async fn live_related_songs_stand_in_for_an_empty_radio() {
+async fn live_related_fallback() {
     let got = songs_like("OPf0YbXqDm0", &json!({ "lang": "pl" })).await;
     let got = got.unwrap();
     println!("{} songs, first {}", got.len(), got[0]);
@@ -2102,7 +2102,7 @@ async fn live_related_songs_stand_in_for_an_empty_radio() {
 }
 
 #[tokio::test]
-async fn related_tab_gives_shelves_and_the_about_text() {
+async fn related_tab() {
     let tab =
         json!({ "tabRenderer": { "endpoint": { "browseEndpoint": { "browseId": "MPTRt_abc" } } } });
     let similar = carousel(
@@ -2137,7 +2137,7 @@ async fn related_tab_gives_shelves_and_the_about_text() {
 }
 
 #[test]
-fn track_json_matches_the_frontend_shape() {
+fn track_json_shape() {
     let nav = json!({ "watchEndpoint": { "videoId": "abcdefghijk" } });
     let shelf = carousel(
         "S",
@@ -2174,7 +2174,7 @@ fn track_json_matches_the_frontend_shape() {
 }
 
 #[test]
-fn channel_paths_resolve_to_a_browse_id() {
+fn channel_path() {
     assert!(resolvable_path("/@daftpunk"));
     assert!(resolvable_path("/c/Daft%20Punk"));
     for bad in [
@@ -2232,7 +2232,7 @@ fn marked(mut v: Value, renderer: &str, key: &str) -> Value {
 }
 
 #[test]
-fn explicit_badge_is_read_from_rows_and_cards() {
+fn explicit_badge() {
     let s = parse_shelves(&load(HOME), &l());
     let marked_ids: Vec<&str> = s
         .iter()
@@ -2260,7 +2260,7 @@ fn explicit_badge_is_read_from_rows_and_cards() {
 }
 
 #[tokio::test]
-async fn unmarked_songs_are_looked_up_once_and_clean_versions_stay() {
+async fn explicit_lookup() {
     let (http, log) = server(|_, body| {
         let q = body["query"].as_str().unwrap_or("");
         if q.starts_with("Offline") {
@@ -2313,7 +2313,7 @@ async fn unmarked_songs_are_looked_up_once_and_clean_versions_stay() {
 }
 
 #[test]
-fn restricted_mode_adds_the_safety_flag_next_to_the_client() {
+fn restricted_mode() {
     let client = json!({ "clientName": "WEB_REMIX" });
     assert_eq!(
         context_for(client.clone(), false),
@@ -2325,7 +2325,7 @@ fn restricted_mode_adds_the_safety_flag_next_to_the_client() {
 }
 
 #[test]
-fn release_shelves_keep_albums_with_their_year_and_kind() {
+fn release_shelf() {
     let card = |id: &str, title: &str, sub: &[&str]| {
         let runs: Vec<Value> = sub.iter().map(|t| json!({ "text": t })).collect();
         json!({ "musicTwoRowItemRenderer": {
@@ -2366,7 +2366,7 @@ fn release_shelves_keep_albums_with_their_year_and_kind() {
 }
 
 #[test]
-fn only_an_album_an_artist_or_a_list_has_a_page_to_ask_for_early() {
+fn prefetchable_pages() {
     for id in [
         "MPREb_a1",
         "UCabc",
@@ -2390,7 +2390,7 @@ fn only_an_album_an_artist_or_a_list_has_a_page_to_ask_for_early() {
 }
 
 #[test]
-fn greyed_songs_of_an_announced_album_are_not_out_yet() {
+fn announced_album_songs() {
     let row = |id: &str, out: bool| {
         let mut r = json!({ "playlistItemData": { "videoId": id } });
         if !out {
@@ -2409,7 +2409,7 @@ fn greyed_songs_of_an_announced_album_are_not_out_yet() {
 }
 
 #[test]
-fn the_charts_page_lists_countries_and_the_one_it_shows() {
+fn chart_country_list() {
     let pick = |code: &str, on: bool| json!({ "payload": { "musicFormBooleanChoice": { "opaqueToken": code, "selected": on } } });
     let page = json!({ "frameworkUpdates": { "entityBatchUpdate": { "mutations": [
         { "payload": { "musicForm": {} } }, pick("ZZ", false), pick("PL", true)
@@ -2421,7 +2421,7 @@ fn the_charts_page_lists_countries_and_the_one_it_shows() {
 }
 
 #[test]
-fn a_heart_without_an_answer_waits_for_the_same_account() {
+fn pending_like_account() {
     let late = [
         "error sending request",
         "like/like timed out",

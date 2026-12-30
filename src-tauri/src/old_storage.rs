@@ -193,7 +193,7 @@ mod tests {
     const LOG: &[u8] = include_bytes!("../tests/fixtures/leveldb-log.bin");
 
     #[test]
-    fn values_left_by_the_old_window_are_read_with_their_last_change() {
+    fn last_values() {
         let mut all = Found::new();
         log(LOG, &mut all).unwrap();
         table(TABLE, &mut all).unwrap();
@@ -211,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn cut_and_damaged_files_never_panic() {
+    fn damaged_files() {
         for cut in 0..LOG.len() {
             log(&LOG[..cut], &mut Found::new());
         }

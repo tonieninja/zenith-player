@@ -127,7 +127,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pactl_output_becomes_names_people_know() {
+    fn pactl_names() {
         let out = "Sink #47\n\tState: RUNNING\n\tName: alsa_output.pci-0000_00_1f.3.analog-stereo\n\tDescription: Built-in Audio Analog Stereo\n\tDriver: PipeWire\n\tProperties:\n\t\tdevice.description = \"Name: x\"\n\nSink #90\n\tName: bluez_output.AC_80_0A.1\n\tDescription: WH-1000XM4\n";
         assert_eq!(
             parse(out),
@@ -146,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sink_points_to_its_card_and_bluetooth_to_none() {
+    fn sink_card() {
         let sink = |n: u32, name: &str, rest: &str| {
             format!("Sink #{n}\n\tName: {name}\n\tProperties:\n\t\talsa.card_name = \"USB DAC\"\n{rest}\n")
         };
@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn the_target_is_set_only_while_the_stream_opens() {
+    fn target_env() {
         assert!(Route::to("hw:CARD=PCH,DEV=0").is_none());
         {
             let _r = Route::to("sink:usb_dac");

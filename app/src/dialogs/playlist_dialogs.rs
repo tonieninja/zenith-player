@@ -207,7 +207,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_list_moves_between_folders_and_a_folder_changes_its_name() {
+    fn folder_move_and_rename() {
         let sh = json!({ "folders": [{ "id": "a", "name": "A" }], "assign": {} });
         let to = |target: &str| FolderEdit { list: "lib:1".into(), target: target.into() };
         let moved = foldered(sh.clone(), &to("a"), "", "x");

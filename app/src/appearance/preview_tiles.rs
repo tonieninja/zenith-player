@@ -202,7 +202,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_set_marks_one_recommended_choice() {
+    fn one_recommended_per_set() {
         for id in LOOK.iter().chain(&SOUND) {
             let set = set(id).unwrap();
             assert_eq!(set.opts.iter().filter(|o| o.best).count(), 1, "{id}");

@@ -833,7 +833,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn little_memory_is_told_once_until_it_comes_back() {
+    fn low_memory_logged_once() {
         let gb = 1 << 30;
         assert!(running_out(gb / 4, false) && !running_out(gb * 3 / 4, false));
         assert!(running_out(gb * 3 / 4, true) && !running_out(gb, true));
@@ -842,7 +842,7 @@ mod tests {
     }
 
     #[test]
-    fn a_summary_cut_in_the_middle_of_a_letter_is_still_kept() {
+    fn summary_cut_in_utf8() {
         let dir = tmp("cut");
         std::fs::write(dir.join(SUMMARY), b"at C:\\mu\xc5").unwrap();
         collect(&dir, false);
@@ -851,7 +851,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_that_closed_or_was_only_measured_is_not_a_crash() {
+    fn clean_exit_is_not_crash() {
         let abort = "memory allocation of 8 bytes failed";
         assert_eq!(last_words(abort, false).as_deref(), Some(abort));
         assert_eq!(last_words(abort, true), None);
@@ -873,7 +873,7 @@ mod tests {
     }
 
     #[test]
-    fn a_crashed_child_leaves_the_place_and_its_last_words() {
+    fn child_crash_summary() {
         let dir = std::env::temp_dir().join(format!("zenith-child-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let ok = std::process::Command::new(std::env::current_exe().unwrap())
@@ -892,7 +892,7 @@ mod tests {
     }
 
     #[test]
-    fn a_helper_that_crashed_leaves_its_words_and_dump_and_a_closed_one_nothing() {
+    fn helper_crash_and_exit() {
         let to = tmp("helper");
         let from = to.join("karaoke");
         std::fs::create_dir_all(&from).unwrap();
@@ -908,14 +908,14 @@ mod tests {
     }
 
     #[test]
-    fn the_text_buffer_cuts_instead_of_allocating() {
+    fn fixed_buffer_truncates() {
         let mut b = Buf::new();
         let _ = write!(b, "{}", "x".repeat(600));
         assert_eq!(b.bytes().len(), 512);
     }
 
     #[test]
-    fn a_stuck_main_thread_is_reported_once_and_its_return_too() {
+    fn stuck_thread_logged_once() {
         let ran = Arc::new(Mutex::new(Vec::<String>::new()));
         let posts = Arc::new(AtomicUsize::new(0));
         let (r1, r2, p) = (ran.clone(), ran.clone(), posts.clone());
@@ -937,7 +937,7 @@ mod tests {
     }
 
     #[test]
-    fn a_program_that_slept_as_a_whole_is_not_a_hang() {
+    fn suspend_is_not_hang() {
         let posts = AtomicUsize::new(0);
         let post = move |f: Box<dyn FnOnce() + Send>| {
             f();
@@ -949,7 +949,7 @@ mod tests {
     }
 
     #[test]
-    fn the_previous_crash_lands_in_the_log_and_waits_for_sending() {
+    fn previous_crash_logged() {
         let dir = tmp("collect");
         std::fs::write(
             dir.join(SUMMARY),
@@ -989,7 +989,7 @@ mod tests {
 
     #[test]
     #[cfg(target_os = "linux")]
-    fn a_stuck_window_thread_says_where_it_stands() {
+    fn stuck_thread_stack() {
         imp::listen();
         let asked = std::thread::spawn(imp::main_stack);
         while !asked.is_finished() {
@@ -1001,7 +1001,7 @@ mod tests {
     }
 
     #[test]
-    fn a_marker_left_after_closing_is_not_a_hang() {
+    fn stale_hang_marker() {
         let dir = tmp("hung");
         for (closed, told) in [(false, true), (true, false)] {
             std::fs::write(dir.join(HUNG), b"").unwrap();
@@ -1012,7 +1012,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_newest_dumps_are_kept() {
+    fn dump_rotation() {
         let dir = tmp("prune");
         for i in 0..8 {
             std::fs::write(dir.join(format!("{i}.dmp")), b"x").unwrap();
@@ -1025,8 +1025,8 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn an_access_violation_names_the_module_and_the_address() {
-        let here = an_access_violation_names_the_module_and_the_address as *const () as usize;
+    fn access_violation_text() {
+        let here = access_violation_text as *const () as usize;
         let s = imp::describe_for_test(0xC000_0005_u32 as i32, here, &[1, 0x10]);
         assert!(s.starts_with("native exception 0xC0000005 at "), "{s}");
         assert!(s.contains(".exe+0x"), "{s}");
@@ -1036,7 +1036,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn a_dump_of_one_thread_is_a_minidump_without_its_variables() {
+    fn single_thread_dump() {
         let secret = std::hint::black_box(*b"kanarek-na-stosie-tego-watku-123");
         let dir = tmp("dump");
         let path = dir.join("t.dmp");
@@ -1059,7 +1059,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     #[ignore = "holds the heap of its process; started by the test below"]
-    fn a_child_dumps_a_thread_that_allocates() {
+    fn dump_allocating_thread() {
         // SAFETY: GetCurrentThreadId nie ma warunków wstępnych
         let tid = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
         let path = PathBuf::from(std::env::var("ZENITH_TEST_TRACE").unwrap());
@@ -1076,10 +1076,10 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn a_dump_does_not_freeze_a_thread_that_holds_the_heap() {
+    fn dump_with_heap_lock() {
         let dir = tmp("heap");
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--ignored", "a_child_dumps_a_thread_that_allocates"])
+            .args(["--ignored", "dump_allocating_thread"])
             .env("ZENITH_TEST_TRACE", dir.join("t.dmp"))
             .stdout(std::process::Stdio::null())
             .spawn()
@@ -1095,7 +1095,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_signal_from_another_program_names_it_and_keeps_the_last_words() {
+    fn external_signal() {
         use std::process::Command;
         if let Some(dir) = std::env::var_os("ZENITH_KILLED_CHILD") {
             imp::install(Path::new(&dir)).unwrap();
@@ -1107,10 +1107,7 @@ mod tests {
         }
         let dir = tmp("killed");
         let out = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "crash::tests::a_signal_from_another_program_names_it_and_keeps_the_last_words",
-            ])
+            .args(["--exact", "crash::tests::external_signal"])
             .env("ZENITH_KILLED_CHILD", &dir)
             .output()
             .unwrap();
@@ -1126,7 +1123,7 @@ mod tests {
 
     #[cfg(any(windows, target_os = "linux"))]
     #[test]
-    fn a_real_crash_leaves_a_summary_and_on_windows_a_dump() {
+    fn crash_end_to_end() {
         if let Some(dir) = std::env::var_os("ZENITH_CRASH_CHILD") {
             // SAFETY: SetErrorMode zmienia tylko flagę procesu potomnego testu
             #[cfg(windows)]
@@ -1140,10 +1137,7 @@ mod tests {
         }
         let dir = tmp("child");
         let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "crash::tests::a_real_crash_leaves_a_summary_and_on_windows_a_dump",
-            ])
+            .args(["--exact", "crash::tests::crash_end_to_end"])
             .env("ZENITH_CRASH_CHILD", &dir)
             .output()
             .unwrap();

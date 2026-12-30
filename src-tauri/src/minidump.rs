@@ -123,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn only_addresses_stay_on_the_stack() {
+    fn stack_scrubbed() {
         let word = |v: u64| (v as usize).to_le_bytes().to_vec();
         let (code, frame) = (word(0x1234), word(0x8000));
         let stack = [code.clone(), frame.clone(), b"kanarek!".to_vec()].concat();
@@ -157,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_dump_is_refused_instead_of_trusted() {
+    fn damaged_dump() {
         let mut dump = *b"MDMP\0\0\0\0\xff\xff\xff\xff\x10\0\0\0";
         assert_eq!(strip(&mut dump), None);
         assert_eq!(strip(&mut b"MD".to_vec()), None);

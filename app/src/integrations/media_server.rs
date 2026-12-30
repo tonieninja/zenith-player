@@ -265,7 +265,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_open_address_outside_home_needs_a_second_press() {
+    fn http_outside_lan_confirm() {
         assert!(text("own-server:address", "http://music.example.com") && !text("own-server:x", ""));
         assert!(press("own-server:connect", 1, || {}));
         let (busy, tone) = ST.with(|s| (s.borrow().busy, s.borrow().note.0));
@@ -275,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_asks_for_a_login_until_connected() {
+    fn login_until_connected() {
         let ids: Vec<String> = rows(ID).unwrap().iter().map(|r| r.id.to_string()).collect();
         assert_eq!(ids, ["address", "user", "pass", "connect", "bandcamp", "lossless"].map(|i| format!("{ID}:{i}")));
         assert!(rows("downloads").is_none());

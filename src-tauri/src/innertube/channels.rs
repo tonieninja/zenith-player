@@ -187,7 +187,7 @@ mod tests {
     const SIGNED: &str = "SAPISID=abc; SID=1";
 
     #[tokio::test]
-    async fn lists_brand_channels_and_the_other_google_accounts() {
+    async fn channel_list() {
         let (http, asked) = google(vec![
             page(
                 "ala@example.com",
@@ -230,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn a_brand_without_a_page_id_takes_it_from_the_sync_id() {
+    fn page_id_from_sync_id() {
         let got = channels(
             &json!([item("Ala", "", "||u1"), item("Band", "", "777||u1")]),
             0,
@@ -245,14 +245,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_guest_gets_an_error_without_asking_google() {
+    async fn guest_error() {
         let (http, asked) = google(vec![json!({})]);
         assert!(all(&ctx("", http, "en")).await.is_err());
         assert!(asked.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
-    async fn signed_requests_go_out_as_the_picked_channel() {
+    async fn channel_header() {
         let (http, asked) = google(vec![json!({}), json!({})]);
         let mut c = ctx(SIGNED, http, "en");
         c.who = Identity {

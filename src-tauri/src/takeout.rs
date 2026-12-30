@@ -277,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn the_verb_and_topic_are_dropped_in_any_language() {
+    fn verb_and_topic() {
         for (before, after, topic) in [
             ("Watched ", "", "Topic"),
             ("Vous avez regardé\u{a0}", "", "Topic"),
@@ -309,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn only_music_counts_and_the_gap_to_the_next_entry_tells_how_long_it_played() {
+    fn music_only_and_length() {
         let (ytm, yt) = ("music.youtube.com", "www.youtube.com");
         let got = parsed(vec![
             entry("Watched Cats", yt, "cats0000000", Some("Cat Channel"), 400),
@@ -346,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn importing_twice_adds_nothing_and_own_plays_are_not_doubled() {
+    fn import_twice() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         c.execute(
@@ -360,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_archive_works_and_a_wrong_file_is_just_empty() {
+    fn archive_and_wrong_file() {
         let dir = std::env::temp_dir().join("zenith-takeout-test");
         std::fs::create_dir_all(&dir).unwrap();
         let archive = dir.join("takeout.zip");

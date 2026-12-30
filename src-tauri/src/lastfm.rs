@@ -388,7 +388,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ignored_scrobbles_are_told_apart_from_accepted_ones() {
+    fn ignored_scrobbles() {
         let ok = serde_json::json!({"scrobbles": {"@attr": {"accepted": 1, "ignored": 0},
             "scrobble": {"ignoredMessage": {"code": "0", "#text": ""}}}});
         assert_eq!(ignored(&ok), None);
@@ -400,7 +400,7 @@ mod tests {
         assert_eq!(ignored(&limit).map(|x| x.0), Some(IGNORED_DAILY_LIMIT));
     }
     #[test]
-    fn libre_fm_uses_its_own_api_and_login_page() {
+    fn librefm_endpoints() {
         let libre = Creds {
             api_key: "k".into(),
             service: LIBREFM.into(),

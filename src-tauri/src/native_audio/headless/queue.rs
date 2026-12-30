@@ -391,7 +391,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_missing_length_is_filled_in_and_a_known_one_stays() {
+    fn missing_length() {
         let mut plan =
             json!({ "queue": [{ "id": "a" }, { "id": "b", "durationSec": 10 }, { "id": "c" }] });
         let known = [
@@ -411,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn an_album_ends_before_another_one_and_with_the_queue() {
+    fn album_end() {
         use plugins::End;
         let t = |album: &str| json!({ "id": "x", "albumId": album });
         let mut p = json!({ "queue": [t("a"), t("a"), t("b"), t(""), t("b")], "index": 0 });
@@ -428,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn one_album_needs_album_data_on_both_sides() {
+    fn album_needs_data() {
         let a = json!({ "album": "X", "albumId": "1" });
         assert_eq!(
             one_album(&a, &json!({ "album": "Y", "albumId": "1" })),
@@ -440,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn the_track_after_any_place_follows_the_loop_mode() {
+    fn next_by_loop_mode() {
         let plan = |mode: &str| json!({ "queue": [{ "id": "a" }, { "id": "b" }, { "id": "c" }], "index": 0, "loopMode": mode });
         assert_eq!(next_after(&plan("off"), 1), Some(2));
         assert_eq!(next_after(&plan("off"), 2), None);
@@ -449,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn queue_tracks_lose_only_empty_fields() {
+    fn empty_fields_removed() {
         let t = json!({ "id": "a", "artist": "", "cover": "", "note": null, "own": { "plays": 1 }, "explicit": false, "durationSec": 0.0 });
         assert_eq!(
             slim_all(vec![t]),
@@ -458,7 +458,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_queue_keeps_the_song_that_plays() {
+    fn long_queue_window() {
         let q: Vec<Value> = (0..12_000)
             .map(|i| json!({ "id": i.to_string() }))
             .collect();
@@ -473,7 +473,7 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_song_is_found_at_its_nearest_place() {
+    fn nearest_place() {
         let p = json!({ "queue": [{ "id": "a" }, { "id": "b" }, { "id": "a" }, { "id": "c" }] });
         assert_eq!(place_of(&p, "a", 3), Some(2));
         assert_eq!(place_of(&p, "a", 0), Some(0));
@@ -481,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn explicit_tracks_leave_the_queue_only_ahead() {
+    fn explicit_ahead() {
         let q: Vec<Value> = ["a", "b", "a", "c"]
             .iter()
             .map(|i| serde_json::json!({ "id": i }))
@@ -505,7 +505,7 @@ mod tests {
     }
 
     #[test]
-    fn previous_goes_back_to_what_played_last() {
+    fn previous_track() {
         let ids: Vec<Value> = ["a", "b", "c", "d"]
             .iter()
             .map(|i| serde_json::json!({ "id": i }))
@@ -522,7 +522,7 @@ mod tests {
     }
 
     #[test]
-    fn songs_ahead_stop_at_the_end_or_wrap_once() {
+    fn songs_ahead() {
         let plan = |mode: &str, index: usize| json!({ "queue": [{ "id": "a" }, { "id": "b" }, { "id": "c" }], "index": index, "loopMode": mode });
         let ids = |p: Value, n| -> Vec<Value> {
             let next = ahead(&p, n).into_iter();

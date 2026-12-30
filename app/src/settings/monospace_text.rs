@@ -102,7 +102,7 @@ mod tests {
     }
 
     #[test]
-    fn long_lines_break_at_spaces_and_inside_words_only_when_they_must() {
+    fn line_breaks() {
         assert_eq!(split("ala ma kota", 7), ["ala ma ", "kota"]);
         assert_eq!(split("abcdefghij", 4), ["abcd", "efgh", "ij"]);
         assert_eq!(split("a\r\nżółć ok", 20), ["a", "żółć ok"]);

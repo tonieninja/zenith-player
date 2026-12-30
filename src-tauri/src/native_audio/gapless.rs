@@ -162,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn the_edit_list_of_the_audio_track_gives_the_real_start_and_length() {
+    fn edit_list() {
         let read = |rows: &[(u32, i32)]| {
             let f = file(rows);
             mp4_edit(&mut Cursor::new(&f), f.len() as u64)
@@ -175,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn the_last_discard_padding_wins_over_stray_bytes() {
+    fn discard_padding() {
         let ns = 13_500_000u32.to_be_bytes();
         let tail = [
             &[0x75, 0xa2, 0x84, 0xff, 0, 0, 0, 1][..],

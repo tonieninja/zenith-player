@@ -244,7 +244,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn signing_in_is_offered_only_where_it_can_help() {
+    fn sign_in_offer() {
         for kind in ["network", "component", "gone", "region", "restricted", "ratelimit"] {
             assert!(!reason(kind, false).1, "{kind}");
         }

@@ -459,7 +459,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nap_ends_on_a_kick_even_one_sent_before_it_started() {
+    fn nap_wakeup() {
         RUNNING.store(true, Ordering::SeqCst);
         kick();
         let t = Instant::now();
@@ -492,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn bt_report_reads_like_usb_shifted_by_one() {
+    fn bt_report_offset() {
         let mut usb = usb_report();
         usb[33] = 0x05;
         usb[34] = 0x34;
@@ -509,7 +509,7 @@ mod tests {
     }
 
     #[test]
-    fn short_bt_report_is_ignored_but_marks_bt() {
+    fn bt_short_report() {
         let mut short = vec![0u8; 10];
         short[0] = 0x01;
         assert!(parse_report(&short).is_none());
@@ -542,7 +542,7 @@ mod tests {
     }
 
     #[test]
-    fn bt_led_report_has_colour_and_crc() {
+    fn bt_led_report() {
         let r = led_report(true, 3, [10, 20, 30]);
         assert_eq!(r.len(), 78);
         assert_eq!(

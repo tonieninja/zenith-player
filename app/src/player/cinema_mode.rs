@@ -600,7 +600,7 @@ mod tests {
     use super::strip::{gradient, lift, shadow};
 
     #[test]
-    fn controls_over_the_video_keep_the_cinema_gradient() {
+    fn control_gradient() {
         assert_eq!(gradient(0.0, (0.0, 100.0)), 0.0);
         assert!((gradient(40.0, (0.0, 100.0)) - 0.6).abs() < 1e-6);
         assert!((gradient(250.0, (0.0, 100.0)) - 0.85).abs() < 1e-6);

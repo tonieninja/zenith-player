@@ -435,7 +435,7 @@ mod tests {
     }
 
     #[test]
-    fn most_played_counts_time_and_joins_releases() {
+    fn most_played() {
         let c = db();
         play(&c, "short", "Short", 1, 30.0, false);
         play(&c, "short", "Short", 2, 30.0, false);
@@ -460,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn forgotten_means_not_even_skipped_lately() {
+    fn forgotten() {
         let c = db();
         play(&c, "a", "A", 200, 100.0, false);
         play(&c, "b", "B", 200, 300.0, false);
@@ -471,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn added_takes_the_library_and_liked_songs() {
+    fn recently_added() {
         let c = db();
         let day = |d: i64| NOW - d * DAY_MS;
         c.execute_batch(&format!(
@@ -496,7 +496,7 @@ mod tests {
     }
 
     #[test]
-    fn own_mixes_come_from_the_time_and_the_count_of_plays() {
+    fn mixes_from_play_history() {
         let c = db();
         let hour = |h: i64| h as f64 / 24.0;
         let at = |id: &str, days: f64| {
@@ -534,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn tempo_and_genre_wait_for_unknown_songs() {
+    fn tempo_and_genre() {
         let c = db();
         for (i, id) in ["fast", "slow", "nopulse", "unknown", "rock"]
             .iter()
@@ -561,7 +561,7 @@ mod tests {
     }
 
     #[test]
-    fn the_rule_survives_the_json_from_the_window() {
+    fn rule_json() {
         let json = r#"{"pick":"forgotten","days":90,"bpm":[120,150],"genre":null,"limit":25}"#;
         let r: Rule = serde_json::from_str(json).unwrap();
         assert_eq!((r.pick, r.bpm), (Pick::Forgotten, Some((120.0, 150.0))));
@@ -575,7 +575,7 @@ mod tests {
     }
 
     #[test]
-    fn a_part_of_a_name_becomes_the_artist_heard_most() {
+    fn artist_by_part() {
         let known = ["Daft Punk", "Queen", "Queen Latifah", "The Weeknd"].map(String::from);
         let whole = |typed: &str| whole_artist(typed, &known);
         assert_eq!(
@@ -607,7 +607,7 @@ mod tests {
     }
 
     #[test]
-    fn liked_skipped_and_year_narrow_the_list() {
+    fn list_filters() {
         let c = db();
         for (id, listened) in [("a", 400.0), ("b", 300.0), ("d", 200.0)] {
             play(&c, id, id, 1, listened, false);

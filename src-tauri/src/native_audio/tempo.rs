@@ -214,13 +214,13 @@ mod tests {
     }
 
     #[test]
-    fn no_tempo_for_silence_or_short_clips() {
+    fn silence_and_short_clips() {
         assert_eq!(detect(&vec![0.0; 48000 * 20], 0.0), None);
         assert_eq!(detect(&clicks(120.0, 0.0, 5.0, 0.0), 0.0), None);
     }
 
     #[test]
-    fn automix_fades_whole_bars_ending_with_the_music() {
+    fn automix_bars() {
         let cur = Tempo {
             bpm: 120.0,
             beat: 0.1,

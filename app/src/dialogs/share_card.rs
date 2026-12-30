@@ -641,7 +641,7 @@ mod tests {
     }
 
     #[test]
-    fn text_wraps_and_ends_with_an_ellipsis_like_the_web_card() {
+    fn wrap_with_ellipsis() {
         assert_eq!(wrap(&ten, "Krótki tytuł", 300.0, 2), ["Krótki tytuł"]);
         assert_eq!(wrap(&ten, "aaaa bbbb cccc dddd eeee ffff", 100.0, 2), ["aaaa bbbb", "cccc dddd…"]);
         assert_eq!(fit_line(&ten, &"ż".repeat(30), 100.0), format!("{}…", "ż".repeat(9)));
@@ -649,7 +649,7 @@ mod tests {
     }
 
     #[test]
-    fn the_wave_matches_the_web_and_loops() {
+    fn wave_loops() {
         let l = levels("abcdefghijk", 0.3);
         for (i, web) in [(0, 0.806_515_289_633_793_2), (1, 0.206_417_134_449_982_97), (59, 0.541_841_519_214_149)] {
             assert!((l[i] - web).abs() < 1e-9, "{i}: {}", l[i]);
@@ -660,7 +660,7 @@ mod tests {
     }
 
     #[test]
-    fn the_card_has_the_cover_in_the_middle_and_the_text_on_top() {
+    fn card_layout() {
         let red = RgbImage::from_pixel(160, 90, image::Rgb([200, 10, 10]));
         let dot = Ink { tile: Tile { px: vec![0xffff_ffff], w: 1, h: 1 }, x: 5, y: 5 };
         let map = base(270, 0.0, Some(&red), false, &[dot]).unwrap();
@@ -672,7 +672,7 @@ mod tests {
     }
 
     #[test]
-    fn the_hero_number_fades_from_the_accent_to_white() {
+    fn hero_number_gradient() {
         let row = |w: i32| Ink { tile: Tile { px: vec![0xffff_ffff; w as usize], w, h: 1 }, x: 80, y: 300 };
         let map = recap_card(vec![row(1), row(1), row(920)], Color::from_rgba8(0, 0, 255, 255)).unwrap();
         let red = |x: u32| map.pixel(x, 300).unwrap().red();

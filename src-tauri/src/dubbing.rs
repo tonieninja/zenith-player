@@ -109,7 +109,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn only_a_film_with_many_languages_has_a_list() {
+    fn language_list() {
         let f = |id: &str, name: &str, main: bool| json!({ "audioTrack": { "id": id, "displayName": name, "audioIsDefault": main } });
         let data = |f: Value| json!({ "streamingData": { "adaptiveFormats": f } });
         let two = [

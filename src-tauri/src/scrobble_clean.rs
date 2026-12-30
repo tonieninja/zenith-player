@@ -330,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn uploads_of_plain_channels_are_split_into_artist_and_title() {
+    fn plain_channel_title() {
         for (title, artist, track) in [
             ("Rammstein - Sonne (lyrics) HD", "Rammstein", "Sonne"),
             ("Rammstein – Sonne (Lyrics)", "Rammstein", "Sonne"),
@@ -351,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn an_artist_channel_is_split_only_by_its_own_name() {
+    fn artist_channel_title() {
         for (by, title, artist, track) in [
             ("Rammstein", "Rammstein - Sonne", "Rammstein", "Sonne"),
             ("RammsteinVEVO", "RAMMSTEIN - Sonne", "Rammstein", "Sonne"),
@@ -402,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn a_song_with_an_album_keeps_its_title_and_gets_the_album_artist() {
+    fn album_artist_used() {
         let known = Credits {
             lead: "Lady Gaga".into(),
             album: "A Star Is Born Soundtrack".into(),
@@ -426,7 +426,7 @@ mod tests {
     }
 
     #[test]
-    fn main_artist_only_trusts_youtube_and_never_cuts_names_on_its_own() {
+    fn main_artist() {
         let one = |lead: &str, artist: &str| {
             let known = Credits {
                 lead: lead.into(),
@@ -444,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn a_correction_wins_field_by_field() {
+    fn corrections() {
         let fix = Fix {
             track: " Own title ".into(),
             album: "Own album".into(),
@@ -466,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn scrobbles_get_the_artist_without_album_topic_or_vevo() {
+    fn artist_suffixes() {
         for (raw, want) in [
             ("Daft Punk • TRON: Legacy", "Daft Punk"),
             (
@@ -523,7 +523,7 @@ mod tests {
     }
 
     #[test]
-    fn tags_that_change_the_recording_stay() {
+    fn recording_tags_kept() {
         for raw in [
             "Sonne (Live)",
             "Sonne (Remix)",
@@ -572,7 +572,7 @@ mod tests {
     }
 
     #[test]
-    fn topic_channel_suffix_leaves_the_artist() {
+    fn topic_suffix() {
         assert_eq!(
             tidy("Rammstein - Topic", "Sonne (Official Video)"),
             ("Rammstein".to_string(), "Sonne".to_string())

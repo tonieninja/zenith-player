@@ -339,7 +339,7 @@ mod tests {
     const SIG: &[u8] = include_bytes!("SHA2-256SUMS.sig");
 
     #[test]
-    fn only_checksums_signed_by_yt_dlp_are_accepted() {
+    fn signed_checksums() {
         assert!(signed(SUMS, SIG));
         let mut other = SUMS.to_vec();
         other[0] ^= 1;
@@ -350,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn the_checksum_belongs_to_the_exact_file() {
+    fn checksum_file_name() {
         let sums = std::str::from_utf8(SUMS).unwrap();
         assert!(sum_of(sums, "yt-dlp.exe").unwrap().starts_with("a43298ed"));
         assert!(sum_of(sums, "yt-dlp_linux")

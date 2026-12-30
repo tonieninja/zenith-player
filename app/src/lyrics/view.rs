@@ -1395,7 +1395,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn active_line_follows_lrc_times_like_the_web() {
+    fn active_line_index() {
         let t = [1.0, 2.0, 2.0, 5.0];
         assert_eq!(active_index(&t, 0.5), None);
         assert_eq!(active_index(&t, 0.9), Some(0), "120 ms wcześniej");
@@ -1415,7 +1415,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn jobs_run_one_per_turn_and_never_right_before_a_frame() {
+    fn one_job_per_turn() {
         let ran = std::rc::Rc::new(Cell::new(0));
         let job = || {
             let ran = ran.clone();

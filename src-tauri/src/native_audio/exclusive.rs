@@ -434,7 +434,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn source_rate_wins_then_the_nearest_one() {
+    fn rate_choice() {
         let only = |rates: &'static [u32], kinds: &'static [Sample]| {
             move |r: u32, s: Sample| (rates.contains(&r) && kinds.contains(&s)).then_some(())
         };
@@ -471,12 +471,12 @@ mod tests {
     }
 
     #[test]
-    fn a_tie_goes_to_the_higher_rate() {
+    fn rate_tie() {
         assert_eq!(rate_order(46050)[..3], [46050, 48000, 44100]);
     }
 
     #[test]
-    fn bit_perfect_needs_exclusive_same_rate_and_a_lossless_format() {
+    fn bit_perfect_conditions() {
         let why = |sr, bits, ch, exclusive, rate, sample| {
             let o = OutFmt {
                 exclusive,
@@ -508,7 +508,7 @@ mod tests {
     }
 
     #[test]
-    fn integer_samples_come_back_bit_for_bit() {
+    fn integer_roundtrip() {
         let s16 = [i16::MIN as i32, -12345, -1, 0, 1, 12345, i16::MAX as i32];
         let got = bytes_of(Sample::I16, &s16, 32768.0);
         let want: Vec<u8> = s16.iter().flat_map(|v| (*v as i16).to_le_bytes()).collect();
@@ -531,7 +531,7 @@ mod tests {
     }
 
     #[test]
-    fn floats_pass_untouched_and_overs_saturate_ints() {
+    fn float_saturation() {
         let f = [0.123_456_79f32, -1.5, 1.5];
         let mut out = vec![0u8; 12];
         write_samples(Sample::F32, &f, &mut out);

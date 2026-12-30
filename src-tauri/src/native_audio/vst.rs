@@ -1398,7 +1398,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_reads_back_what_was_written() {
+    fn memory_stream() {
         let raw = written(|s| {
             // SAFETY: strumień z `written` i bufor na stosie
             unsafe {
@@ -1414,7 +1414,7 @@ mod tests {
     }
 
     #[test]
-    fn one_block_carries_the_last_value_of_each_parameter() {
+    fn parameter_block() {
         let c = Changes::new();
         for (id, v) in [(7, 0.1), (9, 0.5), (7, 0.9)] {
             let i = c.slot(id).unwrap();

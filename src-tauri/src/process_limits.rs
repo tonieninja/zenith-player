@@ -63,14 +63,14 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "started by a_locked_process_cannot_start_another"]
+    #[ignore = "started by no_child_process"]
     fn probe() {
         super::no_children();
         println!("starts another: {}", starts_another());
     }
 
     #[test]
-    fn a_locked_process_cannot_start_another() {
+    fn no_child_process() {
         assert!(starts_another());
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args([

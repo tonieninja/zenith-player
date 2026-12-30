@@ -61,7 +61,7 @@ fn installed() -> Vec<String> {
 #[cfg(all(test, windows))]
 mod tests {
     #[test]
-    fn lists_the_fonts_every_windows_has() {
+    fn default_windows_fonts() {
         let names = super::system_fonts();
         assert!(names.iter().any(|n| n == "Segoe UI"));
         assert!(names.iter().all(|n| !n.starts_with('@')));

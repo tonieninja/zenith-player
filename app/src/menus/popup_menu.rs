@@ -657,7 +657,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn typing_finds_a_whole_name_and_one_letter_walks() {
+    fn type_ahead() {
         let all = ["automatic", "new caledonia", "new zealand", "nigeria", "norway"].map(String::from);
         let go = |at, key| typed_at(&all, at, key);
         assert_eq!((go(0, "n"), go(1, "nn"), go(4, "n")), (Some(1), Some(2), Some(1)));
@@ -666,7 +666,7 @@ mod tests {
     }
 
     #[test]
-    fn corners_fade_out_and_the_middle_stays() {
+    fn corner_alpha() {
         let (w, h) = (40, 30);
         let mut px = vec![0xff10_2030u32; w * h];
         round_corners(&mut px, w, h, 12.0);
@@ -680,7 +680,7 @@ mod tests {
     }
 
     #[test]
-    fn natural_height_matches_the_web_rows() {
+    fn row_heights() {
         let it = |section: &str, hint: &str| MenuItem {
             key: "k".into(),
             section: section.into(),

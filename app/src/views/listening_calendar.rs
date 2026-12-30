@@ -175,7 +175,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dates_are_real_days_and_shades_keep_quiet_days_visible() {
+    fn days_and_shades() {
         assert_eq!(ymd(" 2028-02-29"), Some((2028, 2, 29)));
         assert_eq!([ymd("2026-02-29"), ymd("2026-13-01"), ymd("22.12.2026"), ymd("2026-1"), ymd("")], [None; 5]);
         assert_eq!([0, 1, 50, 100].map(|n| level(n, 100)), [0, 1, 3, 4]);
@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn a_range_covers_its_last_day_and_takes_either_order() {
+    fn date_range() {
         let (a, b) = bounds((2026, 3, 31), (2026, 3, 28)).unwrap();
         assert!((95..=97).contains(&((b - a) / 3_600_000)), "{}", b - a);
     }

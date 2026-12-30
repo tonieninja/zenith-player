@@ -124,7 +124,7 @@ fn shop() -> Arc<Shop> {
 }
 
 #[tokio::test]
-async fn an_opensubsonic_library_lists_searches_and_plays_the_original_file() {
+async fn opensubsonic() {
     let shop = shop();
     let app = Router::new()
         .route("/muza/rest/{method}", get(subsonic))
@@ -183,7 +183,7 @@ async fn an_opensubsonic_library_lists_searches_and_plays_the_original_file() {
 }
 
 #[tokio::test]
-async fn jellyfin_signs_in_with_a_password_and_keeps_only_the_token() {
+async fn jellyfin_login() {
     let song = json!({
         "Id": "a1", "Type": "Audio", "Name": "Hello", "Artists": ["Adele"], "Album": "25", "AlbumId": "b2",
         "AlbumPrimaryImageTag": "x", "RunTimeTicks": 2_950_000_000u64,
@@ -257,7 +257,7 @@ async fn jellyfin_signs_in_with_a_password_and_keeps_only_the_token() {
 }
 
 #[tokio::test]
-async fn a_plex_library_opens_with_a_token_and_plays_the_original_file() {
+async fn plex_library() {
     let song = json!({
         "ratingKey": "41", "type": "track", "title": "Hello", "grandparentTitle": "Adele", "parentTitle": "25",
         "parentRatingKey": "40", "grandparentRatingKey": "39", "parentThumb": "/library/metadata/40/thumb/9",
@@ -316,7 +316,7 @@ async fn a_plex_library_opens_with_a_token_and_plays_the_original_file() {
 }
 
 #[test]
-fn addresses_get_a_scheme_that_fits_the_place() {
+fn address_scheme() {
     for (raw, want) in [
         ("192.168.1.5:4533/", Some("http://192.168.1.5:4533")),
         (" nas:4533 ", Some("http://nas:4533")),
@@ -341,7 +341,7 @@ fn addresses_get_a_scheme_that_fits_the_place() {
 }
 
 #[test]
-fn songs_come_back_from_the_database_by_our_id() {
+fn songs_by_id() {
     let c = Connection::open_in_memory().unwrap();
     migrate(&c);
     let s = Song {
@@ -357,7 +357,7 @@ fn songs_come_back_from_the_database_by_our_id() {
 }
 
 #[test]
-fn a_second_server_never_answers_for_the_first() {
+fn two_servers() {
     let of = |url: &str, extra| Conn {
         kind: Kind::Subsonic,
         url: url.into(),
@@ -411,7 +411,7 @@ fn a_second_server_never_answers_for_the_first() {
 }
 
 #[test]
-fn only_files_the_decoder_opens_are_asked_for_untouched() {
+fn original_formats() {
     let s = |suffix: &str, kbps| Song {
         suffix: suffix.into(),
         kbps,

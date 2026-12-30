@@ -183,7 +183,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_same_key_opens_an_untouched_file() {
+    fn wrong_key_or_file() {
         let (a, b) = ([1; 32], [2; 32]);
         let mut sealed = seal(&a, b"cookies").unwrap();
         assert!(!sealed.windows(7).any(|w| w == b"cookies"));
@@ -196,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn a_foreign_keyring_entry_is_not_taken_for_a_key() {
+    fn foreign_entry() {
         assert_eq!(
             parse(format!("{}\n", "0f".repeat(32)).as_bytes()),
             Ok([15; 32])

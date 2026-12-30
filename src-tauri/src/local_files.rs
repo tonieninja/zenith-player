@@ -1267,7 +1267,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_file_moved_to_the_cloud_keeps_its_tags() {
+    fn cloud_file_tags() {
         assert!(stays((5, true), 0, true) && stays((5, false), 0, true));
         assert!(stays((0, true), 0, true) && !stays((0, false), 0, true));
         assert!(stays((5, true), 5, false));
@@ -1275,7 +1275,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_ended_the_app_twice_waits_for_a_new_version() {
+    fn crashing_file_skipped() {
         let c = Connection::open_in_memory().unwrap();
         migrate(&c);
         let read = |mtime| may_read(&c, "a.flac", mtime).unwrap();
@@ -1289,7 +1289,7 @@ mod tests {
     }
 
     #[test]
-    fn a_dropped_file_plays_without_joining_the_library() {
+    fn dropped_file() {
         let dir = std::env::temp_dir().join(format!("zenith-drop-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let song = dir.join("Artist - Song.mp3");
@@ -1308,7 +1308,7 @@ mod tests {
     }
 
     #[test]
-    fn a_disc_in_one_file_joins_the_library_as_its_songs() {
+    fn cue_songs() {
         let dir = std::env::temp_dir().join(format!("zenith-disc-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (disc, single) = (dir.join("Disc.wav"), dir.join("Single.mp3"));
@@ -1343,7 +1343,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lossless_copy_must_be_the_same_recording() {
+    fn lossless_copy_match() {
         let dir = std::env::temp_dir().join(format!("zenith-pin-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let c = Connection::open_in_memory().unwrap();
@@ -1391,7 +1391,7 @@ mod tests {
     }
 
     #[test]
-    fn local_ids_are_stable_and_never_youtube_ids() {
+    fn stable_ids() {
         let a = local_id(r"D:\Music\Artist\01 Song.flac");
         assert_eq!(a, local_id(r"D:\Music\Artist\01 Song.flac"));
         assert_ne!(a, local_id(r"D:\Music\Artist\02 Song.flac"));
@@ -1405,14 +1405,14 @@ mod tests {
     }
 
     #[test]
-    fn a_file_in_pieces_shows_its_length_on_the_list() {
+    fn fragmented_length() {
         let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pieces.m4a");
         assert!(symphonia_tags(&p).duration.unwrap() > 0.1);
     }
 
     #[test]
     #[ignore = "needs ZENITH_TEST_WEBM pointing at a downloaded track"]
-    fn reads_tags_from_a_real_ogg_opus() {
+    fn ogg_opus_tags() {
         let src = std::env::var("ZENITH_TEST_WEBM").unwrap();
         let dst = std::env::temp_dir().join(format!("zenith-local-{}.opus", std::process::id()));
         let t = crate::opus_tags::Tags {
@@ -1462,7 +1462,7 @@ mod tests {
     }
 
     #[test]
-    fn covers_come_from_tags_and_then_from_the_folder() {
+    fn cover_sources() {
         use crate::audio_export::{export, Format};
         let dir = std::env::temp_dir().join(format!("zenith-covers-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1504,7 +1504,7 @@ mod tests {
     }
 
     #[test]
-    fn truncated_webm_named_opus_falls_back_to_the_file_name() {
+    fn truncated_webm() {
         let mut b =
             std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tone.webm"))
                 .unwrap();
@@ -1539,7 +1539,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn a_file_kept_only_in_the_cloud_is_recognized() {
+    fn cloud_only_file() {
         let p = std::env::temp_dir().join(format!("zenith-cloud-{}.mp3", std::process::id()));
         std::fs::write(&p, b"x").unwrap();
         assert!(!in_cloud(&p));
@@ -1681,7 +1681,7 @@ mod tests {
     }
 
     #[test]
-    fn a_panicking_scan_releases_the_scan_flag() {
+    fn scan_flag_after_panic() {
         SCANNING.store(true, Ordering::SeqCst);
         let done = ScanDone;
         let _ = std::thread::spawn(move || {
@@ -1693,7 +1693,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_id_rereads_the_table_only_after_it_changed() {
+    fn missing_id_reread() {
         let ids: Ids = (
             3,
             HashMap::from([("abcdefghijL".into(), PathBuf::from("a.flac"))]),
@@ -1705,7 +1705,7 @@ mod tests {
     }
 
     #[test]
-    fn pages_follow_one_order_straight_from_the_index() {
+    fn page_order() {
         let c = Connection::open_in_memory().unwrap();
         migrate(&c);
         for i in 0..50 {
@@ -1738,7 +1738,7 @@ mod tests {
     }
 
     #[test]
-    fn an_old_table_keeps_its_files_and_gets_the_new_columns() {
+    fn old_table_columns() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(SCHEMA).unwrap();
         c.execute_batch(
@@ -1771,7 +1771,7 @@ mod tests {
     }
 
     #[test]
-    fn an_album_plays_by_disc_and_number_whatever_the_file_names() {
+    fn disc_and_track_order() {
         let c = Connection::open_in_memory().unwrap();
         migrate(&c);
         let add = |path: &str, artist: &str, title: &str, disc, track, year| {
@@ -1817,7 +1817,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_lists_only_its_own_files_by_name() {
+    fn folder_listing() {
         let c = Connection::open_in_memory().unwrap();
         migrate(&c);
         let at = |parts: &[&str]| parts.join(std::path::MAIN_SEPARATOR_STR);
@@ -1859,7 +1859,7 @@ mod tests {
     }
 
     #[test]
-    fn numbers_and_years_come_from_loose_tags() {
+    fn loose_numbers() {
         assert_eq!(leading("3/12"), Some(3));
         assert_eq!(leading("2004-05-01"), Some(2004));
         assert_eq!(
@@ -1870,7 +1870,7 @@ mod tests {
     }
 
     #[test]
-    fn find_matches_keys_and_rejects_other_versions() {
+    fn find_match() {
         let c = Connection::open_in_memory().unwrap();
         migrate(&c);
         let p = std::env::temp_dir().join(format!("zenith-local-{}.flac", std::process::id()));

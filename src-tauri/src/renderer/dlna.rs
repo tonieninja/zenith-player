@@ -411,7 +411,7 @@ mod tests {
 </serviceList></device></root>"#;
 
     #[test]
-    fn the_description_gives_name_and_control_paths_on_the_same_host() {
+    fn device_description() {
         let loc = url::Url::parse("http://192.168.1.20:9197/dmr/desc.xml").unwrap();
         let d = parse_desc(DESC, &loc).unwrap();
         assert_eq!(d.name, "Salon TV & Co");
@@ -432,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn ssdp_answers_must_point_at_the_sender() {
+    fn ssdp_sender() {
         let pkt = b"HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nlocation: http://192.168.1.20:9197/dmr?x=1\r\nST: x\r\n\r\n";
         let ip: IpAddr = "192.168.1.20".parse().unwrap();
         assert_eq!(ssdp_location(pkt, ip), Some((9197, "/dmr?x=1".to_string())));
@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn metadata_is_escaped_twice_inside_the_envelope() {
+    fn metadata_escaping() {
         let m = Media {
             url: "https://rr1.googlevideo.com/videoplayback?a=1&b=2".into(),
             mime: "audio/mp4".into(),
@@ -488,7 +488,7 @@ mod tests {
 </stateVariable></serviceStateTable></scpd>"#;
 
     #[test]
-    fn volume_follows_the_range_the_device_declares() {
+    fn device_volume_range() {
         assert_eq!(volume_range(SCPD), Some((0.0, 50.0)));
         assert_eq!(volume_range("<scpd/>"), None);
         assert_eq!(from_level(0.5, (0.0, 30.0)), 15);
@@ -574,7 +574,7 @@ mod tests {
     }
 
     #[test]
-    fn a_song_plays_to_the_end_on_a_fake_renderer() {
+    fn play_on_fake_renderer() {
         use crate::cast::{Cmd, Status};
         use std::sync::{mpsc, Arc, Mutex};
         let log = Arc::new(Mutex::new(Vec::new()));

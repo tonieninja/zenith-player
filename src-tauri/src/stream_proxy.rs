@@ -981,7 +981,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn direct_map_keeps_every_cached_track() {
+    fn direct_map() {
         let mut map = HashMap::new();
         for i in 0..MAX_DIRECT_URLS {
             map.insert(
@@ -998,7 +998,7 @@ mod tests {
     }
 
     #[test]
-    fn the_second_server_comes_from_the_address_itself() {
+    fn second_server() {
         let url = "https://rr5---sn-4g5e6nz7.googlevideo.com/videoplayback?mn=sn-4g5e6nz7%2Csn-4g5lznek&fvip=3&sig=a%3D";
         let other = super::other_host(url).unwrap();
         assert_eq!(other, url.replace("rr5---sn-4g5e6nz7", "rr3---sn-4g5lznek"));
@@ -1047,7 +1047,7 @@ mod tests {
     }
 
     #[test]
-    fn cover_miss_redirects_to_the_cdn_without_caching_the_redirect() {
+    fn cover_miss_redirect() {
         let url = "https://i.ytimg.com/vi/abc/hqdefault.jpg";
         let r = cover_redirect(url);
         assert_eq!(r.status(), StatusCode::TEMPORARY_REDIRECT);
@@ -1064,7 +1064,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_start_of_a_song_comes_from_the_probe() {
+    async fn start_from_probe() {
         let up = Upstream {
             url: "https://a.googlevideo.com/headed".into(),
             user_agent: "ua".into(),

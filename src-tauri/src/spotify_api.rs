@@ -750,7 +750,7 @@ mod tests {
     }
 
     #[test]
-    fn titles_lose_guests_versions_and_accents() {
+    fn title_cleanup() {
         assert_eq!(normalize_title("Café (feat. Ana) [Official Video]"), "cafe");
         assert_eq!(normalize_title("Song - Remastered 2011"), "song");
         assert_eq!(normalize_title("Hello,   World!"), "hello world");
@@ -758,7 +758,7 @@ mod tests {
     }
 
     #[test]
-    fn the_same_song_scores_above_the_threshold() {
+    fn match_score() {
         let s = song("Hello", "Adele", Some(295.0));
         let hit = score_match(&s, "Hello", &["Adele".into()], 295_000.0);
         let miss = score_match(&s, "Rolling in the Deep", &["Adele".into()], 228_000.0);
@@ -769,7 +769,7 @@ mod tests {
     }
 
     #[test]
-    fn pkce_challenge_is_url_safe_sha256() {
+    fn pkce_challenge() {
         assert_eq!(
             challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFrWW-gFM"),
             "goDf1mMZfAwoYdbNJh_Ff4ZU1dkBZVXdNprUmqUVuiM"
@@ -778,7 +778,7 @@ mod tests {
     }
 
     #[test]
-    fn pasted_lists_drop_numbering_but_keep_numeric_artists() {
+    fn pasted_list() {
         let got = parse_track_list("1. Adele - Hello 4:55\n2. Muse – Uprising");
         assert_eq!(
             got,
@@ -793,7 +793,7 @@ mod tests {
     }
 
     #[test]
-    fn library_items_keep_only_real_tracks() {
+    fn library_items() {
         let items = json!([
             { "track": { "type": "track", "name": "A", "artists": [{ "name": "X" }, { "name": "Y" }], "duration_ms": 61_400 } },
             { "item": { "type": "episode", "name": "B" } },

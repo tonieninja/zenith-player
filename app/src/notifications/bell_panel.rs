@@ -232,7 +232,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_event_comes_once_and_a_new_version_replaces_the_old_one() {
+    fn dedupe_events() {
         let item = |id: &str, kind: Kind, at: i64| Item {
             id: id.into(),
             kind,

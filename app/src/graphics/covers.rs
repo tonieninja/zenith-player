@@ -372,7 +372,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn white_text_stays_readable_on_any_stage() {
+    fn white_text_on_stage() {
         for c in [[255, 255, 255], [0, 0, 0], [230, 40, 30], [250, 240, 60]] {
             let buf = stage(&RgbImage::from_pixel(300, 300, image::Rgb(c))).unwrap();
             let top = buf.as_slice().iter().map(|p| 0.213 * p.r as f32 + 0.715 * p.g as f32 + 0.072 * p.b as f32);
@@ -383,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cover_of_another_size_stands_in_until_the_right_one_comes() {
+    fn other_size_until_loaded() {
         let key = |px: u32| ("a".to_string(), px, px, 100);
         let mut all = HashMap::from([(key(180), 180), (("b".to_string(), 180, 180, 100), 0)]);
         let wanted = HashSet::from([key(160)]);
@@ -396,7 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_cover_is_asked_for_once_when_the_network_returns() {
+    fn retry_once_online() {
         thread_local!(static ASKED: Cell<u32> = const { Cell::new(0) });
         let count = || later(|| ASKED.set(ASKED.get() + 1));
         count();
@@ -434,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn an_artist_without_a_photo_is_looked_up_by_the_channel_or_the_song() {
+    fn missing_artist_photo_lookup() {
         let at = |v: serde_json::Value| url(&v, Size::Medium);
         let pin = serde_json::json!({ "id": "UC9lana", "type": "artist", "title": "9Lana", "cover": "" });
         assert_eq!(at(pin.clone()), "artist:UC9lana");
@@ -456,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn glow_is_round_and_fades_out() {
+    fn glow_falloff() {
         let img = RgbImage::from_pixel(40, 40, image::Rgb([200, 40, 40]));
         let g = glow(&img, 40, 40, 0.3, 12, 4.0).unwrap();
         assert_eq!((g.width(), g.height()), (64, 64));

@@ -574,7 +574,7 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
-    fn mdns_cannot_point_at_this_computer() {
+    fn mdns_loopback() {
         for bad in [
             "127.0.0.1",
             "127.8.8.8",
@@ -599,7 +599,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_near_the_end_finishes_the_song_and_one_in_the_middle_cancels_it() {
+    fn stop_near_end() {
         let t0 = Instant::now();
         let mut st = Status::default();
         let mut n = Now::loaded(0.0, true);
@@ -636,7 +636,7 @@ mod tests {
     }
 
     #[test]
-    fn a_song_that_never_starts_ends_with_an_error_but_a_paused_load_waits() {
+    fn load_timeout() {
         let t0 = Instant::now();
         let late = t0 + START_TIMEOUT + Duration::from_secs(1);
         let mut st = Status::default();
@@ -651,7 +651,7 @@ mod tests {
     }
 
     #[test]
-    fn the_start_position_is_applied_once_when_playback_begins() {
+    fn start_position_once() {
         let t0 = Instant::now();
         let mut st = Status::default();
         let mut n = Now::loaded(42.0, true);
@@ -670,7 +670,7 @@ mod tests {
     }
 
     #[test]
-    fn replies_with_length_chunks_and_close_are_read_whole() {
+    fn http_body_lengths() {
         let raw = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhelloHTTP/1.1 500 Err\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x=1\r\nde\r\n0\r\n\r\nHTTP/1.0 200 OK\r\n\r\nrest";
         let mut c = Cursor::new(raw.as_bytes());
         let (a, keep) = read_reply(&mut c, false).unwrap();
@@ -697,7 +697,7 @@ mod tests {
     }
 
     #[test]
-    fn the_connection_is_kept_between_requests() {
+    fn keep_alive() {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
@@ -720,7 +720,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_elements_are_found_by_local_name() {
+    fn xml_local_name() {
         let x = r#"<?xml version="1.0"?><s:Envelope><s:Body><u:R xmlns:u="x"><A>1 &amp; 2</A><B/><A>second</A><Ab>no</Ab></u:R></s:Body></s:Envelope>"#;
         assert_eq!(xml_text(x, "A").as_deref(), Some("1 & 2"));
         assert_eq!(xml_blocks(x, "A"), vec!["1 &amp; 2", "second"]);

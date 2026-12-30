@@ -201,7 +201,7 @@ mod tests {
     }
 
     #[test]
-    fn a_beep_is_a_peak_at_its_pitch_and_time() {
+    fn beep_peak() {
         let found = peaks(&beeps(&[1.0, 4.0], 6.0));
         for (band, bin) in [(1, 8192), (2, 24576)] {
             let hit = |p: &&Peak| p.bin.abs_diff(bin) <= 2;
@@ -212,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn the_message_has_its_size_checksum_and_a_mark_after_a_long_gap() {
+    fn message_layout() {
         let text = uri(&beeps(&[1.0, 4.0], 6.0));
         let data = text
             .strip_prefix("data:audio/vnd.shazam.sig;base64,")

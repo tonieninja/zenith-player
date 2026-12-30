@@ -175,7 +175,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hint_names_the_download_only_before_the_first_use() {
+    fn download_hint_first_use() {
         let mb = |s: &str| s.contains("103");
         assert!(mb(&hint(false, None, "", 102_300_000)));
         assert!(!mb(&hint(true, None, "", 102_300_000)) && !mb(&hint(false, None, "", 0)));

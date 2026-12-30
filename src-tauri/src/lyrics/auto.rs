@@ -495,7 +495,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_song_in_its_own_script_keeps_its_own_words() {
+    async fn original_script() {
         let ja = ["夜の歌", "朝の歌", "昼の歌", "la la la"];
         let plan = || {
             vec![
@@ -531,7 +531,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn no_answer_from_any_source_is_not_the_same_as_no_lyrics() {
+    async fn no_answer_vs_no_lyrics() {
         let two = [Provider::Lrclib, Provider::Genius];
         let offline = || {
             Err(format!(
@@ -570,7 +570,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn lyrics_ovh_text_never_flashes_before_a_verified_match() {
+    async fn lyrics_ovh_wait() {
         let (fetch, _) = fake(vec![
             (Provider::LyricsOvh, 0, plain(Provider::LyricsOvh)),
             (Provider::Lrclib, 40, synced(Provider::Lrclib, &A)),
@@ -589,7 +589,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn shows_lrclib_first_and_switches_once_to_the_top_source() {
+    async fn early_lrclib_then_switch() {
         let (fetch, _) = fake(vec![
             (Provider::Lrclib, 40, synced(Provider::Lrclib, &A)),
             (Provider::Boidu, 2000, synced(Provider::Boidu, &A)),
@@ -602,7 +602,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn never_switches_down_to_a_lower_ranked_source() {
+    async fn no_downgrade() {
         let (fetch, _) = fake(vec![
             (Provider::Lrclib, 40, synced(Provider::Lrclib, &A)),
             (Provider::Boidu, 2000, synced(Provider::Boidu, &A)),
@@ -614,7 +614,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn keeps_the_old_timing_without_a_listener_or_with_upgrades_off() {
+    async fn keep_timing() {
         let plan = || {
             fake(vec![
                 (Provider::Lrclib, 40, synced(Provider::Lrclib, &A)),
@@ -631,7 +631,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn skips_disabled_sources_and_asks_nobody_when_all_are_off() {
+    async fn disabled_sources() {
         let (fetch, asked) = fake(vec![(Provider::Lrclib, 10, synced(Provider::Lrclib, &A))]);
         let mut r = req(&Provider::ALL, true);
         r.enabled.retain(|p| *p != Provider::Boidu);
@@ -646,7 +646,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_second_wave_settles_sources_that_disagree() {
+    async fn second_wave() {
         let plan = || {
             fake(vec![
                 (Provider::Musixmatch, 30, synced(Provider::Musixmatch, &B)),
@@ -667,7 +667,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn agreeing_sources_skip_the_second_wave() {
+    async fn skip_second_wave() {
         let (fetch, asked) = fake(vec![
             (Provider::Musixmatch, 30, synced(Provider::Musixmatch, &A)),
             (Provider::Lrclib, 40, synced(Provider::Lrclib, &A)),
@@ -678,7 +678,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_miss_falls_back_to_plain_text_shown_early() {
+    async fn plain_text_fallback() {
         let (fetch, asked) = fake(vec![
             (Provider::YouTubeMusic, 50, plain(Provider::YouTubeMusic)),
             (Provider::Lrclib, 20_000, synced(Provider::Lrclib, &A)),
@@ -692,7 +692,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn nothing_found_lists_every_failure_including_timeouts() {
+    async fn failure_list() {
         let (fetch, _) = fake(vec![(
             Provider::Lrclib,
             60_000,
@@ -710,7 +710,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_explicit_source_is_asked_alone() {
+    async fn single_source() {
         let (fetch, asked) = fake(vec![(Provider::LyricsOvh, 0, plain(Provider::LyricsOvh))]);
         let mut r = req(&Provider::ALL, true);
         r.preferred = "Lyrics.ovh".into();

@@ -205,7 +205,7 @@ mod tests {
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
-    fn a_lost_mic_frees_the_slot_and_stops_ducking() {
+    fn lost_mic() {
         use super::{release, DUCKING, STOP};
         use std::sync::atomic::Ordering;
         let _g = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
@@ -224,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mic_that_will_not_open_is_reported_instead_of_pretending_to_listen() {
+    fn mic_open_error() {
         use super::{launch, meter, stop};
         let _g = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
         let no_mic = launch(|_| Err::<(), _>("no microphone".to_string()));
@@ -237,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn ducks_on_loud_window_and_releases_with_hysteresis() {
+    fn duck_hysteresis() {
         let mut g = Gate::new(4);
         assert_eq!(g.feed([0.001f32; 4].into_iter(), 0.04), None);
         assert_eq!(g.feed([0.2f32; 4].into_iter(), 0.04), Some(true));

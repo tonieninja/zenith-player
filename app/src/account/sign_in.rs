@@ -334,7 +334,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_window_that_dies_gives_the_sign_in_back() {
+    fn killed_window_restores_sign_in() {
         let (tx, rx) = std::sync::mpsc::channel();
         let job = Job { dir: PathBuf::new(), title: String::new(), proxy: None };
         let _login = launch(&job, move |m| drop(tx.send(m)));
@@ -352,7 +352,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn the_login_window_keeps_smartscreen_and_the_proxy() {
+    fn login_window_browser_args() {
         let args = super::browser_args(Some("http://127.0.0.1:18999"));
         assert_eq!(args, "--proxy-server=http://127.0.0.1:18999");
         assert_eq!(super::browser_args(None), "");

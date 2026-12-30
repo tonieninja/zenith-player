@@ -468,7 +468,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn flags_sent_as_numbers_count_like_booleans() {
+    fn numeric_flags() {
         let body = |ready: &str| {
             format!(
                 r#"<?xml version="1.0"?><plist version="1.0"><dict>
@@ -489,7 +489,7 @@ mod tests {
     }
 
     #[test]
-    fn features_combine_both_words_and_keep_the_video_bit() {
+    fn feature_bits() {
         assert_eq!(features("0x5A7FFFF7,0x1E"), 0x1E_5A7F_FFF7);
         assert_eq!(features("0x77"), 0x77);
         assert_eq!(features("junk") & VIDEO, 0);
@@ -497,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn playback_info_maps_to_player_states() {
+    fn playback_info() {
         let info = |body: &str| {
             format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
@@ -525,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn refusals_tell_pairing_from_other_errors() {
+    fn refusals() {
         assert!(check(204).is_ok());
         assert_eq!(check(403).unwrap_err(), "pairing required");
         assert_eq!(check(470).unwrap_err(), "pairing required");
@@ -533,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_answers_with_the_question_time_and_ours() {
+    fn timing_reply() {
         let mut ask = [0u8; 32];
         (ask[0], ask[1]) = (0x80, 0xD2);
         ask[24..32].copy_from_slice(b"whenSent");

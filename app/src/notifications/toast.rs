@@ -593,7 +593,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pause_after_429_says_how_long_it_lasts() {
+    fn rate_limit_text() {
         assert!(error_text("HTTP 429, retry in 75 s").contains("1:15"));
         assert!(error_text("HTTP 429").contains("429"));
     }

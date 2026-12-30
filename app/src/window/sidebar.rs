@@ -592,7 +592,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn groups_skip_pins_and_split_folders_and_hidden() {
+    fn grouping() {
         let sh = json!({
             "folders": [{ "id": "f1", "name": "F" }],
             "assign": { "lib:2": "f1" },
@@ -610,7 +610,7 @@ mod tests {
     }
 
     #[test]
-    fn a_deleted_folder_comes_back_and_keeps_later_changes() {
+    fn undo_folder_delete() {
         let f = |id: &str| json!({ "id": id, "name": id });
         let first = json!({ "folders": [f("a"), f("b"), f("c")], "assign": { "x": "a", "y": "b", "z": "b" } });
         let mut sh = first.clone();
@@ -629,7 +629,7 @@ mod tests {
     }
 
     #[test]
-    fn moving_down_writes_the_whole_order() {
+    fn move_down() {
         let sh = json!({ "folders": [], "assign": {} });
         let items: Vec<Value> = ["a", "b", "c"]
             .iter()

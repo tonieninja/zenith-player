@@ -661,7 +661,7 @@ mod tests {
     }
 
     #[test]
-    fn an_output_keeps_its_own_curve_and_starts_from_the_common_one() {
+    fn per_output_curve() {
         let common = |k: &str| (k == BASS_KEY).then(|| "3".to_string());
         let mut all = Outputs::new();
         own_entry(&mut all, "Buds", common, &[(PRESET_KEY, Some("rock".into()))]);

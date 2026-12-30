@@ -734,7 +734,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn all_view_skips_the_hero_and_caps_the_list() {
+    fn all_view_limits() {
         let items: Vec<Value> = (0..60)
             .map(|i| json!({ "id": format!("v{i}"), "type": "track" }))
             .collect();
@@ -752,7 +752,7 @@ mod tests {
     }
 
     #[test]
-    fn a_chip_comes_back_with_its_page() {
+    fn chip_page_kept() {
         let page = |id: &str| vec![json!({ "id": id })];
         let mut st = St::default();
         assert!(!turn(&mut st, Some(0), 0));
@@ -774,7 +774,7 @@ mod tests {
     }
 
     #[test]
-    fn subtitle_adds_plays_and_only_an_episode_note() {
+    fn subtitles() {
         let song = json!({ "artist": "A", "playCount": "1M plays", "note": "x" });
         assert_eq!(subtitle(&song), "A • 1M plays");
         let spotify = json!({ "id": "spotify:track:1", "artist": "A", "durationSec": 200.0 });

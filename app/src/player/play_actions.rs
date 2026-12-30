@@ -671,7 +671,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_folder_takes_a_repeated_track_once() {
+    fn folder_dedupe() {
         let page = |ids: &[&str]| json!({ "items": ids.iter().map(|id| json!({ "id": id })).collect::<Vec<_>>() });
         let mut seen = HashSet::new();
         assert_eq!(new_tracks(&page(&["a", "b", "a"]), &mut seen).len(), 2);
@@ -680,7 +680,7 @@ mod tests {
     }
 
     #[test]
-    fn songs_added_by_hand_outlive_the_queue_they_were_added_to() {
+    fn manual_songs_kept() {
         let t = |id: &str| json!({ "id": id });
         let hand = |id: &str| json!({ "id": id, "added": true });
         let old = [hand("z"), t("a"), hand("b"), hand("y"), t("c"), hand("d")];
@@ -692,7 +692,7 @@ mod tests {
     }
 
     #[test]
-    fn a_card_with_an_artist_opens_the_page() {
+    fn artist_card_opens_page() {
         let label = |kind: &str, id: &str| hero_label(&json!({ "type": kind, "id": id }));
         assert_eq!(label("artist", "UCx"), tr("ctxGoToArtist"));
         assert_eq!(label("artist", &format!("{}x", zp::LOCAL_PAGE)), tr("play"));
@@ -701,7 +701,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_language_renames_our_lists_only() {
+    fn rename_own_lists() {
         let (en, pl) = (zp::i18n::texts("en"), zp::i18n::texts("pl"));
         for k in FROM {
             assert!(renamed(en.get(k), &en, &pl).is_some_and(|t| !t.is_empty()), "{k}");
@@ -711,7 +711,7 @@ mod tests {
     }
 
     #[test]
-    fn radios_play_and_albums_open_a_page() {
+    fn play_or_open() {
         assert!(!has_page("RDAMVMabc"));
         assert!(has_page("VLRDCLAK5uy_x"));
         assert!(has_page("OLAK5uy_x"));
@@ -719,7 +719,7 @@ mod tests {
     }
 
     #[test]
-    fn songs_from_today_wait_at_the_end_of_a_shuffle() {
+    fn shuffle_recent_last() {
         let items: Vec<Value> = (0..20).map(|i| json!({ "id": i.to_string(), "artist": format!("a{i}") })).collect();
         let heard: HashSet<String> = (0..5).map(|i: i32| i.to_string()).collect();
         let out = stirred(items, &heard);
@@ -727,7 +727,7 @@ mod tests {
     }
 
     #[test]
-    fn unshuffle_restores_order_around_the_playing_track() {
+    fn unshuffle_keeps_current() {
         let t = |id: &str| json!({ "id": id });
         let original = json!(["a", "b", "c", "d", "usunięty"]);
         let mut added = t("x");
@@ -748,7 +748,7 @@ mod tests {
     }
 
     #[test]
-    fn suggestions_come_every_four_source_tracks() {
+    fn suggestion_spacing() {
         let t = |id: String| json!({ "id": id });
         let mut q: Vec<Value> = (0..12).map(|i| t(format!("s{i}"))).collect();
         q[1]["added"] = json!(true);

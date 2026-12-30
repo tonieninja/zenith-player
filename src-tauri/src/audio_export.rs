@@ -459,7 +459,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lossless_file_is_copied_as_it_is() {
+    fn copy_lossless() {
         let dir = std::env::temp_dir().join(format!("zenith-export-flac-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let src = tone().with_file_name("surround51.flac");
@@ -469,7 +469,7 @@ mod tests {
     }
 
     #[test]
-    fn exports_play_back_with_the_same_length() {
+    fn same_length() {
         let dir = std::env::temp_dir().join(format!("zenith-export-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for f in [Format::Wav, Format::Flac, Format::Mp3, Format::Original] {
@@ -502,7 +502,7 @@ mod tests {
     }
 
     #[test]
-    fn lyrics_survive_the_mp3_and_flac_export() {
+    fn lyrics_in_mp3_and_flac() {
         let dir = std::env::temp_dir().join(format!("zenith-export-lyr-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let lrc = "[00:01.00]pierwsza linia ąę\n[00:02.00]druga";
@@ -534,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn uslt_goes_into_an_existing_v24_tag_or_a_new_v23_one() {
+    fn uslt_tag_versions() {
         let v24 = [
             b"ID3\x04\0\0\0\0\0\x05".as_slice(),
             b"\0\0\0\0\0",

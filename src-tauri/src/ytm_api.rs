@@ -554,7 +554,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn home_page_follows_the_consent_redirect() {
+    async fn consent_redirect() {
         use std::io::{BufRead, BufReader, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
@@ -582,13 +582,13 @@ mod tests {
     }
 
     #[test]
-    fn api_keys_with_url_characters_are_refused() {
+    fn api_key_characters() {
         assert!(looks_like_api_key("AIzaSyA-bcdefghij_klmnop"));
         assert!(!looks_like_api_key("AIzaSyAbcdefghij&x=1#zz"));
     }
 
     #[test]
-    fn new_login_replaces_a_richer_session_but_refresh_does_not() {
+    fn login_vs_refresh() {
         let rich = "SAPISID=a; SID=b; HSID=c; SSID=d".to_string();
         warm_cookie_cache(rich.clone());
         warm_cookie_cache("SAPISID=z".into());
@@ -602,7 +602,7 @@ mod tests {
     }
 
     #[test]
-    fn play_report_needs_a_signed_in_youtube_track_that_is_not_a_local_file() {
+    fn play_report_conditions() {
         let signed = "SAPISID=a; SID=b";
         assert!(play_report_auth("abcdefghijk", signed, false).is_some());
         assert!(play_report_auth("abcdefghijk", "NID=1; VISITOR_INFO1_LIVE=x", false).is_none());
@@ -612,7 +612,7 @@ mod tests {
     }
 
     #[test]
-    fn stats_ping_gets_client_params_and_stays_on_google() {
+    fn stats_ping() {
         let u = stats_ping_url(
             "https://s.youtube.com/api/stats/playback?ns=yt&docid=abcdefghijk",
             "AbCdEfGhIjKlMn-_",
@@ -630,14 +630,14 @@ mod tests {
     }
 
     #[test]
-    fn cpn_is_sixteen_url_safe_chars() {
+    fn cpn_format() {
         let c = new_cpn().unwrap();
         assert_eq!(c.len(), 16);
         assert!(c.bytes().all(|b| CPN_CHARS.contains(&b)));
     }
 
     #[test]
-    fn music_host_ignores_google_and_www_only_cookies() {
+    fn music_host_cookies() {
         let cookies = [
             ("SAPISID", "google", ".google.com"),
             ("SAPISID", "www-only", "www.youtube.com"),
@@ -659,7 +659,7 @@ mod tests {
     }
 
     #[test]
-    fn authorization_includes_1p_and_3p_hashes() {
+    fn authorization_hashes() {
         let cookie = "SAPISID=secret; __Secure-1PAPISID=one; __Secure-3PAPISID=three";
         let auth = sapisid_authorization(cookie, MUSIC_ORIGIN, 1_700_000_000);
         assert_eq!(
@@ -669,7 +669,7 @@ mod tests {
     }
 
     #[test]
-    fn authorization_falls_back_to_3p_when_sapisid_is_missing() {
+    fn authorization_3p_fallback() {
         let cookie = "__Secure-3PAPISID=three";
         let auth = sapisid_authorization(cookie, MUSIC_ORIGIN, 1_700_000_000);
         assert!(auth.starts_with("SAPISIDHASH 1700000000_7761b97c35f7260402cc05c3109e7bd1aa1ebeca"));

@@ -49,7 +49,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn args_give_existing_files_and_skip_flags_and_links() {
+    fn args_to_files() {
         let dir = std::env::temp_dir().join(format!("zenith-open-{}", std::process::id()));
         let spaced = dir.join("a b");
         std::fs::create_dir_all(&spaced).unwrap();

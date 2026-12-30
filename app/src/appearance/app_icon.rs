@@ -58,7 +58,7 @@ pub fn from_file(path: &std::path::Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_paused_tray_icon_has_a_badge_only_in_its_corner() {
+    fn paused_badge_corner() {
         let clear = slint::Rgba8Pixel { r: 0, g: 0, b: 0, a: 0 };
         let mut px = [clear; 32 * 32];
         super::pause_badge(&mut px);

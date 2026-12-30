@@ -596,7 +596,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pages_come_from_the_side_they_are_on() {
+    fn page_slide_direction() {
         let from = |k: Kind| match k {
             Kind::Slide { from, fade: true } => from,
             k => panic!("{k:?}"),
@@ -611,7 +611,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_slide_only_when_one_run_left_or_came() {
+    fn row_slide_single_run() {
         let list = |from: i32, ids: &str| -> Vec<Row> {
             let row = |(k, c): (usize, char)| (from + k as i32, c.to_string().into(), (from + k as i32) as f32 * 58.0);
             ids.chars().enumerate().map(row).collect()

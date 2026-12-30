@@ -132,7 +132,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_youtube_page_counts_and_nothing_else_does() {
+    fn counted_pages() {
         assert!(applies("https://music.youtube.com/youtubei/v1/browse"));
         assert!(applies("https://www.youtube.com/youtubei/v1/next?a=b"));
         assert!(applies("https://music.youtube.com/@artist"));
@@ -142,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn a_burst_goes_through_and_a_flood_waits_its_turn() {
+    fn burst_and_flood() {
         let t = Instant::now();
         let mut p = Pace {
             room: BURST,
@@ -159,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn each_refusal_doubles_the_pause_until_something_works() {
+    fn backoff() {
         let t = Instant::now();
         let mut p = Pace {
             room: BURST,

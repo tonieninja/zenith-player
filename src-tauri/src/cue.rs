@@ -184,7 +184,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sheet_cuts_one_file_into_songs() {
+    fn split_by_sheet() {
         let dir = std::env::temp_dir().join(format!("zenith-cue-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let cue = dir.join("Album.cue");

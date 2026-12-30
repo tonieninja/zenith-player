@@ -1444,7 +1444,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn quick_picks_split_off_and_shelves_deduped() {
+    fn quick_picks_and_dedupe() {
         let sections = vec![
             json!({ "title": "Listen again", "items": [{ "id": "a", "type": "track" }, { "id": "a", "type": "track" }] }),
             json!({ "title": "Quick picks", "items": [{ "id": "b", "type": "track" }, { "id": "p", "type": "playlist" }] }),
@@ -1457,7 +1457,7 @@ mod tests {
     }
 
     #[test]
-    fn wraps_on_spaces_and_lets_long_words_overflow() {
+    fn wrap_and_overflow() {
         let measure = |t: &str| t.chars().count() as f32;
         assert_eq!(
             wrap("All I Want for Christmas Is You", 16.0, measure),
@@ -1470,7 +1470,7 @@ mod tests {
     }
 
     #[test]
-    fn two_lines_of_a_title_are_evened_out() {
+    fn balanced_title() {
         let measure = |t: &str| t.chars().count() as f32;
         let even = |t: &str, max: f32| super::even(wrap(t, max, measure), measure);
         assert_eq!(even("All I Want for Christmas Is You", 28.0), ["All I Want for", "Christmas Is You"]);
@@ -1479,7 +1479,7 @@ mod tests {
     }
 
     #[test]
-    fn a_title_is_measured_once_until_its_font_changes() {
+    fn title_measure_cache() {
         let calls = std::cell::Cell::new(0);
         let run = |wide: f32| {
             calls.set(0);
@@ -1495,7 +1495,7 @@ mod tests {
     }
 
     #[test]
-    fn backdrop_keeps_cover_centre_under_scrim() {
+    fn backdrop_position() {
         let src = image::RgbImage::from_fn(40, 40, |x, _| {
             if x < 20 {
                 image::Rgb([255, 0, 0])
@@ -1512,7 +1512,7 @@ mod tests {
     }
 
     #[test]
-    fn pinned_shelves_go_first_and_the_rest_keep_their_order() {
+    fn pinned_shelves_first() {
         let pins = ["charts", "mixy"].map(String::from);
         let mut keys = ["quick-picks", "mixy", "nowe", "charts"].map(String::from);
         pinned_first(&mut keys, &pins, String::clone);
@@ -1526,7 +1526,7 @@ mod tests {
     }
 
     #[test]
-    fn hidden_shelf_found_by_key_or_by_most_tracks() {
+    fn find_hidden_shelf() {
         let hidden = json!({
             "FEmusic_x::p": { "title": "Mixes" },
             "old title": { "title": "Old", "ids": ["a", "b", "c"] }

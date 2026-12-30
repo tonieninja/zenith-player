@@ -520,7 +520,7 @@ fn misses_query<'a>(query: &str, results: impl Iterator<Item = &'a Track>) -> bo
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_concert_clip_is_not_the_album_recording() {
+    fn concert_clip_rejected() {
         let same = super::same_take;
         assert!(!same(
             "Dancing Queen (from ABBA In Concert)",
@@ -534,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn video_twin_takes_the_same_song_and_skips_live_takes() {
+    fn video_twin() {
         let t = |id: &str, title: &str, artist: &str| super::Track {
             id: id.into(),
             kind: "track",
@@ -556,7 +556,7 @@ mod tests {
     }
 
     #[test]
-    fn a_clip_gives_way_only_to_a_song_of_similar_length() {
+    fn clip_length_check() {
         assert!(close_enough(Some(260.0), Some(213.0)));
         assert!(close_enough(Some(210.0), Some(213.0)));
         assert!(
@@ -572,7 +572,7 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "talks to youtube"]
-    async fn live_clips_give_way_to_album_songs() {
+    async fn live_clip_replaced() {
         let mut ok = 0;
         for (title, artist) in [
             ("Despacito", "Luis Fonsi"),
@@ -600,7 +600,7 @@ mod tests {
     }
 
     #[test]
-    fn other_versions_start_with_a_song_then_the_video() {
+    fn other_versions_order() {
         let songs = ["s1", "s2", "v", "s4"].map(|id| track(id, "Song", "A"));
         let got = other_ids(songs.into(), Some(track("v", "Song", "A")));
         assert_eq!(got, ["s1", "v", "s2"]);
@@ -630,7 +630,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_drops_repeats_joins_titles_and_borrows_artists() {
+    fn merge_results() {
         let mixed = vec![
             section("Top result", vec![track("a", "Song", "")]),
             section("", vec![track("b", "Other", "X")]),
@@ -661,7 +661,7 @@ mod tests {
     }
 
     #[test]
-    fn a_description_misses_the_query_but_a_typo_does_not() {
+    fn query_match() {
         let hits = [track("a", "Bohemian Rhapsody", "Queen")];
         assert!(!misses_query("bohemian rapsody queen", hits.iter()));
         assert!(misses_query(

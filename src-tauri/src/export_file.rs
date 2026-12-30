@@ -178,7 +178,7 @@ fn ask(ext: &str, name: &str, body: &[u8]) -> Result<Option<String>, String> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn playlist_csv_escapes_formulas_and_quotes() {
+    fn csv_escaping() {
         let rows = [
             serde_json::json!({ "videoId": "a1", "title": "=SUM(A1)", "artist": "Say \"hi\", ok",
             "album": "", "durationSec": 61 }),

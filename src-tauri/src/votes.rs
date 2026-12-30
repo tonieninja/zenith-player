@@ -56,7 +56,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_local_file_never_leaves_the_computer() {
+    async fn local_file_not_sent() {
         assert_eq!(votes("local:/music/a.flac").await, None);
     }
 }

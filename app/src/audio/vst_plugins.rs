@@ -175,7 +175,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_found_plugin_becomes_a_choice() {
+    fn found_plugin_choice() {
         let one = vst::Found { path: "a.vst3".into(), cid: "0".repeat(32), name: "Q".into(), vendor: "F".into() };
         assert_eq!(rows(ID).unwrap()[0].kind, 3);
         ST.with(|s| s.borrow_mut().found = Some(vec![one]));

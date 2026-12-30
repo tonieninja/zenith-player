@@ -98,7 +98,7 @@ mod tests {
     use super::best;
 
     #[test]
-    fn the_best_window_skips_the_edges_and_a_lone_spike() {
+    fn best_window() {
         let d = 200.0;
         let flat = |v: f64| (0..100).map(move |i| (i as f64 * 2.0, v));
         let mut p: Vec<(f64, f64)> = flat(0.2).collect();

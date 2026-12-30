@@ -270,7 +270,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn youtube_links_of_every_shape_give_the_video_id() {
+    fn youtube_ids() {
         let id = Some("dQw4w9WgXcQ".to_string());
         assert_eq!(
             youtube_id("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RD"),
@@ -286,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn a_playlist_keeps_names_durations_and_resolves_paths() {
+    fn names_and_paths() {
         let base = if cfg!(windows) {
             Path::new(r"D:\Lists")
         } else {
@@ -321,7 +321,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn a_list_from_disk_cannot_point_at_a_server() {
+    fn no_remote_paths() {
         let foreign = |file: &str, dir: &str| foreign_server(Path::new(file), Path::new(dir));
         for file in [
             r"\\evil\share\a.mp3",
@@ -337,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn export_writes_links_and_skips_local_files_it_cannot_find() {
+    fn export_links() {
         let t = |id: &str, artist: &str| TrackIn {
             id: id.into(),
             title: "Song\nTwo".into(),
@@ -362,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn an_opened_list_plays_its_links_and_skips_missing_files() {
+    fn open_m3u() {
         let dir = std::env::temp_dir().join(format!("zenith-m3u-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let list = dir.join("mix.m3u8");

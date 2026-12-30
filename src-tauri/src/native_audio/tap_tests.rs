@@ -190,8 +190,8 @@ fn newest() -> u32 {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "started by the_output_is_what_it_should_be"]
-async fn child_every_rate_sounds_like_the_file() {
+#[ignore = "started by output_matches_file"]
+async fn child_sample_rates() {
     boot();
     let low = [440.0, 3001.0, 12_007.0];
     let all = [440.0, 3001.0, 12_007.0, 30_000.0];
@@ -267,7 +267,7 @@ fn profile(db: f64) -> Vec<PeqBand> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "started by the_output_is_what_it_should_be"]
+#[ignore = "started by output_matches_file"]
 async fn child_equalizer_changes_the_spectrum() {
     boot();
     let tones = [60.0, 1000.0, 6300.0];
@@ -329,7 +329,7 @@ async fn child_equalizer_changes_the_spectrum() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "started by the_output_is_what_it_should_be"]
+#[ignore = "started by output_matches_file"]
 async fn child_no_switch_clicks() {
     boot();
     let song = wav("low.wav", SR, 60.0, |t| 0.4 * (TAU * 220.0 * t).sin());
@@ -398,8 +398,8 @@ async fn child_no_switch_clicks() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "started by the_output_is_what_it_should_be"]
-async fn child_moves_keep_the_song_in_one_piece() {
+#[ignore = "started by output_matches_file"]
+async fn child_seeks() {
     boot();
     let song = wav("sweep.wav", SR, 40.0, sweep);
     load(&song);
@@ -495,8 +495,8 @@ fn stalling(body: Vec<u8>, burst: usize, stall: Duration) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "started by the_output_is_what_it_should_be"]
-async fn child_a_starved_song_goes_on_where_it_stopped() {
+#[ignore = "started by output_matches_file"]
+async fn child_starved_song() {
     boot();
     let body = std::fs::read(wav("stall.wav", SR, 20.0, sweep)).unwrap();
     let url = stalling(body, SR as usize * 4 * 3, Duration::from_secs(5));
@@ -517,7 +517,7 @@ async fn child_a_starved_song_goes_on_where_it_stopped() {
 }
 
 #[test]
-fn the_output_is_what_it_should_be() {
+fn output_matches_file() {
     let dir = std::env::temp_dir().join(format!("zenith-tap-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let cases = [
@@ -525,12 +525,12 @@ fn the_output_is_what_it_should_be() {
         ("child_equalizer_changes_the_spectrum", true, ""),
         ("child_no_switch_clicks", false, ""),
         ("child_no_switch_clicks", true, ""),
-        ("child_moves_keep_the_song_in_one_piece", false, ""),
-        ("child_a_starved_song_goes_on_where_it_stopped", false, ""),
-        ("child_a_starved_song_goes_on_where_it_stopped", true, ""),
-        ("child_every_rate_sounds_like_the_file", false, "44100"),
-        ("child_every_rate_sounds_like_the_file", false, "48000"),
-        ("child_every_rate_sounds_like_the_file", false, "96000"),
+        ("child_seeks", false, ""),
+        ("child_starved_song", false, ""),
+        ("child_starved_song", true, ""),
+        ("child_sample_rates", false, "44100"),
+        ("child_sample_rates", false, "48000"),
+        ("child_sample_rates", false, "96000"),
     ];
     let start = |i: usize, (name, excl, rate): (&str, bool, &str)| {
         let mut c = std::process::Command::new(std::env::current_exe().unwrap());

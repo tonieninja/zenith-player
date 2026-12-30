@@ -186,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn events_before_install_are_dropped_quietly() {
+    fn early_events_dropped() {
         emit("nobody-listens", 1);
         assert!(!on_main(|| {}) || UI.get().is_some());
     }

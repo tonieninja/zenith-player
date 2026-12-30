@@ -244,7 +244,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn glass_backdrop_lets_the_material_through() {
+    fn glass_backdrop_alpha() {
         let t = Tokens::dark(None);
         let plain = glass_backdrop(&t, 0.45, false);
         assert!(plain
@@ -261,7 +261,7 @@ mod tests {
     }
 
     #[test]
-    fn oklab_round_trips_and_matches_known_values() {
+    fn oklab_known_values() {
         let (l, a, b) = oklab(rgb(0xffffff));
         assert!((l - 1.0).abs() < 1e-3 && a.abs() < 1e-3 && b.abs() < 1e-3);
         assert!((oklab(rgb(0xff0000)).0 - 0.628).abs() < 1e-3);
@@ -272,13 +272,13 @@ mod tests {
     }
 
     #[test]
-    fn accent_is_lifted_only_when_too_dark() {
+    fn accent_lift_dark_only() {
         assert_eq!(hex(clamp_l(rgb(0x7eb4ff), 0.66, 1.0)), 0x7eb4ff);
         assert!((oklab(clamp_l(rgb(0x1d2a6e), 0.66, 1.0)).0 - 0.66).abs() < 2e-3);
     }
 
     #[test]
-    fn color_mix_follows_css_premultiplied_rule() {
+    fn color_mix_premultiplied() {
         let m = mix(rgb(0x4d8cff), 0.12, rgb(0).alpha(0.0));
         assert_eq!(hex(m), 0x4d8cff);
         assert!((m.a - 0.12).abs() < 1e-6);
@@ -286,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn fill_under_white_text_stays_dark_enough() {
+    fn fill_contrast_white_text() {
         let f = dim_for_white(rgb(0x7eb4ff));
         let y = |c: Rgba| 0.212_639 * lin(c.r) + 0.715_169 * lin(c.g) + 0.072_192 * lin(c.b);
         assert!(y(f) <= 0.1801);

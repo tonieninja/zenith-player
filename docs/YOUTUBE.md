@@ -31,7 +31,7 @@ The solver is [yt-dlp/ejs](https://github.com/yt-dlp/ejs). The daily check warns
 3. Run `daily_player_script` from above with the old and the new files. The answers must be the same.
 
 QuickJS has no `require` or `structuredClone`, `HOST` in `js_challenge.rs` fills them in. A new release may need more. The player script is
-code from the internet, so it runs in a separate process without files or network (`js_box`), which exits 10 s after the last
+code from the internet, so it runs in a separate process without files or network (`js_sandbox`), which exits 10 s after the last
 use.
 
 ## Rules between releases
@@ -93,7 +93,7 @@ through `stream_proxy.rs` like any other address.
 - When YouTube allows only a trial minute, the song gets a PO token and a check that its later part opens too.
 
 A client whose SABR streams can't be opened is skipped, and the reason is in the log after `[sabr]`. The test
-`live_sabr_gives_the_whole_file` downloads a song this way.
+`live_sabr_file` downloads a song this way.
 
 References: [LuanRT/googlevideo](https://github.com/LuanRT/googlevideo) (MIT) and the yt-dlp downloader in
 [#13515](https://github.com/yt-dlp/yt-dlp/pull/13515).

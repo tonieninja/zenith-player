@@ -172,7 +172,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_page_stays_on_google_hosts() {
+    fn google_hosts_only() {
         assert!(allowed("https://www.youtube.com/embed/"));
         assert!(allowed("https://accounts.google.com?x=1"));
         assert!(allowed("about:blank"));

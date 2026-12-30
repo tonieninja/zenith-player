@@ -401,7 +401,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_look_asks_for_dates_only_until_an_older_release() {
+    fn date_lookup_limit() {
         let (found, asked) = run(
             vec![
                 row("a", 2025),
@@ -421,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn a_release_above_the_known_ones_is_new_even_with_an_old_recording() {
+    fn new_release_detection() {
         let known = [("b", NOW - 20 * DAY), ("c", NOW - 90 * DAY)];
         let rows = || vec![row("a", 2025), row("b", 2025), row("c", 2025)];
         let old = [("a", Some(NOW - 200 * DAY))];
@@ -433,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn an_announced_album_waits_for_its_day() {
+    fn announced_album() {
         let (found, asked) = run(
             vec![row("soon", 2025), row("b", 2025)],
             &[("b", NOW - 90 * DAY)],
@@ -445,7 +445,7 @@ mod tests {
     }
 
     #[test]
-    fn unfollowing_takes_the_releases_and_telling_happens_once() {
+    fn unfollow_and_notify_once() {
         let c = rusqlite::Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         let artist = |id: &str| Followed {

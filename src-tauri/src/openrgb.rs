@@ -301,7 +301,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_leds_and_how_to_put_them_back() {
+    fn read_and_restore_leds() {
         let l = lamp(3, &device()).unwrap();
         assert_eq!((l.id, l.leds), (3, 2));
         assert_eq!(l.before, colors(&[[1, 2, 3], [4, 5, 6]]));

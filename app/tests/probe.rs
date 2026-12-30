@@ -17,7 +17,7 @@ unsafe extern "system" fn answers(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
 }
 
 #[test]
-fn only_a_probe_from_the_window_thread_is_skipped() {
+fn own_thread_probe_skipped() {
     // SAFETY: okno tylko na komunikaty, utworzone i zniszczone w tym wątku
     unsafe {
         let h = CreateWindowExW(

@@ -92,7 +92,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_tone_lights_up_its_own_band() {
+    fn tone_band() {
         for hz in [100.0f32, 1000.0, 8000.0] {
             let tone = std::array::from_fn(|i| {
                 (std::f32::consts::TAU * hz * i as f32 / 48_000.0).sin() * 0.5
@@ -107,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn samples_are_kept_only_after_someone_asks() {
+    fn samples_on_demand() {
         let tap = Tap::new();
         tap.push(32, |_| [0.5; 2]);
         assert!(tap.samples().iter().all(|s| *s == 0.0));

@@ -490,7 +490,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn last_fm_codes_map_to_texts() {
+    fn lastfm_error_texts() {
         assert!(!lfm_error("last.fm 4: invalid").contains("(last.fm"));
         assert!(lfm_error("weird").contains("(weird)"));
         assert!(network("error sending request for url"));

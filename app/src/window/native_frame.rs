@@ -402,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hidden_taskbar_keeps_two_pixels_of_its_edge() {
+    fn hidden_taskbar_margin() {
         let mut r = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
         make_room(&mut r, [false; 4]);
         assert_eq!((r.right, r.bottom), (1920, 1080));
@@ -424,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn edges_resize_only_when_not_maximized() {
+    fn resize_edges() {
         assert_eq!(at(1.0, 1.0, false), HTTOPLEFT);
         assert_eq!(at(1279.0, 400.0, false), HTRIGHT);
         assert_eq!(at(600.0, 799.0, false), HTBOTTOM);

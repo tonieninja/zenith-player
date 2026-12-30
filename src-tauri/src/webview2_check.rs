@@ -138,7 +138,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_is_read_from_every_channel_name() {
+    fn channel_versions() {
         assert_eq!(major("143.0.3650.80"), Some(143));
         assert_eq!(major("144.0.3700.5 beta"), Some(144));
         assert_eq!(major(""), None);

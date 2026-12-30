@@ -81,7 +81,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parallel_writes_leave_one_whole_file_and_no_temp_files() {
+    fn parallel_writes() {
         let dir = std::env::temp_dir().join(format!("zenith-fsx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("state.json");

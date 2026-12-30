@@ -1402,7 +1402,7 @@ use crate::video::software_decoder as imp;
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_loop_starts_at_the_most_replayed_moment_away_from_the_credits() {
+    fn loop_start_time() {
         use super::loop_start;
         assert_eq!(loop_start(&[(2.0, 1.0), (60.0, 0.9), (90.0, 0.9), (195.0, 1.0)], 200.0), 60.0);
         assert_eq!(loop_start(&[], 200.0), 70.0);
@@ -1420,7 +1420,7 @@ mod tests {
     }
 
     #[test]
-    fn a_film_that_failed_on_the_card_comes_back_one_real_step_lower() {
+    fn step_down_after_failure() {
         use super::lighter;
         assert_eq!(lighter(4320, 4320), (4320, 2160));
         assert_eq!(lighter(2160, 1080), (1080, 720), "the film has no 4K, so 1440p would be the same file");
@@ -1430,7 +1430,7 @@ mod tests {
     }
 
     #[test]
-    fn a_slow_card_waits_skips_once_and_then_gives_the_film_up() {
+    fn slow_card_fallback() {
         use super::{Lag, Late};
         let run = |lag: &mut Lag, begin: f64, speed: f64| {
             (0..400).map(|i| i as f64 / 50.0).find_map(|now| {
@@ -1460,7 +1460,7 @@ mod tests {
     }
 
     #[test]
-    fn frames_are_cropped_like_object_fit_cover() {
+    fn crop_to_cover() {
         use super::crop;
         assert_eq!(crop((0, 0, 4, 2), Some((1, 1))), (1, 0, 2, 2));
         assert_eq!(crop((0, 0, 4, 2), Some((2, 1))), (0, 0, 4, 2));
@@ -1473,7 +1473,7 @@ mod tests {
     }
 
     #[test]
-    fn nv12_turns_into_the_same_colors_as_media_foundation() {
+    fn nv12_colors() {
         use super::{bgra, matrix};
         let (sd, hd) = (matrix(false, false), matrix(true, false));
         assert_eq!(bgra(235, 128, 128, &hd), 0xffff_ffff);
@@ -1485,7 +1485,7 @@ mod tests {
     }
 
     #[test]
-    fn a_row_is_the_same_whichever_way_it_is_counted() {
+    fn row_converters_agree() {
         use super::{bgra, matrix, nv12, row};
         let m = matrix(false, false);
         let luma: Vec<u8> = (0..99u32).map(|i| (i * 37) as u8).collect();

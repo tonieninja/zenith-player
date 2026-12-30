@@ -618,7 +618,7 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_place_wins_unless_its_monitor_is_gone() {
+    fn saved_place() {
         let screen = |scale| {
             let whole = Place { x: 0, y: 0, w: 1920, h: 1080 };
             Screen { whole, work: whole, scale }
@@ -632,7 +632,7 @@ mod tests {
     }
 
     #[test]
-    fn spot_keeps_the_nearer_edge_and_stays_on_screen() {
+    fn snap_to_edge() {
         let area = Place { x: 0, y: 0, w: 1920, h: 1040 };
         assert_eq!(spot((1500, 900), (418, 104), (418, 170), area), (1500, 870));
         assert_eq!(spot((1600, 100), (300, 104), (418, 104), area), (1482, 100));
@@ -640,7 +640,7 @@ mod tests {
     }
 
     #[test]
-    fn fill_follows_words_or_the_whole_line() {
+    fn word_and_line_fill() {
         let line = crate::lyrics::karaoke::Timing { start: 10.0, end: 14.0, words: vec![] };
         assert_eq!(fill_at(&line, 10, 12.0), 0.5);
         assert_eq!(fill_at(&line, 10, 9.0), 0.0);

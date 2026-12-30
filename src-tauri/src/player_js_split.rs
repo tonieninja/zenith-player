@@ -275,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn only_big_functions_right_under_the_wrapper_are_taken_out() {
+    fn extract_big_functions() {
         let long = "x=1;".repeat(80);
         let tricky = r#"var a=b/c/d,r=/[/}"]\/{/g,s="}'",t=`}${{a:"`"}.a}{`;if(a)return/}/.test(s);a++/2;//}
             /* } */function in_it(){}"#;
@@ -311,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn a_script_that_does_not_add_up_is_left_alone() {
+    fn mismatched_script() {
         for js in [
             "(function(){",
             "a)",

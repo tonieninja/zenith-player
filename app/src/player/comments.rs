@@ -585,7 +585,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn long_lists_grow_by_four_rows() {
+    fn grow_step() {
         let row = |t: &str| ComRow { author: t.into(), ..ComRow::default() };
         let new: Vec<ComRow> = "abcdefghij".chars().map(|c| row(&c.to_string())).collect();
         let m = VecModel::default();
@@ -598,7 +598,7 @@ mod tests {
     }
 
     #[test]
-    fn clocks_become_links_only_inside_the_track() {
+    fn timestamps_in_range_only() {
         assert_eq!(
             line("czas 0:42 i 9:99", 120.0),
             "czas [0\\:42](t42) i 9\\:99"
@@ -610,14 +610,14 @@ mod tests {
     }
 
     #[test]
-    fn markup_in_comments_stays_text_and_lines_stay_lines() {
+    fn markup_escaped() {
         let md = markdown("  *nie* <b>gruby</b>\n\n# 1. linia  ", 0.0);
         assert_eq!(md, "\\*nie\\* \\<b\\>gruby\\<\\/b\\>\\\n\\\n\\# 1\\. linia");
         assert!(StyledText::from_markdown(&md).is_ok());
     }
 
     #[test]
-    fn long_comments_clip_like_js_slice() {
+    fn clip_long_comment() {
         let s = format!("{}  reszta", "a".repeat(LONG - 1));
         assert_eq!(clip(&s, LONG), format!("{}…", "a".repeat(LONG - 1)));
         assert_eq!(utf16_len("😀"), 2);

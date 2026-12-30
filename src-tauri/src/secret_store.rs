@@ -230,7 +230,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn load_json_keeps_data_it_cannot_read_now() {
+    fn unreadable_kept() {
         let dir = std::env::temp_dir().join(format!("zenith-loadjson-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -253,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_file_moves_under_the_keyring_key_once() {
+    fn migrate_plain_file() {
         let dir = std::env::temp_dir().join(format!("zenith-vault-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -274,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_keyring_neither_loses_nor_exposes_a_session() {
+    fn closed_keyring() {
         let locked = || Err(vault::LOCKED.to_string());
         assert_eq!(
             encode("[1]", Some(locked())),
@@ -291,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn parallel_writes_leave_one_whole_session() {
+    fn parallel_sessions() {
         let dir = std::env::temp_dir().join(format!("zenith-secret-race-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("musixmatch.json");

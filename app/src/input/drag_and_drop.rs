@@ -238,7 +238,7 @@ pub mod target {
         }
 
         #[test]
-        fn a_drop_gives_files_or_a_music_link_and_nothing_else() {
+        fn drop_files_or_link() {
             // SAFETY: para OleInitialize i OleUninitialize w jednym wątku testu
             unsafe { OleInitialize(None).unwrap() };
             let mut files: Vec<u8> = [20u32, 0, 0, 0, 1].iter().flat_map(|n| n.to_le_bytes()).collect();

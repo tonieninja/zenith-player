@@ -221,7 +221,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_song_gets_a_fresh_link_again_after_a_minute_of_music() {
+    fn retry_after_minute() {
         let at = |id: &'static str, heard: f64| (id, heard);
         assert!(again(None, Some(&at("a", 5.0))));
         assert!(!again(Some(&at("a", 5.0)), Some(&at("a", 40.0))));
@@ -231,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn waiting_for_the_network_asks_less_and_less_often() {
+    fn network_backoff() {
         let gap = |secs| next_check(Duration::from_secs(secs)).as_secs();
         assert_eq!([gap(0), gap(50), gap(300), gap(86_400)], [5, 5, 30, 60]);
     }

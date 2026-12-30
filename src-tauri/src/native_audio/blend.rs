@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn two_loud_songs_cross_at_equal_power() {
+    fn equal_power() {
         let mut was = (1.0, 0.0);
         for i in 0..=20 {
             was = gains(Shape::Adaptive, i as f64 / 20.0, 1.0, 1.0, was);
@@ -177,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn every_shape_starts_with_the_old_song_and_ends_with_the_new_one() {
+    fn curve_ends() {
         use Shape::*;
         for s in [Adaptive, Even, Overlap, Gap, Skip] {
             assert_eq!(gains(s, 0.0, 1.0, 1.0, (1.0, 0.0)), (1.0, 0.0), "{s:?}");
@@ -187,7 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn a_song_that_fades_by_itself_hands_over_before_it_is_gone() {
+    fn own_fade_out() {
         let out = env(160.0, |t| -14.0 - (t - 25.0).max(0.0) * 2.5, 40.0);
         let into = env(0.0, |_| -14.0, 30.0);
         let last = 197.0;
@@ -201,7 +201,7 @@ mod tests {
     }
 
     #[test]
-    fn a_quiet_intro_keeps_the_old_song_up_and_a_steady_ending_is_not_cut() {
+    fn intro_and_ending() {
         let out = env(160.0, |_| -14.0, 40.0);
         let into = env(0.0, |t| if t < 5.0 { -40.0 } else { -14.0 }, 30.0);
         assert_eq!(end(&out, Some(&into), 200.0, 200.0, 6.0), 200.0);

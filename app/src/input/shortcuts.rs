@@ -755,7 +755,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_russian_layout_keeps_the_shortcuts() {
+    fn russian_layout() {
         assert_eq!(latin("л", Some('K')), "K");
         assert_eq!(combo(&latin("л", Some('K')), true, false, false).as_deref(), Some("Ctrl+K"));
         assert_eq!(latin("ł", Some('L')), "ł");
@@ -779,7 +779,7 @@ mod tests {
     }
 
     #[test]
-    fn plain_arrows_and_page_keys_scroll() {
+    fn plain_keys_scroll() {
         assert_eq!(scroll_step("ArrowDown", 800.0), Some(-40.0));
         assert_eq!(scroll_step("PageUp", 800.0), Some(700.0));
         assert!(scroll_step("End", 800.0) < Some(-1e6) && scroll_step("Home", 800.0) > Some(1e6));
@@ -788,7 +788,7 @@ mod tests {
     }
 
     #[test]
-    fn own_shortcut_takes_the_key_from_a_default() {
+    fn custom_overrides_default() {
         let saved = serde_json::json!({ "queue": ["N"] });
         let all = bindings_from(&saved);
         let of = |id: &str| &all[ACTIONS.iter().position(|x| x.id == id).unwrap()];

@@ -173,7 +173,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn an_early_version_never_answers_for_a_finished_one() {
+    fn prerelease_ignored() {
         let v = |v: &str| json!({ "version": v });
         assert_eq!(settle("5.0.2", false, Some(&v("5.1.0-rc.1"))), None);
         assert!(settle("5.0.2", true, Some(&v("5.1.0-rc.1"))).is_some());
@@ -200,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn notes_are_the_points_without_markdown() {
+    fn note_text() {
         let body = "Questions: [Discord](https://discord.gg/x).\n\n- The _Memory_ column of a_b\n- See the [list](https://x.y) and `this`\n\nNot affiliated.";
         let want = ["The Memory column of a_b", "See the list and this"];
         assert_eq!(notes(&json!({ "body": body })), want);
@@ -211,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn releases_compare_like_the_web_window() {
+    fn version_order() {
         let newer = classify(
             "4.10.3",
             &json!({

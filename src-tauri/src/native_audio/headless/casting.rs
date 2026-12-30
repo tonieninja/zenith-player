@@ -266,7 +266,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_newest_pick_for_the_tv_counts() {
+    fn newest_pick() {
         let p = Picks {
             last: AtomicU64::new(0),
             playing: AtomicU64::new(0),
@@ -278,7 +278,7 @@ mod tests {
     }
 
     #[test]
-    fn a_song_being_loaded_on_the_tv_is_neither_a_pause_nor_a_failure() {
+    fn loading_on_tv() {
         assert_eq!(tv_state("BUFFERING", "", true), Tv::Playing);
         assert_eq!(tv_state("PAUSED", "", false), Tv::Stopped);
         assert_eq!(tv_state("IDLE", "INTERRUPTED", true), Tv::Unknown);

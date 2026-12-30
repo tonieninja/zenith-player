@@ -666,7 +666,7 @@ mod tests {
     }
 
     #[test]
-    fn broken_lyrics_never_panic_and_always_have_real_times() {
+    fn broken_input() {
         type Parser = fn(&str) -> Vec<Line>;
         let samples: [(Parser, &str); 5] = [
             (
@@ -750,7 +750,7 @@ mod tests {
     }
 
     #[test]
-    fn lrc_written_for_a_file_reads_back_the_same() {
+    fn lrc_roundtrip() {
         let lines = vec![line(0.0, "a"), line(65.256, "b\nc"), line(3601.5, "")];
         let lrc = as_lrc(&lines);
         assert_eq!(lrc, "[00:00.00]a\n[01:05.26]b c\n[60:01.50]");
@@ -760,7 +760,7 @@ mod tests {
     }
 
     #[test]
-    fn lrc_turns_a_blank_stamp_before_a_long_solo_into_a_break() {
+    fn lrc_blank_stamp() {
         let lrc =
             "[00:10.00]before the solo\n[00:13.00]\n[00:45.00]after\n[00:47.00] \n[00:49.00]next";
         assert_eq!(
@@ -779,7 +779,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lyricsfile_keeps_the_time_of_every_word_in_both_common_layouts() {
+    fn lyricsfile_words() {
         let flat = "version: '1.0'\nmetadata:\n  title: x\nlines:\n- text: It's: a day\n  start_ms: 1000\n  \
             end_ms: 3000\n  words:\n  - text: 'It''s: '\n    start_ms: 1100\n  - text: \"a \"\n    start_ms: 1500\n    \
             end_ms: 1700\n  - text: day\n    start_ms: 2000\n- text: two\n  start_ms: 9000\nplain: |-\n  - text: no\n";
@@ -807,7 +807,7 @@ mod tests {
     }
 
     #[test]
-    fn lrc_joins_duet_lines_and_applies_the_offset_tag() {
+    fn lrc_duet_and_offset() {
         assert_eq!(
             parse_lrc("[offset:+500]\n[00:05.00]me\n[00:05.00]you\n[00:07.00]us"),
             vec![l(4.5, "me / you"), l(6.5, "us")]
@@ -817,7 +817,7 @@ mod tests {
     }
 
     #[test]
-    fn richsync_line_end_starts_a_break() {
+    fn richsync_break() {
         let body = r#"[{"ts":1,"te":3,"x":"first"},{"ts":20,"te":22,"x":"second"}]"#;
         assert_eq!(
             parse_richsync(body),
@@ -834,7 +834,7 @@ mod tests {
     }
 
     #[test]
-    fn musixmatch_body_falls_back_from_json_to_lrc() {
+    fn musixmatch_lrc_fallback() {
         let subs =
             r#"[{"text":"line one","time":{"total":1.5}},{"text":"line two","time":{"total":3}}]"#;
         assert_eq!(
@@ -858,7 +858,7 @@ mod tests {
     }
 
     #[test]
-    fn ttml_joins_word_spans_and_keeps_background_vocals_apart() {
+    fn ttml_background_vocals() {
         let xml = r#"<tt><body><div><p begin="27.395" end="28.9"><span begin="27.395">line</span> <span begin="27.5">one</span></p><p begin="30.1"><span>t</span><span>wo</span> <span ttm:role="x-bg"><span>(ooh)</span></span> &amp; more</p><p begin="31">  </p></div></body></tt>"#;
         assert_eq!(
             parse_ttml(xml),
@@ -873,7 +873,7 @@ mod tests {
     }
 
     #[test]
-    fn ttml_puts_the_second_singer_on_the_right_and_the_choir_on_the_left() {
+    fn ttml_sides() {
         let p = |t: u32, agent: &str| {
             format!(r#"<p begin="{t}" ttm:agent="{agent}"><span>{agent}</span></p>"#)
         };
@@ -890,7 +890,7 @@ mod tests {
     }
 
     #[test]
-    fn lrc_reads_voice_marks_and_backing_lines() {
+    fn lrc_voice_marks() {
         let lrc = "[00:01.00]v1: <00:01.00>one <00:01.50>two\n[bg: <00:02.00>(ooh)]\n[00:03.00]v2:three\n[00:05.00]v8 engine: loud";
         assert_eq!(
             parse_lrc(lrc),
@@ -911,7 +911,7 @@ mod tests {
     }
 
     #[test]
-    fn ttml_marks_the_gap_after_a_line_end_as_a_break() {
+    fn ttml_gaps() {
         let xml = r#"<tt><body><p begin="10" end="12">verse</p><p begin="40" end="42">chorus</p></body></tt>"#;
         assert_eq!(
             parse_ttml(xml),
@@ -925,7 +925,7 @@ mod tests {
     }
 
     #[test]
-    fn credits_and_title_header_are_removed() {
+    fn credits_removed() {
         let lines = vec![
             l(0.0, "Made Up Song - Some Artist"),
             l(1.0, "作词 : Someone"),
@@ -943,7 +943,7 @@ mod tests {
     }
 
     #[test]
-    fn base64_decodes_utf8_and_tolerates_missing_padding() {
+    fn base64_padding() {
         let enc = base64::engine::general_purpose::STANDARD.encode("[00:01.00]你好");
         assert_eq!(base64_utf8(&enc).as_deref(), Some("[00:01.00]你好"));
         assert_eq!(atob("YWI").as_deref(), Some(&b"ab"[..]));
@@ -962,7 +962,7 @@ mod tests {
     const VTT: &str = "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nraz\n\n00:00:02.000 --> 00:00:04.000\ndwa\n\n00:00:04.000 --> 00:00:06.000\n<c>trzy</c>\n\n2\n00:06.000 --> 00:08.000\ncztery &amp; pięć\n\n00:00:09.000 --> 00:00:10.000\n♪\n";
 
     #[test]
-    fn vtt_reads_cues_and_skips_music_notes() {
+    fn vtt_cues() {
         assert_eq!(
             parse_vtt(VTT),
             vec![
@@ -975,7 +975,7 @@ mod tests {
     }
 
     #[test]
-    fn fast_caption_fragments_merge_into_phrases() {
+    fn merge_captions() {
         let words: Vec<Line> = (0..36).map(|i| l(f64::from(i) * 0.5, "word")).collect();
         let merged = merge_caption_phrases(words);
         assert_eq!(merged.len(), 5);
@@ -987,7 +987,7 @@ mod tests {
     }
 
     #[test]
-    fn words_keep_their_times_in_every_format() {
+    fn word_times() {
         let rich = r#"[{"ts":10.0,"te":12.0,"l":[{"c":"made","o":0},{"c":" ","o":0.5},{"c":"up","o":0.6}]}]"#;
         assert_eq!(
             parse_richsync(rich)[0].words,
@@ -1043,7 +1043,7 @@ mod tests {
     }
 
     #[test]
-    fn two_voices_at_once_lose_word_times() {
+    fn overlapping_voices() {
         let words = Some(vec![(0.0, 0), (1.0, 3), (1.0, 3), (2.0, 7)]);
         let l = |text: &str| Line {
             words: words.clone(),

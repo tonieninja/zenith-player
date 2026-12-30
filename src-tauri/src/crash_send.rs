@@ -294,7 +294,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_leave_the_log_but_words_stay() {
+    fn log_scrubbing() {
         let s = "[zaudio] open heG0IUtDMQL at PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf, PlaybackEnd 0xC0000005";
         assert_eq!(
             no_ids(s),
@@ -308,7 +308,7 @@ mod tests {
     }
 
     #[test]
-    fn a_crash_report_has_its_place_dump_and_scrubbed_log() {
+    fn crash_report_fields() {
         let dir = std::env::temp_dir().join(format!("zenith-crash-send-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -338,7 +338,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hang_report_says_if_the_window_came_back() {
+    fn hang_report_recovered() {
         let at = |s: &str| Entry::at(1000, Level::Error, s);
         let hang = "[hang] main thread has not responded for 10 s";
         let back = at("[hang] main thread is back after 12.4 s");
@@ -376,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn an_install_is_counted_once_per_version_without_an_id() {
+    fn install_ping_once() {
         let dir = std::env::temp_dir().join(format!("zenith-hello-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("crash")).unwrap();
@@ -397,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn a_crash_is_sent_once_with_only_the_fields_the_server_takes() {
+    fn crash_payload_fields() {
         let dir = std::env::temp_dir().join(format!("zenith-crash-once-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("crash")).unwrap();

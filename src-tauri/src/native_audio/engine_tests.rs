@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn a_seek_counts_only_what_could_have_played_since_the_last_tick() {
+fn listened_after_seek() {
     assert_eq!(headless::heard_step(10.0, 10.5, 0.5), 0.5);
     assert_eq!(headless::heard_step(10.0, 230.0, 0.5), 2.0);
     assert_eq!(headless::heard_step(230.0, 5.0, 0.5), 0.0);
@@ -9,7 +9,7 @@ fn a_seek_counts_only_what_could_have_played_since_the_last_tick() {
 }
 
 #[test]
-fn browsing_a_list_with_the_mouse_asks_only_a_few_times_a_minute() {
+fn hover_request_limit() {
     let (mut asked, now) = (Default::default(), Instant::now());
     let mut at = |id: usize, secs| {
         headless::may_ask(&mut asked, &id.to_string(), now + Duration::from_secs(secs))
@@ -22,7 +22,7 @@ fn browsing_a_list_with_the_mouse_asks_only_a_few_times_a_minute() {
 }
 
 #[test]
-fn the_next_songs_wait_only_until_this_one_is_downloaded() {
+fn next_after_download() {
     let free = headless::link_free;
     assert!(!free(0.5, (90_000, Some(3_000_000))) && !free(3.0, (0, None)));
     assert!(free(0.5, (3_000_000, Some(3_000_000))));
@@ -30,7 +30,7 @@ fn the_next_songs_wait_only_until_this_one_is_downloaded() {
 }
 
 #[test]
-fn a_missing_sound_device_is_reported_once_per_absence() {
+fn missing_device_reported_once() {
     let (mut since, t) = (None, Instant::now());
     let mut at = |secs, alone| alone_too_long(&mut since, alone, t + Duration::from_secs(secs));
     assert!(!at(0, true) && !at(1, true));
@@ -40,7 +40,7 @@ fn a_missing_sound_device_is_reported_once_per_absence() {
 }
 
 #[test]
-fn half_of_the_volume_slider_sounds_half_as_loud() {
+fn volume_curve() {
     let db = |v: f64| 20.0 * volume_gain(v).log10();
     assert!((db(0.5) + 10.0).abs() < 0.1 && (db(0.2) + 23.3).abs() < 0.1);
     assert_eq!((volume_gain(1.5), volume_gain(-0.2)), (1.0, 0.0));
@@ -71,7 +71,7 @@ fn gains() -> (f64, f64) {
 }
 
 #[test]
-fn a_song_keeps_its_own_start_end_and_volume() {
+fn song_overrides() {
     let tweak = |from, to, db| SongTweak { from, to, db }.checked();
     assert_eq!(tweak(-3.0, Some(0.5), 40.0), tweak(0.0, None, 12.0));
     assert_eq!(
@@ -96,7 +96,7 @@ fn a_song_keeps_its_own_start_end_and_volume() {
 }
 
 #[test]
-fn only_the_untouched_original_is_shared_with_the_waveform_and_replays() {
+fn untouched_original_shared() {
     let (tx, _rx) = std::sync::mpsc::channel();
     let mut d = Deck::new(tx, Arc::new(DeckOut::default()));
     d.src = "https://x/a".into();
@@ -112,7 +112,7 @@ fn only_the_untouched_original_is_shared_with_the_waveform_and_replays() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn plays_seeks_loops_and_crossfades_end_to_end() {
+async fn end_to_end() {
     std::env::set_var("ZENITH_AUDIO_SINK", "fake");
     assert!(start(false).is_some());
 

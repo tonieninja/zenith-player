@@ -252,7 +252,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn a_server_that_died_gives_no_address() {
+    async fn dead_server() {
         let id = "dQw4w9WgXcQ";
         super::super::set_conns(vec![std::sync::Arc::new(Conn {
             kind: super::super::Kind::Subsonic,
@@ -274,7 +274,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_file_from_disk_has_its_own_address_and_plays_from_it() {
+    async fn local_file_address() {
         let id = "fIlEcOpY_0Q";
         let p = std::env::temp_dir().join(format!("zenith-lossless-{}.flac", std::process::id()));
         std::fs::write(&p, b"fLaC and the rest").unwrap();
@@ -290,13 +290,13 @@ mod tests {
     }
 
     #[test]
-    fn a_dead_server_is_asked_less_and_less_often() {
+    fn server_backoff() {
         let secs = |n| pause(n).as_secs();
         assert_eq!([secs(1), secs(2), secs(3), secs(50)], [30, 60, 120, 600]);
     }
 
     #[test]
-    fn only_the_same_recording_in_a_lossless_file_counts() {
+    fn same_recording() {
         let want = Wanted {
             title: "Halo".into(),
             artist: "Beyoncé".into(),

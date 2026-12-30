@@ -112,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn messages_go_both_ways_once_and_only_with_the_right_key() {
+    fn both_directions() {
         let mut zenith = Seal::new("klucz", "n1");
         let phone = Seal::new("klucz", "n1");
         let long = "x".repeat(100);
@@ -144,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn the_page_and_zenith_agree_on_a_fixed_vector() {
+    fn fixed_vector() {
         let mut s = Seal::new("abc", "7");
         assert_eq!(s.close("Zenith"), VECTOR);
     }

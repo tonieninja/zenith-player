@@ -201,7 +201,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exclusive_notes_name_the_reason_and_the_rates() {
+    fn exclusive_notes() {
         let note = |reason: &str| exclusive_note(&serde_json::json!({ "reason": reason, "from": 44100, "to": 48000 }));
         let resampled = note("resampled");
         assert!(resampled.contains("44.1 kHz") && resampled.contains("48.0 kHz") && !resampled.contains('{'));

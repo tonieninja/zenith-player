@@ -509,7 +509,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_runtime_that_will_not_load_points_to_the_matching_redistributable() {
+    fn redistributable_link() {
         let ev = failed_event("a", "runtime: LoadLibraryExW failed");
         let other = failed_event("a", TOO_LONG);
         assert!(other["vc"].is_null() && ev["maxMin"].is_null());
@@ -524,7 +524,7 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_keeps_a_half_downloaded_model() {
+    fn resume_model_download() {
         let dir = std::env::temp_dir().join(format!("zenith-kar-half-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let models = model::NETS.iter().chain(&model::PARTS);
@@ -545,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn songs_heard_long_ago_go_first_when_space_runs_out() {
+    fn cache_eviction() {
         let dir = std::env::temp_dir().join(format!("zenith-karaoke-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -576,7 +576,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn deleting_goes_on_past_a_file_that_is_in_use() {
+    fn delete_skips_locked() {
         use std::os::windows::fs::OpenOptionsExt;
         let dir = std::env::temp_dir().join(format!("zenith-wipe-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("1.32")).unwrap();
@@ -594,7 +594,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_song_is_retried_once_it_leaves_the_list_or_karaoke_is_turned_on_again() {
+    fn failed_song_retry() {
         let mut w = Work::default();
         set_want(&mut w, vec!["a".into(), "b".into()], true);
         w.failed.insert("a".into());
@@ -611,7 +611,7 @@ mod tests {
     }
 
     #[test]
-    fn a_song_that_failed_ahead_of_time_gets_one_more_try_when_it_plays() {
+    fn prepared_song_retry() {
         let mut w = Work::default();
         set_want(&mut w, vec!["a".into(), "b".into(), "c".into()], true);
         w.failed.extend(["b".into(), "c".into()]);
@@ -623,7 +623,7 @@ mod tests {
     }
 
     #[test]
-    fn the_playing_song_goes_before_the_ones_prepared_ahead() {
+    fn playing_song_first() {
         let mut w = Work::default();
         set_want(&mut w, vec!["now".into(), "next".into()], true);
         assert!(!still_first(&w, "next", |_| false));
@@ -635,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_swapped_while_karaoke_is_off() {
+    fn off_swaps_nothing() {
         ON.store(false, Ordering::SeqCst);
         assert_eq!(swap("http://127.0.0.1:1/stream/t/dQw4w9WgXcQ"), None);
         #[cfg(all(windows, target_arch = "x86_64"))]

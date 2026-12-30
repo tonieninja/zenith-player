@@ -378,7 +378,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn links_skip_trailing_punctuation_and_times_stay_links() {
+    fn note_links() {
         let (md, links) = markdown("See https://example.com/a(b). At 1:05\n\nbye", 120.0);
         assert_eq!(links, ["https://example.com/a(b"]);
         assert!(md.contains("](u0)"));
@@ -388,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn an_episode_still_loading_keeps_its_place() {
+    fn loading_episode_keeps_place() {
         let t = json!({ "id": "UDbz0Q4SIKU", "show": "MPSP" });
         SPOTS.with(|s| *s.borrow_mut() = json!({ "UDbz0Q4SIKU": [1200.0, 7371.0, "MPSP"] }).as_object().cloned());
         progress(&t, 0.0, 7371.0, false);
@@ -398,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_song_heard_before_is_not_an_episode() {
+    fn long_song_not_episode() {
         let saved = json!({ "mix": [600.0, 1500.0, ""], "ep": [600.0, 1500.0, "MPSP"], "lone": [0.0, 0.0, "?"] });
         SPOTS.with(|s| *s.borrow_mut() = saved.as_object().cloned());
         assert_eq!(["mix", "ep", "lone"].map(|id| is_episode(&json!({ "id": id }))), [false, true, true]);
@@ -408,7 +408,7 @@ mod tests {
     }
 
     #[test]
-    fn a_note_without_an_author_starts_with_text() {
+    fn note_without_author() {
         SPOTS.with(|s| *s.borrow_mut() = Some(Default::default()));
         let t = |artist: &str| json!({ "id": "", "show": "", "artist": artist, "note": "Dec 1 • 3 hr" });
         assert_eq!(note(&t("Ann"), false), " • Dec 1 • 3 hr");

@@ -790,7 +790,7 @@ mod tests {
     }
 
     #[test]
-    fn cover_color_picks_the_strong_hue() {
+    fn cover_color_strong_hue() {
         let mut px = Vec::new();
         for i in 0..1024 {
             px.extend_from_slice(if i % 2 == 0 {

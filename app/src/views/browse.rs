@@ -1039,14 +1039,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn channel_with_params_is_a_grid() {
+    fn channel_params_grid() {
         assert!(is_artist("UCabc"));
         assert!(!is_artist("UCabc::params"));
         assert!(!is_artist("MPADUCabc"));
     }
 
     #[test]
-    fn list_pages_by_columns_and_keeps_its_page_after_refilter() {
+    fn page_kept_after_filter() {
         let items = |n: usize| (0..n).map(|i| json!({ "id": format!("t{i}"), "type": "track", "title": "x" })).collect::<Vec<_>>();
         let page = |n: usize| vec![json!({ "title": "Covers", "layout": "list", "items": items(n) })];
         set_shelves(page(18));

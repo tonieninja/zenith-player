@@ -143,7 +143,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_change_reaches_the_system() {
+    fn changes_only() {
         let flag = AtomicBool::new(false);
         assert!(!changed(&flag, false));
         assert!(changed(&flag, true));

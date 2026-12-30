@@ -329,7 +329,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_card_that_went_silent_ends_with_an_error_that_moves_the_song_to_the_processor() {
+    fn gpu_timeout_to_cpu() {
         let (tx, rx) = channel();
         let limit = Duration::from_millis(300);
         let e = next_line(&rx, &|| false, limit).unwrap().unwrap_err();
@@ -344,12 +344,12 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn windows_lets_the_worker_step_back_on_the_card() {
+    fn gpu_priority() {
         assert!(yield_the_card());
     }
 
     #[test]
-    fn the_worker_answers_progress_then_ok_and_writes_both_files() {
+    fn worker_protocol() {
         let dir = std::env::temp_dir().join(format!("zenith-kjob-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("a.in.part");

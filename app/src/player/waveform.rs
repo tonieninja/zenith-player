@@ -100,7 +100,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bars_grow_from_the_middle_and_silence_still_shows() {
+    fn bar_shape() {
         let (pw, ph) = (20, 32);
         let m = mask(&[255, 0], pw, ph, false);
         let a = |x: u32, y: u32| m.as_slice()[(y * pw + x) as usize].a;

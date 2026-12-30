@@ -309,7 +309,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn letters_light_up_to_the_edge_and_fade_over_the_feather() {
+    fn letter_feather() {
         let mut dst = Tile { px: vec![0xff00_0000; 10], w: 10, h: 1 };
         let lit = Tile { px: vec![0xffff_ffff; 10], w: 10, h: 1 };
         reveal(&mut dst, &lit, 0, (0.0, 1.0), 6.0, 4.0);

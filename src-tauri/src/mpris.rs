@@ -485,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn position_runs_with_clock_and_rate() {
+    fn position_clock() {
         let t0 = Instant::now();
         let st = playing_at(10, 200, 1.5, t0);
         assert_eq!(st.position_at(t0 + Duration::from_secs(4)), 16_000_000);
@@ -500,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn seeked_only_on_jump_within_same_track() {
+    fn seeked_signal() {
         let t0 = Instant::now();
         let prev = playing_at(10, 200, 1.0, t0);
         let now = t0 + Duration::from_secs(5);

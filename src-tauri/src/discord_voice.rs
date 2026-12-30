@@ -406,7 +406,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_dropped_connection_is_tried_again_but_a_kicked_bot_stays_out() {
+    fn reconnect_unless_kicked() {
         let secs = |e, tries| again_in(e, tries).map(|d| d.as_secs());
         assert_eq!(secs("connection lost", 0), None);
         assert_eq!(secs("connection lost", 1), Some(2));
@@ -416,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_sound_is_silence_and_a_pile_is_dropped() {
+    fn buffer_under_and_overrun() {
         LISTENING.store(true, Ordering::Relaxed);
         let mut out = [9u8; 80];
         assert_eq!(Feed.read(&mut out).unwrap(), 80);
@@ -434,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn the_volume_slider_never_makes_the_channel_louder() {
+    fn volume_never_boosts() {
         let (mut mixed, mut now) = (1.0f32, 1.0f32);
         for _ in 0..200 {
             now = follow(now, 0.001, 0.01);

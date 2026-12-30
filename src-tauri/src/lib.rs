@@ -666,7 +666,7 @@ mod hotkey_tests {
     use super::*;
 
     #[test]
-    fn only_the_installed_app_takes_system_shortcuts() {
+    fn installed_app_shortcuts() {
         assert!(hotkeys_for("com.zenithplayer.desktop"));
         if std::env::var_os("ZENITH_HOTKEYS").is_none() {
             assert!(!hotkeys_for("com.zenithplayer.qa"));
@@ -675,7 +675,7 @@ mod hotkey_tests {
     }
 
     #[test]
-    fn compositors_are_known_even_without_the_desktop_variable() {
+    fn compositor_detection() {
         let env = |set: &'static [(&str, &str)]| {
             linux_desktop(move |k| {
                 let hit = set.iter().find(|(n, _)| *n == k);
@@ -692,7 +692,7 @@ mod hotkey_tests {
     }
 
     #[test]
-    fn command_line_flags_map_to_player_actions() {
+    fn cli_flags() {
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
             cli_action(&args(&["zenith", "--toggle"])),
@@ -708,7 +708,7 @@ mod hotkey_tests {
     }
 
     #[test]
-    fn mac_asks_for_every_service_the_scan_browses() {
+    fn bonjour_services() {
         let plist = include_str!("../Info.plist");
         for code in [
             include_str!("cast.rs"),
@@ -722,13 +722,13 @@ mod hotkey_tests {
     }
 
     #[test]
-    fn long_tray_text_is_cut_by_characters_not_bytes() {
+    fn tray_text_utf8() {
         assert_eq!(clip("abcdef", 4), "abc…");
         assert_eq!(clip("zażółć", 6), "zażółć");
     }
 
     #[test]
-    fn tray_shows_minutes_rounded_up_or_the_stop_mode() {
+    fn tray_sleep_timer() {
         let t = i18n::texts("en");
         assert_eq!(sleep_line((None, 61), &t), "Stops in 2 min");
         assert_eq!(sleep_line((None, 0), &t), "");
@@ -763,7 +763,7 @@ mod hotkey_tests {
 #[cfg(test)]
 mod webhook_address {
     #[test]
-    fn plain_http_stays_inside_the_home_network() {
+    fn http_lan_only() {
         let home = |u: &str| super::in_home_network(&url::Url::parse(u).unwrap());
         for ok in [
             "http://localhost:5678/x",

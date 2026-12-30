@@ -349,7 +349,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_page_or_a_track_becomes_a_tile() {
+    fn tile_kinds() {
         let t = json!({ "id": "abc-_123456", "type": "track", "artist": "Ann, Bob • 3M", "cover": "c" });
         let a = of_track(&t).unwrap();
         assert_eq!((s(&a, "type"), s(&a, "title"), s(&a, "video")), ("artist", "Ann", "abc-_123456"));
@@ -361,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn pins_follow_the_recent_and_never_show_alone() {
+    fn pins_after_recent() {
         let a = |n: usize| json!({ "id": format!("MPRE{n}"), "type": "album", "title": format!("A{n}") });
         let pin = |n: usize| json!({ "id": format!("PL{n}"), "type": "playlist", "title": "P" });
         assert!(compose(vec![], &[pin(1)]).is_empty());

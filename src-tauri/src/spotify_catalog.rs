@@ -423,7 +423,7 @@ mod tests {
     }
 
     #[test]
-    fn the_catalog_survives_expiry_limits_refusals_and_missing_fields() {
+    fn catalog_errors() {
         use std::sync::atomic::{AtomicU32, Ordering};
         let renewed = std::sync::Arc::new(AtomicU32::new(0));
         let (seen, limited) = (renewed.clone(), AtomicU32::new(0));
@@ -565,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn a_match_comes_back_from_the_database_until_it_is_old() {
+    fn match_cache() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         assert_eq!(match_get(&c, "spotify:track:1").unwrap(), None);
@@ -652,7 +652,7 @@ mod tests {
 
     #[test]
     #[ignore = "pyta YouTube Music"]
-    fn known_songs_find_their_youtube_version() {
+    fn known_songs() {
         let mut hits = 0;
         for (title, artist, secs) in KNOWN {
             let song = Song {

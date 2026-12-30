@@ -192,7 +192,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn finds_player_id_in_iframe_api() {
+    fn player_id() {
         let body = r#"var scriptUrl = 'https:\/\/www.youtube.com\/s\/player\/fad7e4e9\/www-widgetapi.vflset\/www-widgetapi.js';"#;
         assert_eq!(parse_player_id(body).as_deref(), Some("fad7e4e9"));
         assert_eq!(

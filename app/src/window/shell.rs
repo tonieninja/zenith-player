@@ -434,7 +434,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn back_and_forward_walk_the_visited_views() {
+    fn back_and_forward() {
         let mut h = History::new("home");
         h.open("explore");
         h.open("library");
@@ -451,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn library_tabs_replace_the_entry_and_lists_push() {
+    fn tabs_replace_lists_push() {
         let mut h = History::new("home");
         h.open("library");
         h.open("library:albums");

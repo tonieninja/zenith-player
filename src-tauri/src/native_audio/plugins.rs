@@ -693,7 +693,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_private_session_silences_only_what_reports_listens() {
+    fn private_session() {
         for k in ["lastfm", "listenbrainz", "ytmHistory", "webhook"] {
             assert!(silenced(k, true) && !silenced(k, false), "{k}");
         }
@@ -701,7 +701,7 @@ mod tests {
     }
 
     #[test]
-    fn the_sleep_timer_gets_quieter_only_in_its_last_half_minute() {
+    fn sleep_timer_fade() {
         let left = |ms: u64| fade_left(100_000, 100_000 - ms);
         assert_eq!(
             [left(90_000), left(30_000), left(15_000), left(0)],
@@ -711,7 +711,7 @@ mod tests {
     }
 
     #[test]
-    fn saved_counters_come_back_in_the_shape_they_were_saved() {
+    fn counters_roundtrip() {
         let s = St {
             cur: Some(Listen {
                 id: "a".into(),
@@ -733,7 +733,7 @@ mod tests {
     }
 
     #[test]
-    fn a_switch_reaches_the_engine_without_dropping_the_sleep_timer() {
+    fn switch_keeps_sleep_timer() {
         let mut s = St::default();
         keep_own(&mut s, &json!({ "history": true }));
         s.cfg["sleep"] = json!({ "kind": "track" });
@@ -743,7 +743,7 @@ mod tests {
     }
 
     #[test]
-    fn a_timer_that_ran_out_while_closed_does_not_come_back() {
+    fn expired_timer_dropped() {
         let mut s = St::default();
         restore_into(
             &mut s,
@@ -759,7 +759,7 @@ mod tests {
     }
 
     #[test]
-    fn a_timer_that_ran_out_between_songs_still_stops_the_music() {
+    fn timer_between_songs() {
         let mut s = St::default();
         let song = json!({ "id": "a", "title": "t", "artist": "w" });
         set_sleep(&mut s, &json!({ "kind": "time", "endsAt": 5_000.0 }));
@@ -773,7 +773,7 @@ mod tests {
     }
 
     #[test]
-    fn sleep_is_one_shot_and_a_resent_plan_does_not_rearm_it() {
+    fn sleep_one_shot() {
         let mut s = St::default();
         let track = json!({ "sleep": { "kind": "track" } });
         apply_cfg(&mut s, &track);
@@ -794,13 +794,13 @@ mod tests {
     }
 
     #[test]
-    fn threshold_is_half_capped_at_four_minutes() {
+    fn threshold_half_or_four_minutes() {
         assert_eq!(scrobble_threshold(200.0), 100.0);
         assert_eq!(scrobble_threshold(1200.0), 240.0);
     }
 
     #[test]
-    fn listen_without_artist_is_never_scrobbled() {
+    fn no_artist_no_scrobble() {
         let mut s = St {
             cur: Some(Listen {
                 title: "Song".into(),
@@ -816,7 +816,7 @@ mod tests {
     }
 
     #[test]
-    fn segments_keep_known_kinds_and_the_first_plan_skips_as_before() {
+    fn segment_kinds() {
         let v = json!([
             { "videoID": "other", "segments": [{ "segment": [1.0, 9.0], "category": "sponsor" }] },
             { "videoID": "abcdefghijk", "segments": [
@@ -842,7 +842,7 @@ mod tests {
     }
 
     #[test]
-    fn blocked_track_is_skipped_once_and_streak_is_capped() {
+    fn blocked_streak() {
         let mut s = St {
             cfg: json!({ "skip": ["a"] }),
             ..Default::default()
@@ -866,7 +866,7 @@ mod tests {
     }
 
     #[test]
-    fn sponsor_jump_skips_and_respects_kept() {
+    fn sponsor_jump_kept_segments() {
         let mut s = St {
             cfg: json!({ "sponsorblock": true }),
             cur: Some(Listen {

@@ -195,7 +195,7 @@ mod tests {
     }
 
     #[test]
-    fn finish_only_on_top_level_youtube() {
+    fn finish_url() {
         assert!(is_finish_page(&u("https://music.youtube.com/")));
         assert!(is_finish_page(&u("https://www.youtube.com/")));
         assert!(!is_finish_page(&u(
@@ -207,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn only_google_owned_country_domains_count() {
+    fn google_country_domains() {
         for h in [
             "google.pl",
             "accounts.google.co.uk",

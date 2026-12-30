@@ -140,7 +140,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dates_like_intl_date_time_format() {
+    fn date_formats() {
         assert_eq!(weekday(2026, 12, 22, "pl"), "wtorek");
         assert_eq!(weekday(2024, 2, 29, "de"), "Donnerstag");
         assert_eq!(weekday(2027, 1, 1, "pt-BR"), "sexta-feira");

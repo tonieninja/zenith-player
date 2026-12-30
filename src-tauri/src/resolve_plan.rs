@@ -61,7 +61,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn first_choice_needs_no_js_and_no_po_token() {
+    fn first_choice() {
         assert_eq!(RECOVERY[0], &[Visionos]);
         assert_eq!(LAST_RESORT[0], Visionos);
         let s = crate::player::spec(Visionos);
@@ -84,7 +84,7 @@ mod tests {
     }
 
     #[test]
-    fn escalation_uses_po_token_clients_only_when_minter_is_up() {
+    fn po_token_steps() {
         let cold = escalation(false, false);
         assert!(!cold.contains(&Step::Guest(WITH_POT)));
         let hot = escalation(true, true);
@@ -95,14 +95,14 @@ mod tests {
     }
 
     #[test]
-    fn guest_never_gets_signed_in_steps() {
+    fn guest_steps() {
         assert!(!escalation(false, true)
             .iter()
             .any(|s| matches!(s, Step::SignedIn(_))));
     }
 
     #[test]
-    fn recovery_ends_with_the_signed_in_set() {
+    fn last_step() {
         assert_eq!(*RECOVERY.last().unwrap(), SIGNED_IN);
         assert!(SIGNED_IN.contains(&WebCreator));
         assert!(!GUEST_JS.contains(&WebCreator) && !LAST_RESORT.contains(&WebCreator));

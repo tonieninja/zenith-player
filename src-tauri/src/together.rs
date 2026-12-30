@@ -413,13 +413,13 @@ mod tests {
     }
 
     #[test]
-    fn a_message_that_did_not_go_out_is_sent_again_less_and_less_often() {
+    fn resend_backoff() {
         let secs = |n| send_again(n).as_secs();
         assert_eq!([secs(1), secs(2), secs(5), secs(400)], [3, 6, 48, 60]);
     }
 
     #[test]
-    fn codes_survive_how_people_type_them() {
+    fn code_input() {
         let code = "ABCDEFGH2345";
         assert_eq!(shown(code, relay::DEFAULT_SERVER), "ABCD-EFGH-2345");
         let own = shown(code, "https://ntfy.example.org");
@@ -446,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn only_real_changes_reach_the_guests() {
+    fn changes_only() {
         let view = json!({
             "track": track("aaaaaaaaaaa"),
             "next": [track("bbbbbbbbbbb"), track("ddddddddddL")],
@@ -475,7 +475,7 @@ mod tests {
     }
 
     #[test]
-    fn a_guest_counts_the_way_since_the_message_left() {
+    fn message_age() {
         let v = |playing| json!({ "position": 10.0, "ts": 1_000_000, "playing": playing });
         assert_eq!(expected(&v(true), 1_002_500), 12.5);
         assert_eq!(expected(&v(false), 1_002_500), 10.0);
@@ -483,7 +483,7 @@ mod tests {
     }
 
     #[test]
-    fn a_host_keeps_the_list_of_guests_and_answers_them() {
+    fn guest_list() {
         let mut s = open("ABCDEFGH2345".into(), "https://x".into(), true).unwrap();
         let room = s.room.clone();
         s.greet = false;

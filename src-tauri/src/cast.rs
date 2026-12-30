@@ -1092,7 +1092,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn live_state_runs_the_clock_only_while_playing_and_ends_with_the_session() {
+    fn live_state_clock() {
         let mut s = Status {
             conn: "connected",
             player: "PLAYING".into(),
@@ -1113,7 +1113,7 @@ mod tests {
     }
 
     #[test]
-    fn a_launch_the_receiver_ignores_ends_the_load_instead_of_hanging() {
+    fn launch_timeout() {
         let session = |launching| {
             let (reply, rx) = tokio::sync::oneshot::channel();
             let s = Session {
@@ -1150,7 +1150,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_cast_link_comes_from_any_client_set_and_never_through_ipv6() {
+    fn cast_link_ipv4() {
         let up = |url: &str| crate::stream_proxy::Upstream {
             url: url.into(),
             user_agent: String::new(),

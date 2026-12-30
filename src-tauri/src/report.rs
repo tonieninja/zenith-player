@@ -388,7 +388,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn log_line_pads_the_level_like_the_js_report() {
+    fn log_line_format() {
         let e = Entry {
             seq: 1,
             t: 0,
@@ -405,7 +405,7 @@ mod tests {
     }
 
     #[test]
-    fn the_log_survives_a_restart_and_a_torn_line() {
+    fn log_after_restart() {
         let dir = tmp("log");
         let mut d = Disk::open(&dir).unwrap();
         d.write(&Entry::info("one\ntwo")).unwrap();
@@ -420,7 +420,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_killed_while_closing_is_not_called_a_crash() {
+    fn killed_while_closing() {
         let dir = tmp("closing");
         let mut d = Disk::open(&dir).unwrap();
         d.write(&Entry::info(CLOSING)).unwrap();
@@ -436,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn the_log_stays_under_two_files_of_one_megabyte() {
+    fn log_rotation() {
         let dir = tmp("log-size");
         let mut d = Disk::open(&dir).unwrap();
         let big = "x".repeat(100_000);
@@ -455,7 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn a_panicking_thread_leaves_a_line_in_the_log() {
+    fn panic_in_log() {
         install_panic_hook();
         let run = std::thread::Builder::new()
             .name("doomed".into())
@@ -472,7 +472,7 @@ mod tests {
     }
 
     #[test]
-    fn planted_secrets_reach_neither_the_log_file_nor_the_reports() {
+    fn secrets_masked() {
         let cookie = "SID=kanarek1.a; __Secure-3PSID=kanarek2; SAPISID=kanarek3/x";
         let hash = "SAPISIDHASH 1700000000_kanarek4";
         let lines = [
@@ -509,7 +509,7 @@ mod tests {
     }
 
     #[test]
-    fn crashes_are_picked_out_of_the_log() {
+    fn crash_lines() {
         let list = (0..8)
             .flat_map(|i| {
                 [
@@ -525,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bug_form_has_every_option_the_app_fills_in() {
+    fn bug_form_options() {
         let form = include_str!("../../.github/ISSUE_TEMPLATE/bug.yml").replace('\r', "");
         let src = include_str!("report.rs");
         let body = |name: &str| {

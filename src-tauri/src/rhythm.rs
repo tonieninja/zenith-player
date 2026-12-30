@@ -108,7 +108,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_calendar_is_53_weeks_and_records_come_from_the_period() {
+    fn calendar_and_records() {
         const DAY: i64 = 86_400_000;
         const NOON: i64 = 1_767_268_800_000;
         let c = Connection::open_in_memory().unwrap();

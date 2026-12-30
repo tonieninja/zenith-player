@@ -728,7 +728,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_blurred_tile_keeps_its_ink_and_grows_by_the_margin() {
+    fn blur_tile_margin() {
         let dot = Tile { px: vec![0xffff_ffff; 400], w: 20, h: 20 };
         let (t, pad) = hazy(&dot, 2.0, 1);
         assert_eq!((t.w, t.h, pad), (32, 32, 6.0));
@@ -737,7 +737,7 @@ mod tests {
     }
 
     #[test]
-    fn a_blur_drawn_at_half_size_looks_like_the_full_one() {
+    fn half_size_blur() {
         let (w, h) = (41, 35);
         let on = |x: i32, y: i32| (4..11).contains(&x) && y > 3 || (4..37).contains(&x) && (25..32).contains(&y);
         let px = (0..w * h).map(|i| if on(i % w, i / w) { 0xffff_ffff } else { 0 }).collect();
@@ -761,7 +761,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_leave_one_by_one_behind_the_active_one() {
+    fn rows_leave_in_order() {
         let wait = |i, down| (wave_wait(i, Some(5), down) / WAVE_SECS).round() as usize;
         assert_eq!([3, 5, 6, 8].map(|i| wait(i, true)), [0, 0, 1, 3]);
         assert_eq!([7, 5, 4, 2].map(|i| wait(i, false)), [0, 0, 1, 3]);
@@ -769,14 +769,14 @@ mod tests {
     }
 
     #[test]
-    fn the_last_line_reaches_the_middle_and_a_short_lyric_stays() {
+    fn scroll_ends() {
         assert_eq!(super::last_stop(360.0, 40.0, 400.0), 0.0);
         let stop = super::last_stop(1000.0, 40.0, 400.0);
         assert_eq!(1000.0 - stop + 20.0, 200.0);
     }
 
     #[test]
-    fn rows_fade_out_at_the_edges() {
+    fn edge_fade() {
         let edge = |y, h| super::edge(y, h, 400.0, 10.0, 10.0);
         assert_eq!(edge(100.0, 40.0), 1.0);
         assert_eq!(edge(-10.0, 40.0), 1.0, "ucięty tylko odstęp nad literami");
@@ -786,7 +786,7 @@ mod tests {
     }
 
     #[test]
-    fn the_word_being_sung_stands_out_in_every_theme() {
+    fn active_word_contrast() {
         for (boost, stage) in [(0.0, false), (0.2, false), (0.8, false), (0.5, true), (0.8, true)] {
             assert!(unsung(boost, stage) < 0.85, "boost {boost}, scena {stage}");
         }

@@ -885,7 +885,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_cover_kept_as_a_file_opens_in_its_size() {
+    fn file_cover_size() {
         let mut png = std::io::Cursor::new(Vec::new());
         RgbImage::from_pixel(30, 20, image::Rgb([9, 8, 7])).write_to(&mut png, image::ImageFormat::Png).unwrap();
         let c = Cover::new(png.into_inner()).unwrap();
@@ -895,7 +895,7 @@ mod tests {
     }
 
     #[test]
-    fn title_keeps_two_lines_and_times_read_like_the_web() {
+    fn title_lines_and_times() {
         let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(clamp_lines(l(&["a b", "c", "d e"]), 2), l(&["a b", "c…"]));
         assert_eq!(clamp_lines(l(&["a"]), 2), l(&["a"]));
@@ -907,7 +907,7 @@ mod tests {
     }
 
     #[test]
-    fn the_spine_reads_upwards_and_shrinks_long_titles() {
+    fn spine_text() {
         let t = crate::graphics::text_painter::Tile { px: vec![1, 2, 3, 4, 5, 6], w: 3, h: 2 };
         let r = turned(&t);
         assert_eq!((r.w, r.h, r.px), (2, 3, vec![3, 6, 2, 5, 1, 4]));
@@ -917,7 +917,7 @@ mod tests {
     }
 
     #[test]
-    fn the_format_badge_names_only_lossless_sound() {
+    fn lossless_badge() {
         let badge = |f, lang| format_badge(f, lang);
         assert_eq!(badge(Some(("flac", 96_000, 24)), "pl"), "FLAC 24/96");
         assert_eq!(badge(Some(("flac", 44_100, 16)), "pl"), "FLAC 16/44,1");

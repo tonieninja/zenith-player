@@ -133,7 +133,7 @@ impl LineBufferProvider for Screen<'_> {
 }
 
 #[test]
-fn an_unchanged_value_does_not_animate() {
+fn same_value_no_animation() {
     slint::platform::set_platform(Box::new(Two)).unwrap();
     let page = Still::new().unwrap();
     page.show().unwrap();
@@ -153,7 +153,7 @@ fn an_unchanged_value_does_not_animate() {
 }
 
 #[test]
-fn a_press_ends_before_the_release() {
+fn press_and_release() {
     slint::platform::set_platform(Box::new(Two)).unwrap();
     let page = Still::new().unwrap();
     page.set_knob(true);
@@ -181,7 +181,7 @@ fn a_press_ends_before_the_release() {
 }
 
 #[test]
-fn a_finished_animation_is_drawn_once() {
+fn finished_animation_stops() {
     slint::platform::set_platform(Box::new(Two)).unwrap();
     let page = Still::new().unwrap();
     page.show().unwrap();
@@ -208,7 +208,7 @@ fn differences(a: &[Rgb8Pixel], b: &[Rgb8Pixel]) -> usize {
 }
 
 #[test]
-fn a_partial_frame_matches_a_full_one() {
+fn partial_matches_full() {
     std::thread::scope(|s| {
         for (seed, scale) in [(1, 1.), (2, 1.), (3, 1.), (4, 1.), (10, 2.)] {
             s.spawn(move || random_steps(seed, scale));
@@ -276,7 +276,7 @@ fn random_steps(mut seed: u32, scale: f32) {
 }
 
 #[test]
-fn an_icon_of_the_same_size_is_drawn_once() {
+fn icon_cached() {
     let icon = |side: u32| {
         let svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}"><circle r="9"/></svg>"#
@@ -291,7 +291,7 @@ fn an_icon_of_the_same_size_is_drawn_once() {
 }
 
 #[test]
-fn a_growing_icon_is_drawn_once_per_size() {
+fn icon_redrawn_per_size() {
     use i_slint_core::graphics::{ImageInner, SharedImageBuffer};
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle r="9"/></svg>"#;
     let image = slint::Image::load_from_svg_data(svg).unwrap();
@@ -304,7 +304,7 @@ fn a_growing_icon_is_drawn_once_per_size() {
 }
 
 #[test]
-fn small_changes_far_apart_stay_small() {
+fn small_dirty_regions() {
     use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
     let mut region = i_slint_core::partial_renderer::DirtyRegion::default();
     for (x, y) in [(0., 0.), (470., 0.), (0., 350.), (470., 350.), (240., 180.), (243., 180.)] {

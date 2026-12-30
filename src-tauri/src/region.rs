@@ -96,7 +96,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_countries_youtube_music_accepts_get_through() {
+    fn supported_countries() {
         assert_eq!(known("PL"), Some("PL"));
         for bad in ["CN", "XX", "pl", ""] {
             assert_eq!(known(bad), None, "{bad}");
@@ -105,7 +105,7 @@ mod tests {
     }
 
     #[test]
-    fn the_country_comes_from_the_second_half_of_a_locale() {
+    fn country_from_locale() {
         assert_eq!(country_of("en_PL.UTF-8").as_deref(), Some("PL"));
         assert_eq!(country_of("pt_BR").as_deref(), Some("BR"));
         for none in ["C", "C.UTF-8", "en", "en_", "es_419"] {

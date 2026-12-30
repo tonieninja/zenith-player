@@ -156,7 +156,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_gradient_runs_from_full_to_a_third_corner_to_corner() {
+    fn gradient_ends() {
         assert_eq!(fill_alpha(0.0, 0.0, 200.0, 27.0), 1.0);
         assert!((fill_alpha(200.0, 27.0, 200.0, 27.0) - 0.35).abs() < 1e-6);
         assert!((fill_alpha(100.0, 13.5, 200.0, 27.0) - 0.675).abs() < 1e-6);

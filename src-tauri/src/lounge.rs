@@ -685,7 +685,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn messages_wait_for_the_whole_pack_and_count_characters_not_bytes() {
+    fn message_framing() {
         let one = "[[7,[\"loungeStatus\",{\"name\":\"Zażółć 音\"}]]]\n";
         let pack = format!("{}\n{one}3\n[[8,[\"pause\"]]]\n", one.chars().count());
         let mut buf = Vec::new();
@@ -704,7 +704,7 @@ mod tests {
     }
 
     #[test]
-    fn a_playlist_starts_at_its_number_even_with_repeats() {
+    fn playlist_index() {
         let list = "aaaaaaaaaaa,bbbbbbbbbbb,aaaaaaaaaaa";
         let p = json!({ "videoIds": list, "videoId": "aaaaaaaaaaa", "currentIndex": "2" });
         assert_eq!(wanted(&p).1, 2);
@@ -721,7 +721,7 @@ mod tests {
     }
 
     #[test]
-    fn the_phone_hears_only_about_changes() {
+    fn notify_changes_only() {
         let mut st = json!({
             "track": { "id": "aaaaaaaaaaa" }, "position": 3.0, "duration": 200.0, "playing": true,
             "muted": false, "volume": 0.4, "index": 0, "queueLength": 2,

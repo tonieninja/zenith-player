@@ -148,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn eight_d_goes_round_the_head() {
+    fn eight_d_pan() {
         let mut s = Scene::new(SR);
         let mut v = tone(1000.0, TURN_SECS);
         s.process(&mut v, ORBIT);
@@ -170,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn the_wall_keeps_bass_and_the_radio_keeps_the_voice() {
+    fn wall_and_radio_bands() {
         let heard = |kind: u8, hz: f32| {
             let (mut s, mut v) = (Scene::new(SR), tone(hz, 0.5));
             let dry = level(&v[24000..], 0);
@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn switched_off_it_changes_no_sample_and_never_clicks() {
+    fn off_is_bypass() {
         let mut s = Scene::new(SR);
         let jump = |v: &[f32]| {
             v.windows(3)

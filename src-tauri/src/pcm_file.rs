@@ -535,7 +535,7 @@ mod tests {
     }
 
     #[test]
-    fn wavpack_comes_out_as_the_same_samples_in_any_slices() {
+    fn wavpack_slices() {
         let dir = Dir::new("wv");
         for bits in [16, 24] {
             let v = noise(120_000, bits);
@@ -558,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn songs_of_one_file_meet_without_a_gap_or_a_repeat() {
+    fn cue_boundaries() {
         let dir = Dir::new("cuts");
         let v = noise(44_100 * 3, 16);
         let wv = write_wv(&dir, "a.wv", &v, 16);
@@ -578,7 +578,7 @@ mod tests {
     }
 
     #[test]
-    fn ape_comes_out_like_the_library_decodes_it() {
+    fn ape_reference() {
         let dir = Dir::new("ape");
         let p = dir.0.join("a.ape");
         let raw = match std::env::var("ZENITH_TEST_APE") {
@@ -592,7 +592,7 @@ mod tests {
     }
 
     #[test]
-    fn dsd_keeps_its_tone_length_and_tags() {
+    fn dsd_tone_and_tags() {
         let dir = Dir::new("dsd");
         let p = dir.0.join("a.dsf");
         let n = DSD64_RATE as usize;

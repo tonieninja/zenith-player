@@ -62,7 +62,7 @@ pub fn rows() -> Vec<SetRow> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_code_is_grouped_like_on_a_tv() {
+    fn code_grouping() {
         assert_eq!(super::spaced("742177956682"), "742 177 956 682");
         assert_eq!(super::spaced(""), "");
     }

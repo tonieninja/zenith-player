@@ -341,14 +341,14 @@ mod tests {
     }
 
     #[test]
-    fn a_liked_file_outlives_the_mix_it_came_with() {
+    fn liked_file_kept() {
         let mut marks = m(&[("a", "mix"), ("b", "mix"), ("c", "drop"), ("d", "skip"), ("e", "liked")]);
         settle(&mut marks, &["a".into(), "c".into(), "d".into()], 0);
         assert_eq!(marks, m(&[("a", "liked"), ("b", "drop"), ("c", "liked"), ("d", "skip"), ("e", "liked")]));
     }
 
     #[test]
-    fn a_new_mix_retires_only_the_old_mix() {
+    fn old_mix_removed() {
         let mut marks = m(&[("a", "mix"), ("b", "mix"), ("c", "liked"), ("d", "skip"), ("e", "list")]);
         retire(&mut marks, "mix", &HashSet::from(["b".to_string()]));
         assert_eq!(marks, m(&[("a", "drop"), ("b", "mix"), ("c", "liked"), ("d", "skip"), ("e", "list")]));

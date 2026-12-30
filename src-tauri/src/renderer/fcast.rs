@@ -197,7 +197,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frames_survive_being_cut_and_glued() {
+    fn frame_split() {
         let two = [
             frame(SEEK, Some(&json!({ "time": 12.5 }))),
             frame(PING, None),
@@ -221,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn a_receiver_that_never_stops_talking_is_dropped() {
+    fn endless_message() {
         let tv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let dev = Device {
             id: "fcast:tv".into(),

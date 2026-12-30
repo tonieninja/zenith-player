@@ -119,7 +119,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_head_is_served_while_it_is_still_arriving() {
+    async fn read_while_loading() {
         let (tx, res) = response("bytes 0-5/100");
         keep("https://a.test/arriving", res);
         let head = get("https://a.test/arriving").unwrap();
@@ -137,7 +137,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_head_cut_short_ends_with_an_error_and_is_forgotten() {
+    async fn truncated_head() {
         let (tx, res) = response("bytes 0-5/100");
         keep("https://a.test/cut", res);
         let head = get("https://a.test/cut").unwrap();
@@ -152,7 +152,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_start_of_a_file_is_kept() {
+    async fn start_only() {
         let (_tx, res) = response("bytes 600-700/1000");
         keep("https://a.test/tail", res);
         assert!(get("https://a.test/tail").is_none());

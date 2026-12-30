@@ -1340,7 +1340,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_source_link_points_at_the_running_version() {
+    fn source_link() {
         let tag = concat!("zenith-player/tree/v", env!("CARGO_PKG_VERSION"), "\"");
         assert!(PAGE.contains("zenith-player/tree/main\""));
         assert!(PAGE_HTML.contains(tag));
@@ -1348,7 +1348,7 @@ mod tests {
     }
 
     #[test]
-    fn a_key_with_something_added_is_another_key() {
+    fn key_exact_match() {
         assert!(ct_eq("key", "key"));
         for wrong in ["", "ke", "kex", &format!("key{}", "x".repeat(256))] {
             assert!(!ct_eq(wrong, "key"), "{wrong}");
@@ -1357,7 +1357,7 @@ mod tests {
     }
 
     #[test]
-    fn pairing_past_the_limit_drops_only_the_oldest_phone_and_a_rescan_replaces_its_key() {
+    fn pairing_limit() {
         let dev = |k: &str| Device {
             key: k.into(),
             seen: 1,
@@ -1376,7 +1376,7 @@ mod tests {
     }
 
     #[test]
-    fn a_phone_unused_for_three_months_has_to_pair_again() {
+    fn pairing_expiry() {
         let k = |c: &str| c.repeat(48);
         let body = format!(
             r#"["{}",["{}",1000],["{}",909],["short",1000]]"#,
@@ -1390,7 +1390,7 @@ mod tests {
     }
 
     #[test]
-    fn a_number_from_the_server_works_once_and_only_for_its_address() {
+    fn one_time_number() {
         let (a, b): (IpAddr, IpAddr) =
             ("10.250.1.1".parse().unwrap(), "10.250.1.2".parse().unwrap());
         let n = add_nonce(a).unwrap();
@@ -1412,7 +1412,7 @@ mod tests {
     }
 
     #[test]
-    fn headless_lyrics_have_the_window_shape() {
+    fn lyrics_shape() {
         let r = crate::lyrics::LyricsResult {
             synced: Some(vec![crate::lyrics::Line {
                 time: 1.234,
@@ -1699,7 +1699,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_state_moves_on_by_the_time_since_it_was_sent() {
+    fn state_age() {
         let mut st =
             json!({ "isPlaying": true, "position": 10.0, "duration": 12.0, "sleepLeft": 300.0 });
         advance(&mut st, Duration::from_secs(5));
@@ -1716,7 +1716,7 @@ mod tests {
     }
 
     #[test]
-    fn the_phone_hears_about_volume_and_jumps_but_not_about_every_second() {
+    fn phone_events() {
         let st = |position: f64, volume: f64| json!({ "isPlaying": true, "position": position, "volume": volume, "muted": false });
         assert!(!differs(&st(10.0, 0.5), &st(11.0, 0.5)));
         assert!(differs(&st(10.0, 0.5), &st(60.0, 0.5)));
@@ -1725,14 +1725,14 @@ mod tests {
     }
 
     #[test]
-    fn without_a_pin_only_paired_phones_get_in() {
+    fn pin_required() {
         assert!(only_paired("", false));
         assert!(only_paired("123456", true));
         assert!(!only_paired("123456", false));
     }
 
     #[test]
-    fn global_lock_grows_with_each_series() {
+    fn lockout_growth() {
         let t0 = Instant::now();
         let mut g = GlobalFails::default();
         let mut locks = Vec::new();

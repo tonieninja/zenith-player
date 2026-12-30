@@ -555,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn mixed_parts_come_back_as_pieces_of_the_file() {
+    fn mixed_parts() {
         let mut raw = Vec::new();
         part(&mut raw, 20, &head(0, 0, true, 0, 3));
         part(&mut raw, 20, &head(1, 3, false, 0, 200));
@@ -591,7 +591,7 @@ mod tests {
     }
 
     #[test]
-    fn sizes_take_one_to_five_bytes() {
+    fn varint_sizes() {
         for (raw, want) in [
             (&[5][..], 5),
             (&[0x80 | 5, 2], 5 | 2 << 6),
@@ -636,7 +636,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_refused_token_gives_way_to_the_other_id_on_the_next_address() {
+    async fn refused_token() {
         let kept = [("sabr-film", "ZmlsbQ"), ("sabr-guest", "Z3Vlc3Q")];
         let run = async {
             let (mut song, asked) = wants_the_guest().await;
@@ -654,7 +654,7 @@ mod tests {
     }
 
     #[test]
-    fn only_audio_without_its_own_address_gets_one() {
+    fn needs_sabr() {
         let mut d = json!({
             "responseContext": { "visitorData": "v%3D" },
             "videoDetails": { "videoId": "song" },

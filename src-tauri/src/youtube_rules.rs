@@ -231,7 +231,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_newer_package_counts_and_missing_parts_stay_built_in() {
+    fn newer_package_only() {
         let body = br#"{"rev": 2026122304, "clients": {"WEB": {"version": "2.9"}}, "other": 1}"#;
         let r = parse(body, BUILT_IN).unwrap();
         assert_eq!(r.clients["WEB"].version, "2.9");

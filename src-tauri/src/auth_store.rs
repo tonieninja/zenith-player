@@ -401,7 +401,7 @@ mod tests {
     }
 
     #[test]
-    fn a_renewed_cookie_replaces_the_old_one_and_a_deletion_does_not() {
+    fn cookie_renewal() {
         let old = vec![
             cv("SAPISID", "s", ".youtube.com"),
             cv("__Secure-1PSIDTS", "old", ".youtube.com"),
@@ -428,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn google_only_sapisid_is_not_a_youtube_login() {
+    fn google_sapisid_is_not_login() {
         let google = vec![c("SAPISID", ".google.com"), c("SID", ".google.com")];
         assert!(!has_auth_marker(&google));
         let mut both = google.clone();
@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn header_prefers_youtube_sapisid_over_google() {
+    fn youtube_sapisid_preferred() {
         let cookies = vec![
             cv("SAPISID", "google", ".google.com"),
             cv("SAPISID", "yt", ".youtube.com"),
@@ -687,7 +687,7 @@ mod account_tests {
     }
 
     #[test]
-    fn remembering_updates_the_same_account_and_adds_others() {
+    fn remember_accounts() {
         let mut acc = Accounts::default();
         let a = remember_in(
             &mut acc,
@@ -729,7 +729,7 @@ mod account_tests {
     }
 
     #[test]
-    fn a_picked_channel_stays_with_its_sign_in() {
+    fn channel_per_account() {
         let mut acc = Accounts::default();
         let main = remember_in(
             &mut acc,
@@ -771,7 +771,7 @@ mod account_tests {
     }
 
     #[test]
-    fn only_plain_ids_go_into_the_headers() {
+    fn header_ids_validated() {
         let who = |auth_user, page: &str| Identity {
             auth_user,
             page_id: page.into(),

@@ -333,7 +333,7 @@ fn make_badge() -> HICON {
     let px = icon_px();
     let bgra = pause_badge(px);
     let mask = vec![0u8; px * px.div_ceil(16) * 2];
-    // SAFETY: maska 1 bpp z wierszami do pełnego WORD i bgra px×px×4 bajtów pasują do px i 32 bpp
+    // SAFETY: maska 1 bpp z wierszami do pełnego WORD i bgra pxxpxx4 bajtów pasują do px i 32 bpp
     unsafe {
         CreateIcon(
             None,
@@ -355,7 +355,7 @@ fn make_icons() -> [HICON; 4] {
         let alpha = raster(&glyph(g), px);
         let bgra: Vec<u8> = alpha.iter().flat_map(|&a| [ink, ink, ink, a]).collect();
         let mask = vec![0u8; px * px.div_ceil(16) * 2];
-        // SAFETY: maska 1 bpp z wierszami do pełnego WORD i bgra px×px×4 bajtów pasują do px i 32 bpp
+        // SAFETY: maska 1 bpp z wierszami do pełnego WORD i bgra pxxpxx4 bajtów pasują do px i 32 bpp
         unsafe {
             CreateIcon(
                 None,
@@ -438,7 +438,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn glyphs_fill_their_shapes_and_leave_the_corners_clear() {
+    fn glyph_coverage() {
         for g in 0..4 {
             let a = raster(&glyph(g), 16);
             assert_eq!(a[0], 0, "glyph {g} corner");
@@ -459,7 +459,7 @@ mod tests {
     }
 
     #[test]
-    fn jump_list_is_rebuilt_only_when_the_saved_one_differs() {
+    fn jump_list_rebuild() {
         assert_eq!(list_file("com.zenithplayer.desktop"), "9ac2f78cb3456e1a.customDestinations-ms");
         let titles = ["Play / Pause", "Next track", "Previous track"].map(String::from);
         let mut file = br"C:\Zenith\zenith-player.exe".to_vec();
@@ -474,7 +474,7 @@ mod tests {
     }
 
     #[test]
-    fn pause_badge_is_a_dark_disc_with_white_bars() {
+    fn pause_badge_pixels() {
         let b = pause_badge(32);
         let at = |x: usize, y: usize| &b[(y * 32 + x) * 4..][..4];
         assert_eq!(at(0, 0)[3], 0, "corner stays clear");

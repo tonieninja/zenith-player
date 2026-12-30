@@ -207,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_first_page_in_the_order_of_threads() {
+    fn first_page_order() {
         let sort =
             |t: &str| json!({ "serviceEndpoint": { "continuationCommand": { "token": t } } });
         let data = json!({
@@ -247,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn replies_come_without_a_thread_and_their_next_page_from_a_button() {
+    fn reply_pages() {
         let data = json!({
             "onResponseReceivedEndpoints": [{ "appendContinuationItemsAction": { "continuationItems": [
                 { "commentViewModel": { "commentKey": "a" } },
@@ -263,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn says_why_there_are_no_comments() {
+    fn disabled_reason() {
         let page = |items: Value| json!({ "contents": { "twoColumnWatchNextResults": { "results": { "results": { "contents": items } } } } });
         let off = page(
             json!([{ "itemSectionRenderer": { "contents": [{ "messageRenderer": {

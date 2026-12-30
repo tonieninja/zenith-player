@@ -213,7 +213,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn forgetting_an_app_touches_only_its_own_entry() {
+    fn unregister_own_entry() {
         assert_eq!(imp::app_key(""), None);
         assert_eq!(imp::app_key(r"a\b"), None);
         assert_eq!(
@@ -223,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn only_play_links_with_a_valid_id_pass() {
+    fn play_link_validation() {
         assert_eq!(
             video_id("zenith://play?v=HyHNuVaZJ-k").as_deref(),
             Some("HyHNuVaZJ-k")
@@ -246,7 +246,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn the_registered_command_gives_back_its_program() {
+    fn registered_command() {
         let exe = std::path::Path::new(r"D:\Moje programy\Zenith.exe");
         assert_eq!(imp::program(&imp::command(exe)), exe.to_string_lossy());
     }

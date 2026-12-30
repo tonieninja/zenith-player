@@ -90,7 +90,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_match_takes_the_place_of_the_spotify_track() {
+    fn match_replaces_track() {
         let sp = |n: u32| json!({ "id": format!("spotify:track:{n}"), "added": n == 2 });
         let mut plan = json!({ "queue": [{ "id": "yt" }, sp(1), sp(2), sp(3), sp(2)], "index": 0 });
         let missing = |id: &str| id.ends_with('3');

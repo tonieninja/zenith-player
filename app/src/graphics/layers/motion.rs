@@ -202,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn an_interrupted_spring_keeps_its_place_and_speed() {
+    fn interrupted_spring() {
         let mut a = Anim::still(0.0);
         assert_eq!(a.go(0.0, 0.0, 0.8).map(|s| s.to), None);
         assert_eq!(a.go(100.0, 0.05, 0.8).map(|s| s.at), Some(0.05), "stojąca wartość może poczekać");
@@ -218,7 +218,7 @@ mod tests {
     }
 
     #[test]
-    fn a_faded_layer_is_out_only_after_its_motion() {
+    fn faded_layer_out() {
         let mut a = Anim::still(1.0);
         a.go(0.0, 0.0, 0.8);
         assert!(!a.out(), "jeszcze gaśnie");

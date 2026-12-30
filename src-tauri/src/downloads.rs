@@ -1005,7 +1005,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resumes_from_the_byte_where_the_connection_dropped() {
+    async fn resume_after_drop() {
         let body: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
         let url = flaky_server(vec![body.clone()], vec![Some(120_000), None]);
         let part = tmp_part("resume");
@@ -1020,7 +1020,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_download_goes_on_from_what_an_earlier_run_left() {
+    async fn resume_after_restart() {
         let body: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
         let url = flaky_server(vec![body.clone()], vec![]);
         let part = tmp_part("again");
@@ -1037,7 +1037,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn restarts_when_the_file_changes_under_a_new_link() {
+    async fn restart_on_changed_file() {
         let first: Vec<u8> = vec![1; 200_000];
         let second: Vec<u8> = vec![2; 150_000];
         let url = flaky_server(vec![first, second.clone()], vec![Some(50_000), None, None]);
@@ -1082,7 +1082,7 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_file_says_whether_it_is_lossless() {
+    fn lossless_flag() {
         let of = |head: &[u8], alac| DownloadMeta {
             file: format!("x.{}", ext_for(head)),
             alac,
@@ -1118,7 +1118,7 @@ mod tests {
     }
 
     #[test]
-    fn audio_missing_from_a_valid_index_comes_back() {
+    fn reindex_missing_audio() {
         let dir = std::env::temp_dir().join(format!("zenith-dl-orphan-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1204,7 +1204,7 @@ mod tests {
     }
 
     #[test]
-    fn a_chosen_folder_takes_the_files_and_an_unplugged_one_keeps_its_entries() {
+    fn custom_folder() {
         let base = std::env::temp_dir().join(format!("zenith-dl-move-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (own, to) = (base.join("own"), base.join("to"));

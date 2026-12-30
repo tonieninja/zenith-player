@@ -348,7 +348,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_setting_has_exactly_one_card() {
+    fn settings_have_one_card() {
         let listed: Vec<&str> =
             SECTIONS.iter().flat_map(|s| s.cards).flat_map(|c| c.daily.iter().chain(c.more)).copied().collect();
         for id in &listed {
@@ -364,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn old_links_still_find_their_place() {
+    fn old_links() {
         let old = [
             "account", "playback", "sound", "filters", "lyrics", "look", "library", "shortcuts", "devices", "system",
             "advanced", "about", "plugins",
@@ -379,7 +379,7 @@ mod tests {
     }
 
     #[test]
-    fn rare_and_outgoing_features_start_switched_off() {
+    fn off_by_default() {
         for id in [
             "dualsense-pad", "listening-room", "remote-control", "webhook", "zenith-links", "discord-rpc",
             "lastfm-scrobbler", "listenbrainz-scrobbler", "ytm-history", "sponsorblock", "dislike-count",

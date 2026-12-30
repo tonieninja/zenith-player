@@ -461,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn banner_and_years_follow_the_month() {
+    fn banner_and_years() {
         assert_eq!(banner_of(2026, 12), Some((Period::Year, 2026)));
         assert_eq!(banner_of(2027, 1), Some((Period::LastYear, 2026)));
         assert_eq!(banner_of(2026, 11), None);

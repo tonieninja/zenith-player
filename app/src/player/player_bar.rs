@@ -557,7 +557,7 @@ mod tests {
     }
 
     #[test]
-    fn one_wheel_notch_is_two_percent_and_shift_is_one() {
+    fn wheel_volume_step() {
         assert_eq!(wheel_volume(0.5, NOTCH_PX, false, 0.02), 0.52);
         assert_eq!(wheel_volume(0.5, -NOTCH_PX, true, 0.02), 0.49);
         assert_eq!(wheel_volume(0.99, 3.0 * NOTCH_PX, false, 0.02), 1.0);
@@ -565,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_wakes_once_per_pixel_or_second() {
+    fn bar_wakeups() {
         assert_eq!(
             next_tick(10.0, 120.0, 480.0, true),
             Duration::from_millis(250)

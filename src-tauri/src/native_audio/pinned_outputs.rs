@@ -82,7 +82,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_shortcut_goes_back_and_forth_and_starts_from_the_first() {
+    fn toggle() {
         let pins = ["".to_string(), "Buds".to_string()];
         assert_eq!(other(&pins, ""), "Buds");
         assert_eq!(other(&pins, "Buds"), "");

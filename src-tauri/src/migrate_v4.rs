@@ -244,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_from_4_10_2_keeps_its_defaults() {
+    fn defaults_4_10_2() {
         let old = [
             ("zenith_lang", "pl"),
             ("zenith_legal_ack", "1"),
@@ -262,7 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_profile_gets_the_new_defaults() {
+    fn defaults_new_profile() {
         let now = profile(&[]);
         let get = |k: &str| now.iter().find(|p| p.0 == k).map(|p| p.1.as_str());
         assert_eq!(get(CAME_FROM), Some("5"));
@@ -274,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn plugins_unknown_to_4_10_2_come_back_and_its_own_changes_stay() {
+    fn plugins_4_10_2() {
         let copy = r#"{"crossfade":true,"glass":true,"hide-explicit":false}"#;
         let back = with_missing(r#"{"crossfade":false}"#, copy).unwrap();
         assert_eq!(
@@ -286,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn an_old_queue_becomes_the_engine_state_with_its_latest_place() {
+    fn queue_4_x() {
         let saved = json!({
             "queue": [{ "id": "a" }, { "id": "b" }], "index": 1, "playingFrom": "Mix",
             "progress": 10.0, "wasPlaying": false, "savedAt": 100, "shuffle": ["b", "a"],

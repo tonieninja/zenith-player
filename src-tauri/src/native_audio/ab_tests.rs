@@ -10,7 +10,7 @@ fn range_needs_b_after_a() {
 }
 
 #[test]
-fn jumps_back_to_a_at_b() {
+fn ab_loop() {
     let ab = Some((10.0, 25.0));
     assert_eq!(ab_jump(ab, 20.0), None);
     assert_eq!(ab_jump(ab, 24.98), Some(10.0));

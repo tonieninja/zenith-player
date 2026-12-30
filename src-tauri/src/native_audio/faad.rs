@@ -298,7 +298,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn describes_an_adts_stream_from_its_rate_and_channels() {
+    fn adts_config() {
         let mut p = CodecParameters::new();
         p.for_codec(CODEC_TYPE_AAC)
             .with_sample_rate(44_100)
@@ -324,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn garbage_is_an_error_and_not_a_crash() {
+    fn garbage_input() {
         let mut p = CodecParameters::new();
         p.for_codec(CODEC_TYPE_AAC)
             .with_extra_data(Box::from([0x12, 0x30]));

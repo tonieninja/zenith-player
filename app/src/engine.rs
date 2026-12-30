@@ -353,13 +353,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pages_go_back_only_after_half_a_minute_without_input() {
+    fn trim_after_idle() {
         assert!(!due(0) && !due(29) && due(30) && !due(31) && due(40));
         assert_eq!((1..60).find(|s| due(LOADED + s)), Some(11), "po zmianie utworu");
     }
 
     #[test]
-    fn only_a_program_with_little_data_of_its_own_is_kept_small() {
+    fn small_heap_limit_only() {
         let mb = 1 << 20;
         assert!(crowded(36 * mb, 25 * mb, &mut None));
         assert!(crowded(61 * mb, 50 * mb, &mut None) && !fits(50 * mb));
@@ -368,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn a_film_that_needs_room_lifts_the_limit_and_the_last_one_brings_it_back() {
+    fn video_lifts_limit() {
         let mut c = Cap { fits: true, films: 0, on: false };
         assert_eq!(c.turn(), Some(true));
         let films = [1, 2, 1, 0].map(|n| {
@@ -383,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn a_quiet_window_gives_pages_back_once_and_then_only_after_it_has_grown() {
+    fn trim_again_after_growth() {
         let mb = 1 << 20;
         let mut low = None;
         let sets = [36, 21, 24, 25, 26, 20].map(|set| crowded(set * mb, 25 * mb, &mut low));
@@ -391,7 +391,7 @@ mod tests {
     }
 
     #[test]
-    fn only_pages_next_to_each_other_go_back_together() {
+    fn adjacent_pages_merged() {
         let at = |n: usize| 0x10000 + n * 4096;
         assert_eq!(run(&[at(0)]), 1);
         assert_eq!(run(&[at(0), at(1), at(2), at(4)]), 3);
@@ -399,7 +399,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hidden_program_is_tidied_only_after_it_has_grown() {
+    fn hidden_trim_after_growth() {
         let mb = 1 << 20;
         assert!(!grown(3, Some(16 * mb), None), "pierwsza minuta mierzy, ile naprawdę potrzeba");
         assert!(!grown(4, Some(17 * mb), Some(16 * mb)) && grown(5, Some(19 * mb), Some(16 * mb)));
@@ -407,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn a_computer_short_of_memory_keeps_the_pages_until_it_has_clearly_more() {
+    fn low_memory_hysteresis() {
         let mb = 1 << 20;
         assert!(scarce(684 * mb, false) && !scarce(1100 * mb, false));
         assert!(scarce(1100 * mb, true) && !scarce(1600 * mb, true));

@@ -529,7 +529,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fragmented_mp4_from_the_net_plays_through_a_front_with_its_sample_table() {
+    fn live_mp4_front() {
         let plain = fragmented();
         let boxes = children(&plain);
         let at = 16 + boxes[0].1.len() + boxes[1].1.len();
@@ -577,7 +577,7 @@ mod tests {
     }
 
     #[test]
-    fn box_size_from_a_hostile_file_cannot_wrap_or_loop() {
+    fn box_size_overflow() {
         let path =
             std::env::temp_dir().join(format!("zenith-remux-wrap-{}.mp4", std::process::id()));
         let mut file = bx(b"ftyp", &[]);
@@ -591,7 +591,7 @@ mod tests {
     }
 
     #[test]
-    fn fragmented_mp4_gets_a_sample_table() {
+    fn sample_table() {
         let path =
             std::env::temp_dir().join(format!("zenith-remux-test-{}.mp4", std::process::id()));
         std::fs::write(&path, fragmented()).unwrap();

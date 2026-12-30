@@ -160,7 +160,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn first_open_takes_most_of_a_big_screen_and_fits_a_small_one() {
+    fn first_open_size() {
         assert_eq!(first_size((2560, 1600), (3840, 2080)), (3072, 1664));
         assert_eq!(first_size((1280, 800), (1920, 1040)), (1536, 832));
         assert_eq!(first_size((1280, 800), (1366, 728)), (1280, 728));
@@ -170,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_place_survives_and_a_broken_one_is_ignored() {
+    fn bad_saved_place() {
         let p = Place { x: -1900, y: 12, w: 1536, h: 832, max: true };
         assert_eq!(Place::parse(&p.text()), Some(p));
         for bad in ["", "1,2,3", "0,0,0,0,0", "1,2,-5,800,0", "a,b,c,d,e"] {

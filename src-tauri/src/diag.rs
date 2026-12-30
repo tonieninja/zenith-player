@@ -440,9 +440,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_closed_stderr_does_not_end_the_program() {
+    fn closed_stderr() {
         use std::process::{Command, Stdio};
-        const NAME: &str = "diag::tests::a_closed_stderr_does_not_end_the_program";
+        const NAME: &str = "diag::tests::closed_stderr";
         if std::env::var_os("ZENITH_MUTE_CHILD").is_some() {
             let _ = std::io::stdin().read_line(&mut String::new());
             return error("nobody reads this".into());
@@ -461,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn query_strings_never_reach_the_log() {
+    fn no_query_strings() {
         let raw = "[Zenith] proxy upstream error (abc): error sending request for url (https://rr1---sn-x.googlevideo.com/videoplayback?expire=1&ip=1.2.3.4&itag=251&sig=AOq0&n=xyz&mime=audio%2Fwebm&pot=MnQx#frag)";
         assert_eq!(
             anonymize(raw),
@@ -486,7 +486,7 @@ mod tests {
     }
 
     #[test]
-    fn secrets_and_personal_data_are_masked() {
+    fn masking() {
         let cases = [
             (
                 "send failed, Cookie: SID=abc; HSID=def; __Secure-3PSID=ghi",
@@ -558,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_only_the_newest_lines_with_levels() {
+    fn line_limit() {
         for i in 0..(MAX_LINES + 5) {
             log(format!("line {i}"));
         }

@@ -325,7 +325,7 @@ mod pipe_tests {
     use super::imp::*;
 
     #[test]
-    fn arguments_from_an_old_version_are_split_on_zeros() {
+    fn old_argument_format() {
         let (args, cwd) = from_old("C:\\x|y\0zenith-player.exe\0a|b.mp3".as_bytes());
         assert_eq!(
             (cwd.as_str(), args.len(), args[1].as_str()),
@@ -334,7 +334,7 @@ mod pipe_tests {
     }
 
     #[test]
-    fn a_launch_that_wrote_and_left_before_the_listener_woke_still_arrives() {
+    fn early_launch() {
         let name = pipe_name(&format!(
             "com.zenithplayer.test-early-{}",
             std::process::id()
@@ -496,7 +496,7 @@ mod tests {
     use std::sync::mpsc;
 
     #[test]
-    fn the_second_claim_hands_its_arguments_to_the_first() {
+    fn second_launch() {
         let id = format!("com.zenithplayer.test-single-{}", std::process::id());
         let (tx, rx) = mpsc::channel();
         let tx = std::sync::Mutex::new(tx);

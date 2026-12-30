@@ -799,7 +799,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ranges_map_steps_to_values_and_back() {
+    fn range_steps() {
         let Opt::Range { min, max, step, .. } = spec("duck-on-voice:level").unwrap().opt else {
             panic!()
         };
@@ -810,7 +810,7 @@ mod tests {
     }
 
     #[test]
-    fn every_option_the_program_reads_exists() {
+    fn known_options() {
         for id in ["crossfade:secs", "crossfade:skip", "night-mode:strength", "visualizer:height", "volume-step:keys"] {
             assert!(level(id) > 0.0, "{id}");
         }
@@ -822,7 +822,7 @@ mod tests {
     }
 
     #[test]
-    fn discord_status_is_green_only_when_connected() {
+    fn discord_status_dot() {
         let (text, ok) = discord_text("connected:Ola");
         assert!(ok && text.contains("Ola"));
         assert!(discord_text("connected:").0.contains("Discord"));

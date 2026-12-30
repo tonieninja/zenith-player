@@ -231,7 +231,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_phone_search_is_told_apart_from_other_traffic() {
+    fn search_request() {
         let ask = |st: &str| {
             format!("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nSt:{st}\r\n\r\n")
         };
@@ -245,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn web_pages_cannot_start_a_session() {
+    fn web_origin_refused() {
         let home = SocketAddr::from(([192, 168, 1, 4], 5000));
         let with = |o: &str| HeaderMap::from_iter([(header::ORIGIN, o.parse().unwrap())]);
         assert!(allowed(home, &HeaderMap::new()));
@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn youtube_music_is_known_by_topic_or_theme() {
+    fn app_topic() {
         let of = |b: &str| launch_of(b).map(|(c, t)| (c, t.to_string()));
         assert_eq!(
             of("dialLaunch=browse&pairingCode=ab-12&theme=cl&topic=music"),

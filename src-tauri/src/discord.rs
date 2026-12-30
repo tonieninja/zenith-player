@@ -431,7 +431,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hung_discord_frees_the_caller_and_holds_back_new_attempts() {
+    fn hung_pipe_timeout() {
         let (go, wait) = mpsc::channel::<()>();
         let at = std::time::Instant::now();
         let short = Duration::from_millis(50);
@@ -469,7 +469,7 @@ mod tests {
     }
 
     #[test]
-    fn replies_match_our_nonce_and_report_rejections() {
+    fn nonce_and_rejections() {
         assert_eq!(reply_for(&json!({"nonce": "other"}), "n1"), None);
         assert_eq!(
             reply_for(&json!({"nonce": "n1", "evt": null}), "n1"),
@@ -501,7 +501,7 @@ mod tests {
     }
 
     #[test]
-    fn playing_card_has_progress_big_cover_and_buttons() {
+    fn playing_card() {
         let a = card(&payload(true), 1_000_000);
         assert_eq!(a["type"], 2);
         let t = &a["timestamps"];
@@ -522,7 +522,7 @@ mod tests {
     }
 
     #[test]
-    fn pause_keeps_the_card_without_a_running_bar() {
+    fn paused_card() {
         let a = card(&payload(false), 1_000_000);
         assert_eq!(a["type"], 2);
         assert!(a.get("timestamps").is_none());
@@ -542,7 +542,7 @@ mod tests {
     }
 
     #[test]
-    fn album_names_the_cover_before_the_queue_source() {
+    fn cover_text_order() {
         let mut p = payload(true);
         p.album = Some("Mutter".into());
         assert_eq!(card(&p, 0)["assets"]["large_text"], "Mutter");
@@ -553,7 +553,7 @@ mod tests {
     }
 
     #[test]
-    fn long_or_plain_links_are_left_out() {
+    fn bad_links_dropped() {
         let mut p = payload(true);
         p.cover_url = Some(format!("https://x.com/{}", "a".repeat(300)));
         p.artist = "東京事変".repeat(10);

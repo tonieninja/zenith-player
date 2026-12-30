@@ -512,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn what_opens_an_account_or_the_remote_stays_out_of_a_backup() {
+    fn secrets_left_out() {
         for key in [
             crate::remote::PIN_KEY,
             "zenith_visitor",
@@ -525,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_missing_from_a_backup_go_back_to_default() {
+    fn missing_settings_default() {
         let map = |keys: &[&str]| -> HashMap<String, String> {
             keys.iter()
                 .map(|k| (k.to_string(), "1".to_string()))
@@ -564,7 +564,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_that_do_not_fit_are_counted_not_hidden() {
+    fn bad_rows_counted() {
         let d = json!({
             "plays": {
                 "columns": ["video_id", "title", "artist", "at", "artist_key", "title_key"],
@@ -575,7 +575,7 @@ mod tests {
     }
 
     #[test]
-    fn a_backup_from_4_8_comes_back_whole() {
+    fn restore_4_8() {
         let old = rusqlite::Connection::open_in_memory().unwrap();
         old.execute_batch(crate::db::FROM_4_8).unwrap();
         old.execute_batch("CREATE TABLE own_lyrics(id)").unwrap();
@@ -587,7 +587,7 @@ mod tests {
     }
 
     #[test]
-    fn only_backups_this_version_can_read_are_taken() {
+    fn version_check() {
         let with = |version: Value| {
             parse(&json!({ "format": FORMAT, "version": version }).to_string()).err()
         };
@@ -599,14 +599,14 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_table_fails_the_export_instead_of_leaving_it_out() {
+    fn broken_table_fails_export() {
         let c = mem();
         c.execute_batch("DROP TABLE ratings").unwrap();
         assert!(dump(&c, &mut Vec::new()).is_err());
     }
 
     #[test]
-    fn dump_and_restore_round_trip_without_duplicates() {
+    fn roundtrip_no_duplicates() {
         let a = mem();
         a.execute(
             "INSERT INTO plays(video_id,title,artist,listened,at,artist_key,title_key) VALUES('v1','T','A',100,5,'a','t')",
@@ -633,7 +633,7 @@ mod tests {
     }
 
     #[test]
-    fn restore_drops_lastfm_copies_of_zenith_plays() {
+    fn lastfm_copies_dropped() {
         let a = mem();
         let add = |source: &str, at: i64| {
             a.execute(
@@ -659,7 +659,7 @@ mod tests {
     }
 
     #[test]
-    fn collections_merge_by_name_not_by_id() {
+    fn merge_collections_by_name() {
         let local = mem();
         local
             .execute_batch(
@@ -694,7 +694,7 @@ mod tests {
     }
 
     #[test]
-    fn collections_keep_their_folder_and_pin_under_a_new_number() {
+    fn collection_folder_and_pin() {
         let local = mem();
         local
             .execute_batch(

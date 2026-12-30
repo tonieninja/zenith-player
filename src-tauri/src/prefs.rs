@@ -380,14 +380,14 @@ pub fn prefs_load() -> HashMap<String, String> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_new_choice_of_plugins_is_read_again() {
+    fn plugin_choice_reload() {
         let on = |saved: &str| super::choice(saved.into(), "x");
         let all = [r#"{"x":true}"#, r#"{"x":false}"#, "{", r#"{"y":true}"#].map(on);
         assert_eq!(all, [Some(true), Some(false), None, None]);
     }
 
     #[test]
-    fn newest_body_wins_and_every_caller_gets_the_result() {
+    fn concurrent_saves() {
         use std::sync::Mutex;
         static SLOT: Mutex<Option<(std::path::PathBuf, String)>> = Mutex::new(None);
         static RESULT: Mutex<Result<(), String>> = Mutex::new(Ok(()));
@@ -410,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn damaged_favorites_come_back_from_the_last_good_start() {
+    fn favorites_restored() {
         let dir = std::env::temp_dir().join(format!("zfavs_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("favorites.json");
@@ -446,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_prefs_file_is_kept_aside_instead_of_looking_migrated() {
+    fn broken_file_kept() {
         let c = rusqlite::Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         let dir = std::env::temp_dir().join(format!("zprefs_broken_{}", std::process::id()));
@@ -461,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn migrates_file_once_then_applies_changes() {
+    fn migrate_once() {
         let c = rusqlite::Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         let dir = std::env::temp_dir().join(format!("zprefs_mig_{}", std::process::id()));
@@ -497,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn caps_key_count_but_updates_existing() {
+    fn key_limit() {
         let c = rusqlite::Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         let many =
@@ -517,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn the_remote_pin_is_saved_only_by_the_native_window() {
+    fn remote_pin_owner() {
         let c = rusqlite::Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         let pin = || {
@@ -536,7 +536,7 @@ mod tests {
     }
 
     #[test]
-    fn favorites_list_round_trips_and_rejects_junk() {
+    fn favorites_roundtrip() {
         let raw = r#"[{"id":"dQw4w9WgXcQ","title":"x","artist":"y","type":"track","cover":""}]"#;
         let norm = super::normalize_favorites(raw).unwrap();
         assert!(norm.contains("dQw4w9WgXcQ"));

@@ -1823,7 +1823,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_new_list_keeps_its_privacy_and_the_length_limits() {
+    fn new_list_limits() {
         let b = new_body(&format!("  {}", "ą".repeat(200)), &"x".repeat(6000), "UNLISTED").unwrap();
         assert_eq!(b["title"].as_str().unwrap().chars().count(), 150);
         assert_eq!(b["description"].as_str().unwrap().len(), 5000);
@@ -1832,7 +1832,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_come_from_the_subtitle_in_any_language() {
+    fn count_from_subtitle() {
         assert_eq!(track_count("Playlist • Me • 1,234 songs"), Some(1234));
         assert_eq!(track_count("Playlista • Ja • 12 utworów • 40 min"), Some(12));
         assert_eq!(track_count("Ja • 1 234 utwory"), Some(1234));
@@ -1841,7 +1841,7 @@ mod tests {
     }
 
     #[test]
-    fn playlists_are_classified_like_the_web_window() {
+    fn classify_playlists() {
         assert_eq!(classify("VLLM", "", None), 0);
         assert_eq!(classify("RDCLAK5uy", "", None), 3);
         assert_eq!(classify("VLPL1", "YouTube Music", Some("Ana")), 3);
@@ -1851,7 +1851,7 @@ mod tests {
     }
 
     #[test]
-    fn duplicates_are_copies_after_the_first() {
+    fn duplicate_rows() {
         let e = |slot: &str, id: &str, title: &str, dur: f64| {
             json!({ "videoId": id, "setVideoId": slot, "title": title, "artist": "Air", "durationSec": dur })
         };
@@ -1867,7 +1867,7 @@ mod tests {
     }
 
     #[test]
-    fn removed_tracks_go_back_to_their_places() {
+    fn undo_remove_order() {
         let slot = |s: &str, v: &str| (s.to_string(), v.to_string());
         let before = [slot("1", "a"), slot("2", "b"), slot("3", "a"), slot("4", "c"), slot("5", "d")];
         let gone = HashSet::from(["1", "3", "5"].map(String::from));
@@ -1883,7 +1883,7 @@ mod tests {
     }
 
     #[test]
-    fn a_move_names_the_track_it_lands_before() {
+    fn move_target_track() {
         let e = |slot: &str| json!({ "videoId": slot, "setVideoId": slot });
         let list = [e("a"), e("b"), e("c")];
         let down = move_action(&list, 0, 1).unwrap();

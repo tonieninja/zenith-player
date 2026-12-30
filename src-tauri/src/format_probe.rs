@@ -606,7 +606,7 @@ mod tests {
     }
 
     #[test]
-    fn a_flac_text_or_picture_larger_than_the_file_is_refused() {
+    fn flac_oversized_block() {
         let file = |kind: u8, body: &[u32]| {
             let body: Vec<u8> = body.iter().flat_map(|n| n.to_be_bytes()).collect();
             let head = 0x8000_0000 | u32::from(kind) << 24 | body.len() as u32;
@@ -625,7 +625,7 @@ mod tests {
     }
 
     #[test]
-    fn an_mp4_table_or_text_larger_than_the_file_is_refused() {
+    fn mp4_oversized_box() {
         let wrap = |path: &[&[u8; 4]], inner: Vec<u8>| {
             path.iter().rev().fold(inner, |b, kind| {
                 let extra: &[u8] = if *kind == b"meta" { &[0; 4] } else { &[] };
@@ -658,7 +658,7 @@ mod tests {
     }
 
     #[test]
-    fn a_webm_element_larger_than_the_file_is_refused_also_behind_the_music() {
+    fn webm_oversized_element() {
         let el =
             |id: &[u8], b: &[u8], size: u64| [id, &(size | 1 << 56).to_be_bytes()[..], b].concat();
         let all = |id: &[u8], b: &[u8]| el(id, b, b.len() as u64);
@@ -716,7 +716,7 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_block_in_the_middle_of_a_webm_does_not_close_the_program() {
+    fn webm_damaged_block() {
         let song = include_bytes!("../tests/fixtures/tone.webm").to_vec();
         let all = packets(song.clone(), None);
         assert!(all > 100, "{all}");
@@ -735,7 +735,7 @@ mod tests {
     }
 
     #[test]
-    fn block_headers_come_from_the_part_already_read() {
+    fn buffered_block_headers() {
         struct Count(io::Cursor<Vec<u8>>, usize);
         impl Read for Count {
             fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
@@ -788,7 +788,7 @@ mod tests {
     }
 
     #[test]
-    fn an_mp4_in_pieces_opens_from_the_first_one_and_the_rest_is_checked_on_the_way() {
+    fn fragmented_mp4() {
         let song = include_bytes!("../tests/fixtures/pieces.m4a").to_vec();
         let moofs: Vec<_> = (0..song.len() - 4)
             .filter(|i| &song[*i..i + 4] == b"moof")
@@ -827,7 +827,7 @@ mod tests {
     }
 
     #[test]
-    fn frames_packed_into_one_block_are_left_alone_when_they_fit() {
+    fn webm_lacing() {
         let block = |first: u8, data: usize| {
             let mut b = vec![0x81, 0, 0, 0x86, 2, first, 0xBF];
             b.resize(b.len() + data, 0);
@@ -846,7 +846,7 @@ mod tests {
     }
 
     #[test]
-    fn mpeg_2_headers_turn_into_the_ones_symphonia_knows() {
+    fn mpeg2_headers() {
         let frame = |second: u8| {
             [
                 0xff, second, 0x50, 0x80, 1, 0xbf, 0xfc, 0xff, 0xf9, 1, 2, 3, 4,
@@ -868,7 +868,7 @@ mod tests {
     }
 
     #[test]
-    fn whole_and_cut_songs_are_never_refused() {
+    fn valid_and_cut_files() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
         for f in std::fs::read_dir(dir).unwrap().flatten() {
             let b = std::fs::read(f.path()).unwrap();

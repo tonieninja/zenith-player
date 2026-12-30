@@ -636,7 +636,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_heart_taken_off_here_beats_an_older_page() {
+    fn local_unlike_wins() {
         let row = |liked: bool| serde_json::json!({ "id": "a", "liked": liked });
         let mut m = Marks::default();
         assert!(m.see(&row(true)) && m.has("a"));
@@ -648,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    fn another_computer_adds_and_removes_favorites() {
+    fn remote_favorites() {
         let song = |id: &str| serde_json::json!({ "id": id, "title": id });
         let item = |id: &str, t: i64, dead: bool| -> zp::sync::Item {
             ("fav".into(), id.into(), t, dead, song(id))
@@ -663,7 +663,7 @@ mod tests {
     }
 
     #[test]
-    fn undo_puts_favorites_back_in_place() {
+    fn undo_restores_place() {
         let songs = |s: &str| -> Vec<Value> { s.chars().map(|c| serde_json::json!({ "id": c.to_string() })).collect() };
         let ids = |l: &[Value]| l.iter().filter_map(|t| t["id"].as_str()).collect::<String>();
         let places = [(1, songs("b").remove(0)), (3, songs("d").remove(0))];

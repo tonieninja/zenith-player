@@ -140,7 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn starts_safe_when_asked_or_after_two_failed_starts() {
+    fn safe_start() {
         assert!(!decide(&[], || false, 0, None));
         assert!(!decide(&[], || false, 1, None));
         assert!(decide(&[], || false, 2, None));
@@ -152,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_counter_is_no_failed_starts() {
+    fn broken_counter() {
         let file = std::env::temp_dir().join(format!("zenith-starts-{}", std::process::id()));
         assert_eq!(failed_starts(&file), 0);
         std::fs::write(&file, "2\n").unwrap();

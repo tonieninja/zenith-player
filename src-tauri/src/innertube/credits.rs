@@ -97,7 +97,7 @@ mod tests {
     }
 
     #[test]
-    fn a_song_gives_its_first_artist_and_album() {
+    fn artist_and_album() {
         let artist = "MUSIC_PAGE_TYPE_ARTIST";
         let data = next(json!([
             run("Tyler, The Creator", "UCa", artist),
@@ -118,7 +118,7 @@ mod tests {
     }
 
     #[test]
-    fn an_upload_of_a_plain_channel_is_marked() {
+    fn plain_channel_upload() {
         let data = next(json!([
             run("Lyrics4U", "UCa", "MUSIC_PAGE_TYPE_USER_CHANNEL"),
             { "text": " • " },
@@ -129,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn the_album_artist_is_the_line_above_its_title() {
+    fn album_artist_line() {
         let head = json!({ "musicResponsiveHeaderRenderer": { "straplineTextOne": { "runs": [
             { "text": "Lady Gaga" }, { "text": " & " }, { "text": "Bradley Cooper" } ] } } });
         assert_eq!(album_artist(&head), "Lady Gaga & Bradley Cooper");

@@ -348,7 +348,7 @@ mod tests {
     }
 
     #[test]
-    fn every_frame_comes_out_once_and_in_the_order_it_is_shown() {
+    fn frame_order() {
         let mut f = H264::open(FILE).unwrap();
         let mut n = 0;
         while let Some((t, y)) = frame(&mut f) {
@@ -360,14 +360,14 @@ mod tests {
     }
 
     #[test]
-    fn a_fragmented_file_knows_its_length_and_still_starts_from_the_beginning() {
+    fn fragmented_length() {
         let mut f = H264::open(FILE).unwrap();
         assert!((f.secs().unwrap() - 3.0).abs() < 0.1);
         assert!(frame(&mut f).unwrap().0 < 0.001);
     }
 
     #[test]
-    fn a_seek_starts_from_the_key_frame_before_it() {
+    fn seek_to_keyframe() {
         let mut f = H264::open(FILE).unwrap();
         for (to, first) in [(2.5, 2.0), (0.4, 0.0), (1.0, 1.0), (99.0, 2.0)] {
             f.seek(to).unwrap();
@@ -377,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_bar_is_white_and_the_last_blue() {
+    fn test_bar_colors() {
         let mut f = H264::open(FILE).unwrap();
         let (_, y) = frame(&mut f).unwrap();
         let mut px = vec![0; 160 * 90];
@@ -392,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_file_is_an_error_not_a_panic() {
+    fn broken_file_error() {
         let whole = std::fs::read(FILE).unwrap();
         let path = std::env::temp_dir().join(format!("zenith-h264-{}.mp4", std::process::id()));
         for cut in [0, 7, 40, 400, 900, whole.len() / 2] {

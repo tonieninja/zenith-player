@@ -183,7 +183,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_place_saved_after_the_state_wins() {
+    fn later_place_wins() {
         let disk = json!({ "plan": { "queue": [{ "id": "a" }, { "id": "b" }], "index": 1 }, "savedAt": 100 });
         let at = |id: &str, at: u64| later_place(&disk, &json!({ "id": id, "t": 42.0, "at": at }));
         assert_eq!(at("b", 101), Some(42.0));

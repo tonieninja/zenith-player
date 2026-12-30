@@ -1680,7 +1680,7 @@ mod tests {
     use crate::quality::Tier;
 
     #[test]
-    fn a_guest_keeps_one_identity_for_a_week() {
+    fn guest_identity_week() {
         let week = super::VISITOR_KEPT_SECS;
         let kept = |now| super::kept_visitor("1000:Cgt:abc%3D", now);
         assert_eq!(kept(1000 + week - 1).as_deref(), Some("Cgt:abc%3D"));
@@ -1690,7 +1690,7 @@ mod tests {
     }
 
     #[test]
-    fn premium_account_plays_without_a_token() {
+    fn premium_without_token() {
         use super::{wants_token, Client};
         assert!(!wants_token(Client::WebMusic, true, true));
         assert!(wants_token(Client::WebMusic, true, false));
@@ -1700,7 +1700,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_proven_guest_does_not_wait_for_the_end_of_a_file() {
+    async fn proven_guest_starts_early() {
         use super::{cut, Client::Visionos};
         use axum::http::{HeaderMap, Response};
         use std::sync::atomic::{AtomicU16, Ordering::SeqCst};
@@ -1766,7 +1766,7 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "talks to youtube"]
-    async fn live_sabr_gives_the_whole_file() {
+    async fn live_sabr_file() {
         use super::Client::WebEmbedded;
         let visitor = super::visitor_data().await;
         let got = super::client_once("dQw4w9WgXcQ", WebEmbedded, visitor.as_deref(), None).await;
@@ -1860,7 +1860,7 @@ mod tests {
     }
 
     #[test]
-    fn native_layer_needs_no_js_and_no_po_token() {
+    fn native_layer_no_js() {
         let c = super::spec(super::Client::Visionos);
         assert_eq!(c.name, "VISIONOS");
         assert_eq!(c.client_id, 101);
@@ -1868,7 +1868,7 @@ mod tests {
     }
 
     #[test]
-    fn web_clients_need_po_tokens_and_tv_does_not() {
+    fn po_token_clients() {
         use super::{spec, Client};
         for c in [
             Client::Web,
@@ -1885,7 +1885,7 @@ mod tests {
     }
 
     #[test]
-    fn body_carries_sts_and_embed_context() {
+    fn player_request_body() {
         use super::{request_body, spec, Client};
         let b = request_body(
             "dQw4w9WgXcQ",
@@ -1913,7 +1913,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_embed_tokens_from_the_page() {
+    fn parse_embed_tokens() {
         let html = r#"x "embeddedPlayerEncryptedContext":"AAu-1_x","ancestorOriginsSupported":false "encryptedHostFlags":"AAuF" "a":"""#;
         assert_eq!(
             super::json_str_field(html, "embeddedPlayerEncryptedContext").as_deref(),
@@ -1942,7 +1942,7 @@ mod tests {
     }
 
     #[test]
-    fn signed_in_needs_a_sapisid_cookie() {
+    fn signed_in_cookie() {
         assert!(super::Auth::from_cookie_header("SAPISID=a; SID=b").is_some());
         assert!(super::Auth::from_cookie_header("__Secure-3PAPISID=a").is_some());
         assert!(super::Auth::from_cookie_header("NID=1").is_none());
@@ -1992,7 +1992,7 @@ mod tests {
     }
 
     #[test]
-    fn classifies_why_a_video_does_not_play() {
+    fn unplayable_reasons() {
         use super::{failure_kind, is_age_gated};
         let ps = |status: &str, reason: &str| json!({"playabilityStatus": {"status": status, "reason": reason}});
         for d in [
@@ -2042,7 +2042,7 @@ mod tests {
     }
 
     #[test]
-    fn each_video_gets_a_bounded_number_of_player_calls() {
+    fn player_call_limit() {
         use super::{calls_done, refund_call, take_call, CALLS_PER_VIDEO, CALLS_WINDOW};
         let t0 = std::time::Instant::now();
         let id = "budget00001";
@@ -2070,7 +2070,7 @@ mod tests {
     }
 
     #[test]
-    fn a_song_every_guest_client_calls_unavailable_is_blocked_here() {
+    fn unavailable_for_all_guests() {
         use super::{
             failure_of, forget_failure, note_kind, note_unavailable, says_unavailable, Client,
         };
@@ -2093,7 +2093,7 @@ mod tests {
     }
 
     #[test]
-    fn the_surest_reason_wins_per_video() {
+    fn strongest_reason() {
         use super::{failure_of, forget_failure, note_kind};
         let id = "kindtest001";
         forget_failure(id);
@@ -2118,7 +2118,7 @@ mod tests {
     }
 
     #[test]
-    fn waits_for_the_preroll_ad_only_before_content() {
+    fn preroll_wait_before_content() {
         use std::time::Duration;
         let ad = |kind: &str, skip: Option<u64>| {
             let mut r = json!({"playerVars": "length_seconds=15&x=1"});
@@ -2154,7 +2154,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_lower_quality_asks_for_a_smaller_stream() {
+    async fn low_quality_stream() {
         let fmt = |itag: u32, mime: &str| json!({ "itag": itag, "mimeType": mime, "url": format!("https://g.example/{itag}") });
         let opus = "audio/webm; codecs=\"opus\"";
         let data = json!({"streamingData": {"adaptiveFormats": [
@@ -2176,7 +2176,7 @@ mod tests {
     }
 
     #[test]
-    fn the_best_sounding_file_goes_first_and_squashed_ones_wait() {
+    fn audio_format_order() {
         let mut itags = [139, 249, 250, 140, 251, 141, 774];
         itags.sort_by_key(|i| std::cmp::Reverse(super::best_score(&json!({}), *i, true)));
         assert_eq!(itags, [774, 141, 251, 140, 250, 249, 139]);
@@ -2278,7 +2278,7 @@ mod tests {
     }
 
     #[test]
-    fn video_picker_prefers_avc1_up_to_max_height() {
+    fn video_avc1_max_height() {
         let itags = |max_h| -> Vec<String> {
             super::video_candidates(&video_fixture(), max_h, [u32::MAX; 3])
                 .iter()
@@ -2325,7 +2325,7 @@ mod tests {
     }
 
     #[test]
-    fn video_picker_skips_codecs_the_card_cannot_decode() {
+    fn video_supported_codecs() {
         let first = |max_h, refused| {
             let c = super::video_candidates(&video_fixture(), max_h, refused);
             super::query_param(&c[0].url, "itag").unwrap()
@@ -2368,7 +2368,7 @@ mod tests {
     }
 
     #[test]
-    fn still_image_uploads_get_no_video() {
+    fn no_video_for_still_image() {
         let t = |d: serde_json::Value| super::still_image_upload(&d);
         assert!(t(
             json!({"videoDetails": {"musicVideoType": "MUSIC_VIDEO_TYPE_ATV"}})
@@ -2382,7 +2382,7 @@ mod tests {
     }
 
     #[test]
-    fn a_photo_upload_is_told_from_a_video_by_its_bitrate() {
+    fn photo_upload_bitrate() {
         let t = |itag: u32, rate: u32| {
             super::barely_moves(&json!({"streamingData": {"adaptiveFormats": [
                 { "itag": 137, "averageBitrate": 90_000 },
@@ -2396,7 +2396,7 @@ mod tests {
     }
 
     #[test]
-    fn video_budget_is_separate_from_audio() {
+    fn video_budget() {
         let now = std::time::Instant::now();
         let id = "vbudget0001";
         for _ in 0..super::VIDEO_CALLS_PER_VIDEO {
@@ -2470,7 +2470,7 @@ mod tests {
     }
 
     #[test]
-    fn a_dubbed_video_plays_its_original_audio_track() {
+    fn dubbed_original_track() {
         let track = |lang: &str, default: bool| json!({ "displayName": lang, "id": lang, "audioIsDefault": default });
         let data = json!({
             "streamingData": {

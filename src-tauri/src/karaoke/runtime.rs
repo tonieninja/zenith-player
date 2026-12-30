@@ -482,7 +482,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_runtime_must_inflate_to_the_pinned_size() {
+    fn runtime_size_check() {
         use std::io::Write;
         let mut z = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
         z.write_all(&[7u8; 1000]).unwrap();
@@ -501,7 +501,7 @@ mod tests {
 
     #[test]
     #[ignore]
-    fn the_real_models_run_through_onnx_runtime() {
+    fn live_models() {
         let lib = std::env::var("KARAOKE_ORT").unwrap();
         let models = PathBuf::from(std::env::var("KARAOKE_MODELS").unwrap());
         let env = start(Path::new(&lib)).unwrap();

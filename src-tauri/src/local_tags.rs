@@ -253,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_empty_tags_of_a_saved_file_are_filled() {
+    fn fill_empty_tags() {
         let d = Dir::new("tags-fill");
         let p = d.fixture("surround51.flac");
         let before = audio(&p);
@@ -267,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn writes_every_kind_of_file_and_leaves_the_sound_alone() {
+    fn write_formats() {
         let dir = Dir::new("tags-all");
         let files = [
             "tone.mp3",
@@ -297,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wav_with_riff_info_gets_the_new_title_in_both_tags() {
+    fn wav_riff_info() {
         use lofty::tag::TagType;
         let dir = Dir::new("tags-riff");
         let path = dir.fixture("tone.wav");
@@ -329,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_cover_the_full_date_and_the_tags_it_does_not_show() {
+    fn unknown_tags_kept() {
         let dir = Dir::new("tags-kept");
         for ext in ["tone.mp3", "surround51.flac", "tone.opus", "tone.m4a"] {
             let path = dir.fixture(ext);
@@ -373,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_file_stays_as_it_was() {
+    fn broken_file_untouched() {
         let dir = Dir::new("tags-broken");
         let path = dir.0.join("c.mp3");
         std::fs::write(&path, b"to nie jest muzyka").unwrap();

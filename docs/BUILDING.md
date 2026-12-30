@@ -92,6 +92,6 @@ warns when there's a newer wry, Slint or QuickJS, because the first two are chan
   and AirPlay.
 - `src-tauri/src/karaoke.rs` with `karaoke/`, `src-tauri/src/user_plugins.rs` and `src-tauri/src/local_api.rs`: karaoke, your own
   plugins and the local API.
-- `src-tauri/src/js_box`: sandboxed process for scripts from outside (YouTube's player, plugins).
+- `src-tauri/src/js_sandbox`: sandboxed process for scripts from outside (YouTube's player, plugins).
 
 [All docs](README.md)

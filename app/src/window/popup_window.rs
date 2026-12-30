@@ -490,7 +490,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn the_panel_stays_on_screen_next_to_the_clicked_icon() {
+    fn panel_on_screen() {
         let area = Place { x: 0, y: 0, w: 1920, h: 1032 };
         assert_eq!(beside((1700, 1060), (360, 432), area, 12), (1520, 588));
         assert_eq!(beside((1900, 1060), (360, 432), area, 12), (1548, 588));
@@ -498,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn the_window_opens_on_the_screen_with_the_cursor() {
+    fn opens_on_cursor_screen() {
         let at = |x, scale| Screen {
             whole: Place { x, y: 0, w: 1920, h: 1080 },
             work: Place { x, y: 0, w: 1920, h: 1032 },
@@ -515,7 +515,7 @@ mod tests {
     }
 
     #[test]
-    fn opening_again_starts_clean_and_drops_late_answers() {
+    fn reopen_drops_late_answers() {
         let old = ST.with(|s| s.borrow().gen);
         ST.with(|s| s.borrow_mut().first = 3);
         restart();
@@ -524,7 +524,7 @@ mod tests {
     }
 
     #[test]
-    fn only_rows_near_the_view_ask_for_covers() {
+    fn visible_rows_load_covers() {
         assert_eq!(in_view((0.0, 270.0), 100), 0..9);
         assert_eq!(in_view((520.0, 270.0), 100), 10..19);
         assert_eq!(in_view((520.0, 270.0), 12), 10..12);
@@ -533,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn own_songs_come_first_and_never_twice() {
+    fn own_songs_first() {
         let t = |id: &str| json!({ "id": id });
         let got = merge(&[t("a"), t("b")], &[t("b"), t("c"), t("x")], |t| t["id"] != "x");
         let ids: Vec<_> = got.iter().map(|t| t["id"].as_str().unwrap()).collect();

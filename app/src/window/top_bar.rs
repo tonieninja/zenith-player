@@ -168,7 +168,7 @@ pub fn install(w: &AppWindow) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn signed_out_menu_offers_only_signing_in() {
+    fn signed_out_menu() {
         let keys = |signed, offline| -> Vec<String> {
             let list = super::items(signed, offline);
             list.iter().map(|i| i.key.to_string()).collect()

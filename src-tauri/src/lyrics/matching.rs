@@ -509,7 +509,7 @@ mod tests {
     };
 
     #[test]
-    fn rejects_other_songs_and_accepts_the_real_one() {
+    fn accept_and_reject() {
         let nokia = song("NOKIA", "Drake", None);
         assert!(!ok(LUCKY, nokia));
         assert!(score(LUCKY, nokia) < 8);
@@ -524,7 +524,7 @@ mod tests {
     }
 
     #[test]
-    fn matches_titles_outside_the_latin_alphabet() {
+    fn non_latin_titles() {
         let yoru = song("夜に駆ける", "YOASOBI", Some(261.0));
         assert!(ok(yoru, song("夜に駆ける", "YOASOBI", Some(262.0))));
         assert!(!ok(yoru, song("群青", "YOASOBI", Some(248.0))));
@@ -533,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_synced_lyrics_to_the_same_cut() {
+    fn same_cut() {
         assert!(!synced_duration_fits(Some(199.0), Some(362.0)));
         assert!(!synced_duration_fits(Some(128.0), Some(170.0)));
         assert!(synced_duration_fits(Some(200.0), Some(208.0)));
@@ -542,7 +542,7 @@ mod tests {
     }
 
     #[test]
-    fn sync_length_must_fit_the_cut() {
+    fn sync_length() {
         assert!(sync_length_fits(Some(248.0), Some(248.0)));
         assert!(sync_length_fits(Some(369.0), Some(370.0)));
         assert!(!sync_length_fits(Some(369.0), Some(248.0)));
@@ -551,7 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn captions_count_as_lyrics_only_when_they_agree_with_the_tab() {
+    fn captions_need_agreement() {
         let tab = "하나 둘 셋\n넷 다섯 여섯 일곱\n여덟 아홉";
         let own = [
             line(0.0, "넷 다섯"),
@@ -565,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn duration_vouches_for_an_exact_title_without_artist() {
+    fn length_without_artist() {
         assert!(ok(
             song("Around the World", "Daft Punk", Some(429.0)),
             song("Around the World", "", Some(430.0))
@@ -573,7 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn title_variants_drop_the_mix_note_and_split_names() {
+    fn title_variant_split() {
         assert_eq!(title_variants("Stay With Me (Club Mix)"), ["Stay With Me"]);
         assert_eq!(
             title_variants("真夜中のドア〜stay with me"),
@@ -588,7 +588,7 @@ mod tests {
     }
 
     #[test]
-    fn one_name_of_a_two_name_title_matches_but_not_a_shared_note() {
+    fn two_name_title() {
         let club = "Mayonaka no Door / Stay With Me (club mix)";
         assert_eq!(title_similarity("Stay With Me (Club Mix)", club), 7);
         assert_eq!(
@@ -620,7 +620,7 @@ mod tests {
     }
 
     #[test]
-    fn an_artist_matches_by_whole_words() {
+    fn whole_word_artist() {
         assert!(artist_similarity("Eve", "Steve Lacy") < 2);
         assert!(artist_similarity("Sia", "Asia") < 2);
         assert_eq!(artist_similarity("Drake", "Drake, Rihanna"), 4);
@@ -628,7 +628,7 @@ mod tests {
     }
 
     #[test]
-    fn one_shared_name_needs_the_same_length() {
+    fn shared_name_length() {
         let q = song("Love / Hate", "X", Some(200.0));
         assert!(!ok(q, song("Love", "X", Some(215.0))));
         assert!(ok(q, song("Love", "X", Some(202.0))));
@@ -639,7 +639,7 @@ mod tests {
     }
 
     #[test]
-    fn title_and_length_win_when_the_artist_is_in_another_script() {
+    fn artist_other_script() {
         let q = song("Stay With Me (Club Mix)", "Miki Matsubara", Some(346.0));
         let cand = |d| {
             song(
@@ -683,7 +683,7 @@ mod tests {
     }
 
     #[test]
-    fn polish_diacritics_score_as_plain_letters() {
+    fn polish_letters() {
         let q = song("Wehikuł czasu", "Dżem", None);
         let c = song("Wehikul czasu", "Dzem", None);
         assert!(ok(q, c));
@@ -709,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn higher_ranked_source_wins_a_tie() {
+    fn tie_by_rank() {
         let hits = [
             hit("LRCLib", Some(15), timed(0.0, &WORDS)),
             hit("Musixmatch", Some(13), timed(0.1, &WORDS)),
@@ -725,7 +725,7 @@ mod tests {
     }
 
     #[test]
-    fn word_times_beat_the_order_but_not_a_better_match() {
+    fn word_times_weight() {
         let rank = rank_of(&["LRCLib", "LyricsPlus"]);
         let mut timed_words = timed(0.1, &WORDS);
         timed_words[0].words = Some(vec![(0.0, 0), (1.0, 5), (1.0, 5), (2.0, 10)]);
@@ -741,7 +741,7 @@ mod tests {
     }
 
     #[test]
-    fn a_clearly_better_match_or_more_votes_beat_the_top_source() {
+    fn better_match_beats_rank() {
         let rank = rank_of(&["Musixmatch", "LRCLib", "Boidu"]);
         let lrclib = hit("LRCLib", Some(15), timed(0.0, &WORDS));
         let wrong_cut = hit("Musixmatch", Some(11), timed(0.1, &WORDS));
@@ -760,7 +760,7 @@ mod tests {
     }
 
     #[test]
-    fn the_source_others_disagree_with_loses() {
+    fn outvoted_source() {
         let late = hit("LRCLib", Some(15), timed(3.0, &WORDS));
         let other = hit(
             "LRCLib",
@@ -786,7 +786,7 @@ mod tests {
     }
 
     #[test]
-    fn a_merged_line_lines_up_with_its_split_halves() {
+    fn merged_lines() {
         let merged = [
             line(1.0, "あいうえおかきくけこさし たちつてとなに"),
             line(18.8, "まみむめもやゆよらりるれ わをんがぎぐ"),
@@ -801,7 +801,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drifting_version_does_not_agree() {
+    fn drifting_version() {
         let base: Vec<Line> = (0..20)
             .map(|i| line(10.0 + f64::from(i) * 8.0, &format!("line number {i} here")))
             .collect();
@@ -816,7 +816,7 @@ mod tests {
     }
 
     #[test]
-    fn early_plain_needs_a_verified_source() {
+    fn early_plain() {
         let ovh = LyricsResult::plain("Lyrics.ovh", "line one".into(), Some(0));
         assert!(!should_show_early_plain(&ovh));
         let mxm = LyricsResult::plain("Musixmatch", "line one".into(), Some(15));
@@ -828,7 +828,7 @@ mod tests {
     }
 
     #[test]
-    fn search_title_drops_credits_but_keeps_version_tags() {
+    fn search_title_credits() {
         let t = |s| search_title(s, "", true);
         assert_eq!(
             t("Get Lucky (Radio Edit - feat. Pharrell Williams and Nile Rodgers)"),

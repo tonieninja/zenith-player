@@ -284,7 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn each_line_is_read_in_its_own_script() {
+    fn script_per_line() {
         let out = romanize(
             &lines(&[
                 "사랑해요",
@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn kanji_next_to_kana_lines_count_as_japanese() {
+    fn kanji_only_line() {
         assert!(is_japanese(&lines(&["東京", "さくら"])));
         assert!(is_japanese(&lines(&["ｶﾅ"])));
         assert!(!is_japanese(&lines(&["我爱你", "hello"])));
@@ -324,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn translations_skip_lines_already_in_the_target_language() {
+    fn translation_skips_target() {
         let asked = lines(&["좋은 날", "witam", "Hej"]);
         let answer = json!([["dobry dzień", "ko"], ["witam", "pl"], "hej"]);
         let want = vec![Some("dobry dzień".into()), None, None];
@@ -347,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn long_lyrics_go_out_in_parts() {
+    fn long_text_parts() {
         let l = vec!["x".repeat(1000); 7];
         assert_eq!(chunks(&l), [0..2, 2..4, 4..6, 6..7]);
         assert_eq!(chunks(&["x".repeat(9000)]).len(), 1);

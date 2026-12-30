@@ -461,7 +461,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn only_spotify_tracks_play_from_spotify_and_only_while_it_is_on() {
+    async fn source_condition() {
         let _one = ONE.lock().await;
         sign_out();
         assert_eq!(url(&row("a")).await, None);
@@ -497,7 +497,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_refusal_and_a_broken_connection_leave_the_song_to_youtube() {
+    async fn errors_fall_back() {
         let _one = ONE.lock().await;
         signed_in(|_| Err(Why::Refused)).await;
         assert_eq!(url(&row("a")).await, None);
@@ -533,7 +533,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn an_account_without_premium_never_turns_it_on() {
+    async fn no_premium() {
         let _one = ONE.lock().await;
         sign_out();
         run(|_| Some(Said::Down(Why::Premium)));
@@ -543,7 +543,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn failures_in_a_row_are_asked_ever_more_rarely() {
+    fn failure_backoff() {
         let (mut s, now) = (State::default(), Instant::now());
         let mut wait = |why| {
             note(&mut s, Some(why), now);

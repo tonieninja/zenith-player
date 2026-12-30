@@ -196,7 +196,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hits_skip_chosen_artists_and_other_kinds() {
+    fn hit_filter() {
         let a = |id: &str, kind: &str| json!({ "id": id, "type": kind, "title": id, "cover": "c" });
         let found: Vec<Value> = (0..9).map(|i| a(&format!("UC{i}"), "artist")).chain([a("x", "album")]).collect();
         let got = picks(&found, &[a("UC1", "artist")]);

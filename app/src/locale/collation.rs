@@ -82,7 +82,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn own_letters_follow_their_base_letter() {
+    fn own_letters_order() {
         let key = |t| by_letters(t, own_letters("pl"));
         let mut all = ["Żaba", "Źródło", "Zorza", "Ącki", "Azor", "Łoś", "Lwów", "Bal", "Éclair", "Echo"];
         all.sort_by_key(|t| key(t));
@@ -93,7 +93,7 @@ mod tests {
     }
 
     #[test]
-    fn numbers_and_letters_go_in_reading_order() {
+    fn numeric_order() {
         for key in [key, plain] {
             assert!(key("Track 9") < key("track 10"));
             assert!(key("007") < key("8"));

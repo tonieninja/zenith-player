@@ -751,7 +751,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_reach_the_script_and_old_values_fall_back() {
+    fn settings_in_script() {
         let dir = std::env::temp_dir().join(format!("zenith-plugin-set-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut m = manifest(&[]);
@@ -782,7 +782,7 @@ mod tests {
     }
 
     #[test]
-    fn versions_compare_by_number_and_a_newer_api_is_refused() {
+    fn version_and_api() {
         assert!(newer("1.10", "1.9.4") && newer("5.0.1", "5.0.0"));
         assert!(!newer("5.0.0", "5.0") && !newer("5.0.0-beta.2", "5.0.0") && !newer("", "5.0.0"));
         let mut m = manifest(&[]);
@@ -794,7 +794,7 @@ mod tests {
     }
 
     #[test]
-    fn manifests_cannot_reach_outside_their_folder() {
+    fn manifest_paths() {
         assert!(validate(&manifest(&["player", "storage"])).is_ok());
         let bad = |f: &dyn Fn(&mut Manifest)| {
             let mut m = manifest(&[]);
@@ -809,7 +809,7 @@ mod tests {
     }
 
     #[test]
-    fn plugins_get_only_the_api_they_asked_for() {
+    fn requested_api_only() {
         let code = "zenith.on('track', (t) => zenith.storage.set('last', t.title));";
         let mut p = load(&manifest(&["storage"]), code, None).unwrap();
         emit(&mut p, "track", &json!({ "title": "Song" }));
@@ -824,7 +824,7 @@ mod tests {
     }
 
     #[test]
-    fn plugins_get_everyday_javascript_but_not_the_risky_builtins() {
+    fn builtins() {
         let code = r#"
             for (const name of ['Proxy', 'ArrayBuffer', 'Uint8Array', 'DataView', 'SharedArrayBuffer',
                                 'Atomics', 'WeakRef', 'FinalizationRegistry', 'performance']) {
@@ -842,7 +842,7 @@ mod tests {
     }
 
     #[test]
-    fn a_runaway_handler_is_interrupted_and_counted() {
+    fn runaway_handler() {
         let mut p = load(
             &manifest(&[]),
             "zenith.on('tick', () => { for (;;) {} });",
@@ -882,7 +882,7 @@ mod tests {
     }
 
     #[test]
-    fn a_plugin_log_line_cannot_forge_another_entry() {
+    fn log_line_injection() {
         let host = Host {
             id: "forge".into(),
             player: false,
@@ -900,7 +900,7 @@ mod tests {
     }
 
     #[test]
-    fn update_keeps_settings_and_a_failed_swap_keeps_the_old_version() {
+    fn update_and_rollback() {
         let root = temp("swap");
         let (dest, tmp) = (root.join("p"), root.join("p.new"));
         std::fs::create_dir_all(&dest).unwrap();
@@ -926,12 +926,12 @@ mod tests {
     }
 
     #[test]
-    fn install_waits_until_the_worker_took_the_reload() {
+    fn install_waits_for_reload() {
         assert!(wait_reloaded(reload(Some("not-installed"))));
     }
 
     #[test]
-    fn device_names_oversized_files_and_folders_are_refused() {
+    fn bad_names_and_sizes() {
         for (id, main) in [
             ("con", "main.js"),
             ("test-plugin", "nul.js"),
@@ -951,7 +951,7 @@ mod tests {
     }
 
     #[test]
-    fn storage_reaches_the_disk_after_the_event_not_on_every_set() {
+    fn storage_write_timing() {
         let dir = temp("store");
         let path = dir.join("storage.json");
         let code = "zenith.on('tick', () => { for (let i = 0; i < 500; i++) zenith.storage.set('n', i); });";

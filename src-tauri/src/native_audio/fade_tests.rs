@@ -4,7 +4,7 @@ use super::headless::{
 };
 
 #[test]
-fn saved_counters_come_apart_from_the_plan_and_a_cut_off_file_is_an_empty_state() {
+fn saved_counters() {
     use serde_json::{json, Value};
     let p = std::env::temp_dir().join(format!("zenith-state-{}.json", std::process::id()));
     let full = json!({ "plan": { "index": 2 }, "progress": 41.5, "ext": { "plays": 3 } });
@@ -23,7 +23,7 @@ fn saved_counters_come_apart_from_the_plan_and_a_cut_off_file_is_an_empty_state(
 }
 
 #[test]
-fn a_phone_add_extends_a_restored_queue_instead_of_replacing_it() {
+fn phone_add_to_restored_queue() {
     use serde_json::{json, Value};
     let ids = |p: &Value| -> Vec<String> {
         p["queue"]
@@ -52,7 +52,7 @@ fn a_phone_add_extends_a_restored_queue_instead_of_replacing_it() {
 }
 
 #[test]
-fn play_on_a_tv_that_finished_loads_the_track_again() {
+fn replay_finished_on_tv() {
     assert_eq!(cast_toggle("PLAYING"), "pause");
     assert_eq!(cast_toggle("BUFFERING"), "pause");
     assert_eq!(cast_toggle("PAUSED"), "play");
@@ -61,7 +61,7 @@ fn play_on_a_tv_that_finished_loads_the_track_again() {
 }
 
 #[test]
-fn radio_appends_only_new_songs_and_only_to_the_queue_it_was_asked_for() {
+fn radio_append() {
     use serde_json::json;
     let mut plan = json!({ "queue": [{"id": "a"}, {"id": "b"}], "index": 1 });
     let mut rev = 3;
@@ -85,7 +85,7 @@ fn radio_appends_only_new_songs_and_only_to_the_queue_it_was_asked_for() {
 }
 
 #[test]
-fn the_phone_sees_a_300_track_window_around_the_current_song_and_jumps_by_id() {
+fn phone_queue_window() {
     use serde_json::json;
     let q: Vec<_> = (0..400)
         .map(|i| json!({"id": format!("t{i}"), "title": "x", "cover": "s", "coverLarge": "L"}))
@@ -111,7 +111,7 @@ fn the_phone_sees_a_300_track_window_around_the_current_song_and_jumps_by_id() {
 }
 
 #[test]
-fn queue_edits_splice_shift_the_current_track_and_reject_stale_bases() {
+fn queue_edits() {
     use serde_json::{json, Value};
     let t = |id: &str| json!({"id": id});
     let ids = |p: &Value| -> Vec<String> {
@@ -186,7 +186,7 @@ fn queue_edits_splice_shift_the_current_track_and_reject_stale_bases() {
 }
 
 #[test]
-fn crossfade_starts_inside_the_window_and_takes_the_rest() {
+fn crossfade_window() {
     assert_eq!(auto_fade(6.0, false, 7.0), None);
     assert_eq!(auto_fade(6.0, false, 5.0), Some(5.0));
     assert_eq!(auto_fade(6.0, false, 0.6), Some(1.0));
@@ -195,7 +195,7 @@ fn crossfade_starts_inside_the_window_and_takes_the_rest() {
 }
 
 #[test]
-fn short_tracks_keep_most_of_their_time_at_full_volume() {
+fn short_track_fade() {
     use super::headless::fade_cap;
     assert_eq!(fade_cap(6.0, 200.0, Some(180.0)), 6.0);
     assert_eq!(fade_cap(12.0, 20.0, None), 5.0);
@@ -211,7 +211,7 @@ fn short_tracks_keep_most_of_their_time_at_full_volume() {
 }
 
 #[test]
-fn fade_never_outlasts_the_outgoing_track() {
+fn fade_limit() {
     use super::fade_len;
     assert_eq!(fade_len(6.0, Some(f64::INFINITY)), 6.0);
     assert_eq!(
@@ -225,7 +225,7 @@ fn fade_never_outlasts_the_outgoing_track() {
 }
 
 #[test]
-fn trim_tails_switch_comes_from_the_window() {
+fn trim_tails_switch() {
     let cmd: super::Cmd =
         serde_json::from_value(serde_json::json!({ "op": "trimTails", "on": true })).unwrap();
     assert!(matches!(
@@ -238,14 +238,14 @@ fn trim_tails_switch_comes_from_the_window() {
 }
 
 #[test]
-fn gapless_album_stitches_at_the_very_end() {
+fn gapless_album() {
     assert_eq!(auto_fade(6.0, true, 5.0), None);
     assert_eq!(auto_fade(0.0, true, 0.5), Some(0.08));
     assert_eq!(auto_fade(0.0, true, 0.01), None);
 }
 
 #[test]
-fn with_crossfade_only_an_album_in_order_plays_without_a_fade() {
+fn album_without_fade() {
     use super::headless::stitched;
     use serde_json::json;
     let mut p = json!({ "queue": [
@@ -267,7 +267,7 @@ fn with_crossfade_only_an_album_in_order_plays_without_a_fade() {
 }
 
 #[test]
-fn a_skip_fades_as_long_as_chosen_but_never_longer_than_the_crossfade() {
+fn skip_fade_length() {
     use super::headless::skip_fade;
     use serde_json::json;
     assert_eq!(skip_fade(&json!({})), 0.0);
@@ -283,7 +283,7 @@ fn a_skip_fades_as_long_as_chosen_but_never_longer_than_the_crossfade() {
 }
 
 #[test]
-fn a_stream_that_breaks_while_paused_does_not_ask_to_be_rescued() {
+fn broken_while_paused() {
     let (tx, _rx) = std::sync::mpsc::channel();
     let mut d = super::Deck::new(tx, Default::default());
     assert!(!super::decks::fail(&mut d));

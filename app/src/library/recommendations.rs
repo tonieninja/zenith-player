@@ -432,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn for_you_groups_account_shelves_by_kind() {
+    fn group_account_shelves() {
         let mut video = t("vidAAAAAAAA", "track", "x");
         video["cover"] = json!("https://i.ytimg.com/vi/vidAAAAAAAA/mqdefault.jpg");
         let sections = [
@@ -468,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn radio_keeps_the_share_of_chosen_artists() {
+    fn artist_share_in_radio() {
         let own = [(0..60).map(|i| t(&format!("a{i}"), "track", "A")).collect::<Vec<_>>()];
         let similar = [(0..60).map(|i| t(&format!("s{i}"), "track", &format!("S{}", i / 3))).collect::<Vec<_>>()];
         let count = |l: &[Value]| l.iter().filter(|x| s(x, "artist") == "A").count();
@@ -483,7 +483,7 @@ mod tests {
     }
 
     #[test]
-    fn mixes_get_different_covers_and_dates() {
+    fn mix_covers_and_dates() {
         let track = |id: &str| json!({ "id": id, "title": id, "artist": "x" });
         let mixes = json!({ "part": 2, "day": [track("aaaaaaaaaaa")], "repeat": [track("aaaaaaaaaaa"), track("bbbbbbbbbbb")],
             "forgotten": [], "year": [track("aaaaaaaaaaa")] });

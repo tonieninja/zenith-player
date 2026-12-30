@@ -284,7 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_password_without_secret_tool() {
+    fn read_secret() {
         let ask = |app| with(chrome(false, false), |c| lookup(c, app).unwrap()).0;
         assert_eq!(ask("chrome"), Found::Secret(b"pass word\n".to_vec()));
         assert_eq!(ask("brave"), Found::Missing);
@@ -298,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn our_own_entry_is_written_once_and_read_back() {
+    fn own_entry_roundtrip() {
         let save = |c: &Connection, s: &[u8]| store(c, "zenith", "Zenith", s).unwrap();
         let locked = Vault {
             locked: true,
@@ -322,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_service_is_not_a_locked_one() {
+    fn missing_service() {
         let says = |name: &str| {
             let name = zbus::names::ErrorName::try_from(name).unwrap().into();
             let call = zbus::Message::method_call("/", "X").unwrap();

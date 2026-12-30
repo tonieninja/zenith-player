@@ -3866,7 +3866,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn local_songs_follow_the_alphabet_and_keep_albums_together() {
+    fn local_sort_keeps_albums() {
         let song = |artist: &str, title: &str| Packed::of(&json!({ "artist": artist, "title": title }));
         let from_db = vec![song("Zespol", "1"), song("Zespol feat. Ktos", "2"), song("Zespol", "3"), song("Óla", "4")];
         let titles: Vec<String> = by_artist(from_db).iter().map(|t| s(&t.value(), "title")).collect();
@@ -3874,13 +3874,13 @@ mod tests {
     }
 
     #[test]
-    fn the_time_column_fits_the_longest_song() {
+    fn time_column_width() {
         assert_eq!(widest([0.0, 61.0, 3725.0].into_iter()), "0:00:00");
         assert_eq!(widest([0.0].into_iter()), "");
     }
 
     #[test]
-    fn a_long_list_is_packed_and_comes_back_whole() {
+    fn long_list_pack_roundtrip() {
         let items: Vec<Value> = (0..PACK_FROM).map(|i| json!({ "id": format!("{i:011}"), "title": "ż" })).collect();
         let one = |items: &[Value]| json!({ "id": "x", "items": items });
         let mut st = St { sections: vec![one(&items)], ..St::default() };
@@ -3901,7 +3901,7 @@ mod tests {
     }
 
     #[test]
-    fn selection_follows_songs_when_rows_move() {
+    fn selection_follows_rows() {
         let rows = |s: &str| s.chars().map(|c| Packed::of(&json!({ "id": c.to_string() }))).collect::<Vec<_>>();
         let after = |old: &str, picked: &[usize], new: &str| {
             let mut st = St { rows: rows(old), picked: picked.iter().copied().collect(), ..St::default() };
@@ -3915,12 +3915,12 @@ mod tests {
     }
 
     #[test]
-    fn fold_drops_marks_and_the_polish_l() {
+    fn fold_marks_and_polish_l() {
         assert_eq!(fold("Łódź Café"), "lodz cafe");
     }
 
     #[test]
-    fn natural_order_and_missing_fields_last() {
+    fn natural_sort_blanks_last() {
         let items = [
             json!({ "id": "a", "title": "b2" }),
             json!({ "id": "b", "title": "" }),
@@ -3943,7 +3943,7 @@ mod tests {
     }
 
     #[test]
-    fn grid_rows_break_at_sections_and_leave_room_for_titles() {
+    fn grid_sections() {
         let heads = HashMap::from([(0, "a".to_string()), (5, "b".to_string())]);
         let (tops, h) = grid_tops(&[0, 0, 0, 0, 0, 1], &heads, 2, 100.0);
         assert_eq!(tops, [40.0, 40.0, 140.0, 140.0, 240.0, 408.0]);
@@ -3964,7 +3964,7 @@ mod tests {
     }
 
     #[test]
-    fn favorites_merge_keeps_local_first_once() {
+    fn merge_favorites_local_first() {
         let local = vec![json!({ "id": "a" }), json!({ "id": "b", "type": "track" })];
         let account = vec![
             json!({ "id": "b" }),
@@ -3979,7 +3979,7 @@ mod tests {
     }
 
     #[test]
-    fn an_undone_deletion_returns_the_folder_pin_and_place() {
+    fn undo_delete_restores_folder_and_pin() {
         let before = json!({ "assign": { "lib:7": "f1", "PLa": "f2" }, "pins": [{ "id": "lib:7" }, { "id": "PLa" }],
             "order": ["PLa", "lib:7", "PLb"], "hidden": [] });
         let now = json!({ "assign": { "PLa": "f2" }, "pins": [{ "id": "PLa" }, { "id": "PLc" }],
@@ -4011,7 +4011,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_toggles_and_shift_takes_a_range_without_headers() {
+    fn ctrl_and_shift_selection() {
         let pick = |was: &[usize], anchor, i, keys| {
             let (next, anchor) = pick_rows(&was.iter().copied().collect::<BTreeSet<_>>(), anchor, i, keys, |j| j != 2);
             (next.into_iter().collect::<Vec<_>>(), anchor)

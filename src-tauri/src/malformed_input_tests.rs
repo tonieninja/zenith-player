@@ -127,7 +127,7 @@ fn broken_lyrics_never_panic() {
 }
 
 #[test]
-fn broken_lists_and_pages_never_panic() {
+fn lists_and_pages() {
     let m3u = "#EXTM3U\n#PLAYLIST:Lato\n#EXTINF:215,Ż - Ą\nC:\\muzyka\\ż.flac\nfile:///home/a/%C5%BC.mp3\nhttps://youtu.be/dQw4w9WgXcQ";
     let page = r#"<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"name":"L","trackList":[{"title":"a","subtitle":"b","duration":1000}]}}}}}}</script>"#;
     let apple = r#"<script id="serialized-server-data">{"data":[{"data":{"sections":[{"itemKind":"trackLockup","items":[{"title":"a","artistName":"b","duration":1000}]}]}}]}</script>"#;
@@ -148,7 +148,7 @@ fn broken_lists_and_pages_never_panic() {
 }
 
 #[test]
-fn broken_addresses_and_devices_never_panic() {
+fn addresses_and_devices() {
     let desc = "<root><URLBase>http://10.0.0.2:80/</URLBase><device><UDN>uuid:1</UDN><friendlyName>TV</friendlyName><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/c</controlURL></service></serviceList></device></root>";
     let apo = "Preamp: -6.1 dB\nFilter 1: ON PK Fc 105 Hz Gain -2.6 dB Q 0.70";
     let small = [

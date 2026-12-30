@@ -210,7 +210,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn numbers_group_like_to_locale_string() {
+    fn group_digits() {
         let all = |n: u64| ["en", "pl", "de", "es", "fr", "pt-BR", "it"].map(|l| grouped(n, l));
         assert_eq!(all(999), ["999"; 7]);
         assert_eq!(all(1234), ["1,234", "1234", "1.234", "1234", "1\u{202f}234", "1.234", "1234"]);
@@ -222,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn table_has_the_names_and_dates_of_icu() {
+    fn table_matches_icu() {
         assert_eq!(table_country("PL", "en").as_deref(), Some("Poland"));
         assert_eq!(table_country("DE", "pl").as_deref(), Some("Niemcy"));
         assert_eq!(table_country("XX", "pl"), None);

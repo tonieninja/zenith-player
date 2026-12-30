@@ -166,7 +166,7 @@ mod tests {
     };
 
     #[test]
-    fn scripts_talk_to_the_app_only_through_native() {
+    fn native_only_bridge() {
         let mut js = Engine::start(LIMITS).unwrap();
         let twice = |op: &str, a: Option<String>, _: Option<String>| match op {
             "twice" => Ok(a.map(|a| format!("{a}{a}"))),
@@ -238,7 +238,7 @@ mod tests {
 
         #[cfg(all(windows, target_arch = "x86_64"))]
         #[test]
-        fn a_32_bit_program_starts_in_the_sandbox() {
+        fn sandbox_x86() {
             let exe = std::path::Path::new(r"C:\Windows\SysWOW64\cmd.exe");
             let (_to, mut from, _process) =
                 system::launch(exe, &["/c echo alive"], true, true).unwrap();

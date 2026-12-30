@@ -1402,7 +1402,7 @@ mod tests {
     static ALLOC: Counting = Counting;
 
     #[test]
-    fn the_system_is_asked_rarely_once_it_reports_changes_itself() {
+    fn device_poll_rate() {
         let ms = |watched, want, cur| recheck_every(watched, want, cur).as_millis();
         assert_eq!(ms(true, Some("USB"), Some("Speakers")), 30_000);
         assert_eq!(ms(false, None, Some("Speakers")), 500);
@@ -1411,7 +1411,7 @@ mod tests {
     }
 
     #[test]
-    fn the_audio_callback_neither_allocates_nor_frees() {
+    fn callback_no_alloc() {
         use super::super::dsp::PeqKind;
         let a = deck_with(960, 0.2);
         a.queue().chunks.push_back(Chunk {
@@ -1463,7 +1463,7 @@ mod tests {
     }
 
     #[test]
-    fn equalizer_and_headphone_profile_reach_the_output() {
+    fn eq_and_profile() {
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--ignored", "--nocapture", "measures_the_output_curve"])
             .output()
@@ -1528,7 +1528,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_vanished_output_counts_as_lost() {
+    fn lost_output() {
         let list = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let speakers = Some("Speakers");
         assert!(lost(Some("Buds"), speakers, &list(&["Speakers"])));
@@ -1542,7 +1542,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stalled_output_is_reopened_until_it_returns() {
+    fn stalled_output() {
         let t0 = Instant::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
         let mut s = Stall::default();
@@ -1572,7 +1572,7 @@ mod tests {
     }
 
     #[test]
-    fn the_guest_swells_and_fades_without_a_step() {
+    fn guest_fades() {
         let mut g = Guest {
             pcm: vec![1.0; 2 * 48000],
             sr: 48000,
@@ -1588,7 +1588,7 @@ mod tests {
     }
 
     #[test]
-    fn mixes_both_decks_with_ramped_gain() {
+    fn deck_mix_ramps() {
         let a = deck_with(48000, 0.5);
         let b = deck_with(48000, 0.5);
         a.set_gain(1.0);
@@ -1637,7 +1637,7 @@ mod tests {
     }
 
     #[test]
-    fn armed_deck_starts_on_the_sample_the_other_ends() {
+    fn armed_deck_sample_exact() {
         let a = deck_with(100, 0.2);
         a.queue().eof = true;
         a.set_gain(1.0);
@@ -1659,7 +1659,7 @@ mod tests {
     }
 
     #[test]
-    fn pause_fades_out_without_eating_queue() {
+    fn pause_keeps_queue() {
         let a = deck_with(48000, 0.5);
         a.set_gain(1.0);
         a.playing.store(true, Ordering::Relaxed);
@@ -1685,7 +1685,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_pause_fade_lasts_as_long_as_asked_and_then_is_forgotten() {
+    fn long_pause_fade() {
         let a = deck_with(96000, 0.5);
         a.set_gain(1.0);
         a.playing.store(true, Ordering::Relaxed);
@@ -1723,7 +1723,7 @@ mod tests {
     }
 
     #[test]
-    fn the_vocal_slider_acts_at_once_and_without_a_step() {
+    fn vocal_slider() {
         let a = deck_with(48000, 0.2);
         a.queue().chunks[0].voice = vec![vec![0.4; 48000 * 2]];
         a.set_gain(1.0);
@@ -1741,7 +1741,7 @@ mod tests {
     }
 
     #[test]
-    fn practice_levels_reach_every_track_and_leave_plain_songs_alone() {
+    fn practice_levels() {
         let a = deck_with(48000, 0.1);
         let sides = [0.2, 0.3, 0.05].map(|v| vec![v; 48000 * 2]);
         a.queue().chunks[0].voice = sides.to_vec();
@@ -1766,13 +1766,13 @@ mod tests {
     }
 
     #[test]
-    fn seek_flush_fades_out_and_new_data_ramps_in() {
+    fn seek_flush() {
         after_a_seek(480);
         after_a_seek(0);
     }
 
     #[test]
-    fn a_wave_cut_in_the_middle_does_not_break() {
+    fn cut_wave() {
         let sine = |from: f64| Chunk {
             step: 1.0 / 48000.0,
             data: (0..96_000)
@@ -1848,7 +1848,7 @@ mod tests {
     }
 
     #[test]
-    fn a_starved_deck_waits_for_a_reserve_instead_of_playing_crumbs() {
+    fn starved_deck() {
         let a = deck_with(480, 0.5);
         a.set_gain(1.0);
         a.playing.store(true, Ordering::Relaxed);
@@ -1879,7 +1879,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_crumb_after_a_seek_waits_for_the_rest() {
+    fn first_buffer_after_seek() {
         let a = deck_with(48000, 0.5);
         a.set_gain(1.0);
         a.playing.store(true, Ordering::Relaxed);
@@ -1952,7 +1952,7 @@ mod tests {
     }
 
     #[test]
-    fn exclusive_mode_blends_two_songs_and_is_exact_again_after_the_fade() {
+    fn exclusive_crossfade() {
         let k = key(44100, 16);
         let (a, b) = (ramp_deck(48000, k), ramp_deck(48000, k));
         let want = b.queue().chunks[0].data.clone();
@@ -1986,7 +1986,7 @@ mod tests {
     }
 
     #[test]
-    fn exclusive_mode_tames_peaks_only_in_lossy_songs() {
+    fn exclusive_limiter() {
         for (bits, tamed) in [(0, true), (16, false)] {
             let k = key(44100, bits);
             let a = ramp_deck(48000, k);
@@ -2005,7 +2005,7 @@ mod tests {
     }
 
     #[test]
-    fn exclusive_gapless_is_exact_and_a_new_format_waits_for_its_stream() {
+    fn exclusive_gapless() {
         let k = key(44100, 16);
         let a = ramp_deck(100, k);
         a.queue().eof = true;
@@ -2045,7 +2045,7 @@ mod tests {
     }
 
     #[test]
-    fn shared_mixer_holds_a_deck_decoded_for_another_rate() {
+    fn shared_other_rate() {
         let a = deck_with(4800, 0.5);
         a.set_key(key(44100, 0));
         a.set_gain(1.0);
@@ -2059,7 +2059,7 @@ mod tests {
     }
 
     #[test]
-    fn clear_while_playing_or_pausing_fades_out() {
+    fn clear_fades_out() {
         for pause_first in [false, true] {
             let a = deck_with(48000, 0.5);
             a.set_gain(1.0);

@@ -996,7 +996,7 @@ mod tests {
     }
 
     #[test]
-    fn two_libraries_become_one_and_stay_quiet() {
+    fn merge_libraries() {
         let (a, b) = (computer(), computer());
         add(&a, "Rock", 1);
         add(&a, "Rock", 2);
@@ -1037,7 +1037,7 @@ mod tests {
     }
 
     #[test]
-    fn removals_travel_and_the_later_change_wins() {
+    fn removals() {
         let (a, b) = (computer(), computer());
         add(&a, "Rock", 1);
         add(&a, "Rock", 2);
@@ -1056,7 +1056,7 @@ mod tests {
     }
 
     #[test]
-    fn files_of_this_computer_outlive_a_collection_removed_on_another() {
+    fn local_files_kept() {
         let (a, b) = (computer(), computer());
         add(&a, "Rock", 1);
         swap(&a, &b);
@@ -1082,7 +1082,7 @@ mod tests {
     }
 
     #[test]
-    fn a_library_that_suddenly_vanished_is_not_removed_elsewhere() {
+    fn vanished_library() {
         let (a, b) = (computer(), computer());
         let out = |n: usize| Outside {
             favs: Some(
@@ -1104,7 +1104,7 @@ mod tests {
     }
 
     #[test]
-    fn strangers_items_are_checked_before_they_reach_the_database() {
+    fn incoming_validation() {
         let now = now_ms();
         let item = |kind: &str, key: &str, t: i64, v: Value| -> Item {
             (kind.into(), key.into(), t, false, v)

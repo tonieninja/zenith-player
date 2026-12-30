@@ -229,7 +229,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bars_rise_fast_fall_slowly_and_settle() {
+    fn bar_attack_and_decay() {
         let mut l = Levels::new();
         let mut raw = [0u8; BANDS];
         raw[4] = 200;
@@ -244,7 +244,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn the_mask_is_clear_on_top_and_solid_below() {
+    fn mask_gradient() {
         let px = super::rail::texture(2, 100, slint::Color::from_rgb_u8(255, 0, 128));
         assert_eq!(px.len(), 200);
         assert!(px[0] >> 24 < 4);

@@ -76,7 +76,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_plugin_for_a_newer_zenith_is_left_out() {
+    fn newer_plugin_skipped() {
         let item = |id: &str, min: &str| serde_json::json!({ "id": id, "name": "N", "version": "1.0", "minZenith": min, "code": "1" });
         let body = serde_json::json!({ "plugins": [item("a", "5.0.0"), item("b", "99.0.0")] });
         let got = parse(body.to_string().as_bytes()).unwrap();

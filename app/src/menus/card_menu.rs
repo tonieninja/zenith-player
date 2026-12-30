@@ -192,7 +192,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_card_links_to_its_own_page() {
+    fn card_link() {
         let to = |id| link(id).map(|l| l.replace("https://music.youtube.com/", ""));
         assert_eq!(to("UCabc").as_deref(), Some("channel/UCabc"));
         assert_eq!(to("MPREb_x").as_deref(), Some("browse/MPREb_x"));

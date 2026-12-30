@@ -382,7 +382,7 @@ pub mod tests {
     }
 
     #[test]
-    fn a_model_that_changes_nothing_gives_the_song_back() {
+    fn identity_model() {
         let check = |net: &Net| {
             let secs = (150.0 * net.step() as f32 / SR as f32).round() / 100.0;
             let pcm = sine(secs, 1000.0);
@@ -417,7 +417,7 @@ pub mod tests {
     }
 
     #[test]
-    fn backing_and_vocals_add_up_to_the_song() {
+    fn stems_sum_to_song() {
         let net = &NETS[0];
         let pcm = sine(3.0, 1000.0);
         for (share, peak) in [(1.0 / 3.0, 1.0), (3.0, 1.5)] {
@@ -433,7 +433,7 @@ pub mod tests {
     }
 
     #[test]
-    fn stopping_and_model_errors_end_the_job() {
+    fn cancel_and_errors() {
         let net = &NETS[0];
         let pcm = sine(1.0, 440.0);
         let stopped = both(net, &pcm, &mut |x| Ok(x), true);
@@ -444,7 +444,7 @@ pub mod tests {
     }
 
     #[test]
-    fn edges_mirror_without_repeating_the_first_sample() {
+    fn mirror_padding() {
         assert_eq!(reflect(2560, 2560, 10_000), 0);
         assert_eq!(reflect(2559, 2560, 10_000), 1);
         assert_eq!(reflect(0, 2560, 10_000), 2560);

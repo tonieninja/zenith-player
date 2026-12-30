@@ -126,7 +126,7 @@ impl Opus {
             pcm.as_mut_ptr(),
             (pcm.len() / ch) as i32,
         );
-        // SAFETY: ch to liczba kanałów dekodera, więc frames×ch próbek mieści się w pcm
+        // SAFETY: ch to liczba kanałów dekodera, więc framesxch próbek mieści się w pcm
         let n = unsafe {
             match self {
                 Opus::One(p) => opusic_sys::opus_decode_float(*p, data, len, out, frames, 0),
@@ -1417,7 +1417,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wave_levels_scale_to_the_loudest_bin() {
+    fn wave_level_scale() {
         let w = wave_levels(&[(0.0, 0), (1.0, 4), (4.0, 4), (16.0, 4)]);
         assert_eq!(w[0], 0);
         assert_eq!(w[3], 255);
@@ -1426,7 +1426,7 @@ mod tests {
     }
 
     #[test]
-    fn waveform_of_a_steady_tone_is_flat_and_ends_with_the_file() {
+    fn waveform_steady_tone() {
         let w = waveform(fixture("tone.webm"), 6.0, 60).unwrap();
         assert_eq!(w.len(), 60);
         assert!(w[2..25].iter().all(|&v| v > 240), "{w:?}");
@@ -1471,7 +1471,7 @@ mod tests {
     }
 
     #[test]
-    fn decodes_opus_webm_and_aac_mp4() {
+    fn webm_and_mp4() {
         for name in ["tone.webm", "tone.m4a"] {
             let out = DeckOut::default();
             let mut s = Session::open(fixture(name), 1, 0, 1.0, 48000).unwrap();
@@ -1490,7 +1490,7 @@ mod tests {
     }
 
     #[test]
-    fn files_play_without_the_codec_padding() {
+    fn codec_padding() {
         for (name, want) in [
             ("tone.webm", 144_000),
             ("surround51.m4a", 48_000),
@@ -1520,7 +1520,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tone_cut_into_two_files_joins_without_a_click() {
+    fn split_tone_no_click() {
         for (sr, rate) in [
             (44_100u32, 1.0),
             (96_000, 1.0),
@@ -1562,7 +1562,7 @@ mod tests {
     }
 
     #[test]
-    fn surround_files_keep_centre_and_rear_in_stereo() {
+    fn surround_downmix() {
         for name in [
             "surround51.webm",
             "surround51.flac",
@@ -1594,7 +1594,7 @@ mod tests {
     }
 
     #[test]
-    fn the_decoder_frees_what_the_mixer_already_played() {
+    fn decoder_memory() {
         let out = DeckOut::default();
         let mut s = Session::open(fixture("tone.webm"), 1, 0, 1.0, 48000).unwrap();
         let mut lv = Vec::new();
@@ -1610,7 +1610,7 @@ mod tests {
     }
 
     #[test]
-    fn seek_lands_on_the_right_time() {
+    fn seek_time() {
         for name in ["tone.webm", "tone.m4a"] {
             let out = DeckOut::default();
             let mut s = Session::open(fixture(name), 1, 0, 1.0, 48000).unwrap();
@@ -1632,7 +1632,7 @@ mod tests {
     }
 
     #[test]
-    fn seek_past_the_end_finishes_the_track() {
+    fn seek_past_end() {
         for name in ["tone.webm", "tone.m4a"] {
             let out = DeckOut::default();
             let mut s = Session::open(fixture(name), 1, 0, 1.0, 48000).unwrap();
@@ -1650,7 +1650,7 @@ mod tests {
     }
 
     #[test]
-    fn he_aac_plays_at_its_full_rate() {
+    fn he_aac_rate() {
         let asc = [0x2b, 0x92, 0x08, 0x00];
         let mut p = CodecParameters::new();
         p.for_codec(CODEC_TYPE_AAC)
@@ -1665,7 +1665,7 @@ mod tests {
     }
 
     #[test]
-    fn karaoke_mp3_opens_from_a_file_url_and_seeks() {
+    fn karaoke_mp3() {
         let pcm: Vec<f32> = (0..44_100 * 10)
             .flat_map(|i| {
                 let v = (i as f32 * 0.05).sin() * 0.3;
@@ -1694,7 +1694,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_in_pieces_without_a_length_gets_one() {
+    fn fragmented_length() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pieces.m4a");
         let buf = super::super::source::open(&format!("file://{}", p.display()));
         let fmt = open_format(&buf).unwrap();
@@ -1705,7 +1705,7 @@ mod tests {
     }
 
     #[test]
-    fn the_vocal_track_stays_in_step_with_the_backing_after_a_seek() {
+    fn vocal_track_sync() {
         let click = |i: u32| (i % 22_050 < 400).then(|| (i as f32 * 0.3).sin() * 0.5);
         let tone = |side: usize| -> Vec<f32> {
             (0..44_100 * 8)
@@ -1753,7 +1753,7 @@ mod tests {
     }
 
     #[test]
-    fn a_song_cut_short_ends_where_the_listener_wants() {
+    fn truncated_song() {
         let dir = std::env::temp_dir().join(format!("zk-stop-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("x.mp3");
@@ -1820,7 +1820,7 @@ mod tests {
     }
 
     #[test]
-    fn tail_end_skips_fade_and_silence() {
+    fn tail_end() {
         let mut b: Vec<(f64, f64)> = (0..250).map(|i| (200.0 + i as f64 * 0.1, -14.0)).collect();
         for (k, x) in b.iter_mut().enumerate().skip(150) {
             x.1 = -14.0 - (k - 150) as f64 * 1.5;
@@ -1867,7 +1867,7 @@ mod tests {
     }
 
     #[test]
-    fn crossfade_deck_starts_at_the_first_audible_sample() {
+    fn crossfade_start() {
         let mut pcm = hiss(1.2);
         pcm.extend(tone(1.0, |_| 0.5));
         for lead in [true, false] {
@@ -1895,7 +1895,7 @@ mod tests {
     }
 
     #[test]
-    fn quiet_tail_needs_a_long_stretch_under_minus_45_db() {
+    fn quiet_tail_length() {
         let at = |db: &[f64]| -> Vec<(f64, f64)> {
             db.iter()
                 .enumerate()
@@ -1923,7 +1923,7 @@ mod tests {
     }
 
     #[test]
-    fn reverb_tail_is_found_in_decoded_audio() {
+    fn reverb_tail() {
         let mut pcm = tone(5.0, |_| 0.3);
         pcm.extend(tone(2.0, |t| 0.3 * 10f64.powf(-1.5 * t)));
         pcm.extend(hiss(3.0));
@@ -1941,7 +1941,7 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_files_fail_instead_of_panicking() {
+    fn corrupt_files() {
         let read = |n: &str| {
             std::fs::read(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1970,7 +1970,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_without_tags_is_measured_before_it_plays() {
+    fn measure_before_play() {
         let dir = std::env::temp_dir().join(format!("zenith-loud-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("loud.wav");
@@ -2001,7 +2001,7 @@ mod tests {
     }
 
     #[test]
-    fn loudness_levels_come_out_when_normalizing() {
+    fn loudness_levels() {
         NORM_ON.store(true, Ordering::SeqCst);
         let out = DeckOut::default();
         let mut s = Session::open(fixture("tone.m4a"), 1, 0, 1.0, 48000).unwrap();

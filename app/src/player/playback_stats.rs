@@ -284,7 +284,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn stats_rows_follow_nerd_rows_from_the_web() {
+    fn stats_rows() {
         let web = super::rows(&json!({ "source": "stream", "client": "WEB_REMIX", "itag": "251", "refusals": "429: 1" }));
         assert_eq!((web.len(), web[3].1.as_str()), (4, "429: 1"));
         assert_eq!(web[2], ("itag".into(), "251".into()));

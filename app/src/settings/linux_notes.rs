@@ -111,7 +111,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_desktop_gets_its_own_way() {
+    fn notes_per_desktop() {
         let on = |desktop: Option<&str>| zp::LinuxLimits {
             no_pin: desktop.map(str::to_string),
             no_hotkeys: false,

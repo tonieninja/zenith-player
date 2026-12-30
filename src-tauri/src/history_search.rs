@@ -150,13 +150,13 @@ mod tests {
     }
 
     #[test]
-    fn the_song_heard_most_comes_first_and_once() {
+    fn most_played_first() {
         assert_eq!(ids("midn"), ["c", "b"]);
         assert_eq!(ids("midnight road"), ["b"]);
     }
 
     #[test]
-    fn typos_missing_accents_and_any_order_still_match() {
+    fn fuzzy_match() {
         assert_eq!(ids("zolte swiatla"), ["a"]);
         assert_eq!(ids("laka zolte"), ["a"]);
         assert_eq!(ids("harber midnigt road"), ["b"]);
@@ -164,19 +164,19 @@ mod tests {
     }
 
     #[test]
-    fn plain_titles_are_cleaned_the_same_as_the_rest() {
+    fn title_cleanup() {
         for s in ["Don't  Stop, Me-Now! ", "R.E.M.", "", "?!", "1999 - 24/7 ]"] {
             assert_eq!(normalize(s), normalize(&format!("{s}(x)")), "{s}");
         }
     }
 
     #[test]
-    fn liked_songs_count_and_disliked_ones_do_not() {
+    fn liked_and_disliked() {
         assert_eq!(ids("copper"), ["e"]);
     }
 
     #[test]
-    fn a_word_that_fits_nothing_rules_the_song_out() {
+    fn all_words_required() {
         assert!(ids("midnight zeppelin").is_empty());
         assert!(ids("m").is_empty());
         let mut x = Vec::new();

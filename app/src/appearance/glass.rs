@@ -733,7 +733,7 @@ mod tests {
     }
 
     #[test]
-    fn text_stays_readable_on_the_worst_wallpaper() {
+    fn text_contrast_on_wallpaper() {
         for (dark, worst, ink) in [(true, 255, 1.0), (false, 0, 0.04)] {
             let b = made(&flat(worst), &job(dark));
             for (at, name) in [(200 * 600 + 375, "treść"), (200 * 600 + 80, "menu")] {
@@ -747,7 +747,7 @@ mod tests {
     }
 
     #[test]
-    fn edges_catch_light_and_gaps_show_the_wallpaper() {
+    fn edge_light_and_gaps() {
         let b = made(&flat(90), &job(true));
         let at = |x: usize, y: usize| b.scene.as_slice()[y * 600 + x].g;
         assert!(at(375, 62) > 130, "{}", at(375, 62));
@@ -756,7 +756,7 @@ mod tests {
     }
 
     #[test]
-    fn corners_hide_only_what_sticks_out() {
+    fn corner_mask() {
         let b = made(&flat(90), &job(true));
         let at = |x: usize, y: usize| b.corners.as_slice()[y * 52 + x].a;
         assert_eq!([at(0, 0), at(51, 0), at(0, 51), at(51, 51)], [255; 4]);
@@ -764,7 +764,7 @@ mod tests {
     }
 
     #[test]
-    fn a_row_is_the_same_as_its_pixels() {
+    fn row_equals_pixels() {
         let photo = silk(true, None);
         for (dark, w) in [(true, 600), (false, 613)] {
             let (job, first) = (Job { w, ..job(dark) }, job(dark));

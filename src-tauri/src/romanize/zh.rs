@@ -135,7 +135,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn words_change_the_reading_of_single_characters() {
+    fn word_readings() {
         let p = Pinyin::load();
         for (text, want) in [
             ("我爱你", "wǒ ài nǐ"),
@@ -152,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn yi_and_bu_follow_the_next_tone() {
+    fn yi_and_bu() {
         let p = Pinyin::load();
         for (text, want) in [
             ("一个", "yí gè"),
@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn every_word_has_one_syllable_per_character() {
+    fn syllable_count() {
         let p = Pinyin::load();
         assert!(p.chars.len() > 21_000 && p.words.len() > 4_000);
         for (word, (_, said)) in &p.words {

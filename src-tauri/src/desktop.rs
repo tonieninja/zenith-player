@@ -119,7 +119,7 @@ pub(crate) fn kwin_pin_aux_windows() {
 #[cfg(all(windows, test))]
 mod app_id_tests {
     #[test]
-    fn the_process_gets_the_app_id_its_shortcuts_carry() {
+    fn app_user_model_id() {
         use ::windows::Win32::System::Com::CoTaskMemFree;
         use ::windows::Win32::UI::Shell::GetCurrentProcessExplicitAppUserModelID;
         assert!(super::set_app_id("com.zenithplayer.test"));

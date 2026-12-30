@@ -397,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn long_values_travel_in_pieces_and_come_back_whole() {
+    fn tlv_fragments() {
         let long = vec![7u8; 384];
         let b = tlv(&[(STEP, &[1]), (KEY, &long), (SALT, &[9; 16])]);
         assert_eq!(pick(&b, KEY).unwrap(), long);
@@ -409,7 +409,7 @@ mod tests {
     }
 
     #[test]
-    fn both_sides_of_srp_meet_only_with_the_same_pin() {
+    fn srp_pin() {
         let n = BigUint::parse_bytes(PRIME.as_bytes(), 16).unwrap();
         let (g, salt, b) = (
             BigUint::from(5u8),
@@ -434,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sealed_connection_carries_more_than_one_frame() {
+    fn sealed_frames() {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut a = Sealed::new(
             TcpStream::connect(l.local_addr().unwrap()).unwrap(),

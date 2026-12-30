@@ -854,7 +854,7 @@ mod tests {
     }
 
     #[test]
-    fn a_film_from_the_net_reads_like_a_file() {
+    fn net_stream_read() {
         let file: Vec<u8> = (0..7_000_003u32).map(|i| (i ^ i >> 9) as u8).collect();
         for cut in [usize::MAX, 1_500_001] {
             let net = Net::open(&serve(file.clone(), cut)).unwrap();
@@ -877,7 +877,7 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_reserve_blames_the_net_and_not_the_card() {
+    fn empty_reserve_is_network() {
         let dry = |held: usize, total: u64| {
             let ahead = Mutex::new(Ahead { from: 500, held, want: 600, ..Default::default() });
             let (host, path, mime) = Default::default();
@@ -889,7 +889,7 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_ends_the_film_instead_of_hanging_it() {
+    fn refusal_ends_video() {
         let gone = {
             let l = TcpListener::bind("127.0.0.1:0").unwrap();
             format!("http://{}/film", l.local_addr().unwrap())
@@ -899,7 +899,7 @@ mod tests {
     }
 
     #[test]
-    fn the_picture_is_never_bigger_than_the_film_or_the_screen() {
+    fn output_size_cap() {
         assert_eq!(inside((3840, 2160), (1920, 1080)), (1920, 1080));
         assert_eq!(inside((1920, 1080), (3840, 2160)), (1920, 1080));
         assert_eq!(inside((7680, 3240), (1920, 1080)), (1920, 810));
@@ -908,7 +908,7 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_runs_between_corrections_and_stands_on_pause() {
+    fn clock_between_corrections() {
         let t = Tick::read(&Tick { t: 12.5, paused: false, rate: 1.5 }.to_string()).unwrap();
         assert_eq!(t.after(Duration::from_secs(2)).t, 15.5);
         let p = Tick { paused: true, ..t };

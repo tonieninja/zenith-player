@@ -194,7 +194,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rows_fill_in_step_with_the_drawn_line() {
+    fn row_fill_sync() {
         let words = Timing { start: 10.0, end: 14.0, words: vec![(0.0, 0), (1.0, 2), (3.0, 8)] };
         for t in [words.clone(), Timing { words: Vec::new(), ..words }] {
             let span = karaoke::span(t.start, t.end, &t.words);

@@ -240,7 +240,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn network_cost_flags_tell_a_metered_network() {
+    fn metered_flags() {
         assert_eq!(super::metered_cost(0), None);
         assert_eq!(super::metered_cost(1), Some(false));
         assert_eq!(super::metered_cost(1 | 0x80000), Some(false));
@@ -249,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_saves_data_only_on_a_metered_or_a_slow_network() {
+    fn auto_quality() {
         let auto = Prefs::default();
         assert_eq!(pick(auto, false, 0), Tier::High);
         assert_eq!(pick(auto, false, 1), Tier::High);
@@ -267,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn a_slow_network_takes_quality_down_one_step_at_a_time() {
+    fn slow_network_steps() {
         let steps = |premium| {
             let first = lower(0, true, premium);
             let second = lower(first, false, premium);
@@ -278,7 +278,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_download_has_its_own_quality() {
+    async fn download_quality() {
         assert_eq!(super::tier(), Tier::High);
         with_tier(Tier::Low, async {
             assert_eq!(super::tier(), Tier::Low);

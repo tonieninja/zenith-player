@@ -220,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn a_description_loses_the_words_youtube_would_take_literally() {
+    fn query_operators_removed() {
         let q = |s| scene_query(s).unwrap_or_default();
         assert_eq!(
             q("the one music from deadpool that is playing on start"),
@@ -236,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn the_song_most_of_the_matching_videos_use_wins() {
+    fn most_used_song() {
         let got = count(
             "deadpool opening scene song",
             vec![
@@ -252,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn covers_give_their_votes_to_the_version_seen_most() {
+    fn cover_votes() {
         let got = count(
             "dance tune",
             vec![
@@ -269,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn one_unrelated_video_is_not_an_answer() {
+    fn single_video_ignored() {
         assert!(count("abc def", vec![video("nothing", &[("Kitchen", "C")])]).is_empty());
         assert!(count("abc def", vec![]).is_empty());
     }

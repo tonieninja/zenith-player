@@ -137,7 +137,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn takes_the_accent_or_the_strongest_pywal_color() {
+    fn accent_or_pywal() {
         assert_eq!(
             accent_in(&json!({ "accent": "#AABBCC" })).as_deref(),
             Some("#aabbcc")

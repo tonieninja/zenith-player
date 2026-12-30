@@ -169,7 +169,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unplayed_songs_stay_blank_and_the_short_form_drops_the_date() {
+    fn labels() {
         let none = OwnPlays {
             plays: 0,
             last: Some(1),
@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_play_asks_again_for_every_copy_of_the_song() {
+    fn invalidate_all_copies() {
         let t = |id: &str, title: &str| serde_json::json!({ "id": id, "type": "track", "title": title, "artist": "A" });
         for (id, title) in [("a", "Song"), ("b", "SONG"), ("c", "Other")] {
             label(&t(id, title));

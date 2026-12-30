@@ -155,7 +155,7 @@ mod tests {
     use zenith_player_lib::chapters::Chapter;
 
     #[test]
-    fn chapters_jump_like_chapter_jump_and_heat_fills_from_the_bottom() {
+    fn chapter_jump_and_heat() {
         let ch = |t: f64, title: &str| Chapter { t, title: title.into() };
         let m = Marks { chapters: vec![ch(0.0, "Intro"), ch(60.0, "Verse"), ch(120.0, "Outro")], heat: vec![] };
         assert_eq!(target(&m, 59.8, true).map(|x| x.1), Some("Outro".into()));

@@ -144,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_attempt_takes_the_port_from_an_abandoned_one() {
+    fn port_reuse() {
         let port = 18767;
         let old = std::thread::spawn(move || wait(port, "a".into(), Duration::from_secs(30)));
         std::thread::sleep(Duration::from_millis(300));

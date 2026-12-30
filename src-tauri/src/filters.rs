@@ -308,7 +308,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hidden_podcasts_leave_the_lists_but_still_play() {
+    fn hidden_podcasts() {
         let keep = Keep {
             hidden: Vec::new(),
             blocked: Vec::new(),
@@ -341,7 +341,7 @@ mod tests {
     }
 
     #[test]
-    fn manifest_needs_a_known_key_and_snapshot_paths_are_strict() {
+    fn manifest_validation() {
         assert!(
             verify_manifest(&serde_json::json!({ "key_id": "x", "payload": "", "sig": "" }))
                 .is_none()

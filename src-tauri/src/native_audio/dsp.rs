@@ -1375,7 +1375,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_autoeq_file_and_skips_off_filters() {
+    fn autoeq_file() {
         let txt = "Preamp: -6.0 dB\nFilter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.70\nFilter 2: ON PK Fc 180 Hz Gain -3.3 dB Q 0.57\nFilter 3: OFF PK Fc 900 Hz Gain 3 dB Q 1\nFilter 4: ON HSC Fc 10000 Hz Gain -1.1 dB Q 0.70\n";
         let (pre, b) = parse_equalizer_apo(txt).unwrap();
         assert_eq!(pre, -6.0);
@@ -1403,7 +1403,7 @@ mod tests {
     }
 
     #[test]
-    fn peq_peak_boosts_its_frequency_and_preamp_scales() {
+    fn peq_peak() {
         let sr = 48_000.0;
         let tone = |f: f64| -> Vec<f32> {
             (0..9600)
@@ -1462,7 +1462,7 @@ mod tests {
     }
 
     #[test]
-    fn reverb_adds_a_tail_and_clear_silences_it() {
+    fn reverb_clear() {
         let mut r = Reverb::new(48000);
         r.process(&mut vec![0.0f32; 9600], 0.3);
         let mut buf = vec![0.0f32; 48000];
@@ -1480,7 +1480,7 @@ mod tests {
     }
 
     #[test]
-    fn crossfeed_shares_the_bass_and_keeps_the_top_apart() {
+    fn crossfeed() {
         let hear = |hz: f64, strength: u8| {
             let mut one = sine(hz, 48000, 0.5, 0.5);
             let mut both = one.clone();
@@ -1513,7 +1513,7 @@ mod tests {
     }
 
     #[test]
-    fn eq_band_boosts_its_frequency_only() {
+    fn eq_band() {
         let mut bands = [0.0; 15];
         bands[8] = 6.0;
         let room = db(headroom(&bands), 1.0);
@@ -1533,7 +1533,7 @@ mod tests {
     }
 
     #[test]
-    fn eq_cut_and_top_band_stay_stable() {
+    fn eq_extremes() {
         let mut bands = [0.0; 15];
         bands[0] = -24.0;
         bands[14] = 12.0;
@@ -1546,7 +1546,7 @@ mod tests {
     }
 
     #[test]
-    fn bass_shelf_is_strong_and_stays_low() {
+    fn bass_shelf() {
         let sr = 48000u32;
         let gain = |freq: f64| {
             let mut eq = Eq::new(&[0.0; 15], sr as f64);
@@ -1597,7 +1597,7 @@ mod tests {
     }
 
     #[test]
-    fn limiter_holds_ceiling_and_leaves_quiet_audio_alone() {
+    fn limiter_ceiling() {
         let mut l = Limiter::new(48000);
         let src = sine(1000.0, 48000, 0.5, 0.5);
         let mut v = src.clone();
@@ -1657,7 +1657,7 @@ mod tests {
     }
 
     #[test]
-    fn limiter_output_is_unchanged_on_a_pumping_signal() {
+    fn limiter_reference() {
         let input = pumping(4);
         let (mut fast, mut slow) = (input.clone(), input);
         let mut l = Limiter::new(48000);
@@ -1683,7 +1683,7 @@ mod tests {
     }
 
     #[test]
-    fn both_filter_loops_give_the_same_sound() {
+    fn filter_loops_agree() {
         let v = |n: usize, k: f32| (0..n).map(|i| (i as f32 * k).sin()).collect::<Vec<f32>>();
         let (x, a, b) = (v(192, 0.31), v(96, 0.07), v(96, 0.11));
         let (x, a, b) = (x.as_chunks().0, a.as_chunks().0, b.as_chunks().0);
@@ -1719,7 +1719,7 @@ mod tests {
     }
 
     #[test]
-    fn a_resampled_song_is_exactly_as_long_as_the_original() {
+    fn resampled_length() {
         let song = sine(440.0, 44100, 12.0, 0.3);
         let mut r = Resampler::new(44100, 48000).unwrap();
         let mut out = Vec::new();
@@ -1731,7 +1731,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cd_keeps_its_treble_at_48_khz() {
+    fn resample_44_to_48() {
         let mut r = Resampler::new(44100, 48000).unwrap();
         let tone = sine(20_000.0, 44100, 1.0, 0.5);
         let mut out = Vec::new();
@@ -1766,7 +1766,7 @@ mod tests {
     }
 
     #[test]
-    fn hi_res_files_do_not_fold_back_into_the_audible_band() {
+    fn hi_res_aliasing() {
         for (from, to, hz) in [
             (96_000, 48_000, 30_000.0),
             (192_000, 48_000, 30_000.0),
@@ -1840,7 +1840,7 @@ mod tests {
     }
 
     #[test]
-    fn a_delayed_buffer_is_the_same_to_the_bit() {
+    fn delay_bit_exact() {
         let mut lim = Limiter::new(48000);
         let tone = sine(997.0, 48000, 0.5, 0.99);
         let mut v = tone.clone();
@@ -1889,7 +1889,7 @@ mod tests {
     }
 
     #[test]
-    fn youtube_loudness_sets_the_starting_gain() {
+    fn youtube_loudness() {
         let youtube_pregain = |db| NormLevel::Normal.youtube_pregain(db);
         assert_eq!(youtube_pregain(-5.0), 1.0);
         assert!((youtube_pregain(4.0) - 10f64.powf(-6.0 / 20.0)).abs() < 1e-9);
@@ -1897,7 +1897,7 @@ mod tests {
     }
 
     #[test]
-    fn the_loud_level_boosts_quiet_songs_but_not_from_the_intro_alone() {
+    fn loud_level() {
         let db = |g: f64| (20.0 * g.log10() * 10.0).round() / 10.0;
         assert_eq!(db(NormLevel::Loud.youtube_pregain(-6.0)), 8.0);
         assert_eq!(db(NormLevel::Loud.youtube_pregain(-30.0)), 9.0);
@@ -1915,7 +1915,7 @@ mod tests {
     }
 
     #[test]
-    fn night_mode_narrows_the_gap_between_quiet_and_loud_places() {
+    fn night_mode() {
         let mut night = Night::new(48000);
         let mut settle = |amp: f32, on: u8| {
             let mut v: Vec<f32> = (0..96_000)
@@ -1944,7 +1944,7 @@ mod tests {
     }
 
     #[test]
-    fn mono_and_balance_settle_without_a_step() {
+    fn mono_and_balance() {
         let mut s = Spread::new(48000);
         let mut run = |mono, balance| {
             let mut v = [0.4f32, -0.2].repeat(24_000);
@@ -2023,7 +2023,7 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_sample_enters_as_silence_and_the_filters_keep_playing() {
+    fn nan_sample() {
         let mut o = Vec::new();
         to_stereo(&[f32::NAN], 1, &[], &mut o);
         to_stereo(&[0.5, f32::NEG_INFINITY], 2, &[], &mut o);

@@ -150,7 +150,7 @@ mod tests {
     }
 
     #[test]
-    fn newest_first_one_song_per_friend_and_nothing_old() {
+    fn one_song_per_friend() {
         let now = 1_000_000;
         let all = vec![
             heard("Ola", "Stare", Some(now - 8 * 86_400)),
@@ -197,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn listenbrainz_feed_gives_the_listener_and_the_song() {
+    fn listenbrainz_feed() {
         let v = json!({ "payload": { "events": [
             { "user_name": "r", "created": 9, "metadata": { "listened_at": 7, "track_metadata": { "artist_name": "X", "track_name": "Y" } } },
             { "user_name": "bez utworu", "created": 9, "metadata": {} },

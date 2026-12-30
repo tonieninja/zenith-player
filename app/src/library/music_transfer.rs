@@ -1427,7 +1427,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_saved_job_from_the_web_window_reads_back_with_null_and_missing_hits() {
+    fn load_old_job() {
         let raw = r#"{"about":"a","lists":[{"name":"L","liked":false,"songs":[0,1]}],
             "songs":[{"title":"A","artist":"X","durationSec":null,"hit":null},{"title":"B","artist":"Y"}],
             "phase":"matching"}"#;
@@ -1440,7 +1440,7 @@ mod tests {
     }
 
     #[test]
-    fn long_lists_split_but_liked_songs_stay_one_list() {
+    fn split_long_lists() {
         let src = |n: usize| (0..n).map(|i| Src { title: format!("t{i}"), ..Src::default() }).collect::<Vec<_>>();
         let j = build(vec![("Big".into(), false, src(LIST_MAX + 1)), ("Liked".into(), true, src(LIST_MAX + 1))], "a".into(), None);
         let names: Vec<&str> = j.lists.iter().map(|l| l.name.as_str()).collect();
@@ -1449,7 +1449,7 @@ mod tests {
     }
 
     #[test]
-    fn songs_with_an_id_are_not_searched_again() {
+    fn skip_songs_with_id() {
         let t = |id: &str| known(json!({ "id": id, "title": "One", "artist": "Ann", "durationSec": 60.0 }));
         let j = build(vec![("L".into(), false, vec![t("a"), t("b"), t("a")])], "a".into(), None);
         assert_eq!((j.songs.len(), &j.lists[0].songs), (2, &vec![0, 1]));
@@ -1458,7 +1458,7 @@ mod tests {
     }
 
     #[test]
-    fn songs_of_skips_misses_and_repeats() {
+    fn songs_of_filters() {
         let hit = |id: &str| Some(json!({ "id": id }));
         let j = Job {
             songs: vec![

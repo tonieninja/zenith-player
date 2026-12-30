@@ -474,7 +474,7 @@ fn fill_step(lines: &MiniLines, t: f64, rate: f64) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_second_screen_gets_the_other_monitor_and_the_overlay_the_main_one() {
+    fn monitor_choice() {
         use super::start;
         use crate::window::mini_player::Place;
         use crate::window::secondary_windows::Screen;
@@ -493,14 +493,14 @@ mod tests {
     }
 
     #[test]
-    fn a_growing_overlay_keeps_the_chosen_edge() {
+    fn resize_keeps_edge() {
         use super::shift;
         assert_eq!((shift(Some("top"), 40), shift(Some("center"), 40)), (0, 20));
         assert_eq!((shift(Some("bottom"), 40), shift(None, -40)), (40, -40));
     }
 
     #[test]
-    fn a_growing_overlay_stops_at_the_screen_top_and_comes_back() {
+    fn resize_clamped_to_top() {
         let (y, owed) = super::raised(10, 0, 58, 0);
         assert_eq!((y, owed), (0, 48));
         assert_eq!(super::raised(y, owed, -58, 0), (10, 0));
@@ -508,7 +508,7 @@ mod tests {
     }
 
     #[test]
-    fn long_lines_shrink_like_line_scale() {
+    fn long_line_scale() {
         assert_eq!(super::line_scale("short"), 1.0);
         assert_eq!(super::line_scale(&"a".repeat(39)), 0.92);
         assert_eq!(super::line_scale(&"a".repeat(61)), 0.82);

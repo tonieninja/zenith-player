@@ -554,14 +554,14 @@ mod tests {
     use super::{label, rate, tr};
 
     #[test]
-    fn a_download_says_how_fast_it_goes_and_how_long_is_left() {
+    fn download_speed_and_eta() {
         assert_eq!(rate(60e6, 465e6, 2.0), " · 30.0 MB/s · 0:14");
         assert_eq!(rate(1e6, 465e6, 0.2), "");
         assert_eq!(rate(0.0, 465e6, 5.0), "");
     }
 
     #[test]
-    fn mic_label_says_what_happens_next() {
+    fn mic_label() {
         assert_eq!(label(false, None, ""), tr("karaokeVocals"));
         assert_eq!(label(true, None, ""), tr("karaokeVocalsBack"));
         assert!(label(true, Some(&("a".into(), 42)), "").contains("42"));

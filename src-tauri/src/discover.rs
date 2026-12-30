@@ -163,7 +163,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shared_neighbours_win_and_known_artists_drop() {
+    fn rank_neighbours() {
         let related = vec![
             (
                 "A".into(),
@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn top_artists_read_only_two_months() {
+    fn top_artists_window() {
         let c = rusqlite::Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         crate::db::upgrade(&c).unwrap();

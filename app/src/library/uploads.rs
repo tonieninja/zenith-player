@@ -67,7 +67,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn the_report_names_three_files_and_says_nothing_when_nothing_happened() {
+    fn report_text() {
         let t = zp::i18n::texts("pl");
         let r = json!({ "added": 2, "known": 0, "big": ["a", "b", "c", "d"], "failed": [], "stopped": true });
         let (text, bad) = summary(&r, &t);

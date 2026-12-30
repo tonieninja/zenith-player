@@ -316,7 +316,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn titles_leave_the_sound_wherever_the_stream_is_cut() {
+    fn icy_titles() {
         let mut meta = b"StreamTitle='Don't Stop - Band';StreamUrl='';".to_vec();
         meta.resize(meta.len().div_ceil(16) * 16, 0);
         let mut wire = vec![1u8; 10];
@@ -342,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn a_youtube_broadcast_becomes_a_station_under_its_own_id() {
+    fn youtube_station() {
         assert_eq!(of_video("4t4AQ15yj1M"), None);
         let data = json!({ "videoDetails": { "title": "lofi", "author": "Girl", "isLive": true } });
         adopt("4t4AQ15yj1M", &data);
@@ -356,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn a_played_station_moves_to_the_top_once() {
+    fn history_order() {
         let t = |id: &str| json!({ "id": id });
         let all = moved_up(vec![t("a"), t("b")], t("b")).unwrap();
         assert_eq!(all, [t("b"), t("a")]);
@@ -366,7 +366,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tv_gets_the_public_address_of_a_station_and_its_format() {
+    fn tv_station_url() {
         let of = |url: &str, about: &str| for_tv(&json!({ "url": url, "artist": about }));
         let at = "https://radio.example/live";
         assert_eq!(
@@ -379,7 +379,7 @@ mod tests {
     }
 
     #[test]
-    fn only_stations_the_engine_can_play_from_the_open_internet_are_listed() {
+    fn station_filter() {
         let s = |url: &str, codec: &str, hls: u8| {
             json!({ "stationuuid": "u-1", "name": " Radio ", "url_resolved": url, "codec": codec,
                 "bitrate": 128, "hls": hls, "country": "Poland" })
@@ -413,7 +413,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_station_cannot_redirect_into_the_home_network() {
+    async fn redirect_to_lan() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let at = format!("http://{}/", l.local_addr().unwrap());

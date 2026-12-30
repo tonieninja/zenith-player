@@ -66,7 +66,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gif_keeps_the_first_frame_whole_and_then_only_the_moving_band() {
+    fn gif_frames() {
         let shape = |band| Shape {
             w: 4,
             h: 6,

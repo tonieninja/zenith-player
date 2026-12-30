@@ -744,7 +744,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_song_link_from_another_service_names_its_song() {
+    fn song_link() {
         let one = |s: &str| one_of(&web_url(s).unwrap());
         let apple = |id: &str, c: &str| Some(One::Apple(id.into(), c.into()));
         let song = "https://music.apple.com/pl/album/loser/1836226516?i=1836226731&uo=4";
@@ -815,7 +815,7 @@ mod tests {
     }
 
     #[test]
-    fn links_from_every_service_are_recognised() {
+    fn known_services() {
         let sp = "37i9dQZF1DXcBWIGoYBM5M";
         assert_eq!(
             classify(&format!("https://open.spotify.com/playlist/{sp}?si=abc")),
@@ -871,7 +871,7 @@ mod tests {
     }
 
     #[test]
-    fn spotify_embed_gives_titles_artists_and_seconds() {
+    fn spotify_embed() {
         let data = json!({"props": {"pageProps": {"state": {"data": {"entity": {
         "name": "Mix", "trackList": [
             {"title": "Song One", "subtitle": "Band,\u{a0}Guest", "duration": 201_600},
@@ -893,7 +893,7 @@ mod tests {
     }
 
     #[test]
-    fn apple_takes_track_artist_then_links_then_album_artist() {
+    fn apple_artist_order() {
         let data = json!({"data": [{"data": {"sections": [
             {"itemKind": "containerDetailHeaderLockup", "items": [{"title": "Record", "trackCount": 3, "subtitleLinks": [{"title": "Band"}]}]},
             {"itemKind": "trackLockup", "items": [
@@ -913,7 +913,7 @@ mod tests {
     }
 
     #[test]
-    fn tidal_embed_keeps_page_order_and_durations() {
+    fn tidal_embed() {
         let html = r#"<script>window.tidalCountryCode='PL';
             window.tidalMediaSessionMetadata={"2":{"title":"Second","artist":"B"},"1":{"title":"First","artist":"A, C"}};
             </script>
@@ -933,7 +933,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deezer_follows_pages_until_the_whole_playlist_is_read() {
+    async fn deezer_pages() {
         let (http, log) = fake::serve(|r| {
             let track = |n: usize| json!({"title": if n == 7 { String::new() } else { format!("T{n}") }, "artist": {"name": "A"}, "duration": 100});
             if !r.url.contains("/tracks") {
@@ -967,7 +967,7 @@ mod tests {
     }
 
     #[test]
-    fn a_spotify_song_or_artist_link_gives_a_name_to_search() {
+    fn spotify_song_or_artist() {
         let page = |entity: serde_json::Value| {
             let data = json!({"props": {"pageProps": {"state": {"data": {"entity": entity}}}}});
             format!("<script id=\"__NEXT_DATA__\" type=\"application/json\">{data}</script>")

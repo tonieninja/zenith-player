@@ -397,7 +397,7 @@ mod tests {
     const VTT: &str = "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nraz\n\n00:00:02.000 --> 00:00:04.000\ndwa\n\n00:00:04.000 --> 00:00:06.000\ntrzy\n\n00:00:06.000 --> 00:00:08.000\ncztery\n";
 
     #[test]
-    fn caption_urls_come_from_the_player_payload_and_ask_for_vtt() {
+    fn caption_urls() {
         let urls = caption_track_urls(&parse(
             json!({"captions": {"playerCaptionsTracklistRenderer": {
             "captionTracks": [{"baseUrl": "https://www.youtube.com/api/timedtext?v=vid0000000a&lang=pl"},
@@ -412,7 +412,7 @@ mod tests {
     }
 
     #[test]
-    fn lyrics_tab_is_found_by_its_mply_id_or_its_title() {
+    fn find_lyrics_tab() {
         let lang = Lang::of("pl");
         let mply = parse(json!({"tabs": [
             {"tabRenderer": {"title": "Dalej", "endpoint": {"browseEndpoint": {"browseId": "MPTAx"}}}},
@@ -429,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn lyrics_text_is_the_first_description_in_document_order() {
+    fn lyrics_text() {
         let data: J = serde_json::from_str(
             r#"{"zz": {"musicDescriptionShelfRenderer": {"description": {"runs": [{"text": "line one\n"}, {"text": "line two"}]}}},
                 "aa": {"description": {"runs": [{"text": "a footer"}]}}}"#,
@@ -446,7 +446,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn timedtext_sends_a_watch_referer_and_ua() {
+    async fn timedtext_headers() {
         let (http, urls) = serve(|r| {
             if r.url.contains("/next") {
                 return json(
@@ -482,7 +482,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tab_text_wins_over_captions_that_are_a_translation() {
+    async fn translated_captions() {
         let (http, _) = serve(|r| {
             if r.url.contains("/next") {
                 assert!(r
@@ -514,7 +514,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_missing_tab_reports_its_error_even_when_captions_exist() {
+    async fn missing_tab_error() {
         let (http, urls) = serve(|r| {
             if r.url.contains("/next") {
                 return json(
@@ -532,7 +532,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn signed_in_requests_carry_the_sapisid_hash_and_captions_stay_on_youtube() {
+    async fn signed_in_headers() {
         let (http, urls) = serve(|r| {
             if r.url.contains("music.youtube.com") {
                 assert_eq!(r.header("cookie"), Some("SAPISID=abc"));

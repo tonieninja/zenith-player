@@ -799,7 +799,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_forgotten_pattern_is_built_again() {
+    fn regex_rebuilt() {
         static P: Pattern = Pattern::new("^a+$");
         let one = P.get();
         assert!(Arc::ptr_eq(&one, &P.get()));
@@ -809,7 +809,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_prefs_get_the_default_order_like_the_web() {
+    fn default_order() {
         assert_eq!(Prefs::normalized(None).order, DEFAULT_ORDER);
         let p = Prefs::normalized(Some(
             r#"{"order":["Kugou","LRCLib","Kugou","Nope"],"off":["Boidu","x"]}"#,
@@ -820,7 +820,7 @@ mod tests {
     }
 
     #[test]
-    fn even_fill_keeps_when_singing_starts_and_ends() {
+    fn even_fill() {
         let mut words = vec![(0.0, 0), (0.6, 5), (0.6, 6), (1.4, 11)];
         even(&mut words);
         assert_eq!(words, [(0.0, 0), (1.4, 11)]);
@@ -829,7 +829,7 @@ mod tests {
     }
 
     #[test]
-    fn cache_keeps_the_newest_twenty_and_drops_unknown_sources() {
+    fn cache_limit() {
         lyrics_clear_cache();
         for i in 0..21 {
             cache_put(

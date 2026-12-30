@@ -598,7 +598,7 @@ mod tests {
     }
 
     #[test]
-    fn an_explicit_mark_survives_a_save_that_does_not_know_it() {
+    fn explicit_flag_kept() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         migrate(&c);
@@ -623,7 +623,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_skip_hidden_songs_and_a_collection_knows_its_songs() {
+    fn collection_counts() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         migrate(&c);
@@ -648,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    fn a_song_moves_inside_its_own_collection_only() {
+    fn reorder_collection() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         migrate(&c);
@@ -680,7 +680,7 @@ mod tests {
     }
 
     #[test]
-    fn edited_file_tags_reach_every_saved_copy() {
+    fn tag_edit_all_copies() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         migrate(&c);
@@ -722,7 +722,7 @@ mod tests {
     }
 
     #[test]
-    fn a_track_leaves_all_saved_with_its_last_collection_and_tag() {
+    fn remove_from_saved() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         migrate(&c);
@@ -744,7 +744,7 @@ mod tests {
     }
 
     #[test]
-    fn old_collection_folders_join_the_sidebar_ones() {
+    fn old_folders_merged() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         migrate(&c);
@@ -773,7 +773,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_page_is_the_start_of_the_whole_library() {
+    fn first_page() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         migrate(&c);
@@ -796,7 +796,7 @@ mod tests {
     }
 
     #[test]
-    fn tags_and_collections_pick_their_songs() {
+    fn tag_and_collection_filter() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         migrate(&c);

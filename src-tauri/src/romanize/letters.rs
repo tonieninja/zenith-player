@@ -357,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn arabic_letters_are_long_vowels_without_guessing_short_ones() {
+    fn arabic_long_vowels() {
         ar(&[
             ("أنا هنا", "ana hna"),
             ("حبيبي", "hbibi"),
@@ -370,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn arabic_marks_are_used_when_written() {
+    fn arabic_marks() {
         ar(&[
             ("مُحَمَّد", "muhammad"),
             ("كِتَابٌ", "kitabun"),
@@ -382,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn arabic_article_assimilates_only_before_a_marked_sun_letter() {
+    fn arabic_article() {
         ar(&[
             ("الْقَمَر", "al-qamar"),
             ("الشَّمْس", "ash-shams"),
@@ -393,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn arabic_ligatures_digits_and_persian_letters() {
+    fn arabic_ligatures_and_digits() {
         ar(&[
             ("ﻻ ١٢٣ ۴۵۶", "la 123 456"),
             ("پدر چای ژاله گل کیک", "pdr chay zhalh gl kik"),
@@ -401,7 +401,7 @@ mod tests {
     }
 
     #[test]
-    fn greek_pairs_make_one_sound_unless_an_accent_splits_them() {
+    fn greek_pairs() {
         for (text, want) in [
             ("Σ'αγαπώ πολύ", "S'agapo poly"),
             ("Καληνύχτα, ουρανέ μου;", "Kalinychta, ourane mou?"),
@@ -417,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn cyrillic_keeps_case_and_drops_soft_signs() {
+    fn cyrillic_case_and_soft_sign() {
         assert_eq!(cyrillic("Щастя, Київ"), "Shchastya, Kiyiv");
         assert_eq!(cyrillic("Мальчик"), "Malchik");
     }

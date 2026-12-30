@@ -1854,7 +1854,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn last_times_shelves_stay_until_their_source_is_done() {
+    fn cached_shelves_until_loaded() {
         let l = |s: &str| s.chars().map(|c| json!(c.to_string())).collect::<Vec<_>>();
         let run = |copy: &str, offline: bool| {
             let (mut shown, mut next) = (l(copy), Some(Vec::new()));
@@ -1880,7 +1880,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_frame_holds_every_shelf_in_the_window() {
+    fn first_frame_shelves() {
         assert_eq!(above(935.0, 1080.0, true), 2, "karta, przyciski i dwie półki");
         assert_eq!(above(935.0, 1080.0, false), 4);
         assert_eq!(above(935.0 + 1200.0, 1080.0, true), 7, "powrót w głąb strony");
@@ -1888,7 +1888,7 @@ mod tests {
     }
 
     #[test]
-    fn one_font_covers_every_block_of_its_script() {
+    fn script_font() {
         assert_eq!(script('東'), script('京'));
         assert_eq!(script('가'), script('힣'));
         assert_ne!(script('東'), script('ア'));
@@ -1896,7 +1896,7 @@ mod tests {
     }
 
     #[test]
-    fn list_pages_move_by_columns_of_four() {
+    fn page_by_four_columns() {
         let mut r = shelf(10, Some("list"));
         r.fit = 4;
         assert_eq!(r.cols(), 3);
@@ -1909,7 +1909,7 @@ mod tests {
     }
 
     #[test]
-    fn replaced_shelf_keeps_its_columns_and_page() {
+    fn replace_keeps_page() {
         let mut old = shelf(10, None);
         (old.fit, old.start) = (4, 4);
         let mut new = shelf(6, None);
@@ -1921,7 +1921,7 @@ mod tests {
     }
 
     #[test]
-    fn trending_page_holds_three_rows_or_twelve() {
+    fn trending_rows() {
         let mut r = RackData::new(
             TRENDING,
             &json!({ "title": "t", "items": (0..40).map(|i| json!({ "id": i })).collect::<Vec<_>>() }),
@@ -1938,7 +1938,7 @@ mod tests {
     }
 
     #[test]
-    fn guest_chips_open_the_category_page() {
+    fn guest_chips() {
         let chill = innertube::mood_browse_id("chill").unwrap();
         let podcasts = "ggNCSgQIDBADSgQIBxABSgQIBRABSgQIChAB";
         let relax = "ggNCSgQIDBABSgQIBxADSgQIBRABSgQIChAB";
@@ -1949,7 +1949,7 @@ mod tests {
     }
 
     #[test]
-    fn grid_keeps_covers_only_in_range() {
+    fn grid_cover_range() {
         let mut r = shelf(20, Some("grid"));
         r.fit = 5;
         r.range = (5, 10);

@@ -202,7 +202,7 @@ Kopia bez przykładów, testów, listy zmian i platform `android`, `ios`, `orbit
 - `graphics/image/svg.rs`: `ParsedSVG` trzyma ostatnie obrazki ikony, razem do 64×64 pikseli (najwyżej 16 KB). Każda nowa
   strona liczyła od zera te same ikony w tym samym rozmiarze. Pierwszy pas po kliknięciu „Główna” 9,4 → 8,2 ms.
   Kilka rozmiarów, bo przycisk na karcie rośnie sprężyną, a przy dwóch kartach naraz jeden obrazek nie trafiał nigdy.
-  Testy `an_icon_of_the_same_size_is_drawn_once` i `a_growing_icon_is_drawn_once_per_size` w `tests/redraw.rs`.
+  Testy `icon_cached` i `icon_redrawn_per_size` w `tests/redraw.rs`.
 - `properties.rs` (`take`, `give`): zwolnione węzły zależności czekają na następne, do 1024 po 32 B na wątek. Każda klatka
   zapisuje zależności od nowa, a sterta brała na to do 20% pracy wątku okna. Test `a_dropped_node_is_used_again`.
 - `timers.rs`, `activate_expired`: lista zegarów ma od razu miejsce na wszystkie, bo rosła od zera w każdej klatce.
@@ -336,7 +336,7 @@ Pierwsza klatka po powrocie i tak jest pełna.
 
 Slint trzyma najwyżej trzy, a czwarty łączy z najbliższym. Otwarcie odtwarzacza zmienia naraz pozycję w panelu bocznym,
 pasek postępu, przycisk i tytuł źródła tekstu, więc każda klatka rysowała prostokąt na pół okna. `MAX_COUNT` to teraz 8,
-a prostokąty, których suma nic nie dokłada, łączą się od razu (`add_box`, test `small_changes_far_apart_stay_small`).
+a prostokąty, których suma nic nie dokłada, łączą się od razu (`add_box`, test `small_dirty_regions`).
 
 ## Omijanie drzew, w których nic się nie zmieniło (i-slint-core: partial_renderer.rs, item_tree.rs, properties.rs)
 
@@ -373,17 +373,17 @@ odczyt to przydział pamięci i przejście przez wszystkie zmienne.
 
 Slint pomija animację, gdy cel jest ten sam co poprzednio, ale przy pierwszej zmianie poprzedniego nie ma. Każdy świeży
 wiersz listy „przechodził” więc 150 ms z tła przezroczystego w przezroczyste i malował się co klatkę. Teraz nie rusza też
-animacja, której cel równa się obecnej wartości, chyba że sprężyna niesie prędkość. Test: `an_unchanged_value_does_not_animate`.
+animacja, której cel równa się obecnej wartości, chyba że sprężyna niesie prędkość. Test: `same_value_no_animation`.
 
 Skończona animacja zostawała też zależna od zegara, więc w następnej klatce element malował się drugi raz z tą samą wartością.
 Przy przezroczystości całej strony (`fresh`, 0 ms pod zasłoną) było to 1,5 mln pikseli w klatce tuż po otwarciu listy.
-Ostatni krok (`step`) zegara już nie śledzi. Test: `a_finished_animation_is_drawn_once`.
+Ostatni krok (`step`) zegara już nie śledzi. Test: `finished_animation_stops`.
 
 ## Wciśnięcie krótsze niż klik (i-slint-core: animations.rs, window.rs, properties_animations.rs)
 
 Klik trwa ok. 90 ms, animacja przycisku 150 ms. Praca po puszczeniu (7–14 ms) ucinała ją i gubiła 1–2 klatki.
 Animacje zaczęte wciśnięciem trwają najwyżej 60 ms, sprężynowe 40 ms (dobiegają końca ok. 1,4 raza później).
-Test: `a_press_ends_before_the_release`.
+Test: `press_and_release`.
 
 ## Ramka z gradientem (renderer-software: scene.rs, lib.rs, draw_functions.rs)
 

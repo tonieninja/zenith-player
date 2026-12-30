@@ -1675,7 +1675,7 @@ mod tests {
     }
 
     #[test]
-    fn an_album_is_signed_by_the_artist_its_songs_share() {
+    fn shared_album_artist() {
         let rows = |all: &[&str]| all.iter().map(|a| Row::of(&json!({ "artist": a }))).collect::<Vec<_>>();
         assert_eq!(album_artist(&rows(&["Ann & Bob", "Ann", "Ann, Cid"])).as_deref(), Some("Ann"));
         assert_eq!(album_artist(&rows(&["Ann & Bob", "Ann & Bob"])).as_deref(), Some("Ann & Bob"));
@@ -1694,7 +1694,7 @@ mod tests {
     }
 
     #[test]
-    fn network_list_extends_the_kept_one_or_replaces_it() {
+    fn merge_network_list() {
         let list = |names: &str| names.chars().map(|c| row(&c.to_string(), "X", 1.0)).collect::<Vec<_>>();
         let after = |old: &str, new: &str, cut: bool| {
             let mut shown = list(old);
@@ -1712,7 +1712,7 @@ mod tests {
     }
 
     #[test]
-    fn sort_puts_blanks_last_and_filter_ignores_accents() {
+    fn sort_and_filter() {
         let rows = vec![
             row("b", "Beyoncé", 0.0),
             row("a", "X", 200.0),
@@ -1726,7 +1726,7 @@ mod tests {
     }
 
     #[test]
-    fn the_guest_library_moves_one_by_one_and_what_fails_stays() {
+    fn guest_library_move() {
         let (sent, gone) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
         let send = |endpoint: &'static str, body: Value| {
             let ok = !body.to_string().contains("PLb");
@@ -1747,7 +1747,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_or_empty_list_is_not_the_whole_list() {
+    fn partial_list() {
         let t = json!({ "id": "a" });
         assert_eq!(all_items(json!({ "items": [t] })), Some(vec![t.clone()]));
         assert_eq!(all_items(json!({ "items": [t], "cut": true })), None);

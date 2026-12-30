@@ -115,7 +115,7 @@ mod os {
     }
 
     #[test]
-    fn a_router_without_internet_counts_as_offline_and_a_dns_filter_does_not() {
+    fn offline_detection() {
         assert!(off(NONE, || unreachable!()));
         assert!(off(LOCAL, || false) && off(PORTAL, || false));
         assert!(!off(LOCAL, || true));

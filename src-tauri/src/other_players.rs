@@ -354,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn half_of_a_song_counts_once_and_a_replay_counts_again() {
+    fn half_and_replay() {
         let mut h = Heard::default();
         let play: Vec<_> = (0..20)
             .map(|i| song("A", 100.0, i as f64 * 5.0, true))
@@ -365,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn pauses_skips_and_adverts_are_not_listening() {
+    fn not_listening() {
         let mut h = Heard::default();
         let paused: Vec<_> = (0..40).map(|_| song("A", 100.0, 10.0, false)).collect();
         assert_eq!(run(&mut h, &paused), []);

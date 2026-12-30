@@ -210,7 +210,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_profile_moves_next_to_the_exe_without_caches_and_keeps_its_songs() {
+    fn move_profile() {
         let home = std::env::temp_dir().join(format!("zenith-portable-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let old = Dirs {
@@ -293,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn sign_ins_wait_for_their_own_computer() {
+    fn sign_ins_per_computer() {
         let dir = std::env::temp_dir().join(format!("zenith-computers-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

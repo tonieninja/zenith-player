@@ -1040,7 +1040,7 @@ mod tests {
     use crate::lyrics::line;
 
     #[test]
-    fn lyrics_plus_keeps_word_times_only_when_the_letters_match() {
+    fn lyrics_plus_word_times() {
         let words = |text: &str| {
             let data = json!({ "type": "Word", "lyrics": [
                 { "time": 1000, "text": text, "syllabus": [
@@ -1076,7 +1076,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lyrics_plus_turns_millisecond_lines_into_synced_lyrics() {
+    async fn lyrics_plus_millisecond_lines() {
         let (http, urls) = serve(|_| {
             json(
                 200,
@@ -1094,7 +1094,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lyrics_plus_rejects_another_song_and_treats_404_as_nothing() {
+    async fn lyrics_plus_mismatch_and_404() {
         let (http, _) = serve(|_| {
             json(
                 200,
@@ -1113,7 +1113,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lyrics_plus_falls_back_to_the_second_server_without_the_writers_line() {
+    async fn lyrics_plus_second_server() {
         let (http, urls) = serve(|r| {
             if r.url.contains("binimum") {
                 json(404, json!({"error": "not found"}))
@@ -1133,7 +1133,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn boidu_needs_a_duration_and_reads_ttml() {
+    async fn boidu_ttml() {
         let (http, urls) = serve(|_| {
             json(
                 200,
@@ -1154,7 +1154,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn boidu_401_means_not_in_the_database_and_long_lyrics_are_another_song() {
+    async fn boidu_errors() {
         let (http, _) = serve(|_| json(401, json!({"error": "not cached"})));
         assert_eq!(boidu(&http, &q()).await, Ok(None));
         let (http, _) = serve(|_| json(200, json!({"lrc": "[00:10.00]one\n[04:20.00]two"})));
@@ -1162,7 +1162,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unison_asks_by_video_id_first_then_by_name() {
+    async fn unison_query_order() {
         let (http, urls) = serve(|r| {
             if r.url.contains("v=") {
                 json(404, json!({"success": false}))
@@ -1185,7 +1185,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unison_keeps_plain_plain_and_checks_name_searches() {
+    async fn unison_plain() {
         let (http, _) = serve(|_| {
             json(
                 200,
@@ -1218,7 +1218,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn netease_skips_a_match_without_lyrics_and_strips_credits() {
+    async fn netease_credits() {
         let (http, urls) = serve(|r| {
             if r.url.contains("search/get") {
                 assert!(r
@@ -1252,7 +1252,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_first_candidate_still_tries_the_second() {
+    async fn second_candidate() {
         let lrc = "[00:27.39]line one\n[00:30.18]line two";
         let (http, _) = serve(move |r| {
             if r.url.contains("search/get") {
@@ -1342,7 +1342,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn netease_skips_a_cut_of_another_length() {
+    async fn netease_length() {
         let (http, urls) = serve(|_| {
             json(
                 200,
@@ -1354,7 +1354,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn qq_music_looks_up_durations_then_base64_lyrics() {
+    async fn qq_music_lyrics() {
         let (http, _) = serve(|r| {
             if r.url.contains("smartbox") {
                 return json(
@@ -1384,7 +1384,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn kugou_retries_an_empty_search_then_follows_hash_candidate_and_download() {
+    async fn kugou_lyrics() {
         let searches = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let count = searches.clone();
         let (http, _) = serve(move |r| {
@@ -1441,7 +1441,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lrclib_takes_synced_lyrics_of_the_right_length_over_closer_plain_text() {
+    async fn lrclib_synced_over_plain() {
         let (http, _) = lrclib_serve(|_| {
             json!([
                 {"trackName": "Stay With Me (Club Mix)", "artistName": "Miki Matsubara", "duration": 343, "plainLyrics": "plain"},
@@ -1453,7 +1453,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lrclib_takes_word_times_unless_that_entry_has_too_few_lines() {
+    async fn lrclib_word_times() {
         let words = |n: usize| {
             let row = |i: usize| {
                 let ms = (i + 1) * 9000;
@@ -1484,7 +1484,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lrclib_keeps_asking_past_plain_text_when_only_another_query_has_timings() {
+    async fn lrclib_next_query() {
         let (http, urls) = lrclib_serve(|u| {
             if u.starts_with("q=") {
                 json!([{"trackName": "真夜中のドア／Stay With Me", "artistName": "松原みき", "duration": 346, "syncedLyrics": LRC}])
@@ -1503,7 +1503,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lrclib_keeps_plain_text_of_the_right_artist_over_timings_of_another_song() {
+    async fn lrclib_artist_over_timing() {
         let (http, _) = lrclib_serve(|u| {
             if u.contains("artist_name=") {
                 json!([{"trackName": "Stay", "artistName": "Zedd", "duration": 210, "plainLyrics": "plain"}])
@@ -1523,7 +1523,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lrclib_tries_the_title_without_the_mix_note_and_keeps_plain_text() {
+    async fn lrclib_mix_note() {
         let (http, urls) = lrclib_serve(|u| {
             if u.starts_with("track_name=Stay With Me&") {
                 json!([{"trackName": "Stay With Me", "artistName": "Miki Matsubara", "duration": 312, "syncedLyrics": LRC, "plainLyrics": "plain"}])
@@ -1539,7 +1539,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lrclib_reports_the_last_error_when_nothing_matches() {
+    async fn lrclib_last_error() {
         let (http, _) = serve(|_| reply(503, ""));
         assert_eq!(lrclib(&http, &club()).await, Err("LRCLib HTTP 503".into()));
     }
@@ -1563,7 +1563,7 @@ mod tests {
     }
 
     #[test]
-    fn genius_reads_the_preloaded_state_and_the_containers() {
+    fn genius_state() {
         let state = r#"<script>window.__PRELOADED_STATE__ = JSON.parse('{\"songPage\":{\"lyricsData\":{\"body\":{\"html\":\"<p>[Verse]<br>line one<br>line &amp; two<\/p>\",\"children\":[]}}}}');</script>"#;
         assert_eq!(
             genius_page_lyrics(state).unwrap(),
@@ -1583,7 +1583,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn genius_searches_checks_the_match_and_stays_on_genius() {
+    async fn genius_search() {
         let (http, urls) = serve(|r| {
             if r.url.contains("/api/search/song") {
                 assert!(r.url.contains("q=Blinding+Lights+The+Weeknd"));

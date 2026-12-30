@@ -188,7 +188,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_concert_plays_the_best_format_of_each_song_in_order() {
+    fn best_format_in_order() {
         let v = json!({
             "metadata": { "title": "Live", "creator": ["Band", "Other"] },
             "files": [
@@ -239,7 +239,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_name_cannot_leave_its_concert() {
+    fn file_name_traversal() {
         let of = |sid: &str| {
             stream(&Song {
                 sid: sid.into(),

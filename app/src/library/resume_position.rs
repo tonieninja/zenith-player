@@ -62,7 +62,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_list_keeps_its_last_song_and_the_oldest_list_falls_out() {
+    fn oldest_list_evicted() {
         let mut all = Places::new();
         for i in 0..=MAX {
             set(&mut all, &i.to_string(), "a");

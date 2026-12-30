@@ -186,7 +186,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_song_zenith_plays_is_told_apart_from_another() {
+    fn own_song() {
         let f = |title: &str, artist: &str| Found {
             title: title.into(),
             artist: artist.into(),
@@ -207,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn answer_without_a_track_is_no_match() {
+    fn no_match() {
         assert_eq!(found(&json!({ "matches": [], "tagid": "x" })), None);
         let hit = json!({ "track": { "title": " Song ", "subtitle": "Band" } });
         let song = Found {
