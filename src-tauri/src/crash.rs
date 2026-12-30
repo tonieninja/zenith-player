@@ -169,7 +169,6 @@ fn prune(dir: &Path) {
 
 pub fn watch_main(post: impl Fn(Box<dyn FnOnce() + Send>) -> bool + Send + 'static) {
     let tick = Duration::from_secs(5);
-    let limit = Duration::from_secs(10);
     let _ = std::thread::Builder::new()
         .name("zenith-watchdog".into())
         .spawn(move || {
@@ -181,7 +180,7 @@ pub fn watch_main(post: impl Fn(Box<dyn FnOnce() + Send>) -> bool + Send + 'stat
                     post(f)
                 }
             };
-            watch(post, tick, limit, on_hang, on_back)
+            watch(post, tick, on_hang, on_back)
         });
 }
 
@@ -228,10 +227,10 @@ fn on_back(stale: Duration) {
 fn watch(
     post: impl Fn(Box<dyn FnOnce() + Send>) -> bool,
     tick: Duration,
-    limit: Duration,
     hang: impl Fn(Duration),
     back: impl Fn(Duration),
 ) {
+    let limit = tick * 3;
     let start = Instant::now();
     let ms = move || start.elapsed().as_millis() as u64;
     let beat = Arc::new(AtomicU64::new(ms()));
@@ -243,7 +242,7 @@ fn watch(
             return;
         }
         std::thread::sleep(tick);
-        if sent.elapsed() >= limit {
+        if sent.elapsed() >= tick * 2 {
             if hung.is_none() {
                 beat.store(ms(), Ordering::Relaxed);
             }
@@ -929,7 +928,6 @@ mod tests {
         watch(
             post,
             Duration::from_millis(40),
-            Duration::from_millis(130),
             move |_| r1.lock().unwrap().push("hang".into()),
             move |_| r2.lock().unwrap().push("back".into()),
         );
@@ -944,8 +942,22 @@ mod tests {
             std::thread::sleep(Duration::from_millis(60));
             posts.fetch_add(1, Ordering::SeqCst) < 3
         };
-        let (tick, limit) = (Duration::from_millis(40), Duration::from_millis(80));
-        watch(post, tick, limit, |s| panic!("{s:?}"), |_| ());
+        let tick = Duration::from_millis(40);
+        watch(post, tick, |s| panic!("{s:?}"), |_| ());
+    }
+
+    #[test]
+    fn one_missed_round_is_not_hang() {
+        let posts = AtomicUsize::new(0);
+        let post = move |f: Box<dyn FnOnce() + Send>| {
+            let n = posts.fetch_add(1, Ordering::SeqCst);
+            if n != 1 {
+                f();
+            }
+            n < 4
+        };
+        let tick = Duration::from_millis(40);
+        watch(post, tick, |s| panic!("{s:?}"), |_| ());
     }
 
     #[test]
