@@ -2621,7 +2621,11 @@ fn range(id: &str, i: i32) {
         ),
         _ => {
             if let Some(entry) = crate::settings::plugin_options::range(id, i) {
-                applied(entry);
+                if entry == "ambient-glow" {
+                    crate::appearance::repaint()
+                } else {
+                    applied(entry)
+                }
                 rerender();
             }
             return;

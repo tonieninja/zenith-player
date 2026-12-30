@@ -320,7 +320,7 @@ export component SettingsView inherits Rectangle {
                     animate shown { duration: Settings.bare || Theme.veils ? 0ms : Theme.dur(220ms); easing: Theme.ease-out; }
                     opacity: self.shown;
                     head := HorizontalLayout {
-                        opacity: Settings.half ? 0 : 1;
+                        opacity: Settings.left > 0 ? 0 : 1;
                         height: 54px;
                         padding-bottom: 14px;
                         spacing: 16px;
@@ -350,8 +350,8 @@ export component SettingsView inherits Rectangle {
                         }
                     }
                     if root.home: VerticalLayout {
-                        opacity: Settings.half ? 0 : 1;
-                        for p in Settings.picks: VerticalLayout {
+                        for p[i] in Settings.picks: VerticalLayout {
+                            opacity: i + Settings.left > 1 ? 0 : 1;
                             padding-bottom: 12px;
                             Plate {
                                 property <bool> tall: root.main-w < 640px;
@@ -407,10 +407,10 @@ export component SettingsView inherits Rectangle {
                         spacing: 16px;
                         alignment: start;
                         for k in cards.n: VerticalLayout {
-                            opacity: Settings.half && k > 0 ? 0 : 1;
                             width: (root.main-w - (cards.n - 1) * 16px) / cards.n;
                             alignment: start;
-                            for g in Settings.groups: VerticalLayout {
+                            for g[i] in Settings.groups: VerticalLayout {
+                                opacity: min(i, 2) + Settings.left > 2 ? 0 : 1;
                                 if cards.n == 1 || g.col == k: VerticalLayout {
                                     padding-bottom: 16px;
                                     PanelCard {

@@ -395,7 +395,7 @@ mod layers {
             if let (Kind::Swap(_), Some(w)) = (kind, weak.upgrade()) {
                 let s = w.global::<crate::ui::Settings>();
                 s.set_bare(false);
-                s.set_half(false);
+                s.set_left(0);
             }
         });
         Ok(true)
@@ -476,23 +476,25 @@ mod layers {
         }));
         slint::Timer::single_shot(Duration::ZERO, move || {
             let Some(w) = weak.upgrade() else { return };
-            let half = super::quick(&w);
-            let s = w.global::<crate::ui::Settings>();
-            s.set_half(half);
-            s.set_bare(false);
-            let Some(key) = crate::window::native_frame::hwnd_of(&w).map(|h| h.0 as isize) else { return };
-            w.window().request_redraw();
-            let last = move || i_slint_backend_winit::after_frame(key, move || run(id, go(id, rect, kind, k)));
-            if !half {
+            w.global::<crate::ui::Settings>().set_bare(false);
+            let left = if super::quick(&w) { 2 } else { 0 };
+            part(&w, left, Box::new(move || run(id, go(id, rect, kind, k))));
+        });
+    }
+
+    fn part(w: &AppWindow, left: i32, last: Box<dyn FnOnce()>) {
+        w.global::<crate::ui::Settings>().set_left(left);
+        let Some(key) = crate::window::native_frame::hwnd_of(w).map(|h| h.0 as isize) else { return };
+        w.window().request_redraw();
+        let weak = w.as_weak();
+        i_slint_backend_winit::after_frame(key, move || {
+            if left == 0 {
                 return last();
             }
-            i_slint_backend_winit::after_frame(key, move || {
-                slint::Timer::single_shot(Duration::ZERO, move || {
-                    let Some(w) = weak.upgrade() else { return };
-                    w.global::<crate::ui::Settings>().set_half(false);
-                    w.window().request_redraw();
-                    last();
-                });
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                if let Some(w) = weak.upgrade() {
+                    part(&w, left - 1, last);
+                }
             });
         });
     }
