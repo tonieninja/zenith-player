@@ -511,12 +511,20 @@ export component ResultsView inherits Rectangle {
     in property <length> vw;
     in property <length> vh;
     property <bool> any: Results.rows.length > 0;
+    property <int> room;
+    init => { root.room = Results.state == 1 ? 1000 : 0; }
+    Timer {
+        interval: 6ms;
+        running: Results.state == 1 && root.room * 8 < Results.rows.length;
+        triggered => { root.room += 1; }
+    }
     scroll := PageScroll {
         vw: root.vw;
         more: Results.state == 1 && Results.chip > 0 && (root.any || Results.more == 1) ? Results.more : 0;
         pad-bottom: 40px + 120px;
         load-more => { Results.load-more(); }
         if Results.state == 0: ResultSkeleton {
+            init => { root.room = 0; }
             vw: root.vw;
             gutter: scroll.gutter;
         }
@@ -595,19 +603,21 @@ export component ResultsView inherits Rectangle {
         if Results.state == 1: VerticalLayout {
             padding-left: scroll.gutter - 14px;
             padding-right: scroll.gutter - 14px;
-            for r[i] in Results.rows: ResultRow {
-                item: r;
-                place: "search";
-                index: i;
-                count: Results.rows.length;
-                narrow: root.vw <= 1100px;
-                can-pick: true;
-                selecting: Results.picked > 0;
-                pick(ctrl, shift) => { Results.select(i, ctrl, shift); }
-                clicked(play) => { Results.open(i, play); }
-                menu(x, y) => { TrackCtx.open("results", i, 0, x, y); }
-                links: true;
-                link(what) => { TrackCtx.go("results", i, what); }
+            for r[i] in Results.rows: VerticalLayout {
+                if i < root.room * 8: ResultRow {
+                    item: r;
+                    place: "search";
+                    index: i;
+                    count: Results.rows.length;
+                    narrow: root.vw <= 1100px;
+                    can-pick: true;
+                    selecting: Results.picked > 0;
+                    pick(ctrl, shift) => { Results.select(i, ctrl, shift); }
+                    clicked(play) => { Results.open(i, play); }
+                    menu(x, y) => { TrackCtx.open("results", i, 0, x, y); }
+                    links: true;
+                    link(what) => { TrackCtx.go("results", i, what); }
+                }
             }
             if Results.connect: EmptyState {
                 title: "Spotify";

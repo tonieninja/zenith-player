@@ -524,31 +524,37 @@ fn shelves_of(tab: &str, v: &Value) -> Vec<(i32, Value)> {
 
 fn patch(w: &AppWindow, at: usize, list: &[(i32, Value)]) {
     stop_filling();
-    let m = racks();
     for (n, (kind, s)) in list.iter().enumerate() {
-        let i = at + n;
-        let new = RackData::new(*kind, s);
-        let found = ST.with(|st| st.borrow().racks[i..].iter().position(|r| r.title == new.title && r.kind == *kind));
-        let Some(gap) = found else {
-            m.insert(i, row_of(&new));
-            ST.with(|st| st.borrow_mut().racks.insert(i, new));
-            sync(w, i);
-            continue;
-        };
-        ST.with(|st| {
-            let mut st = st.borrow_mut();
-            st.racks.drain(i..i + gap);
-            let r = &mut st.racks[i];
-            (r.items, r.strap, r.more, r.video) = (new.items, new.strap, new.more, new.video);
-            let (total, per) = r.steps();
-            r.start = r.start.min(total.saturating_sub(per));
-        });
-        for _ in 0..gap {
-            m.remove(i);
-        }
-        sync(w, i);
+        patch_rack(w, at + n, *kind, s);
     }
-    let end = at + list.len();
+    cut(at + list.len());
+}
+
+fn patch_rack(w: &AppWindow, i: usize, kind: i32, s: &Value) {
+    let m = racks();
+    let new = RackData::new(kind, s);
+    let found = ST.with(|st| st.borrow().racks[i..].iter().position(|r| r.title == new.title && r.kind == kind));
+    let Some(gap) = found else {
+        m.insert(i, row_of(&new));
+        ST.with(|st| st.borrow_mut().racks.insert(i, new));
+        return sync(w, i);
+    };
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.racks.drain(i..i + gap);
+        let r = &mut st.racks[i];
+        (r.items, r.strap, r.more, r.video) = (new.items, new.strap, new.more, new.video);
+        let (total, per) = r.steps();
+        r.start = r.start.min(total.saturating_sub(per));
+    });
+    for _ in 0..gap {
+        m.remove(i);
+    }
+    sync(w, i);
+}
+
+fn cut(end: usize) {
+    let m = racks();
     ST.with(|st| st.borrow_mut().racks.truncate(end));
     while m.row_count() > end {
         m.remove(end);
@@ -862,8 +868,8 @@ fn script(c: char) -> u32 {
 }
 
 fn fill(w: &AppWindow, at: usize, mut list: Vec<(i32, Value)>) {
-    if ST.with(|st| st.borrow().racks.len()) > at {
-        let hidden = filling();
+    let (there, hidden) = (ST.with(|st| st.borrow().racks.len()) > at, filling());
+    if there && (hidden || list.is_empty()) {
         patch(w, at, &list);
         if hidden {
             crate::veil::view(w);
@@ -874,20 +880,24 @@ fn fill(w: &AppWindow, at: usize, mut list: Vec<(i32, Value)>) {
     let tall = w.window().size().to_logical(w.window().scale_factor()).height;
     let end = crate::veil::page_area(w)[3] + want;
     let seen = above(end, tall, w.global::<Explore>().get_has_hero());
-    let seen = seen.saturating_sub(at).clamp(1, list.len().max(1));
+    let seen = if there { 0 } else { seen.saturating_sub(at).clamp(1, list.len().max(1)) };
     let quick = crate::veil::quick(w);
-    let first = if want == 0.0 && crate::veil::running() { usize::from(!quick) } else { seen };
+    let under = crate::veil::running();
+    let first = if want == 0.0 && (quick || under) { usize::from(!quick).min(seen) } else { seen };
     let mut late = list.split_off(first.min(list.len())).into_iter();
-    patch(w, at, &list);
+    match there {
+        true => stop_filling(),
+        false => patch(w, at, &list),
+    }
     if late.len() == 0 {
         return;
     }
     ST.with(|st| {
         let mut st = st.borrow_mut();
-        (st.unseen, st.veiled) = (seen - first, seen > first);
+        (st.unseen, st.veiled) = (seen - first, under && seen > first);
     });
     HERO_NEXT.set(false);
-    let (mut shot, mut half) = (None, false);
+    let (mut shot, mut half, mut i) = (None, false, at);
     let next = move || {
         let mut open = false;
         with_window(|w| {
@@ -908,8 +918,16 @@ fn fill(w: &AppWindow, at: usize, mut list: Vec<(i32, Value)>) {
                         return;
                     }
                     let Some((kind, s)) = late.next() else { return };
-                    half = quick && matches!(kind, LIST | TRENDING);
-                    push_rack(w, RackData { half, ..RackData::new(kind, &s) });
+                    if there {
+                        patch_rack(w, i, kind, &s);
+                        i += 1;
+                        if late.len() == 0 {
+                            cut(i);
+                        }
+                    } else {
+                        half = quick && matches!(kind, LIST | TRENDING);
+                        push_rack(w, RackData { half, ..RackData::new(kind, &s) });
+                    }
                 }
                 #[cfg(windows)]
                 BUSY.set(crate::chrome::hwnd_of(w).filter(|_| quick).map(|h| h.0 as isize));
@@ -1286,6 +1304,7 @@ fn load_charts(w: &AppWindow) {
         st.gen += 1;
         st.pending.clear();
     });
+    zp::rt::spawn_blocking(|| crate::icu::country("US", &lang()));
     fetch(&entry, true, innertube::charts_native(country), show_charts);
 }
 

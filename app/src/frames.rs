@@ -243,6 +243,18 @@ pub fn start(w: &AppWindow) {
             step("away-player", 1500, |w| go(w, "player"));
             return ui(Box::new(write));
         }
+        if let Ok(pages) = std::env::var("ZENITH_FRAMES_PAGES") {
+            for page in pages.split(',').map(String::from) {
+                ui(Box::new(move |w| {
+                    mark(&page);
+                    go(w, &page);
+                }));
+                wait(1500);
+                ui(Box::new(|_| mark("")));
+                wait(400);
+            }
+            return ui(Box::new(write));
+        }
         rest("home-idle", 5000);
         roll("home-scroll", -100.0, 30);
         ui(Box::new(|_| mark("home-hover")));

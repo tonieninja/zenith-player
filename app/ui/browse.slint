@@ -630,10 +630,18 @@ component ArtistSkeleton inherits Rectangle {
 export component BrowseView inherits Rectangle {
     in property <length> vw;
     in property <length> vh;
+    property <int> room;
+    init => { root.room = Browse.state == 1 ? 1000 : 0; }
+    Timer {
+        interval: 6ms;
+        running: Browse.state == 1 && root.room <= Browse.sections.length;
+        triggered => { root.room += 1; }
+    }
     scroll := PageScroll {
         vw: root.vw;
         pad-bottom: 40px + 80px;
         if Browse.state == 0 && Browse.artist: VerticalLayout {
+            init => { root.room = 0; }
             padding-top: 16px;
             ArtistSkeleton {
                 vw: root.vw;
@@ -642,6 +650,7 @@ export component BrowseView inherits Rectangle {
             }
         }
         if Browse.state == 0 && !Browse.artist: FeedSkeleton {
+            init => { root.room = 2; }
             variant: "grid";
             gutter: scroll.gutter;
         }
@@ -665,7 +674,7 @@ export component BrowseView inherits Rectangle {
                     vh: root.vh;
                 }
             }
-            if Browse.top.length > 0: Rectangle {
+            if Browse.top.length > 0 && root.room > 0: Rectangle {
                 height: top-col.preferred-height;
                 opacity: top-ap.e;
                 top-ap := Appear { }
@@ -715,7 +724,7 @@ export component BrowseView inherits Rectangle {
         }
         if Browse.state == 1: VerticalLayout {
             for s[i] in Browse.sections: VerticalLayout {
-                if s.list: ListShelf {
+                if s.list && root.room > i + 1: ListShelf {
                     shelf: s.shelf;
                     rows: s.songs;
                     cols: s.cols;
@@ -728,7 +737,7 @@ export component BrowseView inherits Rectangle {
                     menu(i, j, x, y) => { TrackCtx.open("browse", i, j, x, y); }
                     more-of(i) => { Browse.more-of(i); }
                 }
-                if !s.grid && !s.list: ShelfView {
+                if !s.grid && !s.list && root.room > i + 1: ShelfView {
                     can-hide: false;
                     reach(i, on) => { Browse.reach(i, on); }
                     shelf: s.shelf;
@@ -741,7 +750,7 @@ export component BrowseView inherits Rectangle {
                     menu(i, j, x, y) => { TrackCtx.open("browse", i, j, x, y); }
                     more-of(i) => { Browse.more-of(i); }
                 }
-                if s.grid: GridShelf {
+                if s.grid && root.room > i + 1: GridShelf {
                     section: s;
                     index: i;
                     gutter: scroll.gutter;

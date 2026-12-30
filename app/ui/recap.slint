@@ -267,6 +267,12 @@ component HourChart inherits Rectangle {
 
 export component RecapView inherits Rectangle {
     in property <length> vw;
+    property <int> room;
+    Timer {
+        interval: 6ms;
+        running: Recap.state == 1 && root.room < 5;
+        triggered => { root.room += 1; }
+    }
     scroll := PageScroll {
         vw: root.vw;
         property <length> w: self.inner - 2 * self.gutter;
@@ -305,6 +311,7 @@ export component RecapView inherits Rectangle {
                 }
             }
             if Recap.state == 0: Text {
+                init => { root.room = 0; }
                 text: Tr.get("recapLoading", Tr.rev);
                 font-size: 16px;
                 color: Theme.text-muted;
@@ -385,7 +392,7 @@ export component RecapView inherits Rectangle {
                         }
                     }
                 }
-                Panel {
+                if root.room > 0: Panel {
                     VerticalLayout {
                         padding: 17px;
                         PanelTitle { text: Tr.get("recapCalendar", Tr.rev); }
@@ -393,7 +400,7 @@ export component RecapView inherits Rectangle {
                         DayGrid { }
                     }
                 }
-                columns := GridLayout {
+                if root.room > 1: columns := GridLayout {
                     property <bool> two: scroll.w >= 572px;
                     property <length> cell: two ? (scroll.w - 12px) / 2 : scroll.w;
                     spacing: 12px;
@@ -415,13 +422,13 @@ export component RecapView inherits Rectangle {
                         clicked(i) => { Recap.play(i); }
                     }
                 }
-                if Recap.albums.length > 0: RecapList {
+                if Recap.albums.length > 0 && root.room > 2: RecapList {
                     title: Tr.get("recapTopAlbums", Tr.rev);
                     rows: Recap.albums;
                     track: true;
                     clicked(i) => { Recap.album(i); }
                 }
-                Panel {
+                if root.room > 3: Panel {
                     VerticalLayout {
                         padding: 17px;
                         PanelTitle { text: Tr.get("recapHours", Tr.rev); }
@@ -429,7 +436,7 @@ export component RecapView inherits Rectangle {
                         HourChart { }
                     }
                 }
-                Panel {
+                if root.room > 4: Panel {
                     VerticalLayout {
                         padding: 17px;
                         PanelTitle { text: Tr.get("recapWeekdays", Tr.rev); }
