@@ -16,7 +16,7 @@ The other reason is your graphics card. If it can’t keep up, Zenith loads the 
 
 ## What does my computer need?
 
-A graphics card that decodes VP9 or AV1, the two formats YouTube uses above 1080p. The card does the decoding, so the processor has little to do. I tested it on a Radeon RX 6600 XT, and I haven’t been able to try Intel or NVIDIA cards yet. If it goes wrong on yours, [open an issue](https://github.com/tonieninja/zenith-player/issues).
+A graphics card that decodes VP9 or AV1, the two formats YouTube uses above 1080p. Zenith asks the card which of them it knows and loads that one, so there’s nothing to set. With neither, you still get 1080p in H.264. The card does the decoding, so the processor has little to do. I tested it on a Radeon RX 6600 XT, and I haven’t been able to try Intel or NVIDIA cards yet. If it goes wrong on yours, [open an issue](https://github.com/tonieninja/zenith-player/issues).
 
 ## How much memory does it take?
 

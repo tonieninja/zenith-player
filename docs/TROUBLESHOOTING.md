@@ -50,6 +50,11 @@ pick the one you use in YouTube Music.
 The builds aren't signed yet. On Windows click More info → Run anyway. On macOS open Zenith once, then go to
 System Settings → Privacy & Security → Open Anyway.
 
+If the message says Smart App Control and there's no Run anyway button, Windows 11 is set to refuse every app it doesn't
+know, and it has no exception for a single one. You can only turn it off as a whole, in Windows Security → App & browser
+control → Smart App Control. On older builds of Windows 11 it can't be turned on again without a reset, so I wouldn't do
+that for a music player. Wait for a signed Zenith, or use it on another computer.
+
 ### The icon next to the clock is missing on Windows
 
 With User Account Control turned off, _Run Zenith_ at the end of the 5.0.0 installer starts it with fewer rights than the
@@ -178,8 +183,10 @@ profile like the installed version. The same goes for an .exe in a OneDrive fold
 your library and the songs you play would keep uploading. To have the data there anyway, make an empty `Zenith data`
 folder next to the .exe before you start it.
 
-Autostart, `zenith://` links, notifications and the firewall rule for the phone
-remote are kept by Windows itself in both versions.
+Autostart, `zenith://` links and the firewall rule for the phone remote are kept by Windows itself in both versions, and
+you turn each of them on yourself. While the portable version runs, it also has an entry for notifications and the list
+under a right click on the taskbar icon. Both go away when you quit it. If Zenith didn't close normally, they stay until
+the next time you quit.
 
 ## Reporting a problem
 

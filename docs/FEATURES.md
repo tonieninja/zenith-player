@@ -127,7 +127,8 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 - Your own font, interface size (Ctrl and +/-) and app icon, and a see-through window (Mica or Acrylic) on Windows 11
 - The music video in place of the cover, or just a short silent loop from it, and a full screen view (F11) with the
   lyrics, a clock, the next song near the end and bars that move with the music. It starts in 360p, you can go up to
-  720p, and on Windows to 1080p, 1440p, 4K and 8K, decoded by the graphics card
+  720p, and on Windows to 1080p, 1440p, 4K and 8K. Zenith asks the graphics card which formats it decodes and picks the
+  video to match
 - A window that fits half of a small laptop screen. On Windows it takes your text size and high contrast on the
   first start
 
