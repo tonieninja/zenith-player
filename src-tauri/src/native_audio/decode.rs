@@ -1188,7 +1188,7 @@ impl Session {
                 self.quiet = 0;
             }
         }
-        if NORM_ON.load(Ordering::Relaxed) {
+        if NORM_ON.load(Ordering::Relaxed) && !out.measured.load(Ordering::Relaxed) {
             levels.extend(self.loud.feed(src));
         }
         self.staged.clear();
@@ -1300,7 +1300,7 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
                 Err(_) => return,
             }
         } else if s.as_ref().is_some_and(|s| !s.eof) && out.playing.load(Ordering::Relaxed) {
-            match rx.recv_timeout(Duration::from_millis(500)) {
+            match rx.recv_timeout(Duration::from_secs(1)) {
                 Ok(c) => Some(c),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(_) => return,
@@ -2007,7 +2007,12 @@ mod tests {
         let mut s = Session::open(fixture("tone.m4a"), 1, 0, 1.0, 48000).unwrap();
         let mut lv = Vec::new();
         while s.step(&out, &mut lv).unwrap() {}
+        out.measured.store(true, Ordering::SeqCst);
+        let mut s = Session::open(fixture("tone.m4a"), 1, 0, 1.0, 48000).unwrap();
+        let mut more = Vec::new();
+        while s.step(&out, &mut more).unwrap() {}
         NORM_ON.store(false, Ordering::SeqCst);
+        assert!(more.is_empty());
         assert!(lv.len() >= 6, "{}", lv.len());
         assert!((lv[3] + 30.1).abs() < 0.5, "{}", lv[3]);
     }

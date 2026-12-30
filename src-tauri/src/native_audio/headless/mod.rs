@@ -139,7 +139,7 @@ pub fn began() {
         h.prefetched_for = None;
     });
     save_state();
-    now_playing(true);
+    now_playing();
     let (resume, i) = h(|h| (h.plan["playing"].as_bool().unwrap_or(false), index(&h.plan)));
     let s = snapshot();
     let rate = with(|st| st.rate).unwrap_or(1.0).max(0.1);
@@ -251,28 +251,12 @@ async fn heard(id: &str, any: bool) -> Option<String> {
 fn mark_started(id: &str, i: usize, listened: f64) {
     let i = h(|h| place_of(&h.plan, id, i).unwrap_or_else(|| index(&h.plan)));
     if !is_headless() {
-        let (track, offset) = h(|h| {
+        h(|h| {
             h.plan["index"] = Value::from(i as u64);
             h.fade_started_for = None;
             h.prefetched_for = None;
             h.tail = None;
-            (
-                h.plan["queue"][i].clone(),
-                h.plan["offset"].as_u64().unwrap_or(0),
-            )
         });
-        if engine().is_some() {
-            let s = snapshot();
-            let rate = with(|st| st.rate).unwrap_or(1.0);
-            crate::host::emit(
-                "zenith-headless-now",
-                serde_json::json!({ "track": track, "t": s.t, "d": s.d, "playing": !s.paused, "rate": rate }),
-            );
-            crate::host::emit(
-                "zaudio-advanced",
-                serde_json::json!({ "index": offset + i as u64, "track": track }),
-            );
-        }
         return;
     }
     crate::diag::log(format!("[zaudio] headless: started queue index {i}"));
@@ -752,7 +736,6 @@ pub fn on_tick(s: &Snapshot) {
         save_place(s.t);
     }
     if is_headless() {
-        now_playing(false);
         super::decks::set_sleepy(plugins::sleep_fade());
         match plugins::tick(s) {
             Some(plugins::Act::Seek(t)) => return seek_to(t),
@@ -1031,7 +1014,7 @@ pub fn on_ended() {
         run_cmd(Cmd::Seek { t: 0.0 });
         crate::rt::spawn(async {
             let _ = play().await;
-            now_playing(true);
+            now_playing();
         });
         return;
     }
@@ -1135,7 +1118,7 @@ pub fn action(action: &str) {
                 set_volume(last);
             } else {
                 run_cmd(Cmd::Muted { m: !m });
-                now_playing(true);
+                now_playing();
             }
         }
         _ => {
@@ -1193,7 +1176,7 @@ fn set_volume(v: f64) {
         run_cmd(Cmd::Muted { m: false });
     }
     media_meta(!snapshot().paused);
-    now_playing(true);
+    now_playing();
 }
 
 pub fn play_queue(queue: Vec<Value>, i: usize, from: Option<&str>) {

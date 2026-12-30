@@ -206,6 +206,7 @@ pub(super) fn load_deck(d: &mut Deck, url: &str, src: Src, rate: f64, lead: bool
     d.norm = known.map_or(1.0, |db| norm_level().youtube_pregain(db));
     d.loud_sum = 0.0;
     d.loud_n = if known.is_some() { dsp::NORM_BLOCKS } else { 0 };
+    d.out.measured.store(false, Ordering::SeqCst);
     d.src = url.to_string();
     d.buf = Some(src.buf.clone());
     let epoch = d.out.queue().epoch;
@@ -320,6 +321,9 @@ pub(super) fn on_deck_event(i: usize, gen: u64, ev: DeckEv) {
                         d.norm = 10f64.powf(next / 20.0);
                         norm_changed = true;
                     }
+                }
+                if d.loud_n >= dsp::NORM_BLOCKS {
+                    d.out.measured.store(true, Ordering::SeqCst);
                 }
             }
             DeckEv::Error(msg) => {

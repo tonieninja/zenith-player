@@ -133,6 +133,7 @@ pub struct DeckOut {
     pos: AtomicU64,
     pub starved: AtomicBool,
     pub drained: AtomicBool,
+    pub measured: AtomicBool,
     pub armed: AtomicBool,
     key: AtomicU64,
     heard: AtomicU64,

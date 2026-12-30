@@ -21,18 +21,6 @@ pub fn remote_state() -> Value {
     v
 }
 
-pub(super) fn shown_volume() -> f64 {
-    let (v, muted) = match crate::cast::live() {
-        Some(c) => (c.volume, c.muted),
-        None => with(|st| (st.master, st.muted)).unwrap_or((0.8, false)),
-    };
-    if muted {
-        0.0
-    } else {
-        v
-    }
-}
-
 pub fn handoff_view(next: usize) -> Option<Value> {
     let (track, rest) = h(|h| {
         let q = h.plan["queue"].as_array()?;
@@ -143,6 +131,7 @@ pub fn api_command(c: &Value) -> bool {
         "addTrack" | "playNextTrack" => insert_track(&c["track"], c["cmd"] == "playNextTrack"),
         _ => return false,
     }
+    now_playing();
     true
 }
 

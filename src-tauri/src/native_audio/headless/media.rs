@@ -1,14 +1,5 @@
 use super::*;
 
-pub(super) static LAST_NOW_MS: AtomicU64 = AtomicU64::new(0);
-
-pub(super) fn unix_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 pub fn playing_now() -> Option<(String, String)> {
     let s = snapshot();
     if !s.has_source || s.paused {
@@ -21,31 +12,10 @@ pub fn playing_now() -> Option<(String, String)> {
     ))
 }
 
-pub fn now_playing(force: bool) {
-    if !is_headless() {
-        return;
+pub fn now_playing() {
+    if is_headless() {
+        crate::host::emit("zenith-track", Value::Null);
     }
-    let now = unix_ms();
-    if !force && now.saturating_sub(LAST_NOW_MS.load(Ordering::SeqCst)) < 5000 {
-        return;
-    }
-    if engine().is_none() {
-        return;
-    }
-    let track = h(|h| h.plan["queue"][index(&h.plan)].clone());
-    if !track.is_object() {
-        return;
-    }
-    LAST_NOW_MS.store(now, Ordering::SeqCst);
-    let s = shown_snapshot();
-    let rate = with(|st| st.rate).unwrap_or(1.0);
-    crate::host::emit(
-        "zenith-headless-now",
-        serde_json::json!({
-            "track": track, "t": shown_position(&s), "d": s.d, "playing": !s.paused, "rate": rate,
-            "volume": shown_volume(),
-        }),
-    );
 }
 
 pub fn now_line() -> String {
@@ -77,7 +47,7 @@ pub(super) fn announce(playing: bool) {
     plugins::play_state(playing);
     discord_presence(playing);
     media_meta(playing);
-    now_playing(true);
+    now_playing();
 }
 
 pub fn live_title(id: &str, title: &str) {
