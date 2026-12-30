@@ -115,14 +115,14 @@ pub(super) fn draw_texture_line(
             && alpha == 0xff
             && has_contiguous_path(format, colorize);
         // Zenith: skalowany obraz próbkowany dwuliniowo jak w przeglądarce, najbliższy sąsiad szarpał animacje skali
-        let smooth = (delta.0.abs() != 256 || dy.0 != 256)
-            && colorize.alpha() == 0
+        let picture = colorize.alpha() == 0
             && matches!(
                 format,
                 TexturePixelFormat::Rgb
                     | TexturePixelFormat::Rgba
                     | TexturePixelFormat::RgbaPremultiplied
             );
+        let smooth = picture && (delta.0.abs() != 256 || dy.0 != 256);
         let (y0, y1, fy) = {
             let (h, d) = (source_size.height, dy.0);
             let y = ((row.0 % (h << 8)) + d / 2 - 128).clamp(0, (h - 1) << 8);
@@ -156,6 +156,18 @@ pub(super) fn draw_texture_line(
                     format,
                     &data[(row_offset + pos.truncate() as usize) * bpp..][..(end - begin) * bpp],
                 );
+            } else if picture && delta == Fixed::from_integer(1) {
+                let out = &mut line_buffer[begin..end];
+                let src = &data[(row_offset + pos.truncate() as usize) * bpp..][..out.len() * bpp];
+                match format {
+                    TexturePixelFormat::Rgb => {
+                        fade_line(out, src, alpha, |[r, g, b]| argb(u32::from_le_bytes([r, g, b, 255])))
+                    }
+                    TexturePixelFormat::Rgba => {
+                        fade_line(out, src, alpha, |p| premultiplied_argb(u32::from_le_bytes(p)))
+                    }
+                    _ => fade_line(out, src, alpha, |p| argb(u32::from_le_bytes(p))),
+                }
             } else {
                 fetch_blend_pixel(
                     &mut line_buffer[begin..end],
@@ -828,6 +840,48 @@ fn smooth_line_avx2<const BPP: usize, T: TargetPixel>(
 }
 
 const N: usize = 32;
+
+/// Zenith: obraz 1:1 w trakcie rozjaśniania, np. okładka; po jednym pikselu trwał cztery razy dłużej.
+#[allow(unsafe_code)]
+fn fade_line<const BPP: usize, T: TargetPixel>(
+    out: &mut [T],
+    src: &[u8],
+    alpha: u8,
+    read: impl Fn([u8; BPP]) -> u32,
+) {
+    #[cfg(all(target_arch = "x86_64", feature = "std"))]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        // SAFETY: procesor ma AVX2
+        return unsafe { fade_line_avx2(out, src, alpha, read) };
+    }
+    fade_pixels(out, src, alpha, read)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+fn fade_line_avx2<const BPP: usize, T: TargetPixel>(
+    out: &mut [T],
+    src: &[u8],
+    alpha: u8,
+    read: impl Fn([u8; BPP]) -> u32,
+) {
+    fade_pixels(out, src, alpha, read)
+}
+
+#[inline(always)]
+fn fade_pixels<const BPP: usize, T: TargetPixel>(
+    out: &mut [T],
+    src: &[u8],
+    alpha: u8,
+    read: impl Fn([u8; BPP]) -> u32,
+) {
+    let mut over = [0; N];
+    for (out, src) in out.chunks_mut(N).zip(src.as_chunks::<BPP>().0.chunks(N)) {
+        over.iter_mut().zip(src).for_each(|(c, p)| *c = read(*p));
+        over.iter_mut().for_each(|c| *c = fade_argb(*c, alpha as u32));
+        T::blend_over(out, &over[..out.len()]);
+    }
+}
 
 /// Zenith: cztery piksele RGB i ich prawi sąsiedzi z obu wierszy, wybrani z jednego odczytu na wiersz.
 ///
@@ -2857,6 +2911,41 @@ fn smooth_line_matches_every_pixel() {
                 let near = [near(0, 0), near(1, 0), near(0, 1), near(1, 1)];
                 let color = u32::from_be_bytes([out.alpha, out.red, out.green, out.blue]);
                 assert_eq!(color, fade_argb(bilinear(near, (at & 255) as u32, 77), 200), "{width} {x} {step} {i}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fading_picture_matches_every_pixel() {
+    let data: [u8; 40 * 4] = core::array::from_fn(|i| (i * 7919 >> 3) as u8);
+    for (format, bpp) in [(TexturePixelFormat::Rgb, 3), (TexturePixelFormat::Rgba, 4)] {
+        for alpha in [1, 120, 254] {
+            let texture = super::SceneTexture {
+                data: &data[..40 * bpp],
+                format,
+                pixel_stride: 40,
+                extra: super::SceneTextureExtra {
+                    colorize: Color::default(),
+                    alpha,
+                    rotation: Default::default(),
+                    dx: Fixed::from_integer(1),
+                    dy: Fixed::from_integer(1),
+                    off_x: Fixed::default(),
+                    off_y: Fixed::default(),
+                },
+            };
+            let span = PhysicalRect::from_size(euclid::size2(40, 1));
+            let under = Rgb8Pixel { r: 200, g: 90, b: 10 };
+            let mut fast = [under; 40];
+            draw_texture_line(&span, PhysicalLength::new(0), &texture, &mut fast, 0, 0);
+            for (p, out) in data.chunks(bpp).zip(fast) {
+                let a = if bpp == 4 { (p[3] as u32 * alpha as u32 / 255) as u8 } else { alpha };
+                let mut slow = under;
+                slow.blend(PremultipliedRgbaColor::premultiply(Color::from_argb_u8(a, p[0], p[1], p[2])));
+                for (x, y) in [(slow.r, out.r), (slow.g, out.g), (slow.b, out.b)] {
+                    assert!(x.abs_diff(y) <= 2, "{format:?} {alpha}: {slow:?} {out:?}");
+                }
             }
         }
     }

@@ -307,6 +307,8 @@ i pikseli okna nie da się po prostu przesunąć. Teraz ruszająca się treść 
 - `blend_argb_over` (SSE2): cztery piksele warstwy naraz, puste i kryjące bez liczenia. Test `blending_a_layer_matches_the_pixels`.
 - `blend_ramp` i `blend_argb_ramp` (AVX2): gradient po osiem pikseli naraz zamiast po jednym. Tło karty i strony to zwykle
   gradient, więc przy ruchu myszy zajmował 12% malowania. Test `a_ramp_drawn_at_once_matches_the_pixels`.
+- `fade_line` (AVX2): obraz bez skalowania w trakcie rozjaśniania po 32 piksele naraz, ok. cztery razy szybciej niż po
+  jednym. Test `a_fading_picture_matches_every_pixel`.
 
 Gładzik i palec też przesuwają o całe piksele: ułamek czeka w `leftover` na następny ruch (`flickable.rs`, `scroll_move`,
 test `small_moves_add_up_to_whole_pixels`). Przesunięcie o ułamek piksela (rozpęd po puszczeniu palca), obrót, ruch
