@@ -457,10 +457,14 @@ mod layers {
         run(id, V.with(|v| {
             let v = &mut v.borrow_mut().1;
             let Some(v) = v.iter_mut().find(|x| x.id == id) else { return Ok(()) };
-            let bare = for_veil(v.owner)?.shot(v.owner, &v.group, rect)?;
+            let comp = for_veil(v.owner)?;
+            let bare = comp.shot(v.owner, &v.group, rect)?;
             bare.place(rect[0] as f32, rect[1] as f32)?;
             v.nodes.push(bare);
-            Ok(())
+            let ease = Ease::Css(0.25, 0.1, 0.25, 1.0);
+            v.nodes[0].fade(&comp.motion(&[Step { at: 0.0, secs: time::CLEAR, from: 1.0, to: 0.0, ease }])?)?;
+            v.until = Instant::now();
+            comp.commit()
         }));
         slint::Timer::single_shot(Duration::ZERO, move || {
             let Some(w) = weak.upgrade() else { return };
@@ -535,8 +539,8 @@ mod layers {
                     let top = comp.group_over(&v.group, bare)?;
                     let new = comp.shot(v.owner, &top, rect)?;
                     new.place(x0, rect[1] as f32)?;
-                    v.nodes[0].fade(&step(time::CLEAR, 1.0, 0.0, soft)?)?;
-                    let (at, dy) = (time::CLEAR / 2.0, (dy * k).round());
+                    let at = (time::CLEAR / 2.0 - v.until.elapsed().as_secs_f64()).max(0.0);
+                    let dy = (dy * k).round();
                     let late = |secs: f64, from: f32, to: f32, ease: Ease| {
                         let wait = Step { at: 0.0, secs: at, from, to: from, ease: Ease::Linear };
                         comp.motion(&[wait, Step { at, secs, from, to, ease }])
