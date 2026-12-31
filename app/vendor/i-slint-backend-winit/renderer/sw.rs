@@ -206,9 +206,14 @@ impl super::WinitCompatibleRenderer for WinitSoftwareRenderer {
             .resize(width, height)
             .map_err(|e| format!("Error resizing softbuffer surface: {e}"))?;
 
-        let mut target_buffer = surface
-            .buffer_mut()
-            .map_err(|e| format!("Error retrieving softbuffer rendering buffer: {e}"))?;
+        let mut target_buffer = match surface.buffer_mut() {
+            Ok(buffer) => buffer,
+            // Zenith: bufor trzyma jeszcze kompozytor, klatka pójdzie w następnym obiegu
+            Err(softbuffer::SoftBufferError::PlatformError(Some(why), None)) if why == "buffer busy" => {
+                return Ok(DrawOutcome::Skipped);
+            }
+            Err(e) => return Err(format!("Error retrieving softbuffer rendering buffer: {e}").into()),
+        };
 
         let age = target_buffer.age();
         self.renderer.set_repaint_buffer_type(match age {

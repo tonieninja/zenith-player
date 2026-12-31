@@ -79,7 +79,8 @@ warns when there's a newer wry, Slint or QuickJS. `cargo update` won't mention t
   and sizes. Most icons are from [Lucide](https://lucide.dev); a `-thick` one has a 2.25 stroke instead of 2.
 - `app/src/locale/*.tsv`: country names, dates and "3 days ago" in every language, taken from Unicode CLDR by
   `node scripts/locale-tables.mjs`.
-- `app/vendor`: changed copies of Slint's core, compiler, software renderer and winit backend, described in `PATCHES.md`.
+- `app/vendor`: changed copies of Slint's core, compiler, software renderer and winit backend, of winit and of
+  softbuffer, described in `PATCHES.md`.
 - `src-tauri/src/native_audio`: the audio engine (decoding, crossfade, EQ, limiter, output). `headless` in it owns the
   queue, not the window.
 - `src-tauri/src/innertube`: YouTube Music pages and the Google session.

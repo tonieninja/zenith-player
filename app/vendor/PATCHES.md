@@ -398,6 +398,11 @@ klawisze, wyniki wyszukiwania, otwarcie mini.
 Sprężyna kończy się 0,04 jednostki od celu, najdalej 0,5% drogi. Slint czekał do 0,1%, więc powiększenie okładki o 7%
 malowało się jeszcze ok. 100 ms po ostatnim widocznym kroku. Ruch o 40 px i więcej kończy się jak w Slincie.
 
+## Bufor trzymany przez kompozytor (softbuffer: wayland/mod.rs, renderer/sw.rs)
+
+softbuffer czeka na `wl_buffer.release` bez limitu i stoi z nim całe okno: CachyOS, 5.2.0, 15–20 s po starcie. Teraz
+czeka 50 ms, a klatka idzie w następnym obiegu (`DrawOutcome::Skipped`). Test: `scripts/wayland-smoke.sh`.
+
 ## Ramka z gradientem (renderer-software: scene.rs, lib.rs, draw_functions.rs)
 
 Pionowy gradient z trzech barw (0, 50 i 100%) na ramce zaokrąglonego prostokąta, dla krawędzi szkła w Clear Glass. Slint
