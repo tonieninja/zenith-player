@@ -29,7 +29,7 @@ Yes, renamed in December 2026. Some files and the command still use the old name
 
 ## Which one takes less memory?
 
-Zenith 5.1.0: 7 to 10 MB. Aeri 0.5.1: 36 MB, down from 80 MB in 0.5.0. Same Windows 11 computer, same song, lyrics on screen, 28 December 2026. Aeri’s README says 27 to 40 MB.
+Zenith 5.2.1: 9 to 10 MB. Aeri 0.5.2: 36 MB, down from 80 MB in 0.5.0. Same Windows 11 computer, same song, lyrics on screen, 31 December 2026. Aeri’s README says 27 to 40 MB.
 
 ## Can I move from Aeri to Zenith?
 

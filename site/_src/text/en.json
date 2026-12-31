@@ -334,7 +334,7 @@
       [
         "Memory with a song playing",
         "about {ram} MB",
-        "about 36 MB in 0.5.1, measured the same way. Its authors say 27 to 40 MB",
+        "about 36 MB in 0.5.2, measured the same way. Its authors say 27 to 40 MB",
         "about 125 MB in 2.0.1, measured the same way",
         "about 515 MB, measured the same way"
       ],
@@ -428,10 +428,7 @@
         "If you want lots of themes shared by other people, or a listening room where guests add songs."
       ],
       ["limusic", "If you also use Android and want to move music between phone and computer."],
-      [
-        "Zenith",
-        "Low memory use, a phone remote, sound correction for your headphones."
-      ]
+      ["Zenith", "Low memory use, a phone remote, sound correction for your headphones."]
     ],
     "jak": "How memory was measured",
     "blad": "Wrong or out of date? <a>Open an issue</a>, I’ll fix it."
