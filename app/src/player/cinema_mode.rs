@@ -82,8 +82,12 @@ fn set(w: &AppWindow, on: bool) {
     #[cfg(windows)]
     {
         use i_slint_backend_winit::WinitWindowAccessor;
-        use winit::platform::windows::WindowExtWindows;
-        w.window().with_winit_window(|ww| ww.set_undecorated_shadow(!on));
+        use winit::platform::windows::{CornerPreference, WindowExtWindows};
+        w.window().with_winit_window(|ww| {
+            ww.set_undecorated_shadow(!on);
+            // zaokrąglone okno ma w Windows 11 ramkę i puste rogi także na pełnym ekranie
+            ww.set_corner_preference(if on { CornerPreference::DoNotRound } else { CornerPreference::Round });
+        });
     }
     w.window().set_fullscreen(on);
     #[cfg(windows)]
