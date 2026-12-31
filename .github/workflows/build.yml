@@ -213,6 +213,9 @@ jobs:
         with: { name: 'bundle-linux-appimage-${{ matrix.arch }}', path: dl }
       - name: start AppImage (${{ matrix.arch }}) on ${{ matrix.image }}
         run: bash scripts/appimage-smoke.sh dl/appimage/*.AppImage
+      - name: slow Wayland compositor
+        if: matrix.image == 'ubuntu:24.04'
+        run: bash scripts/wayland-smoke.sh dl/appimage/*.AppImage
 
   macos-build:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
