@@ -615,8 +615,8 @@ export component PickGrid inherits Rectangle {
     property <length> cell-h: root.dot ? root.min-w : root.bare ? 48px : root.art-h + 6px + Theme.lh(12.5px);
     property <int> rows: ceil(root.n / root.cols);
     height: root.n == 0 ? 0 : root.rows * root.cell-h + (root.rows - 1) * (root.dot || root.bare ? root.gap : 12px);
-    property <int> step: root.dot ? 8 : 2;
-    property <int> ready: root.step;
+    property <int> step: root.dot ? 8 : 1;
+    property <int> ready: 2 * root.step;
     Timer {
         interval: 5ms;
         running: root.ready < root.n;

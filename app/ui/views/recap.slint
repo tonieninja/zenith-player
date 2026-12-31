@@ -270,7 +270,7 @@ export component RecapView inherits Rectangle {
     property <int> room;
     Timer {
         interval: 6ms;
-        running: Recap.state == 1 && root.room < 5;
+        running: Recap.state == 1 && root.room < 6;
         triggered => { root.room += 1; }
     }
     scroll := PageScroll {
@@ -412,7 +412,7 @@ export component RecapView inherits Rectangle {
                         rows: Recap.artists;
                         clicked(i) => { Recap.artist(i); }
                     }
-                    RecapList {
+                    if root.room > 2: RecapList {
                         row: columns.two ? 0 : 1;
                         col: columns.two ? 1 : 0;
                         width: columns.cell;
@@ -422,13 +422,13 @@ export component RecapView inherits Rectangle {
                         clicked(i) => { Recap.play(i); }
                     }
                 }
-                if Recap.albums.length > 0 && root.room > 2: RecapList {
+                if Recap.albums.length > 0 && root.room > 3: RecapList {
                     title: Tr.get("recapTopAlbums", Tr.rev);
                     rows: Recap.albums;
                     track: true;
                     clicked(i) => { Recap.album(i); }
                 }
-                if root.room > 3: Panel {
+                if root.room > 4: Panel {
                     VerticalLayout {
                         padding: 17px;
                         PanelTitle { text: Tr.get("recapHours", Tr.rev); }
@@ -436,7 +436,7 @@ export component RecapView inherits Rectangle {
                         HourChart { }
                     }
                 }
-                if root.room > 4: Panel {
+                if root.room > 5: Panel {
                     VerticalLayout {
                         padding: 17px;
                         PanelTitle { text: Tr.get("recapWeekdays", Tr.rev); }

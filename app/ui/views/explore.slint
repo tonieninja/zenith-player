@@ -91,9 +91,10 @@ component Slide {
         if dir != 0 && !Theme.still {
             t0 = animation-tick();
             sliding = true;
+            end.restart();
         }
     }
-    Timer {
+    end := Timer {
         interval: 340ms + root.delay;
         running: root.sliding;
         triggered => { root.sliding = false; }

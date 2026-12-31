@@ -6,7 +6,7 @@ import { Bevel } from "../appearance/style_shapes.slint";
 import { RichField, Frost } from "../appearance/style_materials.slint";
 import { WithTip } from "../widgets/tooltip.slint";
 import { Fly } from "../player/cover_animation.slint";
-import { Thumb, ScrollBar } from "../widgets/card_shelves.slint";
+import { ScrollBar } from "../widgets/card_shelves.slint";
 import { LineInput } from "../widgets/line_input.slint";
 
 export struct SuggestRun {
@@ -354,8 +354,9 @@ component SuggestItem inherits Rectangle {
                 border-radius: root.entry.round ? 20px : 4px * Theme.round;
                 background: Theme.ink-a(0.08);
                 clip: true;
-                Thumb {
-                    has: root.entry.has-cover;
+                if root.entry.has-cover: Image {
+                    width: 100%;
+                    height: 100%;
                     source: root.entry.cover;
                 }
             }

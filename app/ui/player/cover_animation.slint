@@ -56,9 +56,10 @@ export component Renew inherits Rectangle {
         if !Theme.still {
             t0 = animation-tick();
             running = true;
+            end.restart();
         }
     }
-    Timer {
+    end := Timer {
         interval: 520ms;
         running: root.running;
         triggered => { root.running = false; }
