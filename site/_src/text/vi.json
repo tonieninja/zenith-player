@@ -290,7 +290,14 @@
         ["Windows", "Trong cửa sổ màu xanh, bấm Thông tin thêm rồi bấm Vẫn chạy."],
         ["macOS", "Mở một lần, rồi vào Cài đặt hệ thống, Quyền riêng tư & Bảo mật, và bấm Vẫn mở."]
       ],
-      "sprawdz": "Bạn có thể kiểm tra một tệp: so với <code>SHA256SUMS</code> của cùng bản phát hành, hoặc chạy <code>gh attestation verify &lt;tệp&gt; --repo tonieninja/zenith-player</code>. Kết quả cho biết GitHub có dựng tệp từ mã nguồn này không."
+      "sprawdz": "Bạn có thể kiểm tra một tệp: so với <code>SHA256SUMS</code> của cùng bản phát hành, hoặc chạy <code>gh attestation verify &lt;tệp&gt; --repo tonieninja/zenith-player</code>. Kết quả cho biết GitHub có dựng tệp từ mã nguồn này không.",
+      "plik": [
+        "Kiểm tra tệp bạn đã tải. Tệp vẫn ở trên máy của bạn.",
+        "Đang kiểm tra…",
+        "Không thay đổi: giống %s trong bản phát hành trên GitHub.",
+        "Tệp này không thuộc bản phát hành nào của Zenith. Hãy tải lại từ trang này.",
+        "Không kiểm tra được tệp. Hãy thử lại."
+      ]
     },
     "scoop": "Trên Windows cũng có thể dùng Scoop:",
     "brew": "Trên macOS cũng có thể dùng Homebrew:",

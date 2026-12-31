@@ -296,7 +296,14 @@
           "افتحه مرة واحدة، ثم اذهب إلى إعدادات النظام، الخصوصية والأمن، واضغط «فتح على أي حال»."
         ]
       ],
-      "sprawdz": "لفحص ملف، قارنه مع <code>SHA256SUMS</code> من الإصدار نفسه، أو شغّل <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. سترى هل بنى GitHub الملف من هذه الشيفرة."
+      "sprawdz": "لفحص ملف، قارنه مع <code>SHA256SUMS</code> من الإصدار نفسه، أو شغّل <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. سترى هل بنى GitHub الملف من هذه الشيفرة.",
+      "plik": [
+        "افحص ملفًا نزّلته. لا يغادر حاسوبك.",
+        "جارٍ الفحص…",
+        "لم يتغير: مطابق لملف %s في إصدار GitHub.",
+        "هذا الملف ليس من أي إصدار من Zenith. نزّله من هذه الصفحة مجددًا.",
+        "تعذّر فحص الملف. حاول مرة أخرى."
+      ]
     },
     "scoop": "على Windows يمكن استخدام Scoop أيضًا:",
     "brew": "على macOS عبر Homebrew:",

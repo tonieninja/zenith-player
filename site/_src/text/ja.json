@@ -296,7 +296,14 @@
           "一度開いてから、「システム設定」の「プライバシーとセキュリティ」で「このまま開く」を押します。"
         ]
       ],
-      "sprawdz": "ファイルを確かめるには、同じリリースの <code>SHA256SUMS</code> と比べるか、<code>gh attestation verify &lt;ファイル&gt; --repo tonieninja/zenith-player</code> を実行します。このソースから GitHub がビルドしたものかどうかがわかります。"
+      "sprawdz": "ファイルを確かめるには、同じリリースの <code>SHA256SUMS</code> と比べるか、<code>gh attestation verify &lt;ファイル&gt; --repo tonieninja/zenith-player</code> を実行します。このソースから GitHub がビルドしたものかどうかがわかります。",
+      "plik": [
+        "ダウンロードしたファイルを確認できます。ファイルはパソコンの外に送信されません。",
+        "確認中…",
+        "変更なし：GitHub リリースの %s と同じです。",
+        "Zenith のどのリリースのファイルでもありません。このページからもう一度ダウンロードしてください。",
+        "ファイルを確認できませんでした。もう一度お試しください。"
+      ]
     },
     "scoop": "Windows では Scoop も使えます：",
     "brew": "macOS では Homebrew も使えます：",

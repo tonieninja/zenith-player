@@ -284,7 +284,14 @@
         ["Windows", "在藍色視窗中按「其他資訊」，再按「仍要執行」。"],
         ["macOS", "先開啟一次，然後進入「系統設定」的「隱私權與安全性」，按「仍要打開」。"]
       ],
-      "sprawdz": "想檢查檔案，可以與同一版本的 <code>SHA256SUMS</code> 比對，或執行 <code>gh attestation verify &lt;檔案&gt; --repo tonieninja/zenith-player</code>。這樣能看出檔案是不是由 GitHub 用這份原始碼建置的。"
+      "sprawdz": "想檢查檔案，可以與同一版本的 <code>SHA256SUMS</code> 比對，或執行 <code>gh attestation verify &lt;檔案&gt; --repo tonieninja/zenith-player</code>。這樣能看出檔案是不是由 GitHub 用這份原始碼建置的。",
+      "plik": [
+        "檢查下載的檔案。檔案不會離開你的電腦。",
+        "正在檢查…",
+        "未變動：與 GitHub 版本中的 %s 相同。",
+        "這個檔案不屬於任何 Zenith 版本。請從本頁重新下載。",
+        "無法檢查檔案，請再試一次。"
+      ]
     },
     "scoop": "在 Windows 上也可以用 Scoop：",
     "brew": "在 macOS 上也可以用 Homebrew：",

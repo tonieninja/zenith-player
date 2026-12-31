@@ -305,7 +305,14 @@
           "Nyisd meg egyszer, aztán menj a Rendszerbeállítások, Adatvédelem és biztonság részhez, és kattints a Megnyitás mindenképp gombra."
         ]
       ],
-      "sprawdz": "Egy fájl ellenőrzéséhez hasonlítsd össze az ugyanabból a kiadásból származó <code>SHA256SUMS</code> fájllal, vagy futtasd ezt: <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Megmutatja, hogy a fájlt a GitHub ebből a forrásból készítette-e."
+      "sprawdz": "Egy fájl ellenőrzéséhez hasonlítsd össze az ugyanabból a kiadásból származó <code>SHA256SUMS</code> fájllal, vagy futtasd ezt: <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Megmutatja, hogy a fájlt a GitHub ebből a forrásból készítette-e.",
+      "plik": [
+        "Ellenőrizz egy letöltött fájlt. A számítógépeden marad.",
+        "Ellenőrzés…",
+        "Változatlan: megegyezik a GitHub-kiadás %s fájljával.",
+        "Ez a fájl egyik Zenith-kiadásból sem származik. Töltsd le újra erről az oldalról.",
+        "A fájlt nem sikerült ellenőrizni. Próbáld újra."
+      ]
     },
     "scoop": "Windowson Scooppal is:",
     "brew": "macOS-en Homebrew-val is:",

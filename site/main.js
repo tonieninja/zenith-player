@@ -78,6 +78,24 @@ $$('.pliki a').forEach((a) =>
   })
 );
 
+const sprawdzany = $('.plik input');
+if (crypto.subtle) $('.plik').hidden = false;
+sprawdzany.addEventListener('change', async () => {
+  const [plik] = sprawdzany.files,
+    wynik = $('.plik [role]'),
+    [liczy, zgodny, obcy, blad] = dane.plik;
+  if (!plik) return;
+  wynik.textContent = liczy;
+  const tekst = await Promise.all([fetch('/sums.json').then((r) => r.json()), plik.arrayBuffer()])
+    .then(async ([sumy, bajty]) => {
+      const suma = new Uint8Array(await crypto.subtle.digest('SHA-256', bajty));
+      const nazwa = sumy[[...suma].map((b) => b.toString(16).padStart(2, '0')).join('')];
+      return nazwa ? zgodny.replace('%s', () => nazwa) : obcy;
+    })
+    .catch(() => blad);
+  if (sprawdzany.files[0] === plik) wynik.textContent = tekst;
+});
+
 const okno = $('.okno'),
   guzik = $('.stery .przycisk'),
   suwaki = $$('.pasma input'),

@@ -33,7 +33,7 @@ No. Zenith is an independent, unofficial client, not affiliated with Google or Y
 
 ## Is Zenith Player safe to install?
 
-GitHub builds every file on the download page from the public source. You can check it with `gh attestation verify` or the SHA256SUMS file of the release. There’s no paid signing certificate yet, so Windows and macOS show a warning on the first start.
+GitHub builds every file on the download page from the public source. You can check it with `gh attestation verify`, the SHA256SUMS file of the release or the file check in the [download section](/#pobierz). After every release GitHub builds the 64-bit Windows .exe again and [compares the two](https://github.com/tonieninja/zenith-player/actions/workflows/rebuild.yml). There’s no paid signing certificate yet, so Windows and macOS show a warning on the first start.
 
 Only download it from this website, GitHub releases or the package sources at the bottom of this page.
 

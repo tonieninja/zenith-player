@@ -293,7 +293,14 @@
           "Open it once, then go to System Settings, Privacy & Security, and click Open Anyway."
         ]
       ],
-      "sprawdz": "To check a file, compare it with <code>SHA256SUMS</code> from the same release, or run <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. That shows if GitHub built the file from this source."
+      "sprawdz": "To check a file, compare it with <code>SHA256SUMS</code> from the same release, or run <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. That shows if GitHub built the file from this source.",
+      "plik": [
+        "Check a file you downloaded. It stays on your computer.",
+        "Checking…",
+        "Unchanged: same as %s in the GitHub release.",
+        "This file isn’t from any Zenith release. Download it again from this page.",
+        "Couldn’t check the file. Try again."
+      ]
     },
     "scoop": "On Windows also with Scoop:",
     "brew": "On macOS also with Homebrew:",

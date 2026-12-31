@@ -332,7 +332,14 @@
           "Ouvrez-le une fois, puis allez dans Réglages Système, Confidentialité et sécurité, et cliquez sur Ouvrir quand même."
         ]
       ],
-      "sprawdz": "Vous pouvez vérifier un fichier : comparez-le à <code>SHA256SUMS</code> de la même version, ou lancez <code>gh attestation verify &lt;fichier&gt; --repo tonieninja/zenith-player</code>. Vous verrez si GitHub l’a compilé à partir de ce code."
+      "sprawdz": "Vous pouvez vérifier un fichier : comparez-le à <code>SHA256SUMS</code> de la même version, ou lancez <code>gh attestation verify &lt;fichier&gt; --repo tonieninja/zenith-player</code>. Vous verrez si GitHub l’a compilé à partir de ce code.",
+      "plik": [
+        "Vérifiez un fichier téléchargé. Il reste sur votre ordinateur.",
+        "Vérification…",
+        "Inchangé : identique à %s de la version sur GitHub.",
+        "Ce fichier ne vient d’aucune version de Zenith. Téléchargez-le à nouveau depuis cette page.",
+        "Impossible de vérifier le fichier. Réessayez."
+      ]
     },
     "scoop": "Sous Windows, aussi avec Scoop :",
     "brew": "Sous macOS, aussi avec Homebrew :",

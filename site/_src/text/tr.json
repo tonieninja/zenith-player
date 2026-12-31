@@ -287,7 +287,14 @@
           "Bir kez aç, sonra Sistem Ayarları, Gizlilik ve Güvenlik bölümüne git ve Yine de Aç’a tıkla."
         ]
       ],
-      "sprawdz": "Dosyayı denetleyebilirsin: aynı sürümdeki <code>SHA256SUMS</code> ile karşılaştır ya da <code>gh attestation verify &lt;dosya&gt; --repo tonieninja/zenith-player</code> komutunu çalıştır. GitHub’ın onu bu koddan derleyip derlemediğini gösterir."
+      "sprawdz": "Dosyayı denetleyebilirsin: aynı sürümdeki <code>SHA256SUMS</code> ile karşılaştır ya da <code>gh attestation verify &lt;dosya&gt; --repo tonieninja/zenith-player</code> komutunu çalıştır. GitHub’ın onu bu koddan derleyip derlemediğini gösterir.",
+      "plik": [
+        "İndirdiğin bir dosyayı denetle. Dosya bilgisayarında kalır.",
+        "Denetleniyor…",
+        "Değişmemiş: GitHub sürümündeki %s ile aynı.",
+        "Bu dosya hiçbir Zenith sürümünden değil. Bu sayfadan yeniden indir.",
+        "Dosya denetlenemedi. Yeniden dene."
+      ]
     },
     "scoop": "Windows’ta Scoop ile de olur:",
     "brew": "macOS’ta Homebrew ile de olur:",

@@ -17,6 +17,7 @@ import { markdown } from '../site/_src/docs.mjs';
 import { GUIDES, LANGS, ORIGIN } from '../site/_src/layout.mjs';
 import {
   betaRelease,
+  fileSums,
   fillRelease,
   fillSecurityTxt,
   lastPlaybackCheck,
@@ -376,6 +377,15 @@ it('beta channel gets the newest rc', () => {
   expect(pick('v4.10.3')).toBe('v4.10.3');
   expect(pick('v4.10.3', rel('v4.11.0-rc.1', true, 'SHA256SUMS'))).toBe('v4.10.3');
   expect(pick('v4.10.3', rel('v5.0.0', false))).toBe('v4.10.3');
+});
+
+it('lists files by their sum', () => {
+  const file = (name, digest) => ({ name, digest });
+  const releases = [
+    { assets: [file('a.exe', 'sha256:11'), file('a.exe.sig', 'sha256:22'), file('old.exe', null)] },
+    { assets: [file('b.exe', 'sha256:33')] },
+  ];
+  expect(fileSums(releases)).toEqual({ 11: 'a.exe', 33: 'b.exe' });
 });
 
 it('copies the dnf index', async () => {

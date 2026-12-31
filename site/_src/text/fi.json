@@ -326,7 +326,14 @@
           "Avaa se kerran, siirry sitten Järjestelmäasetuksiin kohtaan Tietosuoja ja suojaus ja napsauta Avaa silti."
         ]
       ],
-      "sprawdz": "Tarkista tiedosto vertaamalla sitä saman julkaisun <code>SHA256SUMS</code>-tiedostoon tai suorittamalla <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Se näyttää, onko GitHub kääntänyt tiedoston tästä lähdekoodista."
+      "sprawdz": "Tarkista tiedosto vertaamalla sitä saman julkaisun <code>SHA256SUMS</code>-tiedostoon tai suorittamalla <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Se näyttää, onko GitHub kääntänyt tiedoston tästä lähdekoodista.",
+      "plik": [
+        "Tarkista lataamasi tiedosto. Se pysyy tietokoneellasi.",
+        "Tarkistetaan…",
+        "Muuttumaton: sama kuin %s GitHub-julkaisussa.",
+        "Tiedosto ei ole mistään Zenithin julkaisusta. Lataa se uudelleen tältä sivulta.",
+        "Tiedostoa ei voitu tarkistaa. Yritä uudelleen."
+      ]
     },
     "scoop": "Windowsissa myös Scoopilla:",
     "brew": "macOS:ssä myös Homebrew’lla:",

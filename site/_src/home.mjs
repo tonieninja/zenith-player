@@ -220,6 +220,7 @@ ${checked ? `<p class="also">${pobierz.sprawdzone.replace('{data}', day(lang, ch
 <details class="ostrzezenie" id="ostrzezenie"><summary>${plain(hero.podpis)}</summary><p>${pobierz.ostrzezenie.p}</p>
 <dl>${pobierz.ostrzezenie.lista.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
 <p>${pobierz.ostrzezenie.sprawdz}</p>
+<p class="plik" hidden><label>${pobierz.ostrzezenie.plik[0]}<input type="file"></label><span role="status"></span></p>
 <p><a href="${REPO}/releases">${pobierz.wszystkie}</a></p>
 <p><a href="${REPO}/blob/main/CODE_SIGNING.md" hreflang="en" lang="en">Code signing policy</a></p></details>
 </div>
@@ -243,7 +244,7 @@ ${checked ? `<p class="also">${pobierz.sprawdzone.replace('{data}', day(lang, ch
     head: ld({
       '@graph': [site, app({ t, release }), faq(pytania.lista.map(([q, a]) => [q, a.join(' ')]))],
     }),
-    script: `<script type="application/json" id="dane">${JSON.stringify({ systemy: t.systemy, skopiowano: t.skopiowano, kropka, poKliknieciu: pobierz.ostrzezenie.lista.map(([, b]) => plain(b)) }).replace(/</g, '\\u003c')}</script>
+    script: `<script type="application/json" id="dane">${JSON.stringify({ systemy: t.systemy, skopiowano: t.skopiowano, kropka, plik: pobierz.ostrzezenie.plik.slice(1), poKliknieciu: pobierz.ostrzezenie.lista.map(([, b]) => plain(b)) }).replace(/</g, '\\u003c')}</script>
 <link rel="modulepreload" href="/slonce.js">
 <script type="module" src="/main.js"></script>
 `,

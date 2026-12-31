@@ -293,7 +293,14 @@
           "Åbn den én gang, gå så til Systemindstillinger, Anonymitet og sikkerhed, og klik på Åbn alligevel."
         ]
       ],
-      "sprawdz": "Sammenlign en fil med <code>SHA256SUMS</code> fra samme udgivelse for at kontrollere den, eller kør <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Det viser, om GitHub har bygget filen fra denne kildekode."
+      "sprawdz": "Sammenlign en fil med <code>SHA256SUMS</code> fra samme udgivelse for at kontrollere den, eller kør <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Det viser, om GitHub har bygget filen fra denne kildekode.",
+      "plik": [
+        "Tjek en fil, du har hentet. Den bliver på din computer.",
+        "Tjekker…",
+        "Uændret: samme som %s i udgivelsen på GitHub.",
+        "Filen er ikke fra nogen udgivelse af Zenith. Hent den igen fra denne side.",
+        "Filen kunne ikke tjekkes. Prøv igen."
+      ]
     },
     "scoop": "På Windows også med Scoop:",
     "brew": "På macOS også med Homebrew:",

@@ -320,7 +320,14 @@
           "Deschide-l o dată, apoi mergi la Configurări sistem, Intimitate și securitate, și apasă Deschide oricum."
         ]
       ],
-      "sprawdz": "Ca să verifici un fișier, compară-l cu <code>SHA256SUMS</code> din aceeași lansare sau rulează <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Îți arată dacă GitHub a construit fișierul din acest cod."
+      "sprawdz": "Ca să verifici un fișier, compară-l cu <code>SHA256SUMS</code> din aceeași lansare sau rulează <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Îți arată dacă GitHub a construit fișierul din acest cod.",
+      "plik": [
+        "Verifică un fișier descărcat. Rămâne pe calculatorul tău.",
+        "Se verifică…",
+        "Neschimbat: identic cu %s din lansarea de pe GitHub.",
+        "Fișierul nu provine din nicio lansare Zenith. Descarcă-l din nou de pe această pagină.",
+        "Fișierul nu a putut fi verificat. Încearcă din nou."
+      ]
     },
     "scoop": "Pe Windows și prin Scoop:",
     "brew": "Pe macOS și prin Homebrew:",

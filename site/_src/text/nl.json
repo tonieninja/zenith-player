@@ -299,7 +299,14 @@
           "Open het één keer, ga dan naar Systeeminstellingen, Privacy en beveiliging, en klik op Open toch."
         ]
       ],
-      "sprawdz": "Je kunt een bestand controleren: vergelijk het met <code>SHA256SUMS</code> van dezelfde versie, of voer <code>gh attestation verify &lt;bestand&gt; --repo tonieninja/zenith-player</code> uit. Je ziet dan of GitHub het uit deze broncode heeft gebouwd."
+      "sprawdz": "Je kunt een bestand controleren: vergelijk het met <code>SHA256SUMS</code> van dezelfde versie, of voer <code>gh attestation verify &lt;bestand&gt; --repo tonieninja/zenith-player</code> uit. Je ziet dan of GitHub het uit deze broncode heeft gebouwd.",
+      "plik": [
+        "Controleer een gedownload bestand. Het blijft op je computer.",
+        "Controleren…",
+        "Ongewijzigd: gelijk aan %s in de GitHub-release.",
+        "Dit bestand komt uit geen enkele Zenith-versie. Download het opnieuw vanaf deze pagina.",
+        "Het bestand kon niet worden gecontroleerd. Probeer het opnieuw."
+      ]
     },
     "scoop": "Op Windows ook met Scoop:",
     "brew": "Op macOS ook met Homebrew:",

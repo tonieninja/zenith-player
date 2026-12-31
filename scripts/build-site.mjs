@@ -64,6 +64,15 @@ export const betaRelease = (latest, releases) =>
     .filter((r) => r.prerelease && r.assets.some((a) => a.name === 'latest.json'))
     .reduce((best, r) => (newer(r.tag_name, best.tag_name) ? r : best), latest);
 
+export const fileSums = (releases) =>
+  Object.fromEntries(
+    releases.flatMap((r) =>
+      r.assets
+        .filter((a) => a.digest?.startsWith('sha256:') && !a.name.endsWith('.sig'))
+        .map((a) => [a.digest.slice(7), a.name])
+    )
+  );
+
 const CHECK_MAX_AGE = 3 * 86_400_000;
 
 export async function lastPlaybackCheck(get, now) {
@@ -291,7 +300,9 @@ async function main() {
   writeFileSync(join(out, 'sitemap.xml'), sitemap(release, changed));
   const remotePage = join(remote, 'index.html');
   writeFileSync(remotePage, lockRemotePage(fillRelease(readFileSync(remotePage, 'utf8'), release)));
-  const beta = betaRelease(release, await get('/releases?per_page=30'));
+  const releases = await get('/releases?per_page=100');
+  writeFileSync(join(out, 'sums.json'), JSON.stringify(fileSums(releases)));
+  const beta = betaRelease(release, releases);
   const feed = await fetch(asset(beta, 'latest.json').browser_download_url);
   if (!feed.ok) throw new Error(`latest.json ${beta.tag_name}: ${feed.status}`);
   mkdirSync(join(out, 'beta'));

@@ -302,7 +302,14 @@
           "Jednou ho otevřete, pak jděte do Nastavení systému, Soukromí a zabezpečení, a klikněte na Přesto otevřít."
         ]
       ],
-      "sprawdz": "Soubor ověříte porovnáním s <code>SHA256SUMS</code> ze stejného vydání, nebo příkazem <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Ukáže, jestli soubor sestavil GitHub z tohoto kódu."
+      "sprawdz": "Soubor ověříte porovnáním s <code>SHA256SUMS</code> ze stejného vydání, nebo příkazem <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Ukáže, jestli soubor sestavil GitHub z tohoto kódu.",
+      "plik": [
+        "Ověřte stažený soubor. Zůstane ve vašem počítači.",
+        "Ověřuji…",
+        "Beze změny: stejný jako %s ve vydání na GitHubu.",
+        "Tento soubor není z žádného vydání Zenithu. Stáhněte ho znovu z této stránky.",
+        "Soubor se nepodařilo ověřit. Zkuste to znovu."
+      ]
     },
     "scoop": "Na Windows také přes Scoop:",
     "brew": "Na macOS také přes Homebrew:",

@@ -1285,6 +1285,25 @@ code {
 .ostrzezenie :is(p, dl) {
   margin-top: 0.8em;
 }
+.plik label {
+  overflow-wrap: anywhere;
+}
+.plik input {
+  display: block;
+  max-width: 100%;
+  margin: 0.6em 0;
+}
+.plik input::file-selector-button {
+  margin-inline-end: 0.8em;
+  padding: 0.5em 1.2em;
+  border: 1.5px solid var(--linia);
+  border-radius: 99px;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
 .ostrzezenie dl div {
   display: grid;
   grid-template-columns: 6.5em minmax(0, 1fr);

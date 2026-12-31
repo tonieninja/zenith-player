@@ -296,7 +296,14 @@
           "Buka sekali, lalu masuk ke Pengaturan Sistem, Privasi & Keamanan, dan klik Tetap Buka."
         ]
       ],
-      "sprawdz": "Anda bisa memeriksa file: bandingkan dengan <code>SHA256SUMS</code> dari rilis yang sama, atau jalankan <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Hasilnya menunjukkan apakah GitHub membuatnya dari kode ini."
+      "sprawdz": "Anda bisa memeriksa file: bandingkan dengan <code>SHA256SUMS</code> dari rilis yang sama, atau jalankan <code>gh attestation verify &lt;file&gt; --repo tonieninja/zenith-player</code>. Hasilnya menunjukkan apakah GitHub membuatnya dari kode ini.",
+      "plik": [
+        "Periksa file yang sudah Anda unduh. File tetap di komputer Anda.",
+        "Memeriksa…",
+        "Tidak berubah: sama dengan %s di rilis GitHub.",
+        "File ini bukan dari rilis Zenith mana pun. Unduh lagi dari halaman ini.",
+        "File tidak bisa diperiksa. Coba lagi."
+      ]
     },
     "scoop": "Di Windows juga dengan Scoop:",
     "brew": "Di macOS juga dengan Homebrew:",

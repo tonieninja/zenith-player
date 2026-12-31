@@ -305,7 +305,14 @@
           "Otwórz program raz, a potem w Ustawieniach systemowych, w części Prywatność i ochrona, kliknij Otwórz mimo to."
         ]
       ],
-      "sprawdz": "Plik możesz sprawdzić: porównaj go z <code>SHA256SUMS</code> z tego samego wydania albo uruchom <code>gh attestation verify &lt;plik&gt; --repo tonieninja/zenith-player</code>. Zobaczysz, czy zbudował go GitHub z tego kodu."
+      "sprawdz": "Plik możesz sprawdzić: porównaj go z <code>SHA256SUMS</code> z tego samego wydania albo uruchom <code>gh attestation verify &lt;plik&gt; --repo tonieninja/zenith-player</code>. Zobaczysz, czy zbudował go GitHub z tego kodu.",
+      "plik": [
+        "Sprawdź pobrany plik. Zostaje na Twoim komputerze.",
+        "Sprawdzam…",
+        "Bez zmian: taki sam jak %s z wydania na GitHubie.",
+        "Tego pliku nie ma w żadnym wydaniu Zenitha. Pobierz go jeszcze raz z tej strony.",
+        "Nie udało się sprawdzić pliku. Spróbuj ponownie."
+      ]
     },
     "scoop": "Na Windows także przez Scoop:",
     "brew": "Na macOS także przez Homebrew:",

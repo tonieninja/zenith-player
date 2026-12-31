@@ -9,6 +9,8 @@ Google has no YouTube Music program for Windows. You can install the website fro
 3. Go through the installer. It installs for your user only, no administrator password.
 4. Pick your language and click Start listening. Google sign-in is optional.
 
+If the window says Smart App Control and has no Run anyway button, Windows 11 is set to block every program it doesn’t know. There are no exceptions for single programs, and turning it off can’t always be undone without a reset. I wouldn’t do that for a music player. Wait for a signed version or use another computer. More on the [help page](/help/#smartscreen-or-gatekeeper-blocks-zenith).
+
 ## Files
 
 | Your computer | File |
