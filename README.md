@@ -249,4 +249,6 @@ Zenith is free. If you want to support it, [buy me a coffee](https://buymeacoffe
 
 <p align="center">
   <a href="https://fmhy.net/audio#streaming-apps"><img src="assets/fmhy.svg" width="230" alt="Featured on FMHY"></a>
+  <br><br>
+  <a href="https://www.opensourcealternatives.to"><img src="https://www.opensourcealternatives.to/badge-osa.svg" alt="As seen on Open Source Alternatives"></a>
 </p>
