@@ -12,7 +12,7 @@
 Unofficial desktop app for YouTube Music. Windows, Linux and macOS, free and open source. No ads, no account needed.
 
 Written in Rust, with a native window ([Slint](https://slint.dev)) and its own audio engine. No Electron. On Windows it uses about
-9 MB of RAM with the window open, about 7 MB when it plays from the tray.
+9 MB of RAM with the window open, about 8 MB when it plays from the tray.
 
 <p align="center">
   <a href="https://github.com/tonieninja/zenith-player/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/get-windows-dark.svg"><img src="assets/get-windows-light.svg" width="270" alt="Download for Windows: installer or portable"></picture></a>
@@ -140,7 +140,7 @@ Guides: [Windows](https://zenithplayer.me/youtube-music-windows/),
 |                                    | Zenith    | YouTube Music in a browser |
 | ---------------------------------- | --------- | -------------------------- |
 | RAM, window open, lyrics on screen | **9 MB**  | 410 MB                     |
-| RAM, playing from the tray         | **7 MB**  | -                          |
+| RAM, playing from the tray         | **8 MB**  | -                          |
 | Startup                            | **0.6 s** | not measured               |
 | Windows download                   | **24 MB** | -                          |
 
