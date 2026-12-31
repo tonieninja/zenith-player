@@ -53,6 +53,7 @@ Written in Rust, with a native window ([Slint](https://slint.dev)) and its own a
 - Music videos, up to 8K on Windows and 720p on Linux and macOS
 - Import from Spotify, Apple Music, Deezer, TIDAL, Google Takeout, Aeri and limusic
 - Phone remote that runs in the phone's browser
+- Listening room: friends hear the same song at the same second, they join with a code and can add songs
 - Casting to Chromecast, DLNA and AirPlay
 - Last.fm, Libre.fm, ListenBrainz, Discord status, OBS, Stream Deck, Home Assistant, REST API and MCP server
 - SponsorBlock, artist blocking, AI music filter, private session, sleep timer
@@ -106,7 +107,8 @@ sudo dnf install zenith
 
 > [!NOTE]
 > Builds aren't signed yet, so you'll get a warning. Windows: More info → Run anyway. macOS: open Zenith once, then
-> System Settings → Privacy & Security → Open Anyway.
+> System Settings → Privacy & Security → Open Anyway. No Run anyway button? That's
+> [Smart App Control](docs/TROUBLESHOOTING.md#smartscreen-or-gatekeeper-blocks-zenith).
 
 <details>
 <summary>All files</summary>
@@ -129,6 +131,10 @@ to sign in again, Windows ties that to one PC.
 
 Every release has `SHA256SUMS`, a `zenith-sbom.json` with all the libraries, and a build attestation. To check that a file was
 built by GitHub Actions from this repo: `gh attestation verify <file> --repo tonieninja/zenith-player`.
+
+After every release GitHub builds the 64-bit Windows .exe a second time and compares it with the portable file you download.
+Apart from the build time and a debug ID they have to be the same, byte for byte:
+[results](https://github.com/tonieninja/zenith-player/actions/workflows/rebuild.yml).
 
 </details>
 
@@ -187,7 +193,7 @@ else's project.
 
 ## Privacy
 
-No ads, no analytics. Settings and history stay on your computer, cookies only go to Google. Crash reports and an
+No ads. Settings and history stay on your computer, cookies only go to Google. Crash reports and an
 install count (once per version) are on by default, one switch on the first screen turns both off. Full list of services:
 [PRIVACY.md](PRIVACY.md).
 
