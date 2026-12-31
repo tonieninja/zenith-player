@@ -1,5 +1,21 @@
 # ![Changelog](assets/docs/changelog.webp)
 
+## 5.2.1 (2026-12-31)
+
+- fixed dropped frames in the UI. 0 in 12 test runs at 200 Hz, 5.2.0 dropped 68 in three of them. The count is stricter than in 5.1.0 and 5.2.0
+- button press animation is 60 ms now, it used to get cut off by the page that opened
+- theme and style changes fade the whole window in one go, switching to a light theme dropped almost every frame before
+- light themes: background glow draws about 4x faster
+- settings sections and Ctrl+K open faster
+- Windows: ask the graphics card which video formats it can decode and load the video in one of those, VP9, AV1 or H.264 ([#23](https://github.com/tonieninja/zenith-player/issues/23))
+- portable: remove the notification registry key, the taskbar list and the Windows Search entry for it on quit ([#26](https://github.com/tonieninja/zenith-player/issues/26))
+- fix a freeze on song change while Windows Explorer is busy, the tray icon waited for it in the window thread
+- fix a crash when an automatic download had to wait for a manual one
+- crash reports: a computer that wakes from sleep or stalls for a few seconds no longer counts as Zenith freezing
+- Windows 11: full screen goes to the last pixel. The window kept its rounded corners and a thin grey border there
+- Linux on Wayland: the window froze for up to 20 seconds when the compositor was slow to give a frame buffer back. It skips that frame now
+- Linux: update zbus and zvariant (RUSTSEC-2026-0740, RUSTSEC-2026-0741)
+
 ## 5.2.0 (2026-12-30)
 
 - Windows: music videos in 1080p, 1440p, 4K and 8K, decoded by the graphics card. _Settings → Language and look → Player → Picture quality_. 1080p and 1440p stay under 60 MB in the _Memory_ column. 4K and 8K can go over that, Zenith tells you by how much before you turn one on ([#23](https://github.com/tonieninja/zenith-player/issues/23))

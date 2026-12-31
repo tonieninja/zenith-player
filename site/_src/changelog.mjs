@@ -19,6 +19,21 @@ const crossfade = `<div class="przejscie">${row('5.0.2', 'the old song ends, sil
 
 export const RELEASES = [
   {
+    version: '5.2.1',
+    date: '2026-12-31',
+    lead: 'Dropped frames, video formats and the portable version.',
+    hero: ['sun', 1920, 1080, 'The Sun rising and setting in one even arc over the Zenith window'],
+    body: `<ul>
+<li>fixed dropped frames when you click around, scroll or change the theme</li>
+<li>light themes are faster</li>
+<li>Windows: music videos load in a format your graphics card can decode</li>
+<li>portable: leftovers in Windows are removed on quit</li>
+<li>Windows 11: full screen has no rounded corners and no thin border around it</li>
+<li>fixed a crash with automatic downloads</li>
+<li>Linux on Wayland: fixed a freeze after start</li>
+</ul>`,
+  },
+  {
     version: '5.2.0',
     date: '2026-12-30',
     lead: 'Music videos up to 8K on Windows.',

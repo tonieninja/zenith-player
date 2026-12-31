@@ -7873,7 +7873,7 @@ dependencies = [
 
 [[package]]
 name = "zenith-player"
-version = "5.2.0"
+version = "5.2.1"
 dependencies = [
  "aes",
  "alsa",
