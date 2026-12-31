@@ -1,7 +1,10 @@
 # ![Translating Zenith](../assets/docs/translating.webp)
 
 Something wrong or odd in your language? [Open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose) with the text
-as you see it and how you'd say it. No Weblate and no pull requests, translations live only in this repo.
+as you see it and how you'd say it, or fix it and send a pull request. One word is enough.
+
+Pull requests are only for the files below. If you speak the language, say so in the description, a few of them were never read by
+a native speaker. Your text goes out under the license of the repo, AGPL-3.0-only.
 
 ## Files
 

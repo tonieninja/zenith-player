@@ -1,1 +1,1 @@
-<!-- I don't merge pull requests from others, see CONTRIBUTING. An issue with the same description gets there faster. -->
+<!-- Translations are welcome here. I don't merge code from others, see CONTRIBUTING, an issue gets there faster. -->

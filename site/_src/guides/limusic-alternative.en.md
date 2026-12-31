@@ -24,7 +24,7 @@ Zenith is mine. For limusic I went through version 2.0.1 on 28 December 2026: [R
 - Only Google’s sign-in opens a web page. Zenith also loads a hidden YouTube page for a few seconds to get a playback token.
 - Community packages for Arch (AUR), Fedora (COPR) and openSUSE. Zenith isn’t in the AUR yet.
 - You can host your own server for listening rooms.
-- 27 languages, translated on Weblate. Zenith has {jezyki} and takes fixes through GitHub issues.
+- 27 languages, translated on Weblate. Zenith has {jezyki} and takes fixes on GitHub, as an issue or a pull request.
 
 ## Better in Zenith
 
