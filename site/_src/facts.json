@@ -21,9 +21,9 @@
     "lyrics.ovh"
   ],
   "compared": {
-    "checked": "2026-12-28",
+    "checked": "2026-12-31",
     "versions": {
-      "Aeri (ytm-rs)": "0.5.1",
+      "Aeri (ytm-rs)": "0.5.2",
       "limusic": "2.0.1",
       "Pear Desktop": "3.12.1"
     },

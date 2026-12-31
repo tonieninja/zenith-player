@@ -9,7 +9,7 @@
   </a>
 </p>
 
-Unofficial desktop app for YouTube Music. Windows, Linux and macOS, free and open source. No ads, no account needed.
+Zenith Player is an unofficial desktop app for YouTube Music on Windows, Linux and macOS. Free and open source, no ads, no account needed.
 
 Written in Rust, with a native window ([Slint](https://slint.dev)) and its own audio engine. No Electron. On Windows it uses about
 9 MB of RAM with the window open, about 8 MB when it plays from the tray.

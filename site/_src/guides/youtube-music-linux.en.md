@@ -40,7 +40,7 @@ I work on Windows. Before a release GitHub installs the packages in Ubuntu, Debi
 ## Other YouTube Music players for Linux
 
 - [Pear Desktop](https://github.com/pear-devs/pear-desktop): website in Electron, in the AUR and Solus
-- [Aeri](https://github.com/grapedjuice/aeri): own window, deb and rpm
+- [Aeri](https://github.com/grapedjuice/aeri): own window, deb, rpm, Arch and AppImage, only AppImage on ARM64
 - [limusic](https://github.com/SimoHypers/limusic): own window, deb and rpm, needs glibc 2.39 (Ubuntu 24.04 or newer)
 
 [Comparison of all four](/compare/), [systems limusic and Zenith run on](/limusic-alternative/).

@@ -1,6 +1,6 @@
 # YouTube Music als Desktop-App für Windows, Linux und Mac
 
-Von Google gibt es keine Desktop-App für YouTube Music. Du kannst die Website aus dem Browser installieren oder einen inoffiziellen Player nehmen. Hier sind sechs, einer davon (Zenith Player) ist von mir.
+Von Google gibt es keine Desktop-App für YouTube Music. Du kannst die Website aus dem Browser installieren oder einen inoffiziellen Player nehmen. Hier sind acht, einer davon (Zenith Player) ist von mir.
 
 ## Gibt es eine offizielle YouTube Music App für den PC?
 
@@ -15,6 +15,8 @@ Nein, nur die Website. In Chrome oder Edge music.youtube.com öffnen und im Brow
 | [Aeri](https://github.com/grapedjuice/aeri) (früher ytm-rs) | Rust, eigenes Fenster | Windows, Linux, macOS | GPL-3.0 |
 | [limusic](https://github.com/SimoHypers/limusic) | Rust, eigenes Fenster | Windows, Linux, macOS 15+ auf Apple silicon | GPL-3.0 |
 | [Metrolist](https://github.com/MetrolistGroup/Metrolist) | Eine App für Android, iOS und PC | Windows 10+, Linux, macOS 15+ | GPL-3.0 |
+| [YTubic](https://github.com/NUber-dev/YTubic) | Eigene Oberfläche in der Web-Ansicht des Systems (Tauri) | Windows 10+, Linux und macOS als Beta | GPL-3.0 |
+| [SimpMusic](https://github.com/maxrave-dev/SimpMusic) | Eine App für Android, iOS und PC, noch Beta | Windows, Linux, macOS 15+ | GPL-3.0 |
 | [Zenith Player](https://github.com/tonieninja/zenith-player) | Rust, eigenes Fenster und eigene Audio-Engine | Windows 10+, Linux, macOS 11+ | AGPL-3.0 |
 
 Alle kostenlos und Open Source. Zenith, Aeri, limusic und Pear Desktop [im Vergleich](/de/compare/).
@@ -22,7 +24,7 @@ Alle kostenlos und Open Source. Zenith, Aeri, limusic und Pear Desktop [im Vergl
 ## Welche YouTube Music App soll ich nehmen?
 
 - Die Website genau so, wie Google sie macht: Pear Desktop
-- Dieselbe App auch auf dem Handy: Metrolist, für Android auch limusic und Aeri
+- Dieselbe App auch auf dem Handy: Metrolist oder SimpMusic, für Android auch limusic und Aeri
 - Wenig RAM oder FLAC-Dateien und YouTube Music in einer Mediathek: Zenith. Bei offenem Fenster unter Windows 11 rund {ram} MB ([Messung](/de/compare/#pomiar))
 
 ## Kann ich YouTube Music am PC kostenlos und ohne Werbung hören?

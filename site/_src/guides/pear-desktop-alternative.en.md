@@ -1,6 +1,6 @@
 # Alternative to Pear Desktop
 
-Zenith Player is a free YouTube Music player with its own window and sound engine. Pear Desktop (formerly th-ch/youtube-music) runs the website in Electron. In my test it took about 515 MB of memory, Zenith {ram} MB.
+Zenith Player is a free YouTube Music player for Windows, Linux and macOS with its own window. Pear Desktop (formerly th-ch/youtube-music) runs the website in Electron. In my test it took about 515 MB of memory, Zenith {ram} MB.
 
 I make Zenith. Info about Pear Desktop 3.12.1 is from its [README](https://github.com/pear-devs/pear-desktop#readme) and source code, checked on 28 December 2026.
 

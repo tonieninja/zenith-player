@@ -144,7 +144,7 @@ export function home({ t, lang, release, checked }) {
     .map((s, i) => `<span class="slowo" style="--n:${i}">${s}</span>`)
     .join(' ')}</span>
 <span class="ile" dir="ltr"><span class="slowo" style="--n:${slowa.length}">${ile}</span><span class="mb"><span class="slowo" style="--n:${slowa.length + 1}">${jednostka}</span><small>RAM</small></span></span></h1>
-<p class="lead">${hero.lead}</p>
+<p class="lead">${NAME}${kropka}${hero.lead}</p>
 <div class="oferta">
 <a class="przycisk" id="glowny" href="#pobierz">${icon('pobierz')}<span>${hero.pobierz}</span></a>
 <p id="pod-glownym" role="status"><a href="/changelog/"${lang === 'en' ? '' : ' hreflang="en"'}>${/<a>(.+?)<\/a>/.exec(pobierz.wydano)[1]}</a> <a href="#pobierz">${hero.inne}</a></p>

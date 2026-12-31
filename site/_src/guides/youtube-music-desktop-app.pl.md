@@ -1,6 +1,6 @@
 # Program do YouTube Music na komputer (Windows, Linux, Mac)
 
-Google nie ma programu YouTube Music na komputer. Można zainstalować stronę z przeglądarki albo użyć nieoficjalnego odtwarzacza. Tu jest sześć, jeden z nich (Zenith Player) robię ja.
+Google nie ma programu YouTube Music na komputer. Można zainstalować stronę z przeglądarki albo użyć nieoficjalnego odtwarzacza. Tu jest osiem, jeden z nich (Zenith Player) robię ja.
 
 ## Czy jest oficjalny program YouTube Music na komputer?
 
@@ -15,6 +15,8 @@ Nie, tylko strona. W Chrome albo Edge otwórz music.youtube.com i wybierz „Zai
 | [Aeri](https://github.com/grapedjuice/aeri) (dawniej ytm-rs) | Rust, własne okno | Windows, Linux, macOS | GPL-3.0 |
 | [limusic](https://github.com/SimoHypers/limusic) | Rust, własne okno | Windows, Linux, macOS 15+ na Apple silicon | GPL-3.0 |
 | [Metrolist](https://github.com/MetrolistGroup/Metrolist) | Jeden program na Androida, iOS i komputer | Windows 10+, Linux, macOS 15+ | GPL-3.0 |
+| [YTubic](https://github.com/NUber-dev/YTubic) | Własny interfejs w systemowym silniku przeglądarki (Tauri) | Windows 10+, Linux i macOS w wersji beta | GPL-3.0 |
+| [SimpMusic](https://github.com/maxrave-dev/SimpMusic) | Jeden program na Androida, iOS i komputer, w wersji beta | Windows, Linux, macOS 15+ | GPL-3.0 |
 | [Zenith Player](https://github.com/tonieninja/zenith-player) | Rust, własne okno i silnik dźwięku | Windows 10+, Linux, macOS 11+ | AGPL-3.0 |
 
 Wszystkie darmowe i otwarte. Zenith, Aeri, limusic i Pear Desktop są w [tabeli porównawczej](/pl/compare/).
@@ -22,7 +24,7 @@ Wszystkie darmowe i otwarte. Zenith, Aeri, limusic i Pear Desktop są w [tabeli 
 ## Który program do YouTube Music wybrać?
 
 - Dokładnie ta strona, którą robi Google: Pear Desktop
-- Ten sam program w telefonie: Metrolist, a na Androida też limusic i Aeri
+- Ten sam program w telefonie: Metrolist albo SimpMusic, a na Androida też limusic i Aeri
 - Małe zużycie pamięci albo pliki FLAC i YouTube Music w jednej bibliotece: Zenith. Około {ram} MB na Windows 11 z otwartym oknem ([jak mierzyłem](/pl/compare/#pomiar))
 
 ## Czy da się słuchać YouTube Music na komputerze za darmo i bez reklam?

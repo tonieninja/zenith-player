@@ -9,7 +9,7 @@ export function features({ t, lang }) {
     lang,
     page: 'features/',
     heading: lista.h2,
-    title: `${t.nawig.funkcje} | ${t.tytul}`,
+    title: `${t.nawig.funkcje} | ${NAME}, YouTube Music`,
     intro: links(lista.reszta, `${REPO}/blob/main/docs/FEATURES.md`),
     description: `${NAME}, YouTube Music: ${lista.grupy.map(([name]) => name).join(', ')}.`,
     content: `

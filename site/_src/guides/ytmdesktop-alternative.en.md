@@ -1,6 +1,6 @@
 # Alternative to YouTube Music Desktop App (YTMDesktop)
 
-YTMDesktop is the YouTube Music website in an Electron window. Zenith Player is a YouTube Music player with its own window and sound engine, an equalizer and downloads.
+YTMDesktop is the YouTube Music website in an Electron window. Zenith Player is a free YouTube Music player for Windows, Linux and macOS, with its own window and sound engine, an equalizer and downloads.
 
 I make Zenith. YTMDesktop 2.1.0 was checked on 28 December 2026: [release notes](https://github.com/ytmdesktop/ytmdesktop/releases/tag/v2.1.0), [list of settings](https://github.com/ytmdesktop/ytmdesktop/blob/development/src/shared/store/schema.ts), [website](https://ytmdesktop.github.io/).
 

@@ -1,6 +1,6 @@
 # What is Zenith Player?
 
-Free, open source desktop app for YouTube Music on Windows, Linux and macOS. Written in Rust, no ads, works without a Google account.
+Zenith Player is a free, open source desktop app for YouTube Music on Windows, Linux and macOS. It’s written in Rust, has no ads and works without a Google account.
 
 ## Overview
 
@@ -23,7 +23,7 @@ Memory is the Memory column of Task Manager on Windows 11. [Details and other pl
 
 ## Who is it for?
 
-People who play music all day and don’t want a browser taking 500 MB for it. Also if you have FLAC files or a music server next to YouTube Music, want an equalizer for your headphones, or karaoke.
+People who play music all day and don’t want a browser taking 500 MB for it. Also if you have FLAC files or a music server next to YouTube Music, want an equalizer for your headphones, or [karaoke](/youtube-music-karaoke/).
 
 Not for you if you need a phone app or the exact website Google makes. See the [list of YouTube Music apps](/youtube-music-desktop-app/) for those.
 
@@ -47,8 +47,8 @@ A crash report after a crash, without your name or account, and an install count
 
 ## Not there yet
 
-- Android and iOS. Planned after the desktop app, for now a phone can only be a remote. The Android app also called Zenith is a different project by other people.
-- Music videos above 720p on macOS and Linux. Windows goes up to 8K if the graphics card can decode it.
+- [Android and iOS](/android/). Planned after the desktop app, for now a phone can only be a remote. The Android app also called Zenith is a different project by other people.
+- [Music videos above 720p](/youtube-music-videos-4k/) on macOS and Linux. Windows goes up to 8K if the graphics card can decode it.
 - Casting to Chromecast, DLNA and AirPlay was only tested on simulated devices.
 - I don’t have a Mac. That version is built and tested on GitHub.
 - No Flathub or AUR package.

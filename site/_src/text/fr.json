@@ -366,7 +366,7 @@
       [
         "Mémoire pendant la lecture",
         "environ {ram} Mo",
-        "environ 36 Mo en 0.5.1, mesuré de la même façon. Ses auteurs annoncent 27 Mo en moyenne",
+        "environ 36 Mo en 0.5.1, mesuré de la même façon. Ses auteurs annoncent 27 à 40 Mo",
         "environ 125 Mo en 2.0.1, mesuré de la même façon",
         "environ 515 Mo, mesuré de la même façon"
       ],
