@@ -1020,8 +1020,10 @@ impl FlickableDataInner {
             Dimension::Y => (flick.content_height(), geo.height_length()),
         };
         let view = view.0 as f32;
-        let to = (from + delta as f32).clamp((view - length.0 as f32).min(0.), 0.);
-        let near = near(from, to, view, pixel(flick_rc));
+        let px = pixel(flick_rc);
+        let way = (delta as f32 / px).round() * px;
+        let to = (from + way).clamp((view - length.0 as f32).min(0.), 0.);
+        let near = near(from, to, view, px);
         if near != from {
             content.set(LogicalLength::new(near as Coord));
         }
@@ -1653,10 +1655,11 @@ fn pixel(flick_rc: &ItemRc) -> f32 {
 }
 
 /// Zenith: Home i End długiej listy skaczą na dwa widoki przed cel, bo pędzących wierszy nie ma kto wczytać.
-/// Zostają całe piksele drogi, bo ostatni krok o ułamek rysowałby całą treść od nowa.
+/// Droga ma zawsze całe piksele: krok o ułamek rysuje całą treść od nowa, więc ułamek idzie na początek ruchu.
 fn near(from: f32, to: f32, view: f32, px: f32) -> f32 {
-    let far = (2. * view / px).floor() * px;
-    if (to - from).abs() <= far { from } else { to - far.copysign(to - from) }
+    let whole = |way: f32| (way / px + 0.01).floor() * px;
+    let near = to - whole((to - from).abs().min(2. * view)).copysign(to - from);
+    if (near - from).abs() < 0.02 * px { from } else { near }
 }
 
 /// Zenith: miejsce na siatce pikseli o boku `px` i ułamek, którego do niego zabrakło.
@@ -1723,6 +1726,9 @@ mod velocity_history_tests {
     #[test]
     fn a_far_jump_lands_whole_pixels_from_its_goal() {
         assert_eq!(near(-300., 0., 921.8, 1.), -300.);
+        assert_eq!(near(-300.4, 0., 921.8, 1.), -300.);
+        assert!((near(0., -99.6, 921.8, 1.) + 0.6).abs() < 1e-3);
+        assert_eq!(near(-100., 0., 921.8, 0.8), -100.);
         assert_eq!(near(-597_123.4, 0., 921.8, 1.), -1843.);
         assert_eq!(near(0., -640_000.375, 921.8, 1.) + 640_000.375, 1843.);
         assert_eq!(near(-9000., 0., 921.8, 0.5), -1843.5);

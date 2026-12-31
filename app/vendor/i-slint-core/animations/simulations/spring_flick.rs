@@ -128,6 +128,10 @@ impl Simulation for SpringFlick {
 
 impl PositionSimulation for SpringFlick {
     fn remaining_distance(&self, now: Instant) -> f32 {
+        // Zenith: od miejsca na siatce pikseli, bo ułamek trafiał do celu następnego ząbka
+        if self.px > 0. && !self.finished {
+            return -self.deflection - self.traveled;
+        }
         -self.sample(now.duration_since(self.start_time)).0
     }
 
@@ -195,6 +199,25 @@ mod tests {
                 }
                 assert_approx_eq!(position, 0.3 - sign * 100.);
             }
+        }
+    }
+
+    #[test]
+    fn notches_in_flight_keep_whole_pixels() {
+        let start = crate::animations::current_tick();
+        let mut simulation = SpringFlick::with_velocity(
+            100.,
+            0.,
+            1.,
+            test_limit_property(-10_000.),
+            SpringPhysicalParameters::new_critical_damped(900.),
+        );
+        let mut position = 0.;
+        for millis in [7, 31, 64] {
+            let now = start + Duration::from_millis(millis);
+            assert!(!simulation.step(&mut position, now));
+            let rest = simulation.remaining_distance(now + Duration::from_millis(3));
+            assert_eq!(position + rest, -100., "{millis}");
         }
     }
 
