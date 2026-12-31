@@ -21,6 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 const POOL: usize = 24;
 const SHOTS: usize = 4;
+const LAYERS: usize = 4;
 const RESIZE: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(
     SWP_NOMOVE.0 | SWP_NOZORDER.0 | SWP_NOACTIVATE.0 | SWP_NOREDRAW.0 | SWP_NOCOPYBITS.0 | SWP_NOSENDCHANGING.0,
 );
@@ -75,7 +76,7 @@ pub fn prepare(window: HWND) {
         let added = if c.shots.borrow().len() < SHOTS {
             c.blank().map(|hwnd| c.shots.borrow_mut().push(hwnd)).is_ok()
         } else {
-            c.stock(window, 1).unwrap_or(false)
+            c.stock(window, LAYERS).unwrap_or(false)
         };
         if added {
             prepare(window);

@@ -238,7 +238,7 @@ impl Rail {
             let stale = |s: &Shown| waits && (s.drawn != sheet.rows[i].state || s.haze != sheet.haze(i));
             sheet.rows[i].shown.as_ref().is_none_or(stale)
         };
-        if let Some(i) = near.into_iter().find(|&i| old(&self.sheet, i)) {
+        if let Some(i) = near.iter().copied().find(|&i| old(&self.sheet, i)) {
             let state = self.sheet.rows[i].state;
             let sung = state == State::Active;
             if self.ready.as_ref().is_none_or(|r| (r.i, r.state) != (i, state)) {
@@ -269,7 +269,15 @@ impl Rail {
             return Ok(true);
         }
         if !waits {
-            return self.comp.stock(self.owner, SPARE);
+            let from = self.sheet.hover.or(self.sheet.idx).unwrap_or(0);
+            let hazed = |&i: &usize| self.sheet.rows[i].shown.as_ref().is_some_and(|s| s.haze != self.sheet.haze(i));
+            let Some(i) = near.into_iter().filter(hazed).min_by_key(|i| i.abs_diff(from)) else {
+                return self.comp.stock(self.owner, SPARE);
+            };
+            let new = self.draw_new(i, None)?;
+            self.show(i, new, 0.0, 0.0)?;
+            self.comp.commit()?;
+            return Ok(true);
         }
         self.waits = false;
         self.sync(-self.sheet.scroll.to(), 0.0)?;
@@ -314,9 +322,7 @@ impl Rail {
             return Ok(());
         }
         let old = std::mem::replace(&mut self.sheet.hover, row);
-        if self.sheet.style.haze && old.is_some() != row.is_some() {
-            self.sync(-self.sheet.scroll.now(), 0.0)?;
-        }
+        self.late |= self.sheet.style.haze && old.is_some() != row.is_some();
         for i in [old, row].into_iter().flatten() {
             let to = self.sheet.opacity(i, self.sheet.rows[i].state);
             let comp = Rc::clone(&self.comp);
