@@ -125,7 +125,11 @@ fn jump_list_later(titles: Option<[String; 3]>) {
 const ARGS: [&str; 3] = ["--toggle", "--next", "--prev"];
 
 fn saved(titles: &[String; 3]) -> bool {
-    let bytes = list_path().and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
+    let Some(list) = list_path() else { return false };
+    if let Some(kept) = kept_path().filter(|_| !list.exists()) {
+        let _ = std::fs::copy(kept, &list);
+    }
+    let bytes = std::fs::read(list).unwrap_or_default();
     std::env::current_exe().is_ok_and(|e| e.to_str().is_some_and(|e| lists(&bytes, e, titles)))
 }
 
@@ -134,11 +138,18 @@ fn list_path() -> Option<std::path::PathBuf> {
     Some(dir.join(r"Microsoft\Windows\Recent\CustomDestinations").join(list_file(crate::engine::ID)))
 }
 
+// lista budowana od nowa przy każdym starcie zostawia w pamięci 1 MB bibliotek Windows
+fn kept_path() -> Option<std::path::PathBuf> {
+    zp::updater::is_portable().then(zp::host::data_dir)?.ok().map(|d| d.join("jump-list"))
+}
+
 pub fn forget() {
-    if zp::updater::is_portable() {
-        let _ = list_path().map(std::fs::remove_file);
-        zp::forget_app_id();
+    let Some(kept) = kept_path() else { return };
+    if let Some(list) = list_path() {
+        let _ = std::fs::copy(&list, kept);
+        let _ = std::fs::remove_file(list);
     }
+    zp::forget_app_id();
 }
 
 fn list_file(id: &str) -> String {
