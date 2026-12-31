@@ -186,7 +186,7 @@ ${head}</head>
 </header>
 ${body}
 <footer class="stopka">
-<ul><li><a href="${REPO}">${stopka.kod}</a></li><li><a href="${REPO}/discussions">${stopka.rozmowy}</a></li><li><a href="${DISCORD}">Discord</a></li><li><a href="/privacy/"${english}>${stopka.prywatnosc}</a></li><li><a href="/changelog/"${english}>${changes}</a></li><li><a href="https://buymeacoffee.com/tonieninja">${stopka.kawa}</a></li><li><a href="${REPO}/blob/main/LICENSE">${stopka.licencja}</a></li><li><a href="${REPO}/blob/main/CODE_SIGNING.md"${english}>Code signing policy</a></li></ul>
+<ul><li><a href="${REPO}">${stopka.kod}</a></li><li><a href="${REPO}/discussions">${stopka.rozmowy}</a></li><li><a href="${DISCORD}">Discord</a></li><li><a href="${root}privacy/">${stopka.prywatnosc}</a></li><li><a href="/changelog/"${english}>${changes}</a></li><li><a href="https://buymeacoffee.com/tonieninja">${stopka.kawa}</a></li><li><a href="${REPO}/blob/main/LICENSE">${stopka.licencja}</a></li><li><a href="${REPO}/blob/main/CODE_SIGNING.md"${english}>Code signing policy</a></li></ul>
 ${guides && `<ul class="poradniki">${guides}</ul>\n`}<p>${stopka.zastrzezenie}</p>
 <p>${stopka.zmyslone} ${stopka.zdjecie}</p>
 </footer>

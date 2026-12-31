@@ -81,19 +81,13 @@ describe('pages', () => {
       `${r}compare/index.html`,
       `${r}spotify/index.html`,
       `${r}features/index.html`,
+      `${r}privacy/index.html`,
     ]);
     const guides = Object.entries(GUIDES).flatMap(([slug, names]) =>
       Object.keys(names).map((l) => `${LANGS[l]}${slug}/index.html`)
     );
     expect(Object.keys(pages).sort()).toEqual(
-      [
-        ...expected,
-        ...guides,
-        '/changelog/index.html',
-        '/privacy/index.html',
-        '/help/index.html',
-        '/404.html',
-      ]
+      [...expected, ...guides, '/changelog/index.html', '/help/index.html', '/404.html']
         .map((p) => p.slice(1))
         .sort()
     );

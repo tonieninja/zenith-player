@@ -203,7 +203,7 @@ ${ramka('zenith')}
           `<details><summary>${q}</summary>${a.map((x) => `<p>${x}</p>`).join('')}</details>`
       )
       .join('\n'),
-    '/privacy/',
+    `${LANGS[lang]}privacy/`,
     REPO,
     DISCORD,
     `${REPO}/issues`

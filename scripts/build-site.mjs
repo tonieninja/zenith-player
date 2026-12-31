@@ -150,6 +150,7 @@ const DOCS = [
   {
     file: 'PRIVACY.md',
     page: 'privacy/',
+    langs: Object.keys(LANGS),
     title: 'Privacy policy, Zenith Player',
     description: 'What data Zenith Player and its website use, where it goes and how to delete it.',
   },
@@ -191,6 +192,18 @@ export function renderPages(release, checked) {
       });
     }
   }
+  // skrót polityki w języku strony, a wiążąca całość zostaje po angielsku
+  for (const lang of Object.keys(LANGS).filter((l) => l !== 'en')) {
+    out[`${LANGS[lang]}privacy/index.html`] = guide({
+      t: texts[lang],
+      lang,
+      langs: Object.keys(LANGS),
+      page: 'privacy/',
+      file: guideFile('privacy', lang),
+      source: loadGuide(fill, 'privacy', lang),
+      button: false,
+    });
+  }
   out['/changelog/index.html'] = changelog({ t: texts.en });
   out['/404.html'] = notFound({ texts });
   return Object.fromEntries(
@@ -229,7 +242,7 @@ ${all('', last('site'))}${['compare/', 'spotify/', 'features/'].map((p) => all(p
     })
     .join(
       ''
-    )}${DOCS.map((d) => url(`/${d.page}`, changed(d.file))).join('')}${url('/changelog/', last('site/_src/changelog.mjs'))}</urlset>
+    )}${DOCS.map((d) => all(d.page, changed(d.file), d.langs ?? ['en'])).join('')}${url('/changelog/', last('site/_src/changelog.mjs'))}</urlset>
 `;
 }
 

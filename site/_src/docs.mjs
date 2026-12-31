@@ -5,7 +5,7 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
 const slug = (s) =>
   s
     .toLowerCase()
-    .replace(/[^\w\s-]/g, '')
+    .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, '')
     .trim()
     .replace(/\s+/g, '-');
 
@@ -69,7 +69,7 @@ export function markdown(source, file, pages = {}) {
   return out.join('\n');
 }
 
-export function doc({ t, page, title, description, source, file, pages }) {
+export function doc({ t, page, langs = ['en'], title, description, source, file, pages }) {
   const [, heading, content] = /^<h1[^>]*>(.+?)<\/h1>\n([\s\S]+)$/.exec(
     markdown(source, file, pages)
   );
@@ -77,7 +77,7 @@ export function doc({ t, page, title, description, source, file, pages }) {
     t,
     lang: 'en',
     page,
-    langs: ['en'],
+    langs,
     title,
     description,
     heading,
@@ -87,7 +87,7 @@ export function doc({ t, page, title, description, source, file, pages }) {
   });
 }
 
-export function guide({ t, lang, page, langs, source, file, data = '' }) {
+export function guide({ t, lang, page, langs, source, file, data = '', button = true }) {
   const [, heading, intro, content] = /^<h1[^>]*>(.+?)<\/h1>\n<p>(.+?)<\/p>\n([\s\S]+)$/.exec(
     markdown(source, file)
   );
@@ -101,10 +101,12 @@ export function guide({ t, lang, page, langs, source, file, data = '' }) {
     langs,
     heading,
     intro,
-    content: `${content}
-<a class="przycisk" href="${LANGS[lang]}#pobierz">${t.hero.pobierz}</a>`,
+    content: button
+      ? `${content}
+<a class="przycisk" href="${LANGS[lang]}#pobierz">${t.hero.pobierz}</a>`
+      : content,
     inside: 'dokument',
-    head: ld(faq(questions)) + data,
+    head: (questions.length ? ld(faq(questions)) : '') + data,
   });
 }
 
