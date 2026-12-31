@@ -574,7 +574,7 @@ pub async fn ensure_ready() -> Result<u16, String> {
     if let Some(port) = PROXY_PORT.get().copied() {
         return Ok(port);
     }
-    start_background().await;
+    let _ = crate::rt::spawn(start_background()).await;
     for _ in 0..80 {
         if let Some(port) = PROXY_PORT.get().copied() {
             return Ok(port);
