@@ -187,7 +187,7 @@ Short list: [README](../README.md#features). Switches and options one by one: [P
 - [Phone remote](REMOTE.md) in the phone's browser
 - REST API and MCP server, off by default ([docs](LOCAL-API.md))
 - Command line: `--toggle`, `--next`, `--prev`, `--like` and `--window` control the running app
-- [Browser extension](../extension/README.md) for Chromium and Firefox
+- Browser extension for [Firefox](https://addons.mozilla.org/firefox/addon/open-in-zenith/) and [Chromium](../extension/README.md)
 - [Your own plugins](PLUGINS.md#your-own-plugins), sandboxed. The plugin store has two so far. Theme store in _Language and look_
 
 ## Account and updates

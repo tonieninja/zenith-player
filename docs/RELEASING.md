@@ -60,7 +60,7 @@ goes back to the previous candidate or the latest release.
 6. The website takes its download links and sizes from the latest release. If the `site` workflow didn't deploy
    after publishing, run it from `main`: `gh workflow run site.yml --ref main`.
 7. If `extension/` changed, raise `version` in `extension/manifest.json` before tagging, then upload
-   `open-in-zenith-<version>.zip` from the release to Firefox Add-ons (once the extension is listed there).
+   `open-in-zenith-<version>.zip` from the release to [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/open-in-zenith/).
    Raise `Version` in the `manifest.json` under `streamdeck/` the same way when that plugin changed.
 8. Update the Known issues post in Discussions: remove what this release fixed, add what's still open, with a
    workaround. Create it the first time.

@@ -8,12 +8,10 @@ If nothing answers, you get Zenith's GitHub page instead.
 
 ## Install
 
-Not in any store yet. Download `open-in-zenith-<version>.zip` from
-[Releases](https://github.com/tonieninja/zenith-player/releases/latest) and unpack it.
-
-- Chrome, Edge, Brave, Helium: `chrome://extensions`, Developer mode on, _Load unpacked_, pick the folder
-- Firefox: `about:debugging#/runtime/this-firefox`, _Load Temporary Add-on_, pick `manifest.json`. It's gone after a restart, Firefox
-  only keeps signed ones
+- Firefox: [Open in Zenith](https://addons.mozilla.org/firefox/addon/open-in-zenith/) on Firefox Add-ons
+- Chrome, Edge, Brave, Helium: not in a store. Download `open-in-zenith-<version>.zip` from
+  [Releases](https://github.com/tonieninja/zenith-player/releases/latest) and unpack it. Then `chrome://extensions`, Developer mode
+  on, _Load unpacked_, pick the folder
 
 ## Permissions
 
