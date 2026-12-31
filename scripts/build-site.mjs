@@ -213,7 +213,8 @@ export function renderPages(release, checked) {
 
 export const renderTexts = (release) => {
   const fill = filler(release);
-  const guides = Object.keys(GUIDES).map((slug) => [slug, loadGuide(fill, slug, 'en')]);
+  const plain = (slug) => loadGuide(fill, slug, 'en').replace(/\n\[!\[.+\n/g, '');
+  const guides = Object.keys(GUIDES).map((slug) => [slug, plain(slug)]);
   return llms({ t: loadTexts(release).en, release, guides });
 };
 

@@ -24,6 +24,10 @@ function inline(text, file, pages) {
         ? `<code>${esc(part.slice(1, -1)).replace(/[\\/]/g, '$&<wbr>')}</code>`
         : esc(part)
             .replace(
+              /\[!\[([^\]]+)\]\(([^)]+)\)\]\(([^)]+)\)/g,
+              '<a href="$3"><img src="$2" height="28" alt="$1" loading="lazy" decoding="async"></a>'
+            )
+            .replace(
               /\[([^\]]+)\]\(([^)]+)\)/g,
               (_, label, href) => `<a href="${target(href, file, pages)}">${label}</a>`
             )

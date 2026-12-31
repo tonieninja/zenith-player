@@ -65,3 +65,5 @@ Not related: the browser add-on “Zenith – upgrade for YouTube”, the stream
 - Scoop bucket: [tonieninja/scoop-zenith](https://github.com/tonieninja/scoop-zenith)
 - Homebrew tap: [tonieninja/homebrew-tap](https://github.com/tonieninja/homebrew-tap)
 - Linux packages: [apt and dnf repositories](/youtube-music-linux/)
+
+[![As seen on Open Source Alternatives](/img/opensourcealternatives.svg)](https://www.opensourcealternatives.to)
