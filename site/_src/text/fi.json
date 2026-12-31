@@ -233,7 +233,7 @@
       [
         "Ei vielä saatavilla",
         [
-          ["Android ja iOS", "puhelinversio tulee myöhemmin"],
+          ["Android", "puhelinversio tulee myöhemmin"],
           ["Flathub ja AUR", "paketit ovat valmiina, mutta niitä ei ole julkaistu"],
           ["Allekirjoitettu asennusohjelma", "Windows ja macOS varoittavat sinua"]
         ]

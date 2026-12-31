@@ -194,7 +194,7 @@
       [
         "Henüz yok",
         [
-          ["Android ve iOS", "telefon sürümü daha sonra gelecek"],
+          ["Android", "telefon sürümü daha sonra gelecek"],
           ["Flathub ve AUR", "paketler hazır ama yayımlanmadı"],
           ["İmzalı kurulum dosyası", "Windows ve macOS seni uyaracak"]
         ]

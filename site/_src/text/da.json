@@ -200,7 +200,7 @@
       [
         "Ikke tilgængeligt endnu",
         [
-          ["Android og iOS", "en udgave til telefonen kommer senere"],
+          ["Android", "en udgave til telefonen kommer senere"],
           ["Flathub og AUR", "pakkerne er klar, men ikke udgivet"],
           ["Et signeret installationsprogram", "Windows og macOS vil advare dig"]
         ]

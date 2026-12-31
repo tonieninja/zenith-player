@@ -203,7 +203,7 @@
       [
         "Noch nicht verfügbar",
         [
-          ["Android und iOS", "eine Version fürs Handy kommt später"],
+          ["Android", "eine Version fürs Handy kommt später"],
           ["Flathub und AUR", "Pakete sind vorbereitet, aber nicht veröffentlicht"],
           ["Ein signierter Installer", "Windows und macOS werden dich warnen"]
         ]

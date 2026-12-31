@@ -200,7 +200,7 @@
       [
         "Not available yet",
         [
-          ["Android and iOS", "a phone version will come later"],
+          ["Android", "a phone version will come later"],
           ["Flathub and AUR", "packages are prepared, not published"],
           ["A signed installer", "Windows and macOS will warn you"]
         ]

@@ -200,7 +200,7 @@
       [
         "Chưa có",
         [
-          ["Android và iOS", "bản cho điện thoại sẽ có sau"],
+          ["Android", "bản cho điện thoại sẽ có sau"],
           ["Flathub và AUR", "gói đã chuẩn bị nhưng chưa phát hành"],
           ["Bộ cài được ký số", "Windows và macOS sẽ cảnh báo bạn"]
         ]

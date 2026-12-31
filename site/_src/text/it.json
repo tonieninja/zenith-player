@@ -209,7 +209,7 @@
       [
         "Non ancora disponibile",
         [
-          ["Android e iOS", "la versione per telefono arriverà più avanti"],
+          ["Android", "la versione per telefono arriverà più avanti"],
           ["Flathub e AUR", "i pacchetti sono pronti, ma non pubblicati"],
           ["Un programma di installazione firmato", "Windows e macOS ti avviseranno"]
         ]

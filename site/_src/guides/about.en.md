@@ -47,7 +47,7 @@ A crash report after a crash, without your name or account, and an install count
 
 ## Not there yet
 
-- [Android and iOS](/android/). Planned after the desktop app, for now a phone can only be a remote. The Android app also called Zenith is a different project by other people.
+- [Android](/android/). Planned after the desktop app, for now a phone can only be a remote. No iPhone app. The Android app also called Zenith is a different project by other people.
 - [Music videos above 720p](/youtube-music-videos-4k/) on macOS and Linux. Windows goes up to 8K if the graphics card can decode it.
 - Casting to Chromecast, DLNA and AirPlay was only tested on simulated devices.
 - I don’t have a Mac. That version is built and tested on GitHub.

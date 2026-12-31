@@ -209,7 +209,7 @@
       [
         "Inte tillgängligt än",
         [
-          ["Android och iOS", "en version för telefonen kommer senare"],
+          ["Android", "en version för telefonen kommer senare"],
           ["Flathub och AUR", "paketen är förberedda men inte publicerade"],
           ["Ett signerat installationsprogram", "Windows och macOS kommer att varna dig"]
         ]

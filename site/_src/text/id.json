@@ -203,7 +203,7 @@
       [
         "Belum tersedia",
         [
-          ["Android dan iOS", "versi untuk ponsel akan menyusul"],
+          ["Android", "versi untuk ponsel akan menyusul"],
           ["Flathub dan AUR", "paketnya siap, tetapi belum diterbitkan"],
           ["Pemasang yang ditandatangani", "Windows dan macOS akan memperingatkan Anda"]
         ]

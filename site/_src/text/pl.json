@@ -212,7 +212,7 @@
       [
         "Jeszcze niedostępne",
         [
-          ["Android i iOS", "wersja na telefon będzie później"],
+          ["Android", "wersja na telefon będzie później"],
           ["Flathub i AUR", "paczki są gotowe, ale nieopublikowane"],
           ["Podpisany instalator", "Windows i macOS cię ostrzegą"]
         ]

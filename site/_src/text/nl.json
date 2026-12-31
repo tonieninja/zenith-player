@@ -206,7 +206,7 @@
       [
         "Nog niet beschikbaar",
         [
-          ["Android en iOS", "een versie voor je telefoon komt later"],
+          ["Android", "een versie voor je telefoon komt later"],
           ["Flathub en AUR", "de pakketten zijn klaar, maar niet gepubliceerd"],
           ["Een ondertekend installatieprogramma", "Windows en macOS waarschuwen je"]
         ]

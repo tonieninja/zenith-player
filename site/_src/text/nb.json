@@ -203,7 +203,7 @@
       [
         "Ikke tilgjengelig ennå",
         [
-          ["Android og iOS", "en versjon for telefonen kommer senere"],
+          ["Android", "en versjon for telefonen kommer senere"],
           ["Flathub og AUR", "pakkene er klare, men ikke publisert"],
           ["Et signert installasjonsprogram", "Windows og macOS vil advare deg"]
         ]

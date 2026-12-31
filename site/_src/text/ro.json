@@ -227,7 +227,7 @@
       [
         "Încă indisponibil",
         [
-          ["Android și iOS", "versiunea pentru telefon vine mai târziu"],
+          ["Android", "versiunea pentru telefon vine mai târziu"],
           ["Flathub și AUR", "pachetele sunt pregătite, dar nepublicate"],
           ["Un instalator semnat", "Windows și macOS te vor avertiza"]
         ]

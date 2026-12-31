@@ -1,6 +1,6 @@
 # Zenith Player on Android and iPhone
 
-There’s no phone version of Zenith Player yet, only Windows, Linux and macOS. A phone app is planned after the desktop one. No date.
+There’s no phone version of Zenith Player yet, only Windows, Linux and macOS. An Android app is planned after the desktop one, no date. There won’t be one for iPhone.
 
 ## Is there a Zenith Player APK?
 
