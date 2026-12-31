@@ -335,6 +335,15 @@ crate::thread_local!(
 pub(crate) static PRESSED : Cell<Option<Instant>> = Cell::new(None)
 );
 
+crate::thread_local!(
+pub(crate) static SETTLED : Cell<Option<Instant>> = Cell::new(None)
+);
+
+/// Zenith: krótkie ruchy zaczęte do tej chwili są w następnej klatce u celu, więc ciężka praca po niej ich nie urwie
+pub fn settle() {
+    SETTLED.with(|s| s.set(Some(current_tick())));
+}
+
 /// The current instant that is to be used for animation
 /// using this function register the current binding as a dependency
 pub fn current_tick() -> Instant {
@@ -377,13 +386,17 @@ const SPRING_SETTLE_POSITION_EPSILON: f32 = 0.001;
 const SPRING_SETTLE_VELOCITY_EPSILON: f32 = 0.05;
 
 /// Evaluates a mass/stiffness/damping spring at `elapsed_secs`, returning `(progress, settled)`.
+///
+/// Zenith: mały ruch kończy się 0,04 jednostki przed celem, bo dalszego ogona nie widać, a malował się co klatkę
 pub fn spring_settle_progress(
     regime: &simulations::spring::SpringRegime,
     elapsed_secs: f32,
+    delta: f32,
 ) -> (f32, bool) {
     let (rel_pos, rel_vel) = regime.evaluate(elapsed_secs);
-    let settled = rel_pos.abs() < SPRING_SETTLE_POSITION_EPSILON
-        && rel_vel.abs() < SPRING_SETTLE_VELOCITY_EPSILON;
+    let slack = (0.04 / delta.abs() / SPRING_SETTLE_POSITION_EPSILON).clamp(1.0, 5.0);
+    let settled = rel_pos.abs() < SPRING_SETTLE_POSITION_EPSILON * slack
+        && rel_vel.abs() < SPRING_SETTLE_VELOCITY_EPSILON * slack;
     (1.0 + rel_pos, settled)
 }
 

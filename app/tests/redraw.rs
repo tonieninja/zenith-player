@@ -178,6 +178,19 @@ fn press_and_release() {
     window.dispatch_event(WindowEvent::PointerReleased { position, button });
     assert!(moves_after(10));
     assert!(moves_after(60));
+    window.dispatch_event(WindowEvent::PointerExited);
+    assert!(moves_after(10));
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    assert!(moves_after(10));
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    assert!(moves_after(10));
+    assert!(!moves_after(60));
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert!(moves_after(10));
+    i_slint_core::animations::settle();
+    assert!(!moves_after(1));
+    window.dispatch_event(WindowEvent::PointerExited);
+    assert!(moves_after(10));
 }
 
 #[test]

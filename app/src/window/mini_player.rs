@@ -170,6 +170,10 @@ fn labels() -> ModelRc<SharedString> {
 }
 
 pub fn sync() {
+    with_main(|w| crate::graphics::page_transition::calm(w, false, |_| apply()));
+}
+
+fn apply() {
     let on = crate::settings::plugin_on("mini-player");
     match (on && !covered(), shown()) {
         (true, false) => open(),

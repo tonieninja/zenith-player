@@ -233,6 +233,8 @@ pełny ząbek w środku gestu nie uruchomił sprężyny.
   (app/src/input/shortcuts.rs) wysyłają to samo zdarzenie kółka.
 - `spring_flick.rs`, `SpringFlick::with_velocity`: prędkość startowa i ruch o całe piksele ekranu, bo tekst w pół
   piksela byłby co klatkę rysowany od nowa. Test `a_spring_with_velocity_moves_by_whole_pixels_without_overshoot`.
+  Droga kolejnego ząbka liczy się od miejsca na siatce pikseli (`remaining_distance`), bo ułamek z klatki, w której
+  przyszedł, zostawał na ostatni krok i ten rysował całą stronę. Test `notches_in_flight_keep_whole_pixels`.
   Z bezruchu zaczyna od chwili, w której minęłaby pierwszy piksel (najwyżej 10 ms): pierwsza klatka nic nie przesuwała, a
   druga rysowała całą warstwę i gubiła 1–2 odświeżenia. Test `a_spring_from_rest_moves_a_pixel_at_once`.
 - `pan.rs` (nowy) i `takes_pan`/`handle_pan`: przewijanie środkowym przyciskiem, z przytrzymaniem albo po kliknięciu,
@@ -386,7 +388,15 @@ przy otwarciu listy (`fresh`, 0 ms pod zasłoną) 1,5 mln pikseli. Test: `finish
 
 Animacje zaczęte wciśnięciem trwają najwyżej 60 ms, sprężynowe 40 ms (dobiegają końca ok. 1,4 raza później). Klik to
 ok. 90 ms, dawne 150 ms ucinała praca po puszczeniu (7–14 ms) i ginęły 1–2 klatki.
+Krótki ruch zastany przez wciśnięcie (do 400 ms, np. zejście kursora z karty) też kończy się w 60 ms (`hurried`).
 Test: `press_and_release`.
+`settle()` stawia takie ruchy u celu w następnej klatce. Woła to `page_transition::calm` przed pracą dłuższą niż klatka:
+klawisze, wyniki wyszukiwania, otwarcie mini.
+
+## Ogon sprężyny (i-slint-core: animations.rs, `spring_settle_progress`)
+
+Sprężyna kończy się 0,04 jednostki od celu, najdalej 0,5% drogi. Slint czekał do 0,1%, więc powiększenie okładki o 7%
+malowało się jeszcze ok. 100 ms po ostatnim widocznym kroku. Ruch o 40 px i więcej kończy się jak w Slincie.
 
 ## Ramka z gradientem (renderer-software: scene.rs, lib.rs, draw_functions.rs)
 

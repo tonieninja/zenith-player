@@ -70,13 +70,14 @@ export global Theme {
     }
     in property <bool> dyed;
     public pure function dur(d: duration) -> duration {
-        return dyed || skin == "pixel" ? 0ms : d;
+        return dyed || entering || skin == "pixel" ? 0ms : d;
     }
     out property <easing> ease-out: cubic-bezier(0.25, 1, 0.5, 1);
     out property <easing> ease-spring: spring(0.2);
     out property <easing> ease-pop: spring(0.4);
     out property <easing> ease-glide: spring(0);
     in property <bool> entering;
+    in property <duration> shine;
     in property <bool> still;
     in property <bool> veils;
     public pure function fade-in(d: duration) -> duration {

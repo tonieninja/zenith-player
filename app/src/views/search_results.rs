@@ -361,10 +361,13 @@ fn search(w: &AppWindow, query: String, exact: bool) {
     zp::rt::spawn(async move {
         let page = zp::innertube::search_page_native(query, exact).await;
         let _ = slint::invoke_from_event_loop(move || {
-            if ST.with(|st| st.borrow().seq) != seq {
-                return;
-            }
-            with_window(|w| shown_page(w, page));
+            with_window(|w| {
+                crate::graphics::page_transition::calm(w, true, move |w| {
+                    if ST.with(|st| st.borrow().seq) == seq {
+                        shown_page(w, page);
+                    }
+                });
+            });
         });
     });
 }

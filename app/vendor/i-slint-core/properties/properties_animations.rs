@@ -172,12 +172,30 @@ impl<T: InterpolatedPropertyValue + Clone> PropertyValueAnimationData<T> {
 
     /// Zenith: ostatni krok nie zależy już od zegara, bo element malował się po nim drugi raz z tą samą wartością.
     fn step(&mut self) -> (T, bool) {
-        let (val, finished) =
+        let (mut val, mut finished) =
             crate::properties::evaluate_no_tracking(|| self.compute_interpolated_value());
+        if let (false, Some(t), Some(to)) = (finished, self.hurried(), &self.to_value) {
+            val = self.apply_map(val.interpolate(to, t));
+            finished = t >= 1.0;
+        }
         if !finished || self.to_value.as_ref() != Some(&val) {
             crate::animations::current_tick();
         }
         (val, finished)
+    }
+
+    /// Zenith: krótki ruch zastany przez wciśnięcie kończy się przed puszczeniem, bo praca po kliku go zatrzymywała
+    fn hurried(&self) -> Option<f32> {
+        let d = &self.details;
+        if d.iteration_count != 1. || d.delay > 0 || d.duration > HURRY_MS {
+            return None;
+        }
+        if crate::animations::SETTLED.with(|s| s.get()).is_some_and(|s| s >= self.start_time) {
+            return Some(1.0);
+        }
+        let pressed = crate::animations::PRESSED.with(|p| p.get()).filter(|p| *p > self.start_time)?;
+        let now = crate::properties::evaluate_no_tracking(crate::animations::current_tick);
+        Some((now.duration_since(pressed).as_secs_f32() * 1000. / PRESS_MS as f32).min(1.0))
     }
 
     /// Single iteration of the animation
@@ -267,8 +285,11 @@ impl<T: InterpolatedPropertyValue + Clone> PropertyValueAnimationData<T> {
                             // Zenith: pełna milisekunda to przy 200 Hz piąta część klatki, więc ruch by drżał
                             let elapsed_secs =
                                 new_tick.duration_since(self.start_time).as_secs_f32();
-                            let (t, settled) =
-                                crate::animations::spring_settle_progress(spring, elapsed_secs);
+                            let (t, settled) = crate::animations::spring_settle_progress(
+                                spring,
+                                elapsed_secs,
+                                self.from_value.scalar_delta(&to_value),
+                            );
                             if !settled
                                 && !self.spring_settle_clamped
                                 && time_progress >= duration_ms
@@ -364,6 +385,8 @@ impl<T: InterpolatedPropertyValue + Clone> PropertyValueAnimationData<T> {
 
 /// Zenith: najdłuższa animacja, którą zaczyna samo wciśnięcie przycisku myszy
 const PRESS_MS: i32 = 60;
+/// Zenith: dłuższy ruch to przewijanie albo tekst piosenki, a nie podświetlenie, więc wciśnięcie go nie skraca
+const HURRY_MS: i32 = 400;
 
 #[derive(Clone, Copy, Eq, PartialEq, Debug)]
 pub(super) enum AnimatedBindingState {

@@ -138,6 +138,30 @@ pub fn view(w: &AppWindow) {
     enter(w, page_area(w), Kind::Fade);
 }
 
+/// Ruch staje klatkę przed `f`, bo praca w `f` trwa dłużej niż jedno odświeżenie.
+pub fn calm(w: &AppWindow, #[cfg_attr(not(windows), allow(unused_variables))] page: bool, f: impl FnOnce(&AppWindow) + 'static) {
+    #[cfg(windows)]
+    if let Some(h) = crate::window::native_frame::hwnd_of(w)
+        .filter(|_| w.window().has_active_animations() && quick(w) && allowed(w))
+    {
+        if page {
+            w.global::<Theme>().set_entering(true);
+            layers::entered(w, h);
+        }
+        i_slint_core::animations::settle();
+        w.window().request_redraw();
+        let w = w.as_weak();
+        return i_slint_backend_winit::after_build(h.0 as isize, move || {
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                if let Some(w) = w.upgrade() {
+                    f(&w);
+                }
+            });
+        });
+    }
+    f(w)
+}
+
 pub fn sidebar(w: &AppWindow, from: f32) {
     let to = w.get_sidebar_w();
     let size = w.window().size().to_logical(w.window().scale_factor());
@@ -169,7 +193,9 @@ pub fn below(w: &AppWindow, at: [f32; 3], dy: f32) {
 
 pub fn swap(w: &AppWindow, at: [f32; 3], dy: f32) {
     w.global::<Settings>().set_bare(true);
-    if !begin(w, column(w, at), settled(w, Kind::Swap(dy))) {
+    let on = begin(w, column(w, at), settled(w, Kind::Swap(dy)));
+    w.global::<Theme>().set_entering(on);
+    if !on {
         let weak = w.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_millis(16), move || {
             if let Some(w) = weak.upgrade() {
@@ -419,7 +445,7 @@ mod layers {
         })
     }
 
-    fn entered(w: &AppWindow, owner: HWND) {
+    pub(super) fn entered(w: &AppWindow, owner: HWND) {
         thread_local!(static STAY: slint::Timer = slint::Timer::default());
         let weak = w.as_weak();
         i_slint_backend_winit::after_frame(owner.0 as isize, move || {
@@ -428,6 +454,7 @@ mod layers {
                     let t = w.global::<crate::ui::Theme>();
                     t.set_entering(false);
                     t.set_dyed(false);
+                    t.set_shine(i_slint_core::animations::current_tick().as_millis() as i64);
                 }
             }));
         });

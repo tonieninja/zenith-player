@@ -713,7 +713,13 @@ where
             } else if kept(&entry).is_some() {
                 return;
             }
-            with_window(|w| show(w, res));
+            with_window(|w| {
+                crate::graphics::page_transition::calm(w, true, move |w| {
+                    if gen == self::gen() {
+                        show(w, res);
+                    }
+                });
+            });
         });
     });
 }
@@ -922,7 +928,7 @@ fn fill(w: &AppWindow, at: usize, mut list: Vec<(i32, Value)>) {
                             cut(i);
                         }
                     } else {
-                        half = quick && matches!(kind, LIST | TRENDING);
+                        half = quick && kind != GRID;
                         push_rack(w, RackData { half, ..RackData::new(kind, &s) });
                     }
                 }

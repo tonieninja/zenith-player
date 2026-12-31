@@ -479,7 +479,13 @@ fn press(w: &AppWindow, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bo
     if repeat && !x.repeat {
         return true;
     }
-    run(w, x.id);
+    match x.id {
+        "now-playing" | "palette" | "search" | "queue" | "bell" | "settings" | "shortcuts" | "nav-back" | "nav-forward"
+        | "fullscreen" | "toggle-play" | "next" | "prev" => {
+            crate::graphics::page_transition::calm(w, false, move |w| run(w, x.id));
+        }
+        id => run(w, id),
+    }
     true
 }
 

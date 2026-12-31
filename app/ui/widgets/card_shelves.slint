@@ -276,9 +276,10 @@ export component CardView inherits Rectangle {
         if dir != 0 && !Theme.still {
             t0 = animation-tick();
             sliding = true;
+            end.restart();
         }
     }
-    Timer {
+    end := Timer {
         interval: 340ms + root.delay;
         running: root.sliding;
         triggered => { root.sliding = false; }
@@ -902,7 +903,7 @@ export component Shimmer inherits Rectangle {
     in property <color> tone: Theme.ink;
     in property <float> lo: 0.03;
     in property <float> hi: 0.08;
-    property <float> p: Theme.still ? 0.25 : mod(animation-tick() / 1400ms, 1);
+    property <float> p: Theme.still || Theme.entering ? 0.25 : mod((animation-tick() - Theme.shine) / 1400ms + 0.25, 1);
     property <float> e: p < 0.5 ? 2 * p * p : 1 - pow(2 - 2 * p, 2) / 2;
     property <float> m: mod(4 * e, 1);
     property <bool> top: mod(floor(4 * e), 2) == 1;
@@ -1645,7 +1646,7 @@ export component RoundShimmer inherits Rectangle {
     in property <color> tone: Theme.ink;
     in property <float> lo: 0.03;
     in property <float> hi: 0.08;
-    property <float> p: Theme.still ? 0.25 : mod(animation-tick() / 1400ms, 1);
+    property <float> p: Theme.still || Theme.entering ? 0.25 : mod((animation-tick() - Theme.shine) / 1400ms + 0.25, 1);
     property <float> e: p < 0.5 ? 2 * p * p : 1 - pow(2 - 2 * p, 2) / 2;
     property <float> o: 4 * e;
     property <float> pk: min(mod(o + 1, 2), 1);
