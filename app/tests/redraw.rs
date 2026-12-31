@@ -3,9 +3,10 @@ use slint::platform::software_renderer::{
 };
 use slint::platform::{Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, Model, ModelRc, Rgb8Pixel, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
+use std::time::Duration;
 
 const W: usize = 480;
 const H: usize = 360;
@@ -109,6 +110,7 @@ slint::slint! {
 
 thread_local! {
     static WINDOWS: RefCell<Vec<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(Vec::new()) };
+    static CLOCK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
 
 struct Two;
@@ -122,6 +124,14 @@ impl Platform for Two {
             Ok(all[all.len() - 1].clone() as Rc<dyn WindowAdapter>)
         })
     }
+    fn duration_since_start(&self) -> Duration {
+        CLOCK.get()
+    }
+}
+
+fn pass(ms: u64) {
+    CLOCK.set(CLOCK.get() + Duration::from_millis(ms));
+    slint::platform::update_timers_and_animations();
 }
 
 struct Screen<'a>(&'a mut [Rgb8Pixel]);
@@ -162,8 +172,7 @@ fn press_and_release() {
     window.set_size(slint::PhysicalSize::new(W as u32, H as u32));
     let mut screen = vec![Rgb8Pixel::default(); W * H];
     let mut moves_after = |ms| {
-        std::thread::sleep(std::time::Duration::from_millis(ms));
-        slint::platform::update_timers_and_animations();
+        pass(ms);
         window.request_redraw();
         window.draw_if_needed(|r| {
             r.render_by_line(Screen(&mut screen));
@@ -202,8 +211,7 @@ fn finished_animation_stops() {
     window.set_size(slint::PhysicalSize::new(W as u32, H as u32));
     let mut screen = vec![Rgb8Pixel::default(); W * H];
     let mut drawn = || {
-        std::thread::sleep(std::time::Duration::from_millis(3));
-        slint::platform::update_timers_and_animations();
+        pass(3);
         window.request_redraw();
         let mut size = Default::default();
         window.draw_if_needed(|r| size = r.render_by_line(Screen(&mut screen)).bounding_box_size());
